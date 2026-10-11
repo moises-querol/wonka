@@ -2,32 +2,24 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware
-from langchain_openai import ChatOpenAI
+from langchain_core.callbacks.usage import get_usage_metadata_callback
+from langchain_core.language_models import BaseChatModel
 
 from wonka.tools import repository_tools, run_pytest
 
 
-def build_model(model: str, reasoning_effort: str, timeout: int) -> ChatOpenAI:
-    """Build the single OpenAI-backed model used by Wonka."""
-    return ChatOpenAI(
-        model=model,
-        reasoning_effort=reasoning_effort,
-        timeout=timeout,
-        max_retries=0,
-        use_responses_api=True,
-    )
-
-
 def run_implementation(
     *,
-    model: ChatOpenAI,
+    model: BaseChatModel,
     system_prompt: str,
     plan: str,
+    usage_path: Path,
     repository: Path,
     command_timeout: int,
     max_iterations: int,
@@ -44,17 +36,26 @@ def run_implementation(
             )
         ],
     )
-    agent.invoke(
-        {
-            "messages": [
+    with get_usage_metadata_callback() as usage:
+        try:
+            agent.invoke(
                 {
-                    "role": "user",
-                    "content": (
-                        f"Repository: {repository}\n\nImplementation plan:\n{plan}"
-                    ),
-                }
-            ]
-        },
-        {"recursion_limit": max_iterations * 4},
-    )
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Repository: {repository}\n\n"
+                                f"Implementation plan:\n{plan}"
+                            ),
+                        }
+                    ]
+                },
+                {"recursion_limit": max_iterations * 4},
+            )
+        finally:
+            usage_path.write_text(
+                json.dumps({"models": usage.usage_metadata}, indent=2, sort_keys=True)
+                + "\n",
+                encoding="utf-8",
+            )
     return run_pytest(repository, command_timeout)

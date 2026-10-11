@@ -8,6 +8,8 @@ uv run ruff check src/
 
 # Code style
 - Python: PEP 8 with type hints.
+- Place all imports at the top of their module; do not import inside functions
+  or other runtime scopes.
 - Format with Ruff.
 - Add meaningful tests for new features.
 

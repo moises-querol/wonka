@@ -11,9 +11,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
 
-from wonka.agent import build_model, run_implementation
+from wonka.agent import run_implementation
+from wonka.models import ModelFactory
 from wonka.tools import repository_context
 
 
@@ -44,11 +46,15 @@ def _repository_path(value: str) -> Path:
     return repository
 
 
+def _model_name() -> str:
+    return os.getenv("WONKA_MODEL", "gpt-5.6-Terra")
+
+
 def _plan(args: argparse.Namespace) -> int:
     repository = _repository_path(args.repository)
     design = Path(args.design).read_text(encoding="utf-8")
-    model = build_model(
-        os.getenv("WONKA_MODEL", "gpt-5.6-Terra"),
+    model = ModelFactory.create(
+        _model_name(),
         os.getenv("WONKA_REASONING_EFFORT", "medium"),
         int(os.getenv("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
     )
@@ -58,7 +64,8 @@ def _plan(args: argparse.Namespace) -> int:
             (
                 "user",
                 "Design document:\n"
-                f"{design}\n\nRepository context:\n{repository_context(repository)}",
+                f"{design}\n\nRepository context:\n"
+                f"{repository_context(repository)}",
             ),
         ]
     )
@@ -77,13 +84,14 @@ def _implement(args: argparse.Namespace) -> int:
     repository_value = args.repository or repository_file.read_text(encoding="utf-8")
     repository = _repository_path(repository_value)
     result = run_implementation(
-        model=build_model(
-            os.getenv("WONKA_MODEL", "gpt-5.6-Terra"),
+        model=ModelFactory.create(
+            _model_name(),
             os.getenv("WONKA_REASONING_EFFORT", "medium"),
             int(os.getenv("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
         ),
         system_prompt=_prompt("implement.md"),
         plan=plan_path.read_text(encoding="utf-8"),
+        usage_path=plan_path.parent / "usage.json",
         repository=repository,
         command_timeout=int(os.getenv("WONKA_COMMAND_TIMEOUT_SECONDS", "300")),
         max_iterations=int(os.getenv("WONKA_MAX_ITERATIONS", "5")),
@@ -111,19 +119,22 @@ def main(argv: list[str] | None = None) -> int:
     implement.set_defaults(handler=_implement)
     try:
         args = parser.parse_args(argv)
-        if not os.getenv("OPENAI_API_KEY"):
-            parser.error("OPENAI_API_KEY is required. Add it to .env or export it.")
+        model = _model_name()
+        api_key = ModelFactory.required_api_key(model)
+        if not os.getenv(api_key):
+            parser.error(f"{api_key} is required. Add it to .env or export it.")
         return args.handler(args)
     except ModelNotFoundError:
-        model = os.getenv("WONKA_MODEL", "gpt-5.6-Terra")
+        model = _model_name()
         parser.error(
             f"Model '{model}' is unavailable. Set WONKA_MODEL to a model "
             "available to your OpenAI account."
         )
-    except ModelRateLimitError:
+    except (ModelRateLimitError, AnthropicInvalidRequestError):
         parser.error(
-            "OpenAI rate limit or quota reached. Wait and retry, or add credits "
-            "in your OpenAI API billing settings."
+            "Model provider rejected the request. Check rate limits, available "
+            "credits, billing settings, and model configuration. Purchase credits "
+            "if needed."
         )
     except ModelCallLimitExceededError:
         parser.error(

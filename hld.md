@@ -13,9 +13,12 @@ process abstraction, validation worker, worktree, rollback, or Git integration.
 
 ## Technology
 
-- Python, LangChain, and the OpenAI Responses API.
+- Python, LangChain, and either the OpenAI Responses API or Anthropic Messages
+  API, selected by model name.
 - uv for package management; pytest for tests.
-- Define `OPENAI_API_KEY` and a model available to that key in `.env`.
+- Define `OPENAI_API_KEY` for OpenAI models or `ANTHROPIC_API_KEY` for Claude
+  models in `.env`. A `WONKA_MODEL` beginning with `claude` selects Anthropic;
+  all other model names select OpenAI.
 - Reasoning effort defaults to `medium`.
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
 
@@ -25,7 +28,8 @@ process abstraction, validation worker, worktree, rollback, or Git integration.
 src/wonka/
   __init__.py
   cli.py        # commands, settings, and plan persistence
-  agent.py      # LangChain model and agent setup
+  models.py     # simple factory for LangChain chat models
+  agent.py      # implementation-agent setup
   tools.py       # removable local repository context and implementation tools
   prompts/
     plan.md
@@ -36,6 +40,11 @@ tests/
 
 Keep repository collection and subprocess helpers as private functions in
 `cli.py` or `agent.py` until they demonstrably need to be shared.
+
+`models.py` owns provider resolution, required credential names, and model
+construction. The CLI and agent use only its provider-agnostic simple-factory
+API. Adding a provider requires one new branch in the factory rather than
+changes to command or agent code.
 
 ## `plan`
 
@@ -71,7 +80,10 @@ use the path in the companion `repository.txt` file.
 4. The agent uses the tools to make the requested changes and run tests. It
    receives tool output, including test failures, so it can repair its work.
 5. After the agent returns, run the target repository's full pytest suite.
-6. Finish successfully only if that test run passes. Otherwise, print the test
+6. Save aggregate model token usage as `usage.json` next to `plan.md`, replacing
+   the file on each run of the same plan. This includes all model calls made by
+   the implementation agent, including calls preceding an agent error.
+7. Finish successfully only if that test run passes. Otherwise, print the test
    output, exit nonzero, and preserve all changes.
 
 The agent modifies files through `write_file`; it does not return or execute a
@@ -105,12 +117,16 @@ work, add meaningful tests, and run the relevant pytest tests before finishing.
 - Model retries are disabled. `WONKA_MAX_ITERATIONS` counts model decisions,
   not tool calls. An internal LangChain recursion limit is a separate safety
   backstop and is not user-configurable.
-- `OPENAI_API_KEY` is required. If it is missing, exit with a clear CLI error
-  before creating a model client.
+- The key matching the selected provider is required (`OPENAI_API_KEY` for
+  OpenAI and `ANTHROPIC_API_KEY` for Claude). If it is missing, exit with a
+  clear CLI error before creating a model client.
 - If the configured model is unavailable to the API key, exit with a clear CLI
   error that directs the user to set `WONKA_MODEL`.
 - If OpenAI reports a rate limit or exhausted quota, exit with a clear CLI error
   that directs the user to retry later or check API billing.
+- If Anthropic rejects a request because the account credit balance is too low,
+  exit with a clear CLI error that directs the user to purchase credits or
+  upgrade their Anthropic plan.
 - If the agent reaches its model-decision limit, exit nonzero with a clear CLI
   error. Keep partial changes.
 - Unexpected errors and timeouts propagate without custom recovery.

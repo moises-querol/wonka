@@ -5,6 +5,7 @@ description = "Plan and apply local repository changes with LangChain"
 requires-python = ">=3.11"
 dependencies = [
     "langchain>=1.0",
+    "langchain-anthropic>=1.0",
     "langchain-openai>=1.0",
     "python-dotenv>=1.0",
 ]
