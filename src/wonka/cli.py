@@ -1,0 +1,139 @@
+"""Command-line interface for Wonka."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+from importlib.resources import files
+from pathlib import Path
+
+from dotenv import load_dotenv
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
+
+from wonka.agent import build_model, run_implementation
+from wonka.tools import repository_context
+
+
+def _prompt(name: str) -> str:
+    return files("wonka.prompts").joinpath(name).read_text(encoding="utf-8")
+
+
+def _response_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        text: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                text.append(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                text.append(block["text"])
+            else:
+                raise ValueError("Model response contains a non-text content block.")
+        return "".join(text)
+    raise ValueError("Model response does not contain text.")
+
+
+def _repository_path(value: str) -> Path:
+    repository = Path(value).resolve()
+    if not repository.is_dir():
+        raise ValueError(f"Repository does not exist: {repository}")
+    return repository
+
+
+def _plan(args: argparse.Namespace) -> int:
+    repository = _repository_path(args.repository)
+    design = Path(args.design).read_text(encoding="utf-8")
+    model = build_model(
+        os.getenv("WONKA_MODEL", "gpt-5.6-Terra"),
+        os.getenv("WONKA_REASONING_EFFORT", "medium"),
+        int(os.getenv("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
+    )
+    response = model.invoke(
+        [
+            ("system", _prompt("plan.md")),
+            (
+                "user",
+                "Design document:\n"
+                f"{design}\n\nRepository context:\n{repository_context(repository)}",
+            ),
+        ]
+    )
+    directory = Path(tempfile.mkdtemp(prefix="wonka-"))
+    (directory / "plan.md").write_text(
+        _response_text(response.content), encoding="utf-8"
+    )
+    (directory / "repository.txt").write_text(str(repository), encoding="utf-8")
+    print(directory / "plan.md")
+    return 0
+
+
+def _implement(args: argparse.Namespace) -> int:
+    plan_path = Path(args.plan).resolve()
+    repository_file = plan_path.parent / "repository.txt"
+    repository_value = args.repository or repository_file.read_text(encoding="utf-8")
+    repository = _repository_path(repository_value)
+    result = run_implementation(
+        model=build_model(
+            os.getenv("WONKA_MODEL", "gpt-5.6-Terra"),
+            os.getenv("WONKA_REASONING_EFFORT", "medium"),
+            int(os.getenv("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
+        ),
+        system_prompt=_prompt("implement.md"),
+        plan=plan_path.read_text(encoding="utf-8"),
+        repository=repository,
+        command_timeout=int(os.getenv("WONKA_COMMAND_TIMEOUT_SECONDS", "300")),
+        max_iterations=int(os.getenv("WONKA_MAX_ITERATIONS", "5")),
+    )
+    if result.returncode:
+        print(result.stdout, file=sys.stderr, end="")
+        print(result.stderr, file=sys.stderr, end="")
+        return result.returncode
+    print("Implementation finished.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the Wonka CLI."""
+    load_dotenv()
+    parser = argparse.ArgumentParser(prog="wonka")
+    commands = parser.add_subparsers(dest="command", required=True)
+    plan = commands.add_parser("plan")
+    plan.add_argument("design")
+    plan.add_argument("--repository", default=".")
+    plan.set_defaults(handler=_plan)
+    implement = commands.add_parser("implement")
+    implement.add_argument("plan")
+    implement.add_argument("--repository")
+    implement.set_defaults(handler=_implement)
+    try:
+        args = parser.parse_args(argv)
+        if not os.getenv("OPENAI_API_KEY"):
+            parser.error("OPENAI_API_KEY is required. Add it to .env or export it.")
+        return args.handler(args)
+    except ModelNotFoundError:
+        model = os.getenv("WONKA_MODEL", "gpt-5.6-Terra")
+        parser.error(
+            f"Model '{model}' is unavailable. Set WONKA_MODEL to a model "
+            "available to your OpenAI account."
+        )
+    except ModelRateLimitError:
+        parser.error(
+            "OpenAI rate limit or quota reached. Wait and retry, or add credits "
+            "in your OpenAI API billing settings."
+        )
+    except ModelCallLimitExceededError:
+        parser.error(
+            "The implementation reached WONKA_MAX_ITERATIONS model decisions. "
+            "Partial changes were kept."
+        )
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+        return 2
+
+
+if __name__ == "__main__":
+    main()
