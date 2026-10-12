@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from langchain.tools import tool
 
-EXCLUDED_PARTS = {".git", ".venv", "__pycache__", "node_modules"}
+EXCLUDED_PARTS = {
+    ".git",
+    ".venv",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+    "node_modules",
+}
 EXCLUDED_NAMES = {".env"}
+CONTEXT_EXCLUDED_NAMES = {"uv.lock", "poetry.lock", "package-lock.json", "yarn.lock"}
 MAX_CONTEXT_CHARS = 50_000
 
 
@@ -24,14 +33,28 @@ def _is_included(path: Path, repository: Path) -> bool:
     )
 
 
+def _walk(root: Path, repository: Path) -> Iterator[Path]:
+    """Yield included paths below root in sorted order, pruning excluded folders."""
+    for current, directories, names in os.walk(root):
+        directories[:] = sorted(
+            name
+            for name in directories
+            if _is_included(Path(current, name), repository)
+        )
+        for name in sorted([*directories, *names]):
+            path = Path(current, name)
+            if _is_included(path, repository):
+                yield path
+
+
 def repository_context(repository: Path) -> str:
     """Return a bounded text snapshot of a local repository for planning."""
     pieces: list[str] = []
     remaining = MAX_CONTEXT_CHARS
-    for path in sorted(repository.rglob("*")):
+    for path in _walk(repository, repository):
         if remaining <= 0:
             break
-        if not path.is_file() or not _is_included(path, repository):
+        if not path.is_file() or path.name in CONTEXT_EXCLUDED_NAMES:
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -58,11 +81,9 @@ def _inside_repository(repository: Path, path: str) -> Path:
 
 def _pytest_command(command: str, repository: Path) -> list[str]:
     arguments = shlex.split(command)
-    if arguments[:3] == ["uv", "run", "pytest"]:
-        return arguments
     if arguments[:1] == ["pytest"]:
         pytest_arguments = arguments[1:]
-    elif arguments[:3] == ["python", "-m", "pytest"]:
+    elif arguments[:3] in (["python", "-m", "pytest"], ["uv", "run", "pytest"]):
         pytest_arguments = arguments[3:]
     else:
         raise ValueError("Only pytest commands are permitted.")
@@ -98,10 +119,9 @@ def repository_tools(
             raise ValueError("Path is not a directory.")
         entries = [
             entry.relative_to(repository).as_posix()
-            for entry in sorted(target.rglob("*"))
-            if _is_included(entry, repository)
+            for entry in _walk(target, repository)
         ]
-        return "\n".join(entries)
+        return "\n".join(sorted(entries))
 
     @tool
     def read_file(path: str) -> str:

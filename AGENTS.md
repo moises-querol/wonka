@@ -3,7 +3,7 @@ uv sync
 
 # Commands
 uv run pytest
-uv run pytest tests/unit/test_file.py
+uv run pytest tests/test_cli.py
 uv run ruff check src/
 
 # Code style

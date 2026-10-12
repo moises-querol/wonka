@@ -14,12 +14,18 @@ from langchain_core.language_models import BaseChatModel
 from wonka.tools import repository_tools, run_pytest
 
 
+def _final_report(result: object) -> str:
+    messages = result.get("messages", []) if isinstance(result, dict) else []
+    return str(messages[-1].text) if messages else ""
+
+
 def run_implementation(
     *,
     model: BaseChatModel,
     system_prompt: str,
     plan: str,
     usage_path: Path,
+    report_path: Path,
     repository: Path,
     command_timeout: int,
     max_iterations: int,
@@ -38,7 +44,7 @@ def run_implementation(
     )
     with get_usage_metadata_callback() as usage:
         try:
-            agent.invoke(
+            result = agent.invoke(
                 {
                     "messages": [
                         {
@@ -58,4 +64,5 @@ def run_implementation(
                 + "\n",
                 encoding="utf-8",
             )
+    report_path.write_text(_final_report(result), encoding="utf-8")
     return run_pytest(repository, command_timeout)
