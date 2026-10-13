@@ -1,4 +1,4 @@
-"""Repository-scoped tools available to the implementation agent."""
+"""Repository-scoped tools for the planning and implementation agents."""
 
 from __future__ import annotations
 
@@ -20,8 +20,6 @@ EXCLUDED_PARTS = {
     "node_modules",
 }
 EXCLUDED_NAMES = {".env"}
-CONTEXT_EXCLUDED_NAMES = {"uv.lock", "poetry.lock", "package-lock.json", "yarn.lock"}
-MAX_CONTEXT_CHARS = 50_000
 
 
 def _is_included(path: Path, repository: Path) -> bool:
@@ -45,25 +43,6 @@ def _walk(root: Path, repository: Path) -> Iterator[Path]:
             path = Path(current, name)
             if _is_included(path, repository):
                 yield path
-
-
-def repository_context(repository: Path) -> str:
-    """Return a bounded text snapshot of a local repository for planning."""
-    pieces: list[str] = []
-    remaining = MAX_CONTEXT_CHARS
-    for path in _walk(repository, repository):
-        if remaining <= 0:
-            break
-        if not path.is_file() or path.name in CONTEXT_EXCLUDED_NAMES:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        excerpt = text[:remaining]
-        pieces.append(f"--- {path.relative_to(repository)} ---\n{excerpt}")
-        remaining -= len(excerpt)
-    return "\n\n".join(pieces)
 
 
 def _inside_repository(repository: Path, path: str) -> Path:
@@ -106,10 +85,8 @@ def run_pytest(
     )
 
 
-def repository_tools(
-    repository: Path, command_timeout: int
-) -> list[Callable[..., str]]:
-    """Return the four tools available to an implementation agent."""
+def reading_tools(repository: Path) -> list[Callable[..., str]]:
+    """Return the tools that inspect a repository without changing it."""
 
     @tool
     def list_files(path: str = ".") -> str:
@@ -130,6 +107,14 @@ def repository_tools(
         if not target.is_file():
             raise ValueError("Path is not a file.")
         return target.read_text(encoding="utf-8")
+
+    return [list_files, read_file]
+
+
+def repository_tools(
+    repository: Path, command_timeout: int
+) -> list[Callable[..., str]]:
+    """Return the four tools available to an implementation agent."""
 
     @tool
     def write_file(path: str, content: str) -> str:
@@ -156,4 +141,4 @@ def repository_tools(
             f"stderr:\n{result.stderr}"
         )
 
-    return [list_files, read_file, write_file, run_command]
+    return [*reading_tools(repository), write_file, run_command]

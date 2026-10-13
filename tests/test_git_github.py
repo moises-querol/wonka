@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from wonka.git import GitHub, IssueReference, github
+
+
+class FakeGh:
+    """Answer `gh api` calls from canned responses keyed by request path."""
+
+    def __init__(self, responses: dict[str, str]) -> None:
+        self.responses = responses
+        self.calls: list[list[str]] = []
+
+    def __call__(self, arguments: list[str], *, timeout: int) -> str:
+        self.calls.append(arguments)
+        for path, response in self.responses.items():
+            if path in arguments:
+                return response
+        raise AssertionError(f"Unexpected gh call: {arguments}")
+
+
+@pytest.fixture
+def gh(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
+    fake = FakeGh({})
+    monkeypatch.setattr(github, "run", fake)
+    return fake
+
+
+def _comment(identifier: int, body: str, **extra: object) -> dict[str, object]:
+    return {
+        "id": identifier,
+        "user": {"login": "maintainer"},
+        "author_association": "OWNER",
+        "body": body,
+        "updated_at": "2026-10-14T10:00:00Z",
+        **extra,
+    }
+
+
+def test_parse_issue_url() -> None:
+    reference = IssueReference.parse(
+        "https://github.com/acme/widgets/issues/42#issuecomment-1"
+    )
+
+    assert reference == IssueReference("acme", "widgets", 42)
+    assert reference.slug == "acme/widgets"
+    assert reference.url == "https://github.com/acme/widgets/issues/42"
+    assert reference.clone_url == "https://github.com/acme/widgets.git"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "design.md",
+        "https://github.com/acme/widgets/pull/42",
+        "https://gitlab.com/acme/widgets/issues/42",
+        "https://github.com/../widgets/issues/42",
+        "https://github.com/acme/../issues/42",
+    ],
+)
+def test_parse_rejects_other_urls(url: str) -> None:
+    with pytest.raises(ValueError, match="Not a GitHub issue URL"):
+        IssueReference.parse(url)
+
+
+def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42": json.dumps(
+            {"title": "Add a feature", "body": None}
+        ),
+        # `gh api --paginate` prints one JSON array per page.
+        "repos/acme/widgets/issues/42/comments?per_page=100": (
+            json.dumps([_comment(1, "first")])
+            + json.dumps([_comment(2, "second", author_association="NONE")])
+        ),
+    }
+
+    issue = GitHub().issue(IssueReference("acme", "widgets", 42))
+
+    assert issue.title == "Add a feature"
+    assert issue.body == ""
+    assert [comment.body for comment in issue.comments] == ["first", "second"]
+    assert [comment.trusted for comment in issue.comments] == [True, False]
+    assert "--paginate" in gh.calls[1]
+
+
+def test_comment_from_a_deleted_account_has_a_placeholder_author(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42": json.dumps({"title": "T", "body": "B"}),
+        "repos/acme/widgets/issues/42/comments?per_page=100": json.dumps(
+            [_comment(1, "orphan", user=None)]
+        ),
+    }
+
+    issue = GitHub().issue(IssueReference("acme", "widgets", 42))
+
+    assert issue.comments[0].author == "ghost"
+
+
+def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, "@file"))
+    }
+
+    comment = GitHub().add_comment("acme/widgets", 7, "@file")
+
+    assert comment.id == 9
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert call[call.index("--raw-field") + 1] == "body=@file"
+
+
+def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls": json.dumps(
+            [{"number": 7, "html_url": "https://github.com/p/7", "draft": True}]
+        )
+    }
+
+    found = GitHub().find_pull_request("acme/widgets", "42-add-a-feature")
+
+    assert found == github.PullRequest(7, "https://github.com/p/7", True)
+    assert "head=acme:42-add-a-feature" in gh.calls[0]
+    assert "state=open" in gh.calls[0]
+
+
+def test_find_pull_request_returns_none_without_a_match(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/pulls": "[]"}
+
+    assert GitHub().find_pull_request("acme/widgets", "42-add-a-feature") is None
+
+
+def test_create_pull_request_opens_a_draft_by_default(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls": json.dumps(
+            {"number": 8, "html_url": "https://github.com/p/8", "draft": True}
+        )
+    }
+
+    created = GitHub().create_pull_request(
+        "acme/widgets",
+        branch="42-add-a-feature",
+        base="main",
+        title="feat: add a feature (#42)",
+        body="Closes #42",
+    )
+
+    assert created.number == 8
+    call = gh.calls[0]
+    assert "head=42-add-a-feature" in call
+    assert "base=main" in call
+    assert "body=Closes #42" in call
+    assert call[call.index("--field") + 1] == "draft=true"
+
+
+def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/7/comments?per_page=100": json.dumps(
+            [_comment(1, "Please rename it.")]
+        ),
+        "repos/acme/widgets/pulls/7/comments?per_page=100": json.dumps(
+            [_comment(1, "Typo here.", path="src/app.py", line=3)]
+        ),
+        "repos/acme/widgets/pulls/7/reviews?per_page=100": json.dumps(
+            [
+                _comment(5, "", updated_at=None, submitted_at="2026-10-14T11:00:00Z"),
+                _comment(6, "Needs tests.", updated_at=None, submitted_at="2026-10-15"),
+            ]
+        ),
+    }
+
+    comments = GitHub().pull_request_comments("acme/widgets", 7)
+
+    assert [(comment.kind, comment.id) for comment in comments] == [
+        ("conversation", 1),
+        ("review_comment", 1),
+        ("review", 6),
+    ]
+    assert (comments[1].path, comments[1].line) == ("src/app.py", 3)
+    assert comments[2].updated_at == "2026-10-15"

@@ -13,6 +13,25 @@ uv run ruff check src/
 - Format with Ruff.
 - Add meaningful tests for new features.
 
+# Commits
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/#summary):
+
+```text
+<type>[optional scope][!]: <description>
+
+[optional body]
+
+[optional footer(s)]
+```
+
+- `fix:` patches a bug; `feat:` adds a feature.
+- Other types are allowed: `build`, `chore`, `ci`, `docs`, `style`,
+  `refactor`, `perf`, `test`.
+- The scope is a noun naming the affected part: `feat(git): add rebase`.
+- Mark a breaking change with `!` before the colon, or with a
+  `BREAKING CHANGE: <description>` footer. It can go with any type.
+- Footers follow the git trailer format, for example `Refs: #42`.
+
 # Documentation
 - Update `README.md` when a user-facing command, setup step, configuration
   option, or workflow changes.

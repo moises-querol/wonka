@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from conftest import commit_file, git
+
+from wonka.git import GitError, Repository, command
+
+
+@pytest.fixture
+def repository(origin: Path, tmp_path: Path) -> Repository:
+    return Repository.clone(str(origin), tmp_path / "workspace" / "repo")
+
+
+def test_clone_creates_parent_folders_and_checks_out_the_default_branch(
+    repository: Repository,
+) -> None:
+    assert repository.exists()
+    assert repository.default_branch() == "main"
+    assert repository.current_branch() == "main"
+    assert (repository.path / "app.py").is_file()
+
+
+def test_exists_is_false_before_cloning(tmp_path: Path) -> None:
+    assert not Repository(tmp_path / "missing").exists()
+
+
+def test_clone_reports_an_unreachable_remote(tmp_path: Path) -> None:
+    with pytest.raises(GitError, match="git failed"):
+        Repository.clone(str(tmp_path / "nowhere"), tmp_path / "repo")
+
+
+def test_create_branch_switches_to_it(repository: Repository) -> None:
+    repository.create_branch("42-add-a-feature")
+
+    assert repository.current_branch() == "42-add-a-feature"
+    assert repository.branch_exists("42-add-a-feature")
+    assert not repository.branch_exists("43-other")
+
+
+def test_branches_include_remote_ones_once(
+    repository: Repository, origin: Path
+) -> None:
+    git(origin, "branch", "7-remote-only", "main")
+    repository.fetch()
+
+    assert repository.branches() == ["7-remote-only", "main"]
+
+
+def test_pull_a_remote_branch_checks_it_out(
+    repository: Repository, origin: Path
+) -> None:
+    git(origin, "branch", "7-remote-only", "main")
+
+    repository.pull("7-remote-only")
+
+    assert repository.current_branch() == "7-remote-only"
+
+
+def test_pull_brings_remote_commits_and_keeps_local_work(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    commit_file(repository.path, "local.py", "LOCAL = 1\n")
+    (repository.path / "app.py").write_text("answer = 43\n", encoding="utf-8")
+    push_to_origin("remote.py", "REMOTE = 1\n")
+
+    repository.pull()
+
+    assert (repository.path / "remote.py").is_file()
+    assert (repository.path / "local.py").is_file()
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 43\n"
+
+
+def test_pull_leaves_a_branch_that_was_never_pushed(repository: Repository) -> None:
+    repository.create_branch("42-add-a-feature")
+    before = repository.head_commit()
+
+    repository.pull()
+
+    assert repository.head_commit() == before
+
+
+def test_commit_and_push_publish_the_branch(
+    repository: Repository, origin: Path
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    (repository.path / "feature.py").write_text("FEATURE = 1\n", encoding="utf-8")
+    assert repository.has_changes()
+
+    commit = repository.commit("feat: add feature (#42)")
+    repository.push()
+
+    assert not repository.has_changes()
+    assert git(origin, "rev-parse", "42-add-a-feature") == commit
+    assert git(origin, "log", "-1", "--format=%s", commit) == "feat: add feature (#42)"
+
+
+def test_rebase_onto_default_replays_the_branch_and_allows_a_forced_push(
+    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    repository.push()
+    push_to_origin("remote.py", "REMOTE = 1\n")
+
+    assert repository.rebase_onto_default() is True
+    repository.push(force_with_lease=True)
+
+    assert (repository.path / "remote.py").is_file()
+    assert git(origin, "rev-parse", "42-add-a-feature") == repository.head_commit()
+
+
+def test_rebase_onto_default_reports_no_change_when_up_to_date(
+    repository: Repository,
+) -> None:
+    repository.create_branch("42-add-a-feature")
+
+    assert repository.rebase_onto_default() is False
+
+
+def test_rebase_conflict_is_aborted_and_reported(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 1\n")
+    before = repository.head_commit()
+    push_to_origin("app.py", "answer = 2\n")
+
+    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature"):
+        repository.rebase_onto_default()
+
+    assert repository.head_commit() == before
+    assert repository.current_branch() == "42-add-a-feature"
+    assert not repository.has_changes()
+
+
+def test_diff_includes_new_files(repository: Repository) -> None:
+    (repository.path / "app.py").write_text("answer = 43\n", encoding="utf-8")
+    (repository.path / "new.py").write_text("NEW = 1\n", encoding="utf-8")
+
+    diff = repository.diff()
+
+    assert "+answer = 43" in diff
+    assert "+NEW = 1" in diff
+
+
+def test_tracked_files_lists_committed_paths_only(repository: Repository) -> None:
+    commit_file(repository.path, "src/mod.py", "")
+    (repository.path / "untracked.py").write_text("", encoding="utf-8")
+
+    assert repository.tracked_files() == [Path("app.py"), Path("src/mod.py")]
+
+
+def test_network_commands_authenticate_through_gh_without_prompting(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[list[str], dict[str, str]]] = []
+    real_run = command.subprocess.run
+
+    def recording_run(arguments: list[str], **kwargs: object) -> object:
+        calls.append((arguments, kwargs["env"]))
+        return real_run(arguments, **kwargs)
+
+    monkeypatch.setattr(command.subprocess, "run", recording_run)
+
+    repository.fetch()
+    repository.current_branch()
+
+    fetch, local = calls
+    assert "credential.helper=!gh auth git-credential" in fetch[0]
+    assert fetch[1]["GIT_TERMINAL_PROMPT"] == "0"
+    assert not any("credential" in argument for argument in local[0])
+
+
+def test_missing_program_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", "")
+
+    with pytest.raises(GitError, match="git is not installed"):
+        command.run(["git", "--version"], timeout=5)
