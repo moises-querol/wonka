@@ -8,9 +8,9 @@ from subprocess import CompletedProcess
 
 import pytest
 from conftest import FakeAgentRuns, git
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 
 from wonka import cli
+from wonka.agent import StepLimitError
 from wonka.git import Comment, PullRequest
 from wonka.implement import command as implement_command
 from wonka.implement import rounds
@@ -467,18 +467,18 @@ def test_the_branch_is_rebased_onto_new_default_branch_commits(
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
 
 
-def test_a_round_that_hits_the_decision_limit_still_gets_tested(
+def test_a_round_that_hits_the_step_limit_still_gets_tested(
     plan: Path, agent_runs: FakeAgentRuns
 ) -> None:
     def writes_then_runs_out(tools: dict[str, object]) -> str:
         writes("feature.py")(tools)
-        raise ModelCallLimitExceededError(0, 5, None, 5)
+        raise StepLimitError("out of steps")
 
     agent_runs.script = [writes_then_runs_out, verdict()]
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert "model-decision limit" in (plan.parent / "report.md").read_text()
+    assert "step limit" in (plan.parent / "report.md").read_text()
     assert read_log(plan)["status"] == "pr_open"
 
 

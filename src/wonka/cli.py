@@ -6,10 +6,10 @@ import argparse
 import os
 
 from dotenv import find_dotenv, load_dotenv
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
 
+from wonka.agent import StepLimitError
 from wonka.git import GitError
 from wonka.implement import command as implement_command
 from wonka.models import ModelFactory
@@ -57,10 +57,10 @@ def main(argv: list[str] | None = None) -> int:
                 "upgrade your Anthropic plan."
             )
         parser.error(f"Anthropic rejected the request: {error}")
-    except ModelCallLimitExceededError:
+    except StepLimitError:
         parser.error(
-            "The agent reached WONKA_MAX_ITERATIONS model decisions before "
-            "finishing. Raise it to allow more steps. Partial changes were kept."
+            "The agent used all WONKA_MAX_ITERATIONS steps before finishing. "
+            "Raise it to allow more."
         )
     except (GitError, OSError, ValueError) as error:
         parser.error(str(error))

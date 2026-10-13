@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 from conftest import ISSUE_URL, FakeAgentRuns
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
 
 from wonka import cli, git, settings
+from wonka.agent import StepLimitError
 from wonka.plan import command as plan_command
 
 
@@ -176,12 +176,12 @@ def test_cli_loads_dotenv_from_current_directory(
     assert captured[0][0] == "ollama:from-dotenv"
 
 
-def test_cli_reports_the_model_decision_limit(
+def test_cli_reports_the_step_limit(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    agent_runs.error = ModelCallLimitExceededError(0, 5, None, 5)
+    agent_runs.error = StepLimitError("out of steps")
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])

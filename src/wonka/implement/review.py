@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
-from wonka.agent import AgentProgress, run_agent
+from wonka.agent import AgentProgress, StepLimitError, run_agent
 from wonka.git import Repository
 from wonka.implement.requests import review_request
 from wonka.tools import reading_tools
@@ -56,7 +55,7 @@ def review(
             max_iterations=max_iterations,
             on_progress=on_progress,
         )
-    except ModelCallLimitExceededError:
+    except StepLimitError:
         # Verdicts recorded so far may not cover every criterion.
         return [*verdicts, dict(UNFINISHED)]
     return verdicts or [dict(UNFINISHED)]

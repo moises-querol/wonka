@@ -33,6 +33,7 @@ Call `record_criterion` exactly once for every item under the plan's
 If the plan has no acceptance criteria, record one criterion for each step of
 the plan instead.
 
-You have a small budget of model decisions, and tool calls within one decision
-do not count against it. Read what you need in one batch, then record every
+You have a limited number of steps. Each of your turns is one step, and running
+all the tool calls of that turn is one more, however many they are. So ask for
+several tool calls in the same turn. Read what you need in one batch, then record every
 verdict in one batch. Finish with a one-line summary.

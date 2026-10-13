@@ -37,8 +37,8 @@ def create_model(name: str | None = None) -> BaseChatModel:
 
 
 def max_iterations() -> int:
-    """Return the model decisions one agent run may take."""
-    return int(setting("WONKA_MAX_ITERATIONS", "5"))
+    """Return the steps one agent run may take."""
+    return int(setting("WONKA_MAX_ITERATIONS", "20"))
 
 
 def max_rounds() -> int:

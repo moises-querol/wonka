@@ -5,12 +5,11 @@ from pathlib import Path
 
 import pytest
 from conftest import FakeAgentRuns
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
 from wonka import agent
-from wonka.agent import AgentProgress
+from wonka.agent import AgentProgress, StepLimitError
 from wonka.tools import repository_tools
 
 
@@ -32,13 +31,11 @@ def _run(on_progress: object = lambda progress: None) -> str:
     )
 
 
-def test_agent_limits_model_calls_not_tool_calls(agent_runs: FakeAgentRuns) -> None:
+def test_agent_step_limit_is_the_configured_number(agent_runs: FakeAgentRuns) -> None:
     _run()
 
-    middleware = agent_runs.created[0]["middleware"]
-    assert len(middleware) == 1
-    assert middleware[0].run_limit == 5
-    assert agent_runs.configs == [{"recursion_limit": 20}]
+    assert "middleware" not in agent_runs.created[0]
+    assert agent_runs.configs == [{"recursion_limit": 5}]
     assert agent_runs.requests == ["Add a test."]
 
 
@@ -95,13 +92,13 @@ def test_real_agent_calls_tools_and_reports_them_without_file_content(
     assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py"}]
 
 
-def test_real_agent_stops_at_the_model_decision_limit(tmp_path: Path) -> None:
+def test_real_agent_stops_at_the_step_limit(tmp_path: Path) -> None:
     call = AIMessage(
         "", tool_calls=[{"name": "list_files", "args": {"path": "."}, "id": "call-1"}]
     )
     seen: list[AgentProgress] = []
 
-    with pytest.raises(ModelCallLimitExceededError):
+    with pytest.raises(StepLimitError):
         agent.run_agent(
             model=ScriptedModel(responses=[call]),
             system_prompt="Do the work.",
@@ -112,6 +109,37 @@ def test_real_agent_stops_at_the_model_decision_limit(tmp_path: Path) -> None:
         )
 
     assert seen[-1].tool_calls[0] == {"tool": "list_files", "path": "."}
+
+
+@pytest.mark.parametrize(("limit", "finishes"), [(3, False), (4, True)])
+def test_one_tool_round_and_an_answer_need_a_limit_of_four(
+    tmp_path: Path, limit: int, finishes: bool
+) -> None:
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[{"name": "list_files", "args": {"path": "."}, "id": "1"}],
+            ),
+            AIMessage("Done."),
+        ]
+    )
+
+    def run() -> str:
+        return agent.run_agent(
+            model=model,
+            system_prompt="Do the work.",
+            tools=repository_tools(tmp_path, 10),
+            request="List.",
+            max_iterations=limit,
+            on_progress=lambda progress: None,
+        )
+
+    if finishes:
+        assert run() == "Done."
+    else:
+        with pytest.raises(StepLimitError, match=f"limit of {limit} steps"):
+            run()
 
 
 def test_complete_returns_the_text_of_one_model_call() -> None:

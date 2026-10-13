@@ -6,11 +6,10 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
-from wonka.agent import AgentProgress, run_agent
+from wonka.agent import AgentProgress, StepLimitError, run_agent
 from wonka.git import Comment, Repository
 from wonka.implement.requests import audit_log, implementation_request
 from wonka.implement.review import review
@@ -70,11 +69,10 @@ def _implement(work: Work, reason: str) -> dict[str, object]:
             max_iterations=max_iterations(),
             on_progress=lambda progress: work.record(entry, progress),
         )
-    except ModelCallLimitExceededError:
+    except StepLimitError:
         # The round's changes are kept; the tests decide what happens next.
         entry["report"] = (
-            "The round ended at the model-decision limit before the agent "
-            "wrote its report."
+            "The round ended at the step limit before the agent wrote its report."
         )
     work.workspace.report.write_text(entry["report"], encoding="utf-8")
     return entry
