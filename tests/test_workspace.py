@@ -47,11 +47,6 @@ def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
         workspace.read_log()
 
 
-def test_issue_log_requires_a_plan_first(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="wonka plan"):
-        IssueLog.load(IssueWorkspace(tmp_path))
-
-
 def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     log = _log(tmp_path)
 

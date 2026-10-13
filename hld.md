@@ -49,7 +49,8 @@ src/wonka/
   plan/
     command.py    # the plan command
   implement/
-    command.py    # branch, trigger, and the round loop
+    command.py    # branch, trigger, and the order of the steps
+    rounds.py     # implement, test, and review rounds
     requests.py   # text and audit log sent to the agents
     comments.py   # new review comments and their triage
     review.py     # review agent for the acceptance criteria
@@ -71,6 +72,7 @@ tests/
   test_models.py
   test_agent.py
   test_plan.py
+  test_prompts.py
   test_implement.py
   test_tools.py
   test_environment.py
@@ -89,9 +91,11 @@ changes to command or agent code.
 `wonka.git` is the only package that runs `git` or `gh`. Commands call its
 classes; the agent has no access to it.
 
-- `Repository` wraps one local clone: clone, fetch, pull, push, create and
-  switch branches, rebase onto the default branch, commit, diff, list changed
-  and tracked files, and count commits ahead of a base. Clones are blobless (`--filter=blob:none`) so they are fast
+- `Repository` wraps one local clone: open or clone, fetch, pull, push, find,
+  create, and switch branches, rebase onto the default branch, commit, and
+  read the pull request template. Its diff, changed files, and count of commits ahead
+  always compare with the remote default branch, so callers never build a git
+  reference. Clones are blobless (`--filter=blob:none`) so they are fast
   but keep full history. A rebase that conflicts is aborted and reported.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), and read a pull request's

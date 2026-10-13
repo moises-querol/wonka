@@ -7,7 +7,7 @@ from conftest import ISSUE_URL, FakeAgentRuns
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
 
-from wonka import cli, git, models, settings
+from wonka import cli, git, settings
 from wonka.plan import command as plan_command
 
 
@@ -15,11 +15,17 @@ class FakeAnthropicInvalidRequestError(Exception):
     """Test double for the exception exposed by langchain-anthropic."""
 
 
-def test_cli_reports_missing_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY")
+def test_cli_names_the_missing_provider_key(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WONKA_MODEL", "claude-sonnet-4-5")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
+
+    assert "ANTHROPIC_API_KEY is required" in capsys.readouterr().err
 
 
 def test_cli_reports_unavailable_model(
@@ -129,7 +135,6 @@ def test_ollama_requires_no_api_key(
     monkeypatch.delenv("OPENAI_API_KEY")
     monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
 
-    assert models.ModelFactory.required_api_key("ollama:qwen3") is None
     assert cli.main(["plan", planned_issue]) == 0
 
 
@@ -150,32 +155,6 @@ def test_empty_settings_fall_back_to_defaults(
 
     assert cli.main(["plan", planned_issue]) == 0
     assert captured == [("gpt-5.6-Terra", "medium", 120)]
-
-
-def test_cli_requires_anthropic_key_for_claude(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("WONKA_MODEL", "claude-sonnet-4-5")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", ISSUE_URL])
-
-    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
-
-
-def test_cli_requires_mimo_key_for_mimo(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("WONKA_MODEL", "mimo-v2.6-pro")
-    monkeypatch.delenv("MIMO_API_KEY", raising=False)
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", ISSUE_URL])
-
-    assert "MIMO_API_KEY" in capsys.readouterr().err
 
 
 def test_cli_loads_dotenv_from_current_directory(

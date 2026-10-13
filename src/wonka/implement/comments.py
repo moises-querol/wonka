@@ -4,26 +4,27 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
 from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
 from wonka.agent import complete
-from wonka.git import Comment
+from wonka.git import Comment, GitHub, PullRequest
+from wonka.workspace import IssueLog
 
 # Hidden in Wonka's replies so they are not read back as review comments.
 REPLY_MARKER = "<!-- wonka -->"
 _VERDICT = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(act|skip)\b", re.IGNORECASE)
 
 
-def checked(comment: Comment, action: str) -> dict[str, object]:
-    """Record that a comment was looked at, and whether it led to work."""
-    return {
-        "kind": comment.kind,
-        "id": comment.id,
-        "updated_at": comment.updated_at,
-        "action": action,
-    }
+@dataclass(frozen=True)
+class CommentCheck:
+    """The new review comments, split by whether they ask for something."""
+
+    actionable: list[Comment] = field(default_factory=list)
+    skipped: list[Comment] = field(default_factory=list)
+    model_calls: list[dict[str, object]] = field(default_factory=list)
 
 
 def new_comments(
@@ -55,19 +56,52 @@ def triage(
     text, usage = complete(
         model=model, system_prompt=prompts.load("triage.md"), request=numbered
     )
-    skipped_numbers = {
+    skip = {
         int(match[1])
         for match in map(_VERDICT.match, text.splitlines())
         if match and match[2].lower() == "skip"
     }
-    actionable = [
-        comment
-        for number, comment in enumerate(comments, start=1)
-        if number not in skipped_numbers
-    ]
-    skipped = [
-        comment
-        for number, comment in enumerate(comments, start=1)
-        if number in skipped_numbers
-    ]
+    actionable: list[Comment] = []
+    skipped: list[Comment] = []
+    for number, comment in enumerate(comments, start=1):
+        (skipped if number in skip else actionable).append(comment)
     return actionable, skipped, usage
+
+
+def mark_checked(log: IssueLog, comments: Sequence[Comment], action: str) -> None:
+    """Record in the log that comments were `addressed` or `skipped`."""
+    entries = [
+        {
+            "kind": comment.kind,
+            "id": comment.id,
+            "updated_at": comment.updated_at,
+            "action": action,
+        }
+        for comment in comments
+    ]
+    log.set(addressed_comments=[*log.data.get("addressed_comments", []), *entries])
+
+
+def check_comments(
+    *,
+    github: GitHub,
+    model: BaseChatModel,
+    slug: str,
+    pull_request: PullRequest | None,
+    log: IssueLog,
+) -> CommentCheck:
+    """Read the pull request's new comments and sort out those needing work.
+
+    Comments that ask for nothing are checked off in the log at once.
+    """
+    if pull_request is None:
+        return CommentCheck()
+    found = new_comments(
+        github.pull_request_comments(slug, pull_request.number),
+        log.data.get("addressed_comments", []),
+    )
+    if not found:
+        return CommentCheck()
+    actionable, skipped, usage = triage(model, found)
+    mark_checked(log, skipped, "skipped")
+    return CommentCheck(actionable, skipped, [{"purpose": "triage", "usage": usage}])

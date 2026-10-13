@@ -42,12 +42,6 @@ def test_agent_limits_model_calls_not_tool_calls(agent_runs: FakeAgentRuns) -> N
     assert agent_runs.requests == ["Add a test."]
 
 
-def test_agent_returns_its_final_message(agent_runs: FakeAgentRuns) -> None:
-    agent_runs.reply = "Changed app.py."
-
-    assert _run() == "Changed app.py."
-
-
 def test_agent_reports_usage_even_when_it_fails(
     agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:

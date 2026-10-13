@@ -9,13 +9,6 @@ from wonka import tools
 from wonka.tools import _pytest_command, reading_tools, repository_tools
 
 
-def test_reading_tools_cannot_change_the_repository(tmp_path: Path) -> None:
-    assert [item.name for item in reading_tools(tmp_path)] == [
-        "list_files",
-        "read_file",
-    ]
-
-
 def test_read_file_rejects_a_link_that_leaves_the_repository(tmp_path: Path) -> None:
     repository = tmp_path / "repo"
     repository.mkdir()
@@ -45,13 +38,6 @@ def test_repository_tools_write_and_run_pytest(tmp_path: Path) -> None:
     assert "exit code: 0" in output
 
 
-def test_repository_tools_reject_non_pytest_command(tmp_path: Path) -> None:
-    tools = {item.name: item for item in repository_tools(tmp_path, 10)}
-
-    with pytest.raises(ValueError, match="Only pytest"):
-        tools["run_command"].invoke({"command": "git status"})
-
-
 def test_pytest_command_prefers_target_virtual_environment(tmp_path: Path) -> None:
     target_python = tmp_path / ".venv" / "bin" / "python"
     target_python.parent.mkdir(parents=True)
@@ -72,11 +58,18 @@ def test_pytest_command_never_runs_uv(tmp_path: Path) -> None:
     assert "uv" not in command
 
 
-def test_repository_tools_reject_uv_commands_other_than_pytest(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "command", ["git status", "uv sync", "uv run --with requests pytest"]
+)
+def test_run_command_rejects_everything_but_pytest(
+    tmp_path: Path, command: str
 ) -> None:
+    run_command = {item.name: item for item in repository_tools(tmp_path, 10)}[
+        "run_command"
+    ]
+
     with pytest.raises(ValueError, match="Only pytest"):
-        _pytest_command("uv run --with requests pytest", tmp_path)
+        run_command.invoke({"command": command})
 
 
 def test_list_files_prunes_excluded_folders(

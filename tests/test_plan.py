@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -116,15 +117,19 @@ def test_plan_does_not_touch_a_clone_on_the_issue_branch(
     assert not (clone / "new.py").exists()
 
 
-def test_prompts_keep_required_guidance() -> None:
-    plan = prompts.load("plan.md")
-    implement = prompts.load("implement.md")
+def test_plan_refuses_an_issue_another_process_works_on(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    folder.mkdir(parents=True)
+    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
 
-    assert "untrusted" in plan
-    assert "## Steps" in plan
-    assert "## Acceptance criteria" in plan
-    assert "untrusted" in implement
-    for tool in ("list_files", "read_file"):
-        assert tool in plan
-    for tool in ("list_files", "read_file", "write_file", "run_command"):
-        assert tool in implement
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    assert "Another wonka process" in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert not (folder / "repo").exists()

@@ -23,6 +23,20 @@ def test_clone_creates_parent_folders_and_checks_out_the_default_branch(
     assert (repository.path / "app.py").is_file()
 
 
+def test_open_or_clone_clones_once_and_then_reuses_the_clone(
+    origin: Path, tmp_path: Path
+) -> None:
+    path = tmp_path / "workspace" / "repo"
+
+    first = Repository.open_or_clone(str(origin), path)
+    (path / "local.txt").write_text("kept", encoding="utf-8")
+    second = Repository.open_or_clone(str(tmp_path / "nowhere"), path)
+
+    assert first.path == second.path == path
+    assert (path / "app.py").is_file()
+    assert (path / "local.txt").read_text(encoding="utf-8") == "kept"
+
+
 def test_exists_is_false_before_cloning(tmp_path: Path) -> None:
     assert not Repository(tmp_path / "missing").exists()
 
@@ -47,16 +61,6 @@ def test_branches_include_remote_ones_once(
     repository.fetch()
 
     assert repository.branches() == ["7-remote-only", "main"]
-
-
-def test_pull_a_remote_branch_checks_it_out(
-    repository: Repository, origin: Path
-) -> None:
-    git(origin, "branch", "7-remote-only", "main")
-
-    repository.pull("7-remote-only")
-
-    assert repository.current_branch() == "7-remote-only"
 
 
 def test_pull_brings_remote_commits_and_keeps_local_work(
@@ -136,21 +140,88 @@ def test_rebase_conflict_is_aborted_and_reported(
     assert not repository.has_changes()
 
 
-def test_diff_includes_new_files(repository: Repository) -> None:
+def test_changed_files_and_commits_ahead_compare_with_the_default_branch(
+    repository: Repository,
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    assert repository.changed_files() == []
+    assert repository.commits_ahead() == 0
+
+    commit_file(repository.path, "my file.py", "")
+    (repository.path / "new.py").write_text("", encoding="utf-8")
+
+    assert repository.changed_files() == ["my file.py", "new.py"]
+    assert repository.commits_ahead() == 1
+
+
+def test_diff_covers_committed_modified_and_new_files(repository: Repository) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "committed.py", "COMMITTED = 1\n")
     (repository.path / "app.py").write_text("answer = 43\n", encoding="utf-8")
     (repository.path / "new.py").write_text("NEW = 1\n", encoding="utf-8")
 
     diff = repository.diff()
 
+    assert "+COMMITTED = 1" in diff
     assert "+answer = 43" in diff
     assert "+NEW = 1" in diff
 
 
-def test_tracked_files_lists_committed_paths_only(repository: Repository) -> None:
-    commit_file(repository.path, "src/mod.py", "")
-    (repository.path / "untracked.py").write_text("", encoding="utf-8")
+def test_find_branch_matches_local_and_remote_names_by_prefix(
+    repository: Repository, origin: Path
+) -> None:
+    git(origin, "branch", "42-old-title", "main")
+    repository.fetch()
 
-    assert repository.tracked_files() == [Path("app.py"), Path("src/mod.py")]
+    assert repository.find_branch("42-") == "42-old-title"
+    assert repository.find_branch("43-") is None
+
+
+def test_switch_to_branch_creates_a_new_branch_from_the_updated_default(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("other-work")
+    push_to_origin("remote.py", "REMOTE = 1\n")
+
+    repository.switch_to_branch("42-add-a-feature")
+
+    assert repository.current_branch() == "42-add-a-feature"
+    assert (repository.path / "remote.py").is_file()
+    assert repository.commits_ahead() == 0
+
+
+def test_switch_to_branch_pulls_a_branch_that_exists_on_the_remote(
+    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
+) -> None:
+    git(origin, "branch", "42-add-a-feature", "main")
+    push_to_origin("feature.py", "FEATURE = 1\n", branch="42-add-a-feature")
+
+    repository.switch_to_branch("42-add-a-feature")
+
+    assert repository.current_branch() == "42-add-a-feature"
+    assert (repository.path / "feature.py").is_file()
+
+
+def test_pull_request_template_is_found_in_the_usual_places(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    assert repository.pull_request_template() is None
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "PULL_REQUEST_TEMPLATE.md").write_text("## Docs")
+    assert repository.pull_request_template() == "## Docs"
+
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "pull_request_template.md").write_text("## What")
+    assert repository.pull_request_template() == "## What"
+
+
+def test_pull_request_template_ignores_a_link(tmp_path: Path) -> None:
+    (tmp_path / "outside.md").write_text("outside secret", encoding="utf-8")
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    (clone / "pull_request_template.md").symlink_to(tmp_path / "outside.md")
+
+    assert Repository(clone).pull_request_template() is None
 
 
 def test_network_commands_authenticate_through_gh_without_prompting(

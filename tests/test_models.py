@@ -105,3 +105,4 @@ def test_factory_owns_provider_credential_requirements() -> None:
     )
     assert models.ModelFactory.required_api_key("gpt-5.6-Terra") == "OPENAI_API_KEY"
     assert models.ModelFactory.required_api_key("mimo-v2.6-pro") == "MIMO_API_KEY"
+    assert models.ModelFactory.required_api_key("ollama:qwen3") is None

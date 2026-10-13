@@ -15,6 +15,8 @@ _CREDENTIALS = [
     "credential.helper=!gh auth git-credential",
 ]
 _LOCAL_REFS = "refs/heads/"
+_TEMPLATE_FOLDERS = (".github", "", "docs")
+_TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
 _REMOTE_REFS = "refs/remotes/origin/"
 
 
@@ -34,6 +36,12 @@ class Repository:
             timeout=timeout,
         )
         return cls(path, timeout)
+
+    @classmethod
+    def open_or_clone(cls, url: str, path: Path, timeout: int = 300) -> Repository:
+        """Return the clone at a path, cloning the repository there when missing."""
+        repository = cls(path, timeout)
+        return repository if repository.exists() else cls.clone(url, path, timeout)
 
     def exists(self) -> bool:
         return (self.path / ".git").exists()
@@ -64,6 +72,26 @@ class Repository:
         """Report whether a branch exists locally or among fetched remote ones."""
         return name in self.branches()
 
+    def find_branch(self, prefix: str) -> str | None:
+        """Return a local or fetched remote branch whose name starts with a prefix."""
+        return next((name for name in self.branches() if name.startswith(prefix)), None)
+
+    def switch_to_branch(self, name: str) -> None:
+        """Switch to a branch and bring it up to date.
+
+        A branch that exists, here or on the remote, is pulled. A new one is
+        created from the up-to-date default branch.
+        """
+        self.fetch()
+        if self.branch_exists(name):
+            self._update(name)
+            return
+        default = self.default_branch()
+        if self.current_branch() != default:
+            self.checkout(default)
+        self._update()
+        self.create_branch(name)
+
     def create_branch(self, name: str) -> None:
         """Create a branch from the current commit and switch to it."""
         self._git("switch", "--create", name)
@@ -75,18 +103,14 @@ class Repository:
     def fetch(self) -> None:
         self._git("fetch", "--prune", "origin", network=True)
 
-    def pull(self, branch: str | None = None) -> None:
-        """Bring a branch up to date with its remote, keeping local work.
+    def pull(self) -> None:
+        """Bring the current branch up to date with its remote, keeping local work.
 
-        Switches to `branch` first when given. Local commits are replayed on
-        top of the remote ones. A branch that was never pushed is left as is.
+        Local commits are replayed on top of the remote ones. A branch that was
+        never pushed is left as is.
         """
         self.fetch()
-        if branch and branch != self.current_branch():
-            self.checkout(branch)
-        remote = f"origin/{self.current_branch()}"
-        if self._has_reference(f"refs/remotes/{remote}"):
-            self._rebase(remote)
+        self._update()
 
     def rebase_onto_default(self) -> bool:
         """Rebase the current branch onto the remote default branch.
@@ -95,7 +119,7 @@ class Repository:
         """
         self.fetch()
         before = self.head_commit()
-        self._rebase(f"origin/{self.default_branch()}")
+        self._rebase(self._remote_default())
         return self.head_commit() != before
 
     def push(self, force_with_lease: bool = False) -> None:
@@ -115,28 +139,45 @@ class Repository:
         self._git("commit", "--message", message)
         return self.head_commit()
 
-    def diff(self, base: str = "HEAD") -> str:
-        """Return the working tree's changes against a commit, new files included.
+    def diff(self) -> str:
+        """Return the working tree's changes against the remote default branch.
 
         Stages every change so that new files are part of the comparison.
         """
         self._git("add", "--all")
-        return self._git("diff", "--cached", base)
+        return self._git("diff", "--cached", self._remote_default())
 
-    def changed_files(self, base: str) -> list[str]:
-        """Return the paths that differ from a commit, new files included."""
+    def changed_files(self) -> list[str]:
+        """Return the paths that differ from the remote default branch."""
         self._git("add", "--all")
-        names = self._git("diff", "--cached", "--name-only", "-z", base).split("\0")
+        names = self._git(
+            "diff", "--cached", "--name-only", "-z", self._remote_default()
+        ).split("\0")
         return [name for name in names if name]
 
-    def commits_ahead(self, base: str) -> int:
-        """Count the commits on the current branch that a commit does not have."""
-        return int(self._git("rev-list", "--count", f"{base}..HEAD"))
+    def commits_ahead(self) -> int:
+        """Count the commits the remote default branch does not have."""
+        return int(self._git("rev-list", "--count", f"{self._remote_default()}..HEAD"))
 
-    def tracked_files(self) -> list[Path]:
-        """Return the files git tracks, as paths relative to the repository."""
-        names = self._git("ls-files", "-z").split("\0")
-        return [Path(name) for name in names if name]
+    def pull_request_template(self) -> str | None:
+        """Return the repository's pull request template, when it has one."""
+        for folder in _TEMPLATE_FOLDERS:
+            for name in _TEMPLATE_NAMES:
+                path = self.path / folder / name
+                if path.is_file() and not path.is_symlink():
+                    return path.read_text(encoding="utf-8")
+        return None
+
+    def _remote_default(self) -> str:
+        return f"origin/{self.default_branch()}"
+
+    def _update(self, branch: str | None = None) -> None:
+        """Switch to a branch when given, then replay it on its fetched remote."""
+        if branch and branch != self.current_branch():
+            self.checkout(branch)
+        remote = f"origin/{self.current_branch()}"
+        if self._has_reference(f"refs/remotes/{remote}"):
+            self._rebase(remote)
 
     def _git(self, *arguments: str, network: bool = False) -> str:
         options = _CREDENTIALS if network else []

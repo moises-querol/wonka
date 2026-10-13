@@ -46,7 +46,7 @@ def review(
         verdicts.append({"criterion": criterion, "met": met, "evidence": evidence})
         return "Recorded."
 
-    diff = repository.diff(f"origin/{repository.default_branch()}")
+    diff = repository.diff()
     try:
         run_agent(
             model=model,
@@ -58,7 +58,5 @@ def review(
         )
     except ModelCallLimitExceededError:
         # Verdicts recorded so far may not cover every criterion.
-        verdicts.append(dict(UNFINISHED))
-    if not verdicts:
-        verdicts.append(dict(UNFINISHED))
-    return verdicts
+        return [*verdicts, dict(UNFINISHED)]
+    return verdicts or [dict(UNFINISHED)]

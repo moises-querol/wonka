@@ -28,19 +28,37 @@ def _issue_text(issue: Issue) -> str:
 def _prepare_repository(
     workspace: IssueWorkspace, reference: IssueReference
 ) -> Repository:
-    """Clone the issue's repository, or refresh a clone still on the default branch.
+    """Return the issue's clone, refreshed when it is still on the default branch.
 
     A clone already on the issue's branch holds work in progress, so it is used
     as it is.
     """
-    repository = Repository(workspace.repository, command_timeout())
-    if not repository.exists():
-        return Repository.clone(
-            reference.clone_url, workspace.repository, command_timeout()
-        )
+    repository = Repository.open_or_clone(
+        reference.clone_url, workspace.repository, command_timeout()
+    )
     if repository.current_branch() == repository.default_branch():
         repository.pull()
     return repository
+
+
+def _save_log(
+    workspace: IssueWorkspace, issue: Issue, usage: dict[str, object]
+) -> None:
+    """Create the issue's log, or refresh the issue details of an existing one."""
+    log = workspace.read_log() or {
+        "version": LOG_VERSION,
+        "repository": issue.reference.slug,
+        "branch": None,
+        "status": "planned",
+        "runs": [],
+    }
+    log["issue"] = {
+        "url": issue.reference.url,
+        "number": issue.reference.number,
+        "title": issue.title,
+    }
+    log["planning"] = {"usage": usage}
+    workspace.write_log(log)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -61,19 +79,6 @@ def run(args: argparse.Namespace) -> int:
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
-        log = workspace.read_log() or {
-            "version": LOG_VERSION,
-            "repository": reference.slug,
-            "branch": None,
-            "status": "planned",
-            "runs": [],
-        }
-        log["issue"] = {
-            "url": reference.url,
-            "number": reference.number,
-            "title": issue.title,
-        }
-        log["planning"] = {"usage": usage}
-        workspace.write_log(log)
+        _save_log(workspace, issue, usage)
     print(workspace.plan)
     return 0

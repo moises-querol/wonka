@@ -13,9 +13,10 @@ from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededE
 from wonka import cli
 from wonka.git import Comment, PullRequest
 from wonka.implement import command as implement_command
+from wonka.implement import rounds
 from wonka.implement.command import branch_name
 from wonka.implement.comments import REPLY_MARKER, triage
-from wonka.implement.publish import pull_request_template, pull_request_text
+from wonka.implement.publish import pull_request_text
 from wonka.implement.requests import audit_log, comments_text
 
 BRANCH = "42-add-a-feature"
@@ -53,14 +54,14 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 
 
 @pytest.fixture
-def test_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]]:
+def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]]:
     """Results of the next full test runs; runs beyond the list pass."""
     results: list[CompletedProcess[str]] = []
 
     def fake_run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
         return results.pop(0) if results else CompletedProcess([], 0, "", "")
 
-    monkeypatch.setattr(implement_command, "run_pytest", fake_run_pytest)
+    monkeypatch.setattr(rounds, "run_pytest", fake_run_pytest)
     return results
 
 
@@ -69,7 +70,7 @@ def plan(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    test_results: list[CompletedProcess[str]],
+    suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> Path:
@@ -282,9 +283,9 @@ def test_an_edited_comment_is_addressed_again(
 def test_failing_tests_start_another_round(
     plan: Path,
     agent_runs: FakeAgentRuns,
-    test_results: list[CompletedProcess[str]],
+    suite_results: list[CompletedProcess[str]],
 ) -> None:
-    test_results.append(failed("E   assert broken"))
+    suite_results.append(failed("E   assert broken"))
     agent_runs.script = [
         writes("feature.py", report="First attempt."),
         writes("feature.py", "VALUE = 2\n"),
@@ -370,13 +371,13 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    test_results: list[CompletedProcess[str]],
+    suite_results: list[CompletedProcess[str]],
     origin: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("WONKA_MAX_ROUNDS", "2")
-    test_results.extend([failed("first failure"), failed("second failure")])
+    suite_results.extend([failed("first failure"), failed("second failure")])
     agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
 
     assert cli.main(["implement", str(plan)]) == 1
@@ -546,19 +547,6 @@ def test_branch_name_comes_from_the_issue_number_and_title() -> None:
     assert branch_name(7, "???") == "7-issue"
     assert len(branch_name(1, "word " * 40)) <= 52
     assert not branch_name(1, "word " * 40).endswith("-")
-
-
-def test_pull_request_template_is_found_in_the_usual_places(tmp_path: Path) -> None:
-    assert pull_request_template(tmp_path) is None
-
-    docs = tmp_path / "docs"
-    docs.mkdir()
-    (docs / "PULL_REQUEST_TEMPLATE.md").write_text("## Docs", encoding="utf-8")
-    assert pull_request_template(tmp_path) == "## Docs"
-
-    (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "pull_request_template.md").write_text("## What")
-    assert pull_request_template(tmp_path) == "## What"
 
 
 def test_pull_request_uses_the_template_from_the_repository(
