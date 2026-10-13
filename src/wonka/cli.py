@@ -14,7 +14,7 @@ from wonka.git import GitError
 from wonka.implement import command as implement_command
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
-from wonka.settings import model_name
+from wonka.settings import model_name, review_model_name
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,15 +26,17 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
     plan.set_defaults(handler=plan_command.run)
     implement = commands.add_parser("implement")
-    implement.add_argument("plan")
-    implement.add_argument("--repository")
+    implement.add_argument("plan", help="plan.md written by `wonka plan`")
     implement.set_defaults(handler=implement_command.run)
     try:
         args = parser.parse_args(argv)
-        model = model_name()
-        api_key = ModelFactory.required_api_key(model)
-        if api_key and not os.getenv(api_key):
-            parser.error(f"{api_key} is required. Add it to .env or export it.")
+        models = [model_name()]
+        if args.command == "implement":
+            models.append(review_model_name())
+        for model in models:
+            api_key = ModelFactory.required_api_key(model)
+            if api_key and not os.getenv(api_key):
+                parser.error(f"{api_key} is required. Add it to .env or export it.")
         return args.handler(args)
     except ModelNotFoundError:
         model = model_name()

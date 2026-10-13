@@ -19,9 +19,18 @@ def model_name() -> str:
     return setting("WONKA_MODEL", "gpt-5.6-Terra")
 
 
-def create_model() -> BaseChatModel:
+def review_model_name() -> str:
+    """Return the review agent's model; the main model unless set otherwise."""
+    return setting("WONKA_REVIEW_MODEL", model_name())
+
+
+def create_review_model() -> BaseChatModel:
+    return create_model(review_model_name())
+
+
+def create_model(name: str | None = None) -> BaseChatModel:
     return ModelFactory.create(
-        model_name(),
+        name or model_name(),
         setting("WONKA_REASONING_EFFORT", "medium"),
         int(setting("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
     )
@@ -30,6 +39,11 @@ def create_model() -> BaseChatModel:
 def max_iterations() -> int:
     """Return the model decisions one agent run may take."""
     return int(setting("WONKA_MAX_ITERATIONS", "5"))
+
+
+def max_rounds() -> int:
+    """Return the implement, test, and review rounds one `implement` call may take."""
+    return int(setting("WONKA_MAX_ROUNDS", "3"))
 
 
 def command_timeout() -> int:

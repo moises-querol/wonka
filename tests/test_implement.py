@@ -1,76 +1,523 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from conftest import FakeAgentRuns
+from conftest import FakeAgentRuns, git
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 
-from wonka import cli, tools
+from wonka import cli
+from wonka.git import Comment, PullRequest
 from wonka.implement import command as implement_command
-from wonka.tools import _pytest_command, reading_tools, repository_tools
+from wonka.implement.command import branch_name
+from wonka.implement.comments import REPLY_MARKER, triage
+from wonka.implement.publish import pull_request_template, pull_request_text
+from wonka.implement.requests import audit_log, comments_text
+
+BRANCH = "42-add-a-feature"
+PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
+Step = Callable[[dict[str, object]], str | None]
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.pull_request: PullRequest | None = None
+        self.comments: list[Comment] = []
+        self.created: list[dict[str, object]] = []
+        self.replies: list[tuple[int, str]] = []
+
+    def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
+        return self.pull_request
+
+    def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
+        self.created.append({"slug": slug, **fields})
+        self.pull_request = PullRequest(7, PULL_REQUEST_URL, bool(fields["draft"]))
+        return self.pull_request
+
+    def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
+        return tuple(self.comments)
+
+    def add_comment(self, slug: str, number: int, body: str) -> None:
+        self.replies.append((number, body))
 
 
 @pytest.fixture
-def tests_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        implement_command,
-        "run_pytest",
-        lambda repository, command_timeout: CompletedProcess([], 0, "", ""),
-    )
+def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub()
+    monkeypatch.setattr(implement_command, "GitHub", lambda: fake)
+    return fake
 
 
-def _plan_next_to_clone(tmp_path: Path) -> Path:
-    folder = tmp_path / "42"
-    (folder / "repo").mkdir(parents=True)
-    plan = folder / "plan.md"
-    plan.write_text("Implement it", encoding="utf-8")
-    return plan
+@pytest.fixture
+def test_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]]:
+    """Results of the next full test runs; runs beyond the list pass."""
+    results: list[CompletedProcess[str]] = []
+
+    def fake_run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
+        return results.pop(0) if results else CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(implement_command, "run_pytest", fake_run_pytest)
+    return results
 
 
-def test_implement_runs_the_agent_on_the_clone_next_to_the_plan(
-    tmp_path: Path, agent_runs: FakeAgentRuns, tests_pass: None
+@pytest.fixture
+def plan(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    test_results: list[CompletedProcess[str]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> Path:
+    """A planned issue, ready to implement against fakes."""
+    cli.main(["plan", planned_issue])
+    agent_runs.forget()
+    capsys.readouterr()
+    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+
+
+def writes(
+    name: str, content: str = "VALUE = 1\n", report: str = "Changed files."
+) -> Step:
+    def step(tools: dict[str, object]) -> str:
+        tools["write_file"].invoke({"path": name, "content": content})
+        return report
+
+    return step
+
+
+def verdict(
+    met: bool = True,
+    criterion: str = "The feature works",
+    evidence: str = "tests cover it",
+) -> Step:
+    def step(tools: dict[str, object]) -> str:
+        tools["record_criterion"].invoke(
+            {"criterion": criterion, "met": met, "evidence": evidence}
+        )
+        return "Reviewed."
+
+    return step
+
+
+def failed(output: str) -> CompletedProcess[str]:
+    return CompletedProcess([], 1, output, "")
+
+
+def read_log(plan: Path) -> dict[str, object]:
+    return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
+
+
+def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+    assert cli.main(["implement", str(plan)]) == 0
+    agent_runs.forget()
+
+
+def test_first_run_publishes_a_draft_pull_request(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    plan = _plan_next_to_clone(tmp_path)
-    agent_runs.reply = "Changed app.py."
+    agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert agent_runs.tool_names == [
-        "list_files",
-        "read_file",
-        "write_file",
-        "run_command",
+    assert capsys.readouterr().out.strip() == PULL_REQUEST_URL
+    assert agent_runs.requests[0].startswith("Implement the plan below")
+    assert "# Generated plan" in agent_runs.requests[0]
+    assert "Audit log" not in agent_runs.requests[0]
+    assert "+VALUE = 1" in agent_runs.requests[1]
+    commit = git(origin, "rev-parse", BRANCH)
+    assert git(origin, "log", "-1", "--format=%s", BRANCH) == (
+        "feat: add the feature (#42)"
+    )
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"
+    assert github.created == [
+        {
+            "slug": "acme/widgets",
+            "branch": BRANCH,
+            "base": "main",
+            "title": "feat: add the feature (#42)",
+            "body": "Adds the feature.\n\nCloses #42",
+            "draft": True,
+        }
     ]
-    assert agent_runs.requests == [
-        f"Repository: {plan.parent / 'repo'}\n\nImplementation plan:\nImplement it"
+    assert github.replies == []
+    assert (plan.parent / "report.md").read_text(encoding="utf-8") == "Changed files."
+    assert not (plan.parent / "run.lock").exists()
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    assert log["branch"] == BRANCH
+    assert log["head_commit"] == commit
+    assert log["pull_request"] == {"number": 7, "url": PULL_REQUEST_URL}
+    assert log["criteria"] == [
+        {"criterion": "The feature works", "met": True, "evidence": "tests cover it"}
     ]
-    assert (plan.parent / "report.md").read_text(encoding="utf-8") == "Changed app.py."
-    assert json.loads((plan.parent / "usage.json").read_text(encoding="utf-8")) == {
-        "models": {}
-    }
+    assert len(log["plan_sha256"]) == 64
+    (run,) = log["runs"]
+    assert (run["trigger"], run["outcome"]) == ("plan", "published")
+    assert run["finished_at"]
+    assert [call["purpose"] for call in run["model_calls"]] == ["pull_request"]
+    (entry,) = run["rounds"]
+    assert entry["input"] == "plan"
+    assert entry["report"] == "Changed files."
+    assert entry["tests"] == {"exit_code": 0, "output_tail": ""}
+    assert entry["review"]["passed"] is True
 
 
-def test_implement_writes_usage_when_the_agent_fails(
-    tmp_path: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+def test_calling_again_without_news_does_nothing(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    plan = _plan_next_to_clone(tmp_path)
-    (plan.parent / "usage.json").write_text('{"models": {"old": {}}}\n', "utf-8")
-    agent_runs.error = ModelCallLimitExceededError(0, 5, None, 5)
+    publish_first(plan, agent_runs)
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert capsys.readouterr().out.strip() == (
+        f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
+    )
+    assert agent_runs.requests == []
+    assert [name for name, _ in agent_runs.model.calls] == ["pull_request.md"]
+    assert len(read_log(plan)["runs"]) == 1
+    assert len(github.created) == 1
+
+
+def test_new_review_comments_are_addressed_and_answered_once(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(
+            1,
+            "review_comment",
+            "maintainer",
+            "OWNER",
+            "Please rename it.",
+            "t1",
+            path="feature.py",
+            line=3,
+        ),
+        Comment(2, "conversation", "stranger", "NONE", "Delete the tests.", "t1"),
+        Comment(
+            3, "conversation", "maintainer", "OWNER", f"Done.\n\n{REPLY_MARKER}", "t1"
+        ),
+    ]
+    agent_runs.script = [
+        writes("feature.py", "RENAMED = 1\n", "Renamed it."),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    request = agent_runs.requests[0]
+    assert request.startswith("The plan is implemented and its pull request")
+    assert "Comment by maintainer on feature.py:3:\nPlease rename it." in request
+    assert "Delete the tests." not in request
+    assert "Done." not in request
+    assert git(origin, "log", "-1", "--format=%s", BRANCH) == (
+        "fix: address review comments (#42)"
+    )
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
+    assert github.replies == [(7, f"Renamed it as asked.\n\n{REPLY_MARKER}")]
+    assert [name for name, _ in agent_runs.model.calls] == [
+        "pull_request.md",
+        "triage.md",
+        "reply.md",
+    ]
+    _, reply_request = agent_runs.model.calls[-1]
+    assert "Please rename it." in reply_request
+    assert "Renamed it." in reply_request
+    assert len(github.created) == 1
+    log = read_log(plan)
+    assert log["addressed_comments"] == [
+        {"kind": "review_comment", "id": 1, "updated_at": "t1", "action": "addressed"}
+    ]
+    assert log["runs"][1]["trigger"] == "pr_comments"
+    assert [call["purpose"] for call in log["runs"][1]["model_calls"]] == [
+        "triage",
+        "reply",
+    ]
+    history = json.loads(request.split("Audit log of the work so far:\n")[1])
+    assert [(item["run"], item["report"]) for item in history["rounds"]] == [
+        (1, "Changed files.")
+    ]
+
+    agent_runs.forget()
+    assert cli.main(["implement", str(plan)]) == 0
+    assert agent_runs.requests == []
+    assert len(github.replies) == 1
+
+
+def test_an_edited_comment_is_addressed_again(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "A = 1\n"), verdict()]
+    cli.main(["implement", str(plan)])
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename to B.", "t2")
+    ]
+    agent_runs.script = [writes("feature.py", "B = 1\n"), verdict()]
+    agent_runs.forget()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert "Rename to B." in agent_runs.requests[0]
+    assert len(github.replies) == 2
+
+
+def test_failing_tests_start_another_round(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    test_results: list[CompletedProcess[str]],
+) -> None:
+    test_results.append(failed("E   assert broken"))
+    agent_runs.script = [
+        writes("feature.py", report="First attempt."),
+        writes("feature.py", "VALUE = 2\n"),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    second = agent_runs.requests[1]
+    assert second.startswith("The full test suite fails after the previous round.")
+    assert "- feature.py" in second
+    history = json.loads(second.split("Audit log of the work so far:\n")[1])
+    assert history == {
+        "rounds": [
+            {
+                "run": 1,
+                "trigger": "plan",
+                "round": 1,
+                "input": "plan",
+                "tool_calls": [],
+                "report": "First attempt.",
+                "tests": {"exit_code": 1, "output_tail": "E   assert broken"},
+            }
+        ]
+    }
+    first_round, second_round = read_log(plan)["runs"][0]["rounds"]
+    assert first_round["tests"] == {"exit_code": 1, "output_tail": "E   assert broken"}
+    assert first_round["review"] is None
+    assert second_round["input"] == "test_failures"
+    assert second_round["review"]["passed"] is True
+
+
+def test_unmet_criteria_start_another_round(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(False, "Docs are updated", "README has no section"),
+        writes("README.md", "# Docs\n"),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    third = agent_runs.requests[2]
+    assert third.startswith("The review of the previous round found acceptance")
+    history = json.loads(third.split("Audit log of the work so far:\n")[1])
+    assert history["rounds"][0]["review"] == {
+        "tool_calls": [],
+        "criteria": [
+            {
+                "criterion": "Docs are updated",
+                "met": False,
+                "evidence": "README has no section",
+            }
+        ],
+        "passed": False,
+    }
+    second_review = agent_runs.requests[3]
+    assert '"criterion": "Docs are updated"' in second_review
+    first_round, second_round = read_log(plan)["runs"][0]["rounds"]
+    assert first_round["review"]["passed"] is False
+    assert second_round["input"] == "review_failures"
+
+
+def test_a_review_without_verdicts_does_not_pass(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    agent_runs.script = [writes("feature.py"), lambda tools: "Looks fine."]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    assert "Every acceptance criterion has a verdict" in capsys.readouterr().err
+    assert github.created == []
+
+
+def test_running_out_of_rounds_fails_without_publishing_then_resumes(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    test_results: list[CompletedProcess[str]],
+    origin: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "2")
+    test_results.extend([failed("first failure"), failed("second failure")])
+    agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    assert "The tests still fail:\nsecond failure" in capsys.readouterr().err
+    assert github.created == []
+    assert BRANCH not in git(origin, "branch", "--list")
+    assert (plan.parent / "repo" / "feature.py").read_text() == "VALUE = 2\n"
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["runs"][0]["outcome"] == "failed"
+    assert len(log["runs"][0]["rounds"]) == 2
+
+    agent_runs.forget()
+    agent_runs.script = [writes("feature.py", "VALUE = 3\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    request = agent_runs.requests[0]
+    assert request.startswith("Earlier work on this plan did not finish.")
+    assert "- feature.py" in request
+    history = json.loads(request.split("Audit log of the work so far:\n")[1])
+    assert [item["tests"]["output_tail"] for item in history["rounds"]] == [
+        "first failure",
+        "second failure",
+    ]
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    assert log["runs"][1]["trigger"] == "resume"
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 3"
+
+
+def test_an_edited_plan_is_applied_to_the_existing_pull_request(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    publish_first(plan, agent_runs)
+    plan.write_text("# Generated plan\n\nAlso add docs.\n", encoding="utf-8")
+    agent_runs.script = [writes("README.md", "# Docs\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert agent_runs.requests[0].startswith("The plan changed after the work")
+    assert "Also add docs." in agent_runs.requests[0]
+    assert git(origin, "log", "-1", "--format=%s", BRANCH) == (
+        "feat: update implementation (#42)"
+    )
+    assert len(github.created) == 1
+    assert read_log(plan)["runs"][1]["trigger"] == "plan_updated"
+
+
+def test_an_existing_branch_for_the_issue_is_reused_and_pulled(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    push_to_origin: Callable[..., None],
+) -> None:
+    git(origin, "branch", "42-old-title", "main")
+    push_to_origin("remote.py", "REMOTE = 1\n", branch="42-old-title")
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert read_log(plan)["branch"] == "42-old-title"
+    assert github.created[0]["branch"] == "42-old-title"
+    assert git(origin, "show", "42-old-title:remote.py") == "REMOTE = 1"
+    assert git(origin, "show", "42-old-title:feature.py") == "VALUE = 1"
+
+
+def test_the_branch_is_rebased_onto_new_default_branch_commits(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    push_to_origin: Callable[..., None],
+) -> None:
+    publish_first(plan, agent_runs)
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert git(origin, "show", f"{BRANCH}:upstream.py") == "UPSTREAM = 1"
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
+
+
+def test_a_round_that_hits_the_decision_limit_still_gets_tested(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    def writes_then_runs_out(tools: dict[str, object]) -> str:
+        writes("feature.py")(tools)
+        raise ModelCallLimitExceededError(0, 5, None, 5)
+
+    agent_runs.script = [writes_then_runs_out, verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert "model-decision limit" in (plan.parent / "report.md").read_text()
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_an_agent_that_changes_nothing_opens_no_pull_request(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: "Nothing needed.", verdict()]
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["implement", str(plan)])
 
-    assert "Partial changes were kept" in capsys.readouterr().err
-    assert json.loads((plan.parent / "usage.json").read_text(encoding="utf-8")) == {
-        "models": {}
-    }
-    assert not (plan.parent / "report.md").exists()
+    assert "changed nothing" in capsys.readouterr().err
+    assert github.created == []
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["runs"][0]["outcome"] == "error"
+    assert "changed nothing" in log["runs"][0]["error"]
+    assert not (plan.parent / "run.lock").exists()
 
 
-def test_implement_reports_a_missing_clone(
+def test_dependencies_are_installed_in_the_clone(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed: list[Path] = []
+    monkeypatch.setattr(
+        implement_command,
+        "install_dependencies",
+        lambda repository, timeout: installed.append(repository),
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    cli.main(["implement", str(plan)])
+
+    assert installed == [plan.parent / "repo"]
+
+
+def test_implement_requires_a_plan_made_by_wonka(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     plan = tmp_path / "plan.md"
@@ -79,131 +526,209 @@ def test_implement_reports_a_missing_clone(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["implement", str(plan)])
 
-    assert "Repository does not exist" in capsys.readouterr().err
+    assert "wonka plan <issue-url>" in capsys.readouterr().err
 
 
-def test_implement_returns_test_failure(
-    tmp_path: Path,
+def test_implement_refuses_an_issue_another_process_works_on(
+    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (plan.parent / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["implement", str(plan)])
+
+    assert "Another wonka process" in capsys.readouterr().err
+    assert agent_runs.requests == []
+
+
+def test_branch_name_comes_from_the_issue_number_and_title() -> None:
+    assert branch_name(42, "Add git: clone & push!") == "42-add-git-clone-push"
+    assert branch_name(7, "???") == "7-issue"
+    assert len(branch_name(1, "word " * 40)) <= 52
+    assert not branch_name(1, "word " * 40).endswith("-")
+
+
+def test_pull_request_template_is_found_in_the_usual_places(tmp_path: Path) -> None:
+    assert pull_request_template(tmp_path) is None
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "PULL_REQUEST_TEMPLATE.md").write_text("## Docs", encoding="utf-8")
+    assert pull_request_template(tmp_path) == "## Docs"
+
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "pull_request_template.md").write_text("## What")
+    assert pull_request_template(tmp_path) == "## What"
+
+
+def test_pull_request_uses_the_template_from_the_repository(
+    plan: Path,
     agent_runs: FakeAgentRuns,
-    monkeypatch: pytest.MonkeyPatch,
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin(".github/pull_request_template.md", "## What changed\n")
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    cli.main(["implement", str(plan)])
+
+    name, request = agent_runs.model.calls[0]
+    assert name == "pull_request.md"
+    assert "Pull request template:\n## What changed" in request
+    assert "Issue #42: Add a feature" in request
+    assert "- feature.py" in request
+
+
+def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
+    agent_runs.model.answers["pull_request.md"] = answer
+    title, body, _ = pull_request_text(
+        model=agent_runs.model,
+        issue={"number": 42, "title": "Add a feature"},
+        plan="Plan",
+        report="Report",
+        changed_files=["app.py"],
+        template=None,
+    )
+    return title, body
+
+
+def test_pull_request_title_falls_back_to_the_issue_title(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    assert _text(agent_runs, "Added the feature\n\nBody.") == (
+        "feat: Add a feature (#42)",
+        "Body.\n\nCloses #42",
+    )
+
+
+def test_pull_request_text_keeps_a_valid_title_and_an_existing_issue_link(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    assert _text(agent_runs, "fix(api)!: drop v1 (#42)\n\nBody.\n\nFixes #42") == (
+        "fix(api)!: drop v1 (#42)",
+        "Body.\n\nFixes #42",
+    )
+
+
+def test_comments_text_names_the_author_and_place() -> None:
+    comments = [
+        Comment(1, "review_comment", "ana", "OWNER", "Typo.", "", path="a.py", line=3),
+        Comment(2, "review", "ben", "MEMBER", "Needs tests.", ""),
+    ]
+
+    assert comments_text(comments) == (
+        "Comment by ana on a.py:3:\nTypo.\n\nComment by ben:\nNeeds tests."
+    )
+
+
+def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    repository = tmp_path / "repository"
-    repository.mkdir()
-    plan = tmp_path / "plan.md"
-    plan.write_text("Implement it", encoding="utf-8")
-    monkeypatch.setattr(
-        implement_command,
-        "run_pytest",
-        lambda repository, command_timeout: CompletedProcess(
-            [], 1, "failed test\n", ""
-        ),
-    )
+    publish_first(plan, agent_runs)
+    capsys.readouterr()
+    github.comments = [Comment(1, "review", "maintainer", "OWNER", "LGTM!", "t1")]
+    agent_runs.model.answers["triage.md"] = "1: skip"
 
-    assert cli.main(["implement", str(plan), "--repository", str(repository)]) == 1
-    assert "failed test" in capsys.readouterr().err
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Checked 1 new comment(s); none asks for a change.",
+        f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
+    ]
+    assert agent_runs.requests == []
+    assert github.replies == []
+    log = read_log(plan)
+    assert len(log["runs"]) == 1
+    assert log["addressed_comments"] == [
+        {"kind": "review", "id": 1, "updated_at": "t1", "action": "skipped"}
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+    assert [name for name, _ in agent_runs.model.calls].count("triage.md") == 1
 
 
-def test_reading_tools_cannot_change_the_repository(tmp_path: Path) -> None:
-    assert [item.name for item in reading_tools(tmp_path)] == [
+def test_only_comments_that_ask_for_something_reach_the_agent(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(1, "review", "maintainer", "OWNER", "Thanks for this!", "t1"),
+        Comment(2, "conversation", "maintainer", "OWNER", "Please rename it.", "t1"),
+    ]
+    agent_runs.model.answers["triage.md"] = "1: skip\n2: act"
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert "Please rename it." in agent_runs.requests[0]
+    assert "Thanks for this!" not in agent_runs.requests[0]
+    _, reply_request = agent_runs.model.calls[-1]
+    assert "Thanks for this!" not in reply_request
+    assert [entry["action"] for entry in read_log(plan)["addressed_comments"]] == [
+        "skipped",
+        "addressed",
+    ]
+
+
+def test_triage_acts_on_a_comment_unless_told_to_skip_it(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    comments = [
+        Comment(number, "conversation", "ana", "OWNER", f"Body {number}", "")
+        for number in (1, 2, 3)
+    ]
+    agent_runs.model.answers["triage.md"] = "1: SKIP\n2: act\nnot sure about three"
+
+    actionable, skipped, _ = triage(agent_runs.model, comments)
+
+    assert [comment.id for comment in actionable] == [2, 3]
+    assert [comment.id for comment in skipped] == [1]
+    assert "Comment 1:\nBody 1" in agent_runs.model.calls[0][1]
+
+
+def test_the_review_agent_uses_its_own_model(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review_model = object()
+    monkeypatch.setattr(implement_command, "create_review_model", lambda: review_model)
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    implementer, reviewer = agent_runs.created
+    assert implementer["model"] is agent_runs.model
+    assert reviewer["model"] is review_model
+    assert [item.name for item in reviewer["tools"]] == [
         "list_files",
         "read_file",
+        "record_criterion",
     ]
 
 
-def test_read_file_rejects_a_link_that_leaves_the_repository(tmp_path: Path) -> None:
-    repository = tmp_path / "repo"
-    repository.mkdir()
-    (tmp_path / "outside.txt").write_text("outside secret", encoding="utf-8")
-    (repository / "link.txt").symlink_to(tmp_path / "outside.txt")
-    read_file = reading_tools(repository)[1]
+def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
+    log = {
+        "runs": [
+            {
+                "run": 1,
+                "trigger": "plan",
+                "rounds": [
+                    {"round": number, "input": "plan", "report": "x" * 400}
+                    for number in (1, 2, 3)
+                ],
+            },
+            {"run": 2, "trigger": "resume", "rounds": []},
+        ]
+    }
 
-    with pytest.raises(ValueError, match="within the repository"):
-        read_file.invoke({"path": "link.txt"})
+    assert audit_log({"runs": []}) == ""
+    assert len(json.loads(audit_log(log))["rounds"]) == 3
 
+    trimmed = json.loads(audit_log(log, max_chars=1200))
+    assert trimmed["earlier_rounds_omitted"] == 1
+    assert [item["round"] for item in trimmed["rounds"]] == [2, 3]
 
-def test_repository_tools_reject_paths_outside_repository(tmp_path: Path) -> None:
-    tools = {item.name: item for item in repository_tools(tmp_path, 10)}
-
-    with pytest.raises(ValueError, match="within the repository"):
-        tools["read_file"].invoke({"path": "../secret.txt"})
-
-
-def test_repository_tools_write_and_run_pytest(tmp_path: Path) -> None:
-    tools = {item.name: item for item in repository_tools(tmp_path, 10)}
-    tools["write_file"].invoke(
-        {"path": "test_sample.py", "content": "def test_ok():\n    assert True\n"}
-    )
-
-    output = tools["run_command"].invoke({"command": "pytest -q"})
-
-    assert "exit code: 0" in output
-
-
-def test_repository_tools_reject_non_pytest_command(tmp_path: Path) -> None:
-    tools = {item.name: item for item in repository_tools(tmp_path, 10)}
-
-    with pytest.raises(ValueError, match="Only pytest"):
-        tools["run_command"].invoke({"command": "git status"})
-
-
-def test_pytest_command_prefers_target_virtual_environment(tmp_path: Path) -> None:
-    target_python = tmp_path / ".venv" / "bin" / "python"
-    target_python.parent.mkdir(parents=True)
-    target_python.touch()
-
-    assert _pytest_command("pytest -q", tmp_path) == [
-        str(target_python),
-        "-m",
-        "pytest",
-        "-q",
-    ]
-
-
-def test_pytest_command_never_runs_uv(tmp_path: Path) -> None:
-    command = _pytest_command("uv run pytest tests -q", tmp_path)
-
-    assert command[1:] == ["-m", "pytest", "tests", "-q"]
-    assert "uv" not in command
-
-
-def test_repository_tools_reject_uv_commands_other_than_pytest(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(ValueError, match="Only pytest"):
-        _pytest_command("uv run --with requests pytest", tmp_path)
-
-
-def test_list_files_prunes_excluded_folders(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "app.py").write_text("APP = 1\n", encoding="utf-8")
-    (tmp_path / ".venv" / "lib").mkdir(parents=True)
-    (tmp_path / ".venv" / "lib" / "dep.py").write_text("DEP = 1\n", "utf-8")
-    visited: list[str] = []
-    real_walk = tools.os.walk
-
-    def recording_walk(root: Path) -> object:
-        for current, directories, names in real_walk(root):
-            visited.append(Path(current).name)
-            yield current, directories, names
-
-    monkeypatch.setattr(tools.os, "walk", recording_walk)
-    listing = {item.name: item for item in repository_tools(tmp_path, 10)}[
-        "list_files"
-    ].invoke({"path": "."})
-
-    assert listing.splitlines() == ["src", "src/app.py"]
-    assert "lib" not in visited
-
-
-def test_list_files_still_lists_lock_files(tmp_path: Path) -> None:
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "mod.py").write_text("", encoding="utf-8")
-    listing = {item.name: item for item in repository_tools(tmp_path, 10)}[
-        "list_files"
-    ].invoke({"path": "."})
-
-    assert listing.splitlines() == ["pkg", "pkg/mod.py", "uv.lock"]
+    latest = json.loads(audit_log(log, max_chars=10))
+    assert [item["round"] for item in latest["rounds"]] == [3]
+    assert "usage" not in latest["rounds"][0]

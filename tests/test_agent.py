@@ -1,21 +1,34 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from conftest import FakeAgentRuns
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
 
 from wonka import agent
+from wonka.agent import AgentProgress
+from wonka.tools import repository_tools
 
 
-def _run(record_usage: object = lambda usage: None) -> str:
+class ScriptedModel(FakeMessagesListChatModel):
+    """A real LangChain chat model that replays prepared messages."""
+
+    def bind_tools(self, tools: object, **kwargs: object) -> ScriptedModel:
+        return self
+
+
+def _run(on_progress: object = lambda progress: None) -> str:
     return agent.run_agent(
         model=object(),
         system_prompt="Do the work.",
         tools=[],
         request="Add a test.",
         max_iterations=5,
-        record_usage=record_usage,
+        on_progress=on_progress,
     )
 
 
@@ -35,7 +48,7 @@ def test_agent_returns_its_final_message(agent_runs: FakeAgentRuns) -> None:
     assert _run() == "Changed app.py."
 
 
-def test_agent_records_usage_even_when_it_fails(
+def test_agent_reports_usage_even_when_it_fails(
     agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     usage = {"test-model": {"input_tokens": 10, "output_tokens": 20}}
@@ -46,9 +59,71 @@ def test_agent_records_usage_even_when_it_fails(
 
     monkeypatch.setattr(agent, "get_usage_metadata_callback", fake_usage_callback)
     agent_runs.error = RuntimeError("provider failed")
-    recorded: list[dict[str, object]] = []
+    seen: list[AgentProgress] = []
 
     with pytest.raises(RuntimeError, match="provider failed"):
-        _run(recorded.append)
+        _run(seen.append)
 
-    assert recorded == [usage]
+    assert seen == [AgentProgress([], usage)]
+
+
+def test_real_agent_calls_tools_and_reports_them_without_file_content(
+    tmp_path: Path,
+) -> None:
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"path": "app.py", "content": "answer = 42\n"},
+                        "id": "call-1",
+                    }
+                ],
+            ),
+            AIMessage("Wrote app.py."),
+        ]
+    )
+    seen: list[AgentProgress] = []
+
+    report = agent.run_agent(
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="Create app.py.",
+        max_iterations=5,
+        on_progress=seen.append,
+    )
+
+    assert report == "Wrote app.py."
+    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "answer = 42\n"
+    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py"}]
+
+
+def test_real_agent_stops_at_the_model_decision_limit(tmp_path: Path) -> None:
+    call = AIMessage(
+        "", tool_calls=[{"name": "list_files", "args": {"path": "."}, "id": "call-1"}]
+    )
+    seen: list[AgentProgress] = []
+
+    with pytest.raises(ModelCallLimitExceededError):
+        agent.run_agent(
+            model=ScriptedModel(responses=[call]),
+            system_prompt="Do the work.",
+            tools=repository_tools(tmp_path, 10),
+            request="Loop.",
+            max_iterations=2,
+            on_progress=seen.append,
+        )
+
+    assert seen[-1].tool_calls[0] == {"tool": "list_files", "path": "."}
+
+
+def test_complete_returns_the_text_of_one_model_call() -> None:
+    model = ScriptedModel(responses=[AIMessage("feat: add it\n\nBody.")])
+
+    text, usage = agent.complete(model=model, system_prompt="Write.", request="Go.")
+
+    assert text == "feat: add it\n\nBody."
+    assert usage == {}

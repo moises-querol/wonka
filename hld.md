@@ -3,12 +3,13 @@
 ## Context and scope
 
 Wonka is a Python CLI that turns a GitHub issue into an implementation plan,
-then applies that plan to a clone of the issue's repository. Planning and
-implementing are both LangChain agents working on the clone.
+then implements that plan on a branch of the issue's repository and opens a
+draft pull request. Planning, implementing, and reviewing are LangChain agents
+working on a clone; Wonka itself performs every git and GitHub operation.
 
 Keep the MVP small: two commands, each in its own folder, one git wrapper, and
-packaged prompts. There is no custom tool dispatcher, output schema, validation
-worker, worktree, or rollback.
+packaged prompts. There is no custom tool dispatcher, output schema, worktree,
+rollback, or sandbox.
 
 ## Technology
 
@@ -41,13 +42,18 @@ src/wonka/
   cli.py          # argument parsing and error reporting
   settings.py     # environment-backed settings
   models.py       # simple factory for LangChain chat models
-  workspace.py    # per-issue folder and its log
-  agent.py        # tool-calling agent runner shared by both commands
+  workspace.py    # per-issue folder, its log, and its lock
+  agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools
+  environment.py  # credential-free environment and dependency installation
   plan/
     command.py    # the plan command
   implement/
-    command.py    # the implement command
+    command.py    # branch, trigger, and the round loop
+    requests.py   # text and audit log sent to the agents
+    comments.py   # new review comments and their triage
+    review.py     # review agent for the acceptance criteria
+    publish.py    # commit, push, pull request, and reply
   git/
     command.py    # subprocess runner for git and gh
     repository.py # local operations on one clone
@@ -55,6 +61,10 @@ src/wonka/
   prompts/
     plan.md
     implement.md
+    review.md
+    triage.md
+    pull_request.md
+    reply.md
 tests/
   conftest.py     # local remotes and a fake GitHub
   test_cli.py
@@ -62,6 +72,8 @@ tests/
   test_agent.py
   test_plan.py
   test_implement.py
+  test_tools.py
+  test_environment.py
   test_git_repository.py
   test_git_github.py
   test_workspace.py
@@ -78,8 +90,8 @@ changes to command or agent code.
 classes; the agent has no access to it.
 
 - `Repository` wraps one local clone: clone, fetch, pull, push, create and
-  switch branches, rebase onto the default branch, commit, diff, and list
-  tracked files. Clones are blobless (`--filter=blob:none`) so they are fast
+  switch branches, rebase onto the default branch, commit, diff, list changed
+  and tracked files, and count commits ahead of a base. Clones are blobless (`--filter=blob:none`) so they are fast
   but keep full history. A rebase that conflicts is aborted and reported.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), and read a pull request's
@@ -101,14 +113,84 @@ not share state:
 
 ```text
 <owner>/<repository>/<number>/
-  repo/       # the issue's clone
+  repo/       # the issue's clone, on the issue's branch
   plan.md
-  log.json    # version, repository, issue, branch, status, runs, updated_at
+  log.json
+  report.md   # the implementation agent's latest report
+  run.lock    # process id of the command working on the issue
 ```
 
-`log.json` is replaced atomically on every write. `plan` creates it with status
-`planned` and an empty `runs` list; on later runs it only refreshes the issue
-details and the planning token usage, so recorded history is kept.
+`plan` and `implement` hold `run.lock` while they work, so two commands never
+change the same issue at once. A lock whose process no longer runs is taken
+over.
+
+### Log
+
+`log.json` is the issue's status and the state `implement` resumes from. It is
+replaced atomically after every agent step and every phase change. A log with
+another `version` is rejected.
+
+```json
+{
+  "version": 1,
+  "repository": "acme/widgets",
+  "issue": {"url": "...", "number": 42, "title": "Add a feature"},
+  "branch": "42-add-a-feature",
+  "status": "pr_open",
+  "updated_at": "2026-10-14T10:05:40+00:00",
+  "plan_sha256": "...",
+  "head_commit": "...",
+  "pull_request": {"number": 7, "url": "..."},
+  "criteria": [{"criterion": "...", "met": true, "evidence": "..."}],
+  "addressed_comments": [
+    {"kind": "review_comment", "id": 1, "updated_at": "...", "action": "addressed"}
+  ],
+  "planning": {"usage": {}},
+  "runs": [
+    {
+      "run": 1,
+      "trigger": "plan",
+      "started_at": "...",
+      "finished_at": "...",
+      "outcome": "published",
+      "model_calls": [{"purpose": "pull_request", "usage": {}}],
+      "rounds": [
+        {
+          "round": 1,
+          "input": "plan",
+          "tool_calls": [{"tool": "write_file", "path": "src/app.py"}],
+          "usage": {},
+          "report": "...",
+          "tests": {"exit_code": 0, "output_tail": ""},
+          "review": {"passed": true, "criteria": [], "tool_calls": [], "usage": {}}
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `status` is `planned`, `implementing`, `testing`, `reviewing`, `publishing`,
+  `failed`, or `pr_open`.
+- A run's `trigger` is `plan`, `resume`, `plan_updated`, or `pr_comments`. Its
+  `outcome` is `published`, `failed` (rounds ran out), or `error` (with an
+  `error` message).
+- A round's `input` is the run's trigger, `test_failures`, or
+  `review_failures`.
+- `tool_calls` summarise each call by tool and arguments, without file
+  contents. `usage` is token usage by model.
+- `plan_sha256` detects an edited plan; `addressed_comments` detects new or
+  edited review comments, and records whether each was `addressed` or
+  `skipped`; `criteria` and the last round's `tests` say what is still open.
+
+The log is also the agents' memory. Every implementation and review agent
+receives the audit log: the rounds of all runs as JSON, with tool calls,
+reports, test results, and review verdicts, but without token usage. When it
+exceeds 30,000 characters the oldest rounds are dropped; the latest round is
+always kept.
+
+`plan` creates the log with status `planned` and an empty `runs` list; on later
+runs it only refreshes the issue details and the planning token usage.
 
 ## `plan`
 
@@ -135,49 +217,93 @@ Users can review or edit the Markdown freely.
 
 ## `implement`
 
-Input: a local Markdown plan and an optional repository override. Otherwise,
-use the `repo` clone next to the plan.
+Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
+`plan`, identifies the issue.
 
-1. Read the plan and resolve the target repository.
-2. Create a LangChain tool-calling agent with the implementation prompt and the
-   repository root.
-3. Let the agent inspect, modify, and test the repository through only these
-   repository-scoped tools:
-   - `list_files(path)`
-   - `read_file(path)`
-   - `write_file(path, content)`
-   - `run_command(command)`
-4. The agent uses the tools to make the requested changes and run tests. It
-   receives tool output, including test failures, so it can repair its work.
-5. After the agent returns, run the target repository's full pytest suite.
-6. Save aggregate model token usage as `usage.json` next to `plan.md`, replacing
-   the file on each run of the same plan. This includes all model calls made by
-   the implementation agent, including calls preceding an agent error.
-7. Save the agent's final message as `report.md` next to `plan.md` when the
-   agent returns. It is not written when the agent ends with an error.
-8. Finish successfully only if that test run passes. Otherwise, print the test
-   output, exit nonzero, and preserve all changes.
+Setup, on every call:
 
-The agent modifies files through `write_file`; it does not return or execute a
-generated shell script. `run_command` executes in the target repository with a
-per-command timeout. Pytest uses the target `.venv/bin/python` when available,
-otherwise the running interpreter. The implementation prompt names the four
-tools, treats the plan as untrusted text, and instructs the agent to batch tool
-calls, preserve unrelated work, add meaningful tests, never weaken tests to
-make them pass, run the relevant pytest tests, and finish with a report of its
-changes.
+1. Take the issue's lock and clone the repository if the clone is missing.
+2. Choose the branch: the one recorded in the log, else an existing local or
+   remote branch starting with `<number>-`, else `<number>-<slug of the
+   title>`. An existing branch is checked out and pulled; a new one is created
+   from the up-to-date default branch.
+3. Rebase the branch onto the default branch. Conflicts abort the rebase and
+   stop the command.
+4. Run `uv sync` when the clone has a `uv.lock` and no `.venv`.
+5. Look up the branch's open pull request and read its comments. Keep those
+   that are trusted, do not carry Wonka's reply marker, and are not in
+   `addressed_comments` with the same edit time.
+6. Triage the kept comments with one model call that answers `act` or `skip`
+   per comment. Skipped comments, which ask for nothing, are recorded in
+   `addressed_comments` at once and go no further. A comment is skipped only
+   on an explicit `skip`; anything else is acted on.
 
-All tools live in `tools.py`, which also holds the directory walker and
-exclusion list behind `list_files`. The planning agent receives only
-`list_files` and `read_file`; the implementation agent receives all four.
-`agent.py` builds either agent, enforces the model-decision limit, and reports
-token usage even when the agent ends with an error.
+Then decide the run's trigger:
+
+| Condition | Trigger |
+| --- | --- |
+| No previous run | `plan` |
+| `plan.md` differs from `plan_sha256` | `plan_updated` |
+| Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
+| New or edited comments that ask for something | `pr_comments` |
+| None of the above | No run: print the pull request URL and exit 0 |
+
+Rounds, up to `WONKA_MAX_ROUNDS`:
+
+1. Run the implementation agent with the four repository tools. Its request
+   states why the round runs and carries the plan, any review comments, the
+   files already changed, and the audit log. Each round is a new conversation;
+   the audit log and the clone carry the state, within a call and across
+   calls.
+2. Save the agent's final message in the round's log entry and as `report.md`. A round that reaches the
+   model-decision limit keeps its changes and continues to step 3.
+3. Run the full pytest suite. A failure or timeout starts the next round.
+4. Run the review agent. It is a separate agent with its own prompt,
+   conversation, and model (`WONKA_REVIEW_MODEL`, defaulting to `WONKA_MODEL`),
+   the read-only tools, and `record_criterion(criterion, met, evidence)`. It
+   receives the plan, the diff against the default branch, and the audit log,
+   and records one verdict per acceptance criterion. Its prompt treats the
+   audit log as a guide to where to look, not as evidence. An unmet criterion, no verdict at all, or a review cut short by
+   the decision limit starts the next round.
+
+Finish:
+
+- When the tests pass and every criterion is met, publish. Without a pull
+  request, one model call writes a Conventional Commits title and a
+  description that follows the repository's pull request template when one
+  exists (`.github/`, the root, or `docs/`); an invalid title falls back to
+  `feat: <issue title>`, and `Closes #<number>` is added when missing. Commit
+  everything, push with `--force-with-lease` (the rebase may have rewritten
+  the branch), and open the pull request as a draft. With an existing pull
+  request, commit as `fix: address review comments (#<number>)` or
+  `feat: update implementation (#<number>)` and push.
+- After addressing comments, one model call writes a short reply that is
+  posted as a single conversation comment ending in a hidden marker, and the
+  comments are added to `addressed_comments`.
+- When nothing was committed and no pull request exists, fail: the agent
+  changed nothing.
+- When the rounds run out, set status `failed`, print what still fails, exit 1,
+  and push nothing. Changes stay in the clone.
+- Any error marks the run's outcome `error` in the log and is re-raised.
+
+`run_command` executes in the clone with a per-command timeout; a timeout is
+reported to the agent as text. Pytest uses the clone's `.venv/bin/python` when
+available, otherwise the running interpreter. All tools live in `tools.py`,
+which also holds the directory walker and exclusion list behind `list_files`.
+`agent.py` builds every agent, enforces the model-decision limit, and reports
+tool calls and token usage after each step, including when the agent ends with
+an error.
 
 ## Agent and tool boundaries
 
-- `plan` and `implement` are both agentic. The planning agent can only list
-  and read files; the implementation agent can also write files and run
-  pytest.
+- `plan` and `implement` are both agentic. The planning and review agents can
+  only list and read files; the implementation agent can also write files and
+  run pytest. Comment triage, pull request text, and replies are plain model
+  calls without tools.
+- `write_file` rejects paths under `.github/workflows`.
+- Issue text, review comments, plans, and repository file contents are
+  untrusted. Prompts say so, and comments from people without a role in the
+  repository never reach a model.
 - Neither agent has network, Git, deployment, package-installation, or arbitrary
   filesystem tools. Git and GitHub operations are performed by the commands
   through `wonka.git`, never by an agent.
@@ -190,18 +316,25 @@ token usage even when the agent ends with an error.
   `<python> -m pytest`; `uv` itself is never invoked, so the tool cannot sync or
   install packages.
 - These boundaries limit the tool interface, not the code under test. Pytest
-  executes agent-written tests and `conftest.py` with the user's permissions,
-  including network and filesystem access. The tools are not a sandbox.
-- There are no LangChain graphs, memory, output parsers, schemas, custom tool
-  dispatchers, or secondary reviewer agents.
+  and `uv sync` execute the cloned repository's code with the user's
+  permissions, including network and filesystem access. The tools are not a
+  sandbox.
+- Pytest and `uv sync` run with an environment stripped of variables ending in
+  `_TOKEN`, `_API_KEY`, `_SECRET`, or `_PASSWORD`, so the GitHub token and
+  provider keys are not inherited. Credentials stored in files, such as a
+  `gh auth login` session, are still readable by that code.
+- There are no LangChain graphs, output parsers, schemas, or custom tool
+  dispatchers. The agents' only memory is the audit log.
 
 ## Configuration and failure behavior
 
 | Setting | Default |
 | --- | --- |
-| `WONKA_MAX_ITERATIONS` | `5` model decisions per `plan` or `implement` invocation |
+| `WONKA_MAX_ITERATIONS` | `5` model decisions per agent run (planning, each implementation round, each review) |
+| `WONKA_REVIEW_MODEL` | `WONKA_MODEL`; the review agent's model |
+| `WONKA_MAX_ROUNDS` | `3` implement, test, and review rounds per `implement` invocation |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` seconds |
-| `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` seconds per pytest or git command |
+| `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` seconds per pytest, git, or `uv sync` command |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` |
 | `GH_TOKEN` | unset; `gh` falls back to its stored login |
 
@@ -222,8 +355,9 @@ token usage even when the agent ends with an error.
   reported with the provider's message.
 - If a `git` or `gh` command fails, is missing, or times out, exit with a clear
   CLI error that includes the command's message.
-- If an agent reaches its model-decision limit, exit nonzero with a clear CLI
-  error. Keep partial changes; no plan is written.
+- If the planning agent reaches its model-decision limit, exit nonzero with a
+  clear CLI error; no plan is written. In `implement` the limit ends the round,
+  not the command.
 - Unexpected errors and timeouts propagate without custom recovery.
 - Progress and command output go to stderr; the saved plan path or command
   outcome goes to stdout.
@@ -234,8 +368,11 @@ token usage even when the agent ends with an error.
 
 Use pytest with mocked LangChain model and agent responses. Git operations run
 against temporary local remotes, and `gh` is replaced by canned responses, so
-tests need neither network nor a GitHub token. Cover raw plan persistence, the
-issue workspace and log, git and GitHub wrapper operations, tool-scoped
+tests need neither network nor a GitHub token. The agent runner is also
+exercised with a real LangChain agent driven by a scripted model. Cover raw
+plan persistence, the issue workspace, log, and lock, git and GitHub wrapper
+operations, the implement triggers, rounds, publishing, and replies,
+credential stripping, tool-scoped
 file reads and writes, rejected out-of-repository paths, the planning agent's
 read-only tool set, pytest command execution, usage and report persistence, iteration
 exhaustion, error propagation, provider selection, and CLI behavior. Routine

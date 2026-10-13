@@ -116,9 +116,22 @@ class Repository:
         return self.head_commit()
 
     def diff(self, base: str = "HEAD") -> str:
-        """Return the working tree's changes against a commit, new files included."""
-        self._git("add", "--intent-to-add", "--all")
-        return self._git("diff", base)
+        """Return the working tree's changes against a commit, new files included.
+
+        Stages every change so that new files are part of the comparison.
+        """
+        self._git("add", "--all")
+        return self._git("diff", "--cached", base)
+
+    def changed_files(self, base: str) -> list[str]:
+        """Return the paths that differ from a commit, new files included."""
+        self._git("add", "--all")
+        names = self._git("diff", "--cached", "--name-only", "-z", base).split("\0")
+        return [name for name in names if name]
+
+    def commits_ahead(self, base: str) -> int:
+        """Count the commits on the current branch that a commit does not have."""
+        return int(self._git("rev-list", "--count", f"{base}..HEAD"))
 
     def tracked_files(self) -> list[Path]:
         """Return the files git tracks, as paths relative to the repository."""

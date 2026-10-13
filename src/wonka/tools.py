@@ -11,6 +11,8 @@ from pathlib import Path
 
 from langchain.tools import tool
 
+from wonka.environment import subprocess_environment
+
 EXCLUDED_PARTS = {
     ".git",
     ".venv",
@@ -20,6 +22,7 @@ EXCLUDED_PARTS = {
     "node_modules",
 }
 EXCLUDED_NAMES = {".env"}
+WORKFLOWS = (".github", "workflows")
 
 
 def _is_included(path: Path, repository: Path) -> bool:
@@ -78,6 +81,7 @@ def run_pytest(
     return subprocess.run(
         _pytest_command("pytest", repository),
         cwd=repository,
+        env=subprocess_environment(),
         text=True,
         capture_output=True,
         timeout=command_timeout,
@@ -120,6 +124,8 @@ def repository_tools(
     def write_file(path: str, content: str) -> str:
         """Create or replace a UTF-8 text file within the repository."""
         target = _inside_repository(repository, path)
+        if target.relative_to(repository).parts[:2] == WORKFLOWS:
+            raise ValueError("Workflow files cannot be changed.")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         return f"Wrote {target.relative_to(repository)}"
@@ -127,14 +133,18 @@ def repository_tools(
     @tool
     def run_command(command: str) -> str:
         """Run a pytest command in the repository and return its output."""
-        result = subprocess.run(
-            _pytest_command(command, repository),
-            cwd=repository,
-            text=True,
-            capture_output=True,
-            timeout=command_timeout,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                _pytest_command(command, repository),
+                cwd=repository,
+                env=subprocess_environment(),
+                text=True,
+                capture_output=True,
+                timeout=command_timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return f"The command did not finish within {command_timeout} seconds."
         return (
             f"exit code: {result.returncode}\n"
             f"stdout:\n{result.stdout}\n"

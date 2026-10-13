@@ -47,32 +47,33 @@ def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue)
     issue = GitHub().issue(reference)
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-    repository = _prepare_repository(workspace, reference)
-    usage: dict[str, object] = {}
-    plan = run_agent(
-        model=create_model(),
-        system_prompt=prompts.load("plan.md"),
-        tools=reading_tools(repository.path),
-        request=_issue_text(issue),
-        max_iterations=max_iterations(),
-        record_usage=usage.update,
-    )
-    if not plan.strip():
-        raise ValueError("The model returned an empty plan.")
-    workspace.plan.write_text(plan, encoding="utf-8")
-    log = workspace.read_log() or {
-        "version": LOG_VERSION,
-        "repository": reference.slug,
-        "branch": None,
-        "status": "planned",
-        "runs": [],
-    }
-    log["issue"] = {
-        "url": reference.url,
-        "number": reference.number,
-        "title": issue.title,
-    }
-    log["planning"] = {"usage": usage}
-    workspace.write_log(log)
+    with workspace.lock():
+        repository = _prepare_repository(workspace, reference)
+        usage: dict[str, object] = {}
+        plan = run_agent(
+            model=create_model(),
+            system_prompt=prompts.load("plan.md"),
+            tools=reading_tools(repository.path),
+            request=_issue_text(issue),
+            max_iterations=max_iterations(),
+            on_progress=lambda progress: usage.update(progress.usage),
+        )
+        if not plan.strip():
+            raise ValueError("The model returned an empty plan.")
+        workspace.plan.write_text(plan, encoding="utf-8")
+        log = workspace.read_log() or {
+            "version": LOG_VERSION,
+            "repository": reference.slug,
+            "branch": None,
+            "status": "planned",
+            "runs": [],
+        }
+        log["issue"] = {
+            "url": reference.url,
+            "number": reference.number,
+            "title": issue.title,
+        }
+        log["planning"] = {"usage": usage}
+        workspace.write_log(log)
     print(workspace.plan)
     return 0

@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from langchain_core.messages import AIMessage
 
-from wonka import agent
+from wonka import agent, prompts
 from wonka.git import Comment, Issue, IssueReference
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
@@ -16,12 +16,38 @@ from wonka.plan import command as plan_command
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 
 
+class FakeModel:
+    """Chat model for calls made without tools; answers by system prompt."""
+
+    def __init__(self) -> None:
+        self.answers = {
+            "pull_request.md": "feat: add the feature\n\nAdds the feature.",
+            "reply.md": "Renamed it as asked.",
+            # Without verdicts every comment is acted on.
+            "triage.md": "",
+        }
+        self.calls: list[tuple[str, str]] = []
+
+    def invoke(self, messages: list[tuple[str, str]]) -> AIMessage:
+        (_, system), (_, request) = messages
+        name = next(name for name in self.answers if prompts.load(name) == system)
+        self.calls.append((name, request))
+        return AIMessage(self.answers[name])
+
+
 class FakeAgentRuns:
-    """Stand-in for LangChain agents: records each run and answers with `reply`."""
+    """Stand-in for LangChain agents.
+
+    Each agent run takes the next step from `script`: a function that receives
+    the run's tools by name, may call them, and may return the final message.
+    Runs beyond the script answer with `reply`.
+    """
 
     def __init__(self) -> None:
         self.reply = "# Generated plan\n"
         self.error: Exception | None = None
+        self.script: list[Callable[[dict[str, object]], str | None]] = []
+        self.model = FakeModel()
         self.created: list[dict[str, object]] = []
         self.requests: list[str] = []
         self.configs: list[object] = []
@@ -30,16 +56,28 @@ class FakeAgentRuns:
         self.created.append(kwargs)
         return self
 
-    def invoke(self, request: dict[str, object], config: object) -> dict[str, object]:
+    def stream(
+        self, request: dict[str, object], config: object, stream_mode: str
+    ) -> Iterator[dict[str, object]]:
+        assert stream_mode == "values"
         self.requests.append(request["messages"][0]["content"])
         self.configs.append(config)
         if self.error:
             raise self.error
-        return {"messages": [AIMessage([{"type": "text", "text": self.reply}])]}
+        tools = {item.name: item for item in self.created[-1]["tools"]}
+        step = self.script.pop(0) if self.script else None
+        reply = (step(tools) if step else None) or self.reply
+        yield {"messages": [AIMessage([{"type": "text", "text": reply}])]}
 
     @property
     def tool_names(self) -> list[str]:
         return [item.name for item in self.created[-1]["tools"]]
+
+    def forget(self) -> None:
+        """Drop what was recorded so far, such as the planning run."""
+        self.created.clear()
+        self.requests.clear()
+        self.configs.clear()
 
 
 def git(path: Path, *arguments: str) -> str:
@@ -73,7 +111,7 @@ def agent_runs(monkeypatch: pytest.MonkeyPatch) -> FakeAgentRuns:
     """Replace the model and the LangChain agent with a recording fake."""
     runs = FakeAgentRuns()
     monkeypatch.setattr(agent, "create_agent", runs.create_agent)
-    monkeypatch.setattr(ModelFactory, "create", lambda *args: object())
+    monkeypatch.setattr(ModelFactory, "create", lambda *args: runs.model)
     return runs
 
 

@@ -28,8 +28,12 @@ pull requests on the repositories you work on. Wonka never writes the token to
 a clone's configuration.
 
 Optional settings are documented in `.env.example`. `WONKA_MAX_ITERATIONS` is
-the maximum number of model decisions during one `plan` or `implement` run;
-file and pytest tool calls do not count against it. Wonka reads `.env` from the
+the maximum number of model decisions one agent may take: the planning agent,
+and each implementation and review agent of an `implement` round. File and
+pytest tool calls do not count against it. `WONKA_MAX_ROUNDS` is the number of
+rounds one `implement` call may take. Set `WONKA_REVIEW_MODEL` to review with a
+different model than the one that writes the code; its provider key is then
+required too. Wonka reads `.env` from the
 directory you run it in, or the nearest parent directory that has one.
 
 ### Local models with Ollama
@@ -78,32 +82,65 @@ generated `plan.md`. Only comments from the repository's owners, members, and
 collaborators are passed to the model. Review or edit the plan before applying
 it. Running `plan` again replaces the plan.
 
-Apply a plan:
+Implement a plan:
 
 ```bash
 uv run wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
-The plan is applied to the clone next to it. Pass `--repository` to apply it to
-another local folder instead.
+`implement` works in the clone next to the plan and does the following:
 
-The implementation agent can list, read, and write files inside the selected
-repository and run pytest commands. Neither agent's tools can access `.env`, `.git`,
-`.venv`, cache, or dependency directories, and the implementation agent's
-accept no command other than pytest (`uv run pytest` is run as plain pytest, never through `uv`).
-Wonka always runs the full pytest suite after the agent finishes; it reports
-success only when that final test run passes.
+1. Switches to the issue's branch, named `<number>-<title>` (for example
+   `42-add-git-support`). An existing branch for the issue is reused and
+   pulled. The branch is rebased onto the default branch; if that conflicts,
+   Wonka stops and asks you to resolve it in the clone.
+2. Runs `uv sync` when the clone has a `uv.lock` and no `.venv` yet.
+3. Works in rounds, up to `WONKA_MAX_ROUNDS` (default 3). In each round the
+   implementation agent changes the code, Wonka runs the full pytest suite, and
+   a separate review agent checks the changes against every acceptance
+   criterion in the plan. Failing tests or unmet criteria start the next round.
+   Every agent receives the audit log of the earlier rounds and runs, so it
+   knows what was already done and what failed.
+4. When the tests pass and every criterion is met, commits, pushes the branch,
+   and opens a draft pull request. The description follows the repository's
+   pull request template when it has one, and the commit and title follow
+   Conventional Commits. Wonka prints the pull request URL.
 
-These limits apply to the agent's tools, not to the code it writes. Pytest
-executes the tests and `conftest.py` files the agent creates with your
-permissions and no sandbox, so only apply plans you have reviewed.
+If the rounds run out, Wonka exits with an error and pushes nothing. The
+changes stay in the clone.
 
-Each implementation run writes aggregated model token usage to `usage.json`
-next to its `plan.md`. It is overwritten when the same plan is run again. The
-file groups input, output, cached, and reasoning-token details by model when
-the provider reports them. The agent's closing report (files changed, tests
-run, and deviations from the plan) is saved as `report.md` in the same folder
-when the agent finishes.
+### Calling `implement` again
+
+`implement` continues from where the issue stands instead of starting over:
+
+| Situation | What happens |
+| --- | --- |
+| The previous call failed or was interrupted | Continues from the clone with the remaining test failures and unmet criteria |
+| The pull request is open and nothing changed | Prints the pull request URL and makes no model call |
+| The pull request has new or edited review comments | Checks every comment; addresses those that ask for something, pushes, and posts one short reply. Comments that ask for nothing, such as an approval, are checked off without a run |
+| You edited `plan.md` | Applies the plan again on top of the existing work |
+
+Only comments from the repository's owners, members, and collaborators are
+read. Two `implement` calls cannot work on the same issue at once, but
+different issues can run in parallel.
+
+### What the agents can do
+
+The planning and review agents can only list and read files. The
+implementation agent can also write files and run pytest commands (`uv run
+pytest` is run as plain pytest, never through `uv`). None of them can reach
+`.env`, `.git`, `.venv`, cache, or dependency directories, and the
+implementation agent cannot write workflow files under `.github/workflows`.
+Git and GitHub operations are done by Wonka, never by an agent.
+
+These limits apply to the agents' tools, not to the code they write. Pytest
+and `uv sync` execute the cloned repository's code with your permissions and
+no sandbox. Wonka removes credentials from their environment (variables ending
+in `_TOKEN`, `_API_KEY`, `_SECRET`, or `_PASSWORD`), but files in your home
+folder, such as a stored `gh` login, remain readable. Prefer `GH_TOKEN` over
+`gh auth login`, and only run Wonka on repositories and issues you trust.
+
+Target repositories must be Python projects tested with pytest.
 
 ## Workspace
 
@@ -112,15 +149,24 @@ be worked on at the same time:
 
 ```text
 ~/.wonka/workspace/<owner>/<repository>/<number>/
-  repo/       # this issue's own clone
+  repo/       # this issue's own clone, on this issue's branch
   plan.md     # the plan written by `wonka plan`
-  log.json    # the issue, its status, planning token usage, and run history
+  log.json    # the issue's current state and the history of every run
+  report.md   # the implementation agent's latest report
 ```
 
 Set `WONKA_WORKSPACE` to keep the folders somewhere else. Clones fetch file
 contents on demand, so they are quick to create. When `plan` finds an existing
 clone it updates it if it is still on the default branch, and leaves it
 untouched otherwise.
+
+`log.json` is rewritten after every agent step, so it shows what an ongoing
+run is doing. Its top level holds the current state: `status` (`planned`,
+`implementing`, `testing`, `reviewing`, `publishing`, `failed`, or `pr_open`),
+the branch, the pull request, the verdict on each acceptance criterion, and the
+review comments already addressed. `runs` lists every `implement` call with
+its rounds: why each round ran, a summary of the agent's tool calls, token
+usage, the test result, and the review result.
 
 ## Development
 

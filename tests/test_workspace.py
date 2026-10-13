@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
+import pytest
+
 from wonka.git import IssueReference
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace
+
+
+def _log(tmp_path: Path) -> IssueLog:
+    workspace = IssueWorkspace(tmp_path)
+    workspace.write_log({"version": LOG_VERSION, "issue": {"number": 42}, "runs": []})
+    return IssueLog.load(workspace)
 
 
 def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
@@ -21,10 +30,104 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path)
     assert workspace.read_log() == {}
 
-    workspace.write_log({"status": "planned"})
+    workspace.write_log({"version": LOG_VERSION, "status": "planned"})
 
     log = workspace.read_log()
     assert log["status"] == "planned"
     assert log["updated_at"]
     assert json.loads(workspace.log.read_text(encoding="utf-8")) == log
     assert list(tmp_path.iterdir()) == [workspace.log]
+
+
+def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
+    workspace = IssueWorkspace(tmp_path)
+    workspace.log.write_text('{"version": 99}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="log version 99"):
+        workspace.read_log()
+
+
+def test_issue_log_requires_a_plan_first(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="wonka plan"):
+        IssueLog.load(IssueWorkspace(tmp_path))
+
+
+def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+
+    run = log.begin_run("plan")
+    entry = log.begin_round("plan")
+    entry["tool_calls"] = [{"tool": "read_file", "path": "app.py"}]
+    log.save()
+
+    saved = log.workspace.read_log()
+    assert saved["status"] == "implementing"
+    assert saved["runs"][0]["trigger"] == "plan"
+    assert saved["runs"][0]["finished_at"] is None
+    assert saved["runs"][0]["rounds"] == [
+        {
+            "round": 1,
+            "input": "plan",
+            "tool_calls": [{"tool": "read_file", "path": "app.py"}],
+            "usage": {},
+            "tests": None,
+            "review": None,
+        }
+    ]
+
+    log.finish_run("published", status="pr_open")
+
+    saved = log.workspace.read_log()
+    assert saved["status"] == "pr_open"
+    assert saved["runs"][0]["outcome"] == "published"
+    assert saved["runs"][0]["finished_at"]
+    assert run["run"] == 1
+
+
+def test_runs_and_rounds_are_numbered_in_order(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    log.begin_run("plan")
+    log.begin_round("plan")
+    second_round = log.begin_round("test_failures")
+    log.finish_run("failed", status="failed")
+
+    second_run = log.begin_run("resume")
+
+    assert second_round["round"] == 2
+    assert second_run["run"] == 2
+    assert second_run["rounds"] == []
+
+
+def test_lock_is_released_after_use(tmp_path: Path) -> None:
+    workspace = IssueWorkspace(tmp_path / "issue")
+
+    with workspace.lock():
+        assert (workspace.root / "run.lock").read_text() == str(os.getpid())
+
+    assert not (workspace.root / "run.lock").exists()
+
+
+def test_lock_refuses_a_second_holder(tmp_path: Path) -> None:
+    workspace = IssueWorkspace(tmp_path)
+
+    with workspace.lock():
+        with pytest.raises(ValueError, match="Another wonka process"):
+            with workspace.lock():
+                pass
+
+    assert not (workspace.root / "run.lock").exists()
+
+
+def test_lock_left_by_a_dead_process_is_taken_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = IssueWorkspace(tmp_path)
+    (tmp_path / "run.lock").write_text("12345", encoding="utf-8")
+
+    def no_such_process(process: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", no_such_process)
+
+    with workspace.lock():
+        assert (tmp_path / "run.lock").read_text() == str(os.getpid())

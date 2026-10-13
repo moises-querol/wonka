@@ -7,7 +7,7 @@ from conftest import ISSUE_URL, FakeAgentRuns
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
 
-from wonka import cli, git, models
+from wonka import cli, git, models, settings
 from wonka.plan import command as plan_command
 
 
@@ -208,3 +208,33 @@ def test_cli_reports_the_model_decision_limit(
         cli.main(["plan", planned_issue])
 
     assert "WONKA_MAX_ITERATIONS" in capsys.readouterr().err
+
+
+def test_implement_requires_the_key_of_the_review_model(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WONKA_REVIEW_MODEL", "claude-sonnet-4-5")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["implement", "plan.md"])
+
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_review_model_defaults_to_the_main_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[object] = []
+    monkeypatch.setattr(
+        cli.ModelFactory, "create", lambda *args: created.append(args[0])
+    )
+    monkeypatch.setenv("WONKA_MODEL", "main-model")
+    monkeypatch.delenv("WONKA_REVIEW_MODEL", raising=False)
+
+    settings.create_review_model()
+    monkeypatch.setenv("WONKA_REVIEW_MODEL", "review-model")
+    settings.create_review_model()
+
+    assert created == ["main-model", "review-model"]
