@@ -139,6 +139,14 @@ class Repository:
         self._git("commit", "--message", message)
         return self.head_commit()
 
+    def discard_changes(self) -> None:
+        """Return the working tree to the last commit, removing new files.
+
+        Files git ignores, such as a virtual environment, are kept.
+        """
+        self._git("reset", "--hard", "HEAD")
+        self._git("clean", "--force", "-d")
+
     def diff(self) -> str:
         """Return the working tree's changes against the remote default branch.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from langchain_core.language_models import BaseChatModel
 
@@ -14,6 +15,10 @@ from wonka.implement.comments import REPLY_MARKER
 from wonka.implement.requests import comments_text
 from wonka.implement.rounds import Work
 
+REFACTOR_NOTE = (
+    "A separate `refactor:` commit cleans up the implementation without "
+    "changing its behavior."
+)
 _CONVENTIONAL_TITLE = re.compile(
     r"(feat|fix|build|chore|ci|docs|style|refactor|perf|test)(\([\w./-]+\))?!?: \S.*"
 )
@@ -78,60 +83,72 @@ def reply_text(
     return f"{text.strip()}\n\n{REPLY_MARKER}", usage
 
 
-def _commit_and_push(work: Work, message: str) -> None:
-    if work.repository.has_changes():
-        work.repository.commit(message)
+@dataclass(frozen=True)
+class PullRequestText:
+    title: str
+    body: str
+
+
+def commit_work(work: Work, pull_request: PullRequest | None) -> PullRequestText | None:
+    """Commit the finished work; return the text of the pull request to open.
+
+    Without a pull request, its title is written first and used as the commit
+    message. Returns None when the pull request already exists.
+    """
+    repository = work.repository
+    number = work.log.data["issue"]["number"]
+    text = None
+    if pull_request is None:
+        if not repository.has_changes() and not repository.commits_ahead():
+            raise ValueError(
+                "The agent changed nothing, so there is no pull request to open."
+            )
+        title, body, usage = pull_request_text(
+            model=work.model,
+            issue=work.log.data["issue"],
+            plan=work.plan,
+            report=work.report(),
+            changed_files=repository.changed_files(),
+            template=repository.pull_request_template(),
+        )
+        work.record_model_call("pull_request", usage)
+        text = PullRequestText(title, body)
+        message = title
+    elif work.comments:
+        message = f"fix: address review comments (#{number})"
+    else:
+        message = f"feat: update implementation (#{number})"
+    if repository.has_changes():
+        repository.commit(message)
+    return text
+
+
+def publish(
+    work: Work,
+    github: GitHub,
+    pull_request: PullRequest | None,
+    text: PullRequestText | None,
+    refactored: bool,
+) -> PullRequest:
+    """Push the committed work, open its draft pull request, or reply on it."""
+    repository = work.repository
+    slug = work.log.data["repository"]
     # The branch was rebased onto the default branch, so its history may differ
     # from the remote's. The lease refuses the push if someone else pushed since.
-    work.repository.push(force_with_lease=True)
-
-
-def _open_pull_request(work: Work, github: GitHub) -> PullRequest:
-    """Commit and push the work, then open its draft pull request."""
-    repository = work.repository
-    if not repository.has_changes() and not repository.commits_ahead():
-        raise ValueError(
-            "The agent changed nothing, so there is no pull request to open."
+    repository.push(force_with_lease=True)
+    if pull_request is None:
+        return github.create_pull_request(
+            slug,
+            branch=repository.current_branch(),
+            base=repository.default_branch(),
+            title=text.title,
+            body=f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body,
+            draft=True,
         )
-    title, body, usage = pull_request_text(
-        model=work.model,
-        issue=work.log.data["issue"],
-        plan=work.plan,
-        report=work.report(),
-        changed_files=repository.changed_files(),
-        template=repository.pull_request_template(),
-    )
-    work.record_model_call("pull_request", usage)
-    _commit_and_push(work, title)
-    return github.create_pull_request(
-        work.log.data["repository"],
-        branch=repository.current_branch(),
-        base=repository.default_branch(),
-        title=title,
-        body=body,
-        draft=True,
-    )
-
-
-def _update_pull_request(work: Work, github: GitHub, pull_request: PullRequest) -> None:
-    """Commit and push follow-up work, and reply to the comments it addressed."""
-    number = work.log.data["issue"]["number"]
     if work.comments:
-        _commit_and_push(work, f"fix: address review comments (#{number})")
         reply, usage = reply_text(
             model=work.model, comments=work.comments, report=work.report()
         )
         work.record_model_call("reply", usage)
-        github.add_comment(work.log.data["repository"], pull_request.number, reply)
-    else:
-        _commit_and_push(work, f"feat: update implementation (#{number})")
-
-
-def publish(
-    work: Work, github: GitHub, pull_request: PullRequest | None
-) -> PullRequest:
-    """Publish finished work on the issue's pull request, opening it if needed."""
-    if pull_request is None:
-        return _open_pull_request(work, github)
-    _update_pull_request(work, github, pull_request)
+        github.add_comment(slug, pull_request.number, reply)
     return pull_request

@@ -12,9 +12,14 @@ from pathlib import Path
 from wonka.environment import install_dependencies
 from wonka.git import Comment, GitHub, IssueReference, Repository
 from wonka.implement.comments import check_comments, mark_checked
-from wonka.implement.publish import publish
+from wonka.implement.publish import commit_work, publish
+from wonka.implement.refactor import refactor
 from wonka.implement.rounds import Work, run_rounds
-from wonka.settings import command_timeout, create_model, create_review_model
+from wonka.settings import (
+    command_timeout,
+    create_model,
+    create_review_model,
+)
 from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
@@ -111,8 +116,11 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             log.finish_run("failed", status="failed")
             print(failure, file=sys.stderr)
             return 1
+        text = commit_work(work, pull_request)
+        # A run that addresses review comments must change nothing else.
+        refactored = not comments.actionable and refactor(work)
         log.set(status="publishing")
-        pull_request = publish(work, github, pull_request)
+        pull_request = publish(work, github, pull_request, text, refactored)
     except BaseException as error:
         run["error"] = str(error) or type(error).__name__
         log.finish_run("error", status="failed")

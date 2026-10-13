@@ -8,6 +8,7 @@ TOOLS = {
     "plan.md": ("list_files", "read_file"),
     "implement.md": ("list_files", "read_file", "write_file", "run_command"),
     "review.md": ("list_files", "read_file", "record_criterion"),
+    "refactor.md": ("list_files", "read_file", "write_file", "run_command"),
     "triage.md": (),
     "pull_request.md": (),
     "reply.md": (),

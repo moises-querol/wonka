@@ -154,6 +154,25 @@ def test_changed_files_and_commits_ahead_compare_with_the_default_branch(
     assert repository.commits_ahead() == 1
 
 
+def test_discard_changes_returns_to_the_last_commit_but_keeps_ignored_files(
+    repository: Repository,
+) -> None:
+    commit_file(repository.path, ".gitignore", ".venv/\n")
+    (repository.path / ".venv").mkdir()
+    (repository.path / ".venv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+    (repository.path / "app.py").write_text("answer = 43\n", encoding="utf-8")
+    (repository.path / "pkg").mkdir()
+    (repository.path / "pkg" / "new.py").write_text("NEW = 1\n", encoding="utf-8")
+    repository.changed_files()
+
+    repository.discard_changes()
+
+    assert not repository.has_changes()
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 42\n"
+    assert not (repository.path / "pkg").exists()
+    assert (repository.path / ".venv" / "pyvenv.cfg").is_file()
+
+
 def test_diff_covers_committed_modified_and_new_files(repository: Repository) -> None:
     repository.create_branch("42-add-a-feature")
     commit_file(repository.path, "committed.py", "COMMITTED = 1\n")

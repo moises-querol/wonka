@@ -104,7 +104,9 @@ uv run wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 Wonka implements the plan on a branch named after the issue, such as
 `42-add-git-support`, and prints the URL of the draft pull request it opens.
 The pull request is opened only when the repository's tests pass and the work
-meets every acceptance criterion in the plan.
+meets every acceptance criterion in the plan. Wonka then tries to clean up the
+code it wrote; a cleanup that keeps the tests passing arrives as a second,
+`refactor:` commit, and one that does not is dropped.
 
 When Wonka cannot get there within `WONKA_MAX_ROUNDS`, it exits with an error
 that says what still fails. Nothing is pushed and the changes stay in the

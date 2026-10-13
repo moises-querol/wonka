@@ -9,14 +9,14 @@ from subprocess import CompletedProcess
 import pytest
 from conftest import FakeAgentRuns, git
 
-from wonka import cli
+from wonka import cli, prompts
 from wonka.agent import StepLimitError
 from wonka.git import Comment, PullRequest
 from wonka.implement import command as implement_command
 from wonka.implement import rounds
 from wonka.implement.command import branch_name
 from wonka.implement.comments import REPLY_MARKER, triage
-from wonka.implement.publish import pull_request_text
+from wonka.implement.publish import REFACTOR_NOTE, pull_request_text
 from wonka.implement.requests import audit_log, comments_text
 
 BRANCH = "42-add-a-feature"
@@ -114,7 +114,7 @@ def read_log(plan: Path) -> dict[str, object]:
 
 
 def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
     assert cli.main(["implement", str(plan)]) == 0
     agent_runs.forget()
 
@@ -166,6 +166,7 @@ def test_first_run_publishes_a_draft_pull_request(
     assert (run["trigger"], run["outcome"]) == ("plan", "published")
     assert run["finished_at"]
     assert [call["purpose"] for call in run["model_calls"]] == ["pull_request"]
+    assert run["refactor"]["outcome"] == "nothing"
     (entry,) = run["rounds"]
     assert entry["input"] == "plan"
     assert entry["report"] == "Changed files."
@@ -249,8 +250,9 @@ def test_new_review_comments_are_addressed_and_answered_once(
         "reply",
     ]
     history = json.loads(request.split("Audit log of the work so far:\n")[1])
-    assert [(item["run"], item["report"]) for item in history["rounds"]] == [
-        (1, "Changed files.")
+    assert [(item["round"], item["report"]) for item in history["rounds"]] == [
+        (1, "Changed files."),
+        ("refactor", "Clean."),
     ]
 
     agent_runs.forget()
@@ -685,9 +687,10 @@ def test_the_review_agent_uses_its_own_model(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    implementer, reviewer = agent_runs.created
+    implementer, reviewer, refactorer = agent_runs.created
     assert implementer["model"] is agent_runs.model
     assert reviewer["model"] is review_model
+    assert refactorer["model"] is agent_runs.model
     assert [item.name for item in reviewer["tools"]] == [
         "list_files",
         "read_file",
@@ -720,3 +723,165 @@ def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
     latest = json.loads(audit_log(log, max_chars=10))
     assert [item["round"] for item in latest["rounds"]] == [3]
     assert "usage" not in latest["rounds"][0]
+
+
+def subjects(origin: Path) -> list[str]:
+    """Commit subjects of the issue's branch on the remote, newest first."""
+    return git(origin, "log", "--format=%s", f"main..{BRANCH}").splitlines()
+
+
+def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    agent_runs.script = [
+        writes("feature.py", "VALUE = 1\n"),
+        verdict(),
+        writes("feature.py", "VALUE = 1  # tidy\n", "Split the function."),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert subjects(origin) == [
+        "refactor: clean up the implementation (#42)",
+        "feat: add the feature (#42)",
+    ]
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1  # tidy"
+    assert git(origin, "show", f"{BRANCH}~1:feature.py") == "VALUE = 1"
+    assert github.created[0]["body"] == (
+        f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}"
+    )
+    request = agent_runs.requests[2]
+    assert request.startswith("Files this branch changed:\n- feature.py")
+    refactorer = agent_runs.created[2]
+    assert refactorer["system_prompt"] == prompts.load("refactor.md")
+    assert [item.name for item in refactorer["tools"]] == [
+        "list_files",
+        "read_file",
+        "write_file",
+        "run_command",
+    ]
+    log = read_log(plan)
+    assert log["head_commit"] == git(origin, "rev-parse", BRANCH)
+    entry = log["runs"][0]["refactor"]
+    assert entry["outcome"] == "applied"
+    assert entry["report"] == "Split the function."
+    assert entry["tests"]["exit_code"] == 0
+    assert entry["review"]["passed"] is True
+    history = json.loads(audit_log(log))
+    assert [(item["round"], item.get("outcome")) for item in history["rounds"]] == [
+        (1, None),
+        ("refactor", "applied"),
+    ]
+
+
+def test_a_refactor_that_breaks_the_tests_is_reverted_and_the_work_published(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    origin: Path,
+) -> None:
+    suite_results.extend(
+        [CompletedProcess([], 0, "", ""), failed("broken by refactor")]
+    )
+
+    def breaks(tools: dict[str, object]) -> str:
+        writes("feature.py", "BROKEN\n")(tools)
+        writes("helper.py", "HELPER = 1\n")(tools)
+        return "Moved things."
+
+    agent_runs.script = [writes("feature.py"), verdict(), breaks]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    clone = plan.parent / "repo"
+    assert (clone / "feature.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+    assert not (clone / "helper.py").exists()
+    assert REFACTOR_NOTE not in github.created[0]["body"]
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    entry = log["runs"][0]["refactor"]
+    assert entry["outcome"] == "reverted"
+    assert entry["tests"]["output_tail"] == "broken by refactor"
+    assert entry["review"] is None
+
+
+def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
+    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+) -> None:
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        writes("feature.py", "VALUE = 2\n"),
+        verdict(False, "The value is 1", "feature.py sets 2"),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    log = read_log(plan)
+    assert log["runs"][0]["refactor"]["outcome"] == "reverted"
+    assert log["runs"][0]["refactor"]["review"]["passed"] is False
+    assert [verdict["met"] for verdict in log["criteria"]] == [True]
+
+
+def test_a_refactor_cut_short_by_the_step_limit_is_reverted(
+    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+) -> None:
+    def runs_out(tools: dict[str, object]) -> str:
+        writes("feature.py", "HALF DONE\n")(tools)
+        raise StepLimitError("out of steps")
+
+    agent_runs.script = [writes("feature.py"), verdict(), runs_out]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"
+    assert read_log(plan)["runs"][0]["refactor"]["outcome"] == "reverted"
+
+
+def test_a_refactor_with_nothing_to_change_runs_no_tests_or_review(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    origin: Path,
+) -> None:
+    suite_results.extend([CompletedProcess([], 0, "", ""), failed("must not run")])
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Already clean.",
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    assert len(agent_runs.created) == 3
+    assert len(suite_results) == 1
+    entry = read_log(plan)["runs"][0]["refactor"]
+    assert (entry["outcome"], entry["report"]) == ("nothing", "Already clean.")
+
+
+def test_addressing_review_comments_is_not_followed_by_a_refactor(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Already clean.",
+    ]
+    cli.main(["implement", str(plan)])
+    agent_runs.forget()
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert len(agent_runs.created) == 2
+    assert "refactor" not in read_log(plan)["runs"][1]
+    assert subjects(origin)[0] == "fix: address review comments (#42)"

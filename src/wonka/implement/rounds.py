@@ -78,7 +78,7 @@ def _implement(work: Work, reason: str) -> dict[str, object]:
     return entry
 
 
-def _test(work: Work) -> dict[str, object]:
+def run_tests(work: Work) -> dict[str, object]:
     """Run the full test suite; keep the end of the output when it fails."""
     work.log.set(status="testing")
     try:
@@ -97,8 +97,8 @@ def _test(work: Work) -> dict[str, object]:
     }
 
 
-def _review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
-    """Run the review agent for a round and return the unmet criteria."""
+def run_review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
+    """Run the review agent, log its verdicts in an entry, return the unmet ones."""
     work.log.set(status="reviewing")
     outcome = entry["review"] = {
         "passed": False,
@@ -132,12 +132,12 @@ def run_rounds(work: Work, trigger: str) -> str | None:
     failure = ""
     for _ in range(max_rounds()):
         entry = _implement(work, reason)
-        entry["tests"] = _test(work)
+        entry["tests"] = run_tests(work)
         if entry["tests"]["exit_code"] != 0:
             reason = "test_failures"
             failure = f"The tests still fail:\n{entry['tests']['output_tail']}"
             continue
-        unmet = _review(work, entry)
+        unmet = run_review(work, entry)
         if not unmet:
             return None
         reason = "review_failures"

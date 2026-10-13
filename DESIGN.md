@@ -48,6 +48,7 @@ src/wonka/
     requests.py   # text and audit log sent to the agents
     comments.py   # new review comments and their triage
     review.py     # review agent for the acceptance criteria
+    refactor.py   # refactor of finished work, kept only if still passing
     publish.py    # commit, push, pull request, and reply
   git/
     command.py    # subprocess runner for git and gh
@@ -57,6 +58,7 @@ src/wonka/
     plan.md
     implement.md
     review.md
+    refactor.md
     triage.md
     pull_request.md
     reply.md
@@ -90,8 +92,8 @@ present, and turns known failures into CLI errors.
 classes; agents have no access to it.
 
 - `Repository` wraps one local clone: open or clone, fetch, pull, push, find,
-  create, and switch branches, rebase onto the default branch, commit, and
-  read the pull request template. Its diff, changed files, and count of commits
+  create, and switch branches, rebase onto the default branch, commit, discard
+  uncommitted changes, and read the pull request template. Its diff, changed files, and count of commits
   ahead always compare with the remote default branch, so callers never build
   a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
   but keep full history. A rebase that conflicts is aborted and reported.
@@ -147,6 +149,7 @@ another `version` is rejected.
       "finished_at": "...",
       "outcome": "published",
       "model_calls": [{"purpose": "pull_request", "usage": {}}],
+      "refactor": {"round": "refactor", "outcome": "applied", "report": "..."},
       "rounds": [
         {
           "round": 1,
@@ -163,8 +166,11 @@ another `version` is rejected.
 }
 ```
 
-- `status` is `planned`, `implementing`, `testing`, `reviewing`, `publishing`,
-  `failed`, or `pr_open`.
+- `status` is `planned`, `implementing`, `testing`, `reviewing`,
+  `refactoring`, `publishing`, `failed`, or `pr_open`.
+- A run's `refactor` entry has the fields of a round plus an `outcome`:
+  `applied`, `reverted`, or `nothing`. It is absent when the step did not
+  run.
 - A run's `trigger` is `plan`, `resume`, `plan_updated`, or `pr_comments`. Its
   `outcome` is `published`, `failed` (rounds ran out), or `error` (with an
   `error` message).
@@ -177,8 +183,9 @@ another `version` is rejected.
   `skipped`; `criteria` and the last round's `tests` say what is still open.
 
 The log is also the agents' memory. Every implementation and review agent
-receives the audit log: the rounds of all runs as JSON, with tool calls,
-reports, test results, and review verdicts, but without token usage. When it
+receives the audit log: the rounds of all runs as JSON, each run's refactor
+step listed after its rounds, with tool calls, reports, test results, and
+review verdicts, but without token usage. When it
 exceeds 30,000 characters the oldest rounds are dropped; the latest round is
 always kept.
 
@@ -257,22 +264,49 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
    look, not as evidence. An unmet criterion, no verdict at all, or a review
    cut short by the step limit starts the next round.
 
-Finish:
+Commit, once the tests pass and every criterion is met:
 
-- When the tests pass and every criterion is met, publish. Without a pull
-  request, one model call writes a Conventional Commits title and a
-  description that follows the repository's pull request template when one
-  exists (`.github/`, the root, or `docs/`); an invalid title falls back to
-  `feat: <issue title>`, and `Closes #<number>` is added when missing. Commit
-  everything, push with `--force-with-lease` (the rebase may have rewritten
-  the branch), and open the pull request as a draft. With an existing pull
-  request, commit as `fix: address review comments (#<number>)` or
-  `feat: update implementation (#<number>)` and push.
+- Without a pull request, one model call writes a Conventional Commits title
+  and a description that follows the repository's pull request template when
+  one exists (`.github/`, the root, or `docs/`); an invalid title falls back to
+  `feat: <issue title>`, and `Closes #<number>` is added when missing. The
+  title is the commit message.
+- With an existing pull request, the commit message is
+  `fix: address review comments (#<number>)` or
+  `feat: update implementation (#<number>)`.
+- When there is nothing to commit and no pull request exists, fail: the agent
+  changed nothing.
+
+Refactor, unless the run addresses review comments:
+
+1. Run the refactor agent with the four repository tools. Its request carries
+   the files the branch changed, the plan, and the audit log. Its prompt
+   limits it to those files, forbids changing behavior or what a test asserts,
+   allows a design pattern only where it removes duplication or branching
+   that exists, and accepts "nothing to change" as a result.
+2. If it changed nothing, the outcome is `nothing`.
+3. Otherwise run the full pytest suite and then the review agent. If the tests
+   pass and every criterion is still met, commit as
+   `refactor: clean up the implementation (#<number>)`; the outcome is
+   `applied`.
+4. If the tests fail, a criterion is unmet, or the agent reached its step
+   limit, discard the uncommitted changes and restore the criteria verdicts of
+   the committed work; the outcome is `reverted`.
+
+The refactor gets one attempt and never fails the run: the committed work is
+published either way.
+
+Publish:
+
+- Push with `--force-with-lease` (the rebase may have rewritten the branch)
+  and, without a pull request, open one as a draft. A sentence about the
+  refactor commit is added to its description when one was applied.
 - After addressing comments, one model call writes a short reply that is
   posted as a single conversation comment ending in a hidden marker, and the
   comments are added to `addressed_comments`.
-- When there is nothing to commit and no pull request exists, fail: the agent
-  changed nothing.
+
+When a run does not get that far:
+
 - When the rounds run out, set status `failed`, print what still fails, exit 1,
   and push nothing.
 - Any error marks the run's outcome `error` in the log and is re-raised.
@@ -294,6 +328,7 @@ reaches it raises `StepLimitError`.
 | Planning agent | `WONKA_MODEL` | `list_files`, `read_file` |
 | Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `run_command` |
 | Review agent | `WONKA_REVIEW_MODEL` | `list_files`, `read_file`, `record_criterion` |
+| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `run_command` |
 | Comment triage, pull request text, reply | `WONKA_MODEL` | None; one plain model call each |
 
 All tools live in `tools.py`, which also holds the directory walker and
@@ -353,6 +388,6 @@ scripted model.
 
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
 wrapper operations, the implement triggers, rounds, publishing, and replies,
-comment triage, credential stripping, tool-scoped file reads and writes,
+the refactor step and its revert, comment triage, credential stripping, tool-scoped file reads and writes,
 rejected paths, each agent's tool set, pytest command execution, error
 reporting, provider selection, and CLI behavior.

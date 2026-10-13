@@ -50,6 +50,8 @@ def comments_text(comments: Sequence[Comment]) -> str:
 def _audit_round(entry: dict[str, object]) -> dict[str, object]:
     """Keep what a round did and how it ended; drop token usage."""
     kept = {name: entry.get(name) for name in _ROUND_FIELDS}
+    if "outcome" in entry:
+        kept["outcome"] = entry["outcome"]
     review = entry.get("review")
     if review:
         kept["review"] = {
@@ -63,13 +65,15 @@ def _audit_round(entry: dict[str, object]) -> dict[str, object]:
 def audit_log(log: dict[str, object], max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
     """Render the issue's history of runs and rounds as JSON for an agent.
 
+    A run's refactor step is listed after its rounds, as round `refactor`.
+
     The oldest rounds are dropped first when the history is too long; the most
     recent round is always kept.
     """
     rounds = [
         {"run": run["run"], "trigger": run["trigger"], **_audit_round(entry)}
         for run in log.get("runs", [])
-        for entry in run["rounds"]
+        for entry in [*run["rounds"], *filter(None, [run.get("refactor")])]
     ]
     if not rounds:
         return ""
@@ -105,6 +109,15 @@ def implementation_request(
     if changed_files:
         listing = "\n".join(f"- {name}" for name in changed_files)
         pieces.append(f"Files already changed against the default branch:\n{listing}")
+    return _with_audit_log(pieces, history)
+
+
+def refactor_request(plan: str, changed_files: Sequence[str], history: str) -> str:
+    listing = "\n".join(f"- {name}" for name in changed_files)
+    pieces = [
+        f"Files this branch changed:\n{listing}",
+        f"Implementation plan the code carries out:\n{plan}",
+    ]
     return _with_audit_log(pieces, history)
 
 
