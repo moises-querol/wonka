@@ -29,6 +29,18 @@ class CommentCheck:
     model_calls: list[dict[str, object]] = field(default_factory=list)
 
 
+def comments_text(comments: Sequence[Comment]) -> str:
+    """Render review comments with their author and, when known, their place."""
+    pieces: list[str] = []
+    for comment in comments:
+        place = ""
+        if comment.path:
+            line = f":{comment.line}" if comment.line else ""
+            place = f" on {comment.path}{line}"
+        pieces.append(f"Comment by {comment.author}{place}:\n{comment.body}")
+    return "\n\n".join(pieces)
+
+
 def new_comments(
     comments: Sequence[Comment], addressed: Sequence[dict[str, object]]
 ) -> list[Comment]:

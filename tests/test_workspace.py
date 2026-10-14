@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from wonka.git import IssueReference
-from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace
+from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace, audit_log
 
 
 def _log(tmp_path: Path) -> IssueLog:
@@ -126,3 +126,30 @@ def test_lock_left_by_a_dead_process_is_taken_over(
 
     with workspace.lock():
         assert (tmp_path / "run.lock").read_text() == str(os.getpid())
+
+
+def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
+    log = {
+        "runs": [
+            {
+                "run": 1,
+                "trigger": "plan",
+                "rounds": [
+                    {"round": number, "input": "plan", "report": "x" * 400}
+                    for number in (1, 2, 3)
+                ],
+            },
+            {"run": 2, "trigger": "resume", "rounds": []},
+        ]
+    }
+
+    assert audit_log({"runs": []}) == ""
+    assert len(json.loads(audit_log(log))["rounds"]) == 3
+
+    trimmed = json.loads(audit_log(log, max_chars=1200))
+    assert trimmed["earlier_rounds_omitted"] == 1
+    assert [item["round"] for item in trimmed["rounds"]] == [2, 3]
+
+    latest = json.loads(audit_log(log, max_chars=10))
+    assert [item["round"] for item in latest["rounds"]] == [3]
+    assert "usage" not in latest["rounds"][0]

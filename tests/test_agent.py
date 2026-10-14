@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from conftest import FakeAgentRuns
+from helpers import FakeAgentRuns
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
@@ -28,7 +28,7 @@ def _run(on_progress: object = lambda progress: None) -> str:
         system_prompt="Do the work.",
         tools=[],
         request="Add a test.",
-        max_iterations=5,
+        max_steps=5,
         on_progress=on_progress,
     )
 
@@ -86,7 +86,7 @@ def test_real_agent_calls_tools_and_reports_them_without_file_content(
         system_prompt="Do the work.",
         tools=repository_tools(tmp_path, 10),
         request="Create app.py.",
-        max_iterations=5,
+        max_steps=5,
         on_progress=seen.append,
     )
 
@@ -108,7 +108,7 @@ def test_real_agent_stops_at_the_step_limit(tmp_path: Path) -> None:
             system_prompt="Do the work.",
             tools=repository_tools(tmp_path, 10),
             request="Loop.",
-            max_iterations=2,
+            max_steps=2,
             on_progress=seen.append,
         )
 
@@ -136,7 +136,7 @@ def test_one_tool_round_and_an_answer_need_a_limit_of_four(
             system_prompt="Do the work.",
             tools=repository_tools(tmp_path, 10),
             request="List.",
-            max_iterations=limit,
+            max_steps=limit,
             on_progress=lambda progress: None,
         )
 
@@ -166,7 +166,7 @@ def test_real_agent_keeps_going_after_a_refused_tool_call(tmp_path: Path) -> Non
         system_prompt="Do the work.",
         tools=repository_tools(tmp_path, 10),
         request="Read missing.py.",
-        max_iterations=10,
+        max_steps=10,
         on_progress=lambda progress: None,
     )
 
@@ -199,7 +199,7 @@ def test_agent_logs_each_tool_call_once_without_file_content(
         system_prompt="Do the work.",
         tools=repository_tools(tmp_path, 10),
         request="Write app.py.",
-        max_iterations=10,
+        max_steps=10,
         on_progress=lambda progress: None,
     )
 

@@ -12,9 +12,8 @@ from langchain_core.language_models import BaseChatModel
 from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
-from wonka.implement.comments import REPLY_MARKER
-from wonka.implement.requests import comments_text
-from wonka.implement.rounds import Work
+from wonka.implement.comments import REPLY_MARKER, comments_text
+from wonka.implement.work import Work
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
@@ -138,9 +137,7 @@ def publish(
     """Push the committed work, open its draft pull request, or reply on it."""
     repository = work.repository
     slug = work.log.data["repository"]
-    # The branch was rebased onto the default branch, so its history may differ
-    # from the remote's. The lease refuses the push if someone else pushed since.
-    repository.push(force_with_lease=True)
+    repository.push()
     if pull_request is None:
         logger.debug("pull request: opening a draft titled %r", text.title)
         return github.create_pull_request(

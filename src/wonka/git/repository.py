@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from wonka.git.command import GitError, execute, run
+from wonka.git.process import GitError, execute, run
 
 # Authenticate network operations through the GitHub CLI for this process only,
 # so no token is written to the clone's configuration or the command line.
@@ -154,11 +154,19 @@ class Repository:
         self._rebase(self._remote_default())
         return self.head_commit() != before
 
-    def push(self, force_with_lease: bool = False) -> None:
-        """Push the current branch and track it on the remote."""
-        arguments = ["push", "--set-upstream", "origin", self.current_branch()]
-        if force_with_lease:
-            arguments.append("--force-with-lease")
+    def push(self) -> None:
+        """Push the current branch and track it on the remote.
+
+        A branch that only adds to what the remote has is pushed as it is. One
+        whose history a rebase rewrote is forced, and only when the remote
+        branch is still at the commit last fetched, so nobody's push is lost.
+        """
+        branch = self.current_branch()
+        arguments = ["push", "--set-upstream", "origin", branch]
+        remote = f"{_REMOTE_REFS}{branch}"
+        if self._has_reference(remote) and not self._is_ancestor(remote, "HEAD"):
+            fetched = self._git("rev-parse", remote).strip()
+            arguments.append(f"--force-with-lease={branch}:{fetched}")
         self._git(*arguments, network=True)
 
     def has_changes(self) -> bool:
@@ -258,6 +266,14 @@ class Repository:
     def _has_reference(self, reference: str) -> bool:
         result = execute(
             ["git", "show-ref", "--verify", "--quiet", reference],
+            cwd=self.path,
+            timeout=self.timeout,
+        )
+        return result.returncode == 0
+
+    def _is_ancestor(self, ancestor: str, descendant: str) -> bool:
+        result = execute(
+            ["git", "merge-base", "--is-ancestor", ancestor, descendant],
             cwd=self.path,
             timeout=self.timeout,
         )

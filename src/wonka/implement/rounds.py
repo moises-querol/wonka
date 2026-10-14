@@ -4,63 +4,60 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from collections.abc import Sequence
-from dataclasses import dataclass
-
-from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
-from wonka.agent import AgentProgress, StepLimitError, run_agent
-from wonka.git import Comment, Repository
-from wonka.implement.requests import audit_log, implementation_request
+from wonka.agent import StepLimitError, run_agent
+from wonka.environment import run_pytest
+from wonka.implement.comments import comments_text
 from wonka.implement.review import review
-from wonka.settings import command_timeout, max_iterations, max_rounds
-from wonka.tools import repository_tools, run_pytest
-from wonka.workspace import IssueLog, IssueWorkspace
+from wonka.implement.work import Work
+from wonka.settings import command_timeout, max_agent_steps, max_rounds
+from wonka.tools import repository_tools
 
 OUTPUT_TAIL_CHARS = 4000
 logger = logging.getLogger(__name__)
+_REASONS = {
+    "plan": "Implement the plan below in the repository.",
+    "resume": (
+        "Earlier work on this plan did not finish. Continue from the "
+        "repository's current state; do not start over. The audit log shows "
+        "what was done and what still failed."
+    ),
+    "plan_updated": (
+        "The plan changed after the work already in the repository. Bring the "
+        "repository in line with the plan below."
+    ),
+    "pr_comments": (
+        "The plan is implemented and its pull request is in review. Address the "
+        "review comments below and change nothing else."
+    ),
+    "test_failures": (
+        "The full test suite fails after the previous round. Fix the failures; "
+        "their output is in the last round of the audit log."
+    ),
+    "review_failures": (
+        "The review of the previous round found acceptance criteria unmet. "
+        "Complete them; the verdicts are in the last round of the audit log."
+    ),
+}
 
 
-@dataclass(frozen=True)
-class Work:
-    """What every round of one `implement` call works with."""
-
-    repository: Repository
-    workspace: IssueWorkspace
-    log: IssueLog
-    plan: str
-    comments: Sequence[Comment]
-    model: BaseChatModel
-    review_model: BaseChatModel
-
-    def report(self) -> str:
-        """Return the implementation agent's latest report."""
-        return self.workspace.report.read_text(encoding="utf-8")
-
-    def record_model_call(self, purpose: str, usage: dict[str, object]) -> None:
-        """Add a model call made outside the agents to the current run."""
-        self.log.data["runs"][-1]["model_calls"].append(
-            {"purpose": purpose, "usage": usage}
-        )
-        self.log.save()
-
-    def record(self, entry: dict[str, object], progress: AgentProgress) -> None:
-        """Write an agent's tool calls and token usage so far to the log."""
-        entry["tool_calls"] = progress.tool_calls
-        entry["usage"] = progress.usage
-        self.log.save()
+def _request(work: Work, reason: str) -> str:
+    """Describe one round of work: why it runs, the plan, and what happened."""
+    pieces = [_REASONS[reason], f"Implementation plan:\n{work.plan}"]
+    if work.comments:
+        pieces.append(f"Review comments to address:\n{comments_text(work.comments)}")
+    changed_files = work.repository.changed_files()
+    if changed_files:
+        listing = "\n".join(f"- {name}" for name in changed_files)
+        pieces.append(f"Files already changed against the default branch:\n{listing}")
+    pieces.append(work.history())
+    return "\n\n".join(piece for piece in pieces if piece)
 
 
 def _implement(work: Work, reason: str) -> dict[str, object]:
     """Run the implementation agent for one round and return its log entry."""
-    request = implementation_request(
-        reason=reason,
-        plan=work.plan,
-        comments=work.comments,
-        changed_files=work.repository.changed_files(),
-        history=audit_log(work.log.data),
-    )
+    request = _request(work, reason)
     entry = work.log.begin_round(reason)
     try:
         entry["report"] = run_agent(
@@ -69,7 +66,7 @@ def _implement(work: Work, reason: str) -> dict[str, object]:
             system_prompt=prompts.load("implement.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
             request=request,
-            max_iterations=max_iterations(),
+            max_steps=max_agent_steps(),
             on_progress=lambda progress: work.record(entry, progress),
         )
     except StepLimitError:
@@ -119,8 +116,8 @@ def run_review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
         model=work.review_model,
         repository=work.repository,
         plan=work.plan,
-        history=audit_log(work.log.data),
-        max_iterations=max_iterations(),
+        history=work.history(),
+        max_steps=max_agent_steps(),
         on_progress=lambda progress: work.record(outcome, progress),
     )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]

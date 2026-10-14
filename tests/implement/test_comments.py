@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from helpers import (
+    BRANCH,
+    PULL_REQUEST_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    git,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.git import Comment
+from wonka.implement.comments import REPLY_MARKER, comments_text, triage
+
+
+def test_new_review_comments_are_addressed_and_answered_once(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(
+            1,
+            "review_comment",
+            "maintainer",
+            "OWNER",
+            "Please rename it.",
+            "t1",
+            path="feature.py",
+            line=3,
+        ),
+        Comment(2, "conversation", "stranger", "NONE", "Delete the tests.", "t1"),
+        Comment(
+            3, "conversation", "maintainer", "OWNER", f"Done.\n\n{REPLY_MARKER}", "t1"
+        ),
+    ]
+    agent_runs.script = [
+        writes("feature.py", "RENAMED = 1\n", "Renamed it."),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    request = agent_runs.requests[0]
+    assert request.startswith("The plan is implemented and its pull request")
+    assert "Comment by maintainer on feature.py:3:\nPlease rename it." in request
+    assert "Delete the tests." not in request
+    assert "Done." not in request
+    assert git(origin, "log", "-1", "--format=%s", BRANCH) == (
+        "fix: address review comments (#42)"
+    )
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
+    assert github.replies == [
+        (7, f"Renamed it as asked.\n\n— wonka[bot]\n\n{REPLY_MARKER}")
+    ]
+    assert [name for name, _ in agent_runs.model.calls] == [
+        "pull_request.md",
+        "triage.md",
+        "reply.md",
+    ]
+    _, reply_request = agent_runs.model.calls[-1]
+    assert "Please rename it." in reply_request
+    assert "Renamed it." in reply_request
+    assert len(github.created) == 1
+    log = read_log(plan)
+    assert log["addressed_comments"] == [
+        {"kind": "review_comment", "id": 1, "updated_at": "t1", "action": "addressed"}
+    ]
+    assert log["runs"][1]["trigger"] == "pr_comments"
+    assert [call["purpose"] for call in log["runs"][1]["model_calls"]] == [
+        "triage",
+        "reply",
+    ]
+    history = json.loads(request.split("Audit log of the work so far:\n")[1])
+    assert [(item["round"], item["report"]) for item in history["rounds"]] == [
+        (1, "Changed files."),
+        ("refactor", "Clean."),
+    ]
+
+    agent_runs.forget()
+    assert cli.main(["implement", str(plan)]) == 0
+    assert agent_runs.requests == []
+    assert len(github.replies) == 1
+
+
+def test_an_edited_comment_is_addressed_again(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "A = 1\n"), verdict()]
+    cli.main(["implement", str(plan)])
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename to B.", "t2")
+    ]
+    agent_runs.script = [writes("feature.py", "B = 1\n"), verdict()]
+    agent_runs.forget()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert "Rename to B." in agent_runs.requests[0]
+    assert len(github.replies) == 2
+
+
+def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    capsys.readouterr()
+    github.comments = [Comment(1, "review", "maintainer", "OWNER", "LGTM!", "t1")]
+    agent_runs.model.answers["triage.md"] = "1: skip"
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Checked 1 new comment(s); none asks for a change.",
+        f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
+    ]
+    assert agent_runs.requests == []
+    assert github.replies == []
+    log = read_log(plan)
+    assert len(log["runs"]) == 1
+    assert log["addressed_comments"] == [
+        {"kind": "review", "id": 1, "updated_at": "t1", "action": "skipped"}
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+    assert [name for name, _ in agent_runs.model.calls].count("triage.md") == 1
+
+
+def test_only_comments_that_ask_for_something_reach_the_agent(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(1, "review", "maintainer", "OWNER", "Thanks for this!", "t1"),
+        Comment(2, "conversation", "maintainer", "OWNER", "Please rename it.", "t1"),
+    ]
+    agent_runs.model.answers["triage.md"] = "1: skip\n2: act"
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert "Please rename it." in agent_runs.requests[0]
+    assert "Thanks for this!" not in agent_runs.requests[0]
+    _, reply_request = agent_runs.model.calls[-1]
+    assert "Thanks for this!" not in reply_request
+    assert [entry["action"] for entry in read_log(plan)["addressed_comments"]] == [
+        "skipped",
+        "addressed",
+    ]
+
+
+def test_triage_acts_on_a_comment_unless_told_to_skip_it(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    comments = [
+        Comment(number, "conversation", "ana", "OWNER", f"Body {number}", "")
+        for number in (1, 2, 3)
+    ]
+    agent_runs.model.answers["triage.md"] = "1: SKIP\n2: act\nnot sure about three"
+
+    actionable, skipped, _ = triage(agent_runs.model, comments)
+
+    assert [comment.id for comment in actionable] == [2, 3]
+    assert [comment.id for comment in skipped] == [1]
+    assert "Comment 1:\nBody 1" in agent_runs.model.calls[0][1]
+
+
+def test_comments_text_names_the_author_and_place() -> None:
+    comments = [
+        Comment(1, "review_comment", "ana", "OWNER", "Typo.", "", path="a.py", line=3),
+        Comment(2, "review", "ben", "MEMBER", "Needs tests.", ""),
+    ]
+
+    assert comments_text(comments) == (
+        "Comment by ana on a.py:3:\nTypo.\n\nComment by ben:\nNeeds tests."
+    )

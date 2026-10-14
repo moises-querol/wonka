@@ -1,0 +1,164 @@
+"""Fakes and small helpers shared by the tests."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from subprocess import CompletedProcess
+
+from langchain_core.messages import AIMessage
+
+from wonka import cli, prompts
+from wonka.git import Comment, PullRequest
+
+ISSUE_URL = "https://github.com/acme/widgets/issues/42"
+BRANCH = "wonka/42-add-a-feature"
+PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
+Step = Callable[[dict[str, object]], str | None]
+
+
+class FakeModel:
+    """Chat model for calls made without tools; answers by system prompt."""
+
+    def __init__(self) -> None:
+        self.answers = {
+            "pull_request.md": "feat: add the feature\n\nAdds the feature.",
+            "reply.md": "Renamed it as asked.",
+            # Without verdicts every comment is acted on.
+            "triage.md": "",
+        }
+        self.calls: list[tuple[str, str]] = []
+
+    def invoke(self, messages: list[tuple[str, str]]) -> AIMessage:
+        (_, system), (_, request) = messages
+        name = next(name for name in self.answers if prompts.load(name) == system)
+        self.calls.append((name, request))
+        return AIMessage(self.answers[name])
+
+
+class FakeAgentRuns:
+    """Stand-in for LangChain agents.
+
+    Each agent run takes the next step from `script`: a function that receives
+    the run's tools by name, may call them, and may return the final message.
+    Runs beyond the script answer with `reply`.
+    """
+
+    def __init__(self) -> None:
+        self.reply = "# Generated plan\n"
+        self.error: Exception | None = None
+        self.script: list[Callable[[dict[str, object]], str | None]] = []
+        self.model = FakeModel()
+        self.created: list[dict[str, object]] = []
+        self.requests: list[str] = []
+        self.configs: list[object] = []
+
+    def create_agent(self, **kwargs: object) -> FakeAgentRuns:
+        self.created.append(kwargs)
+        return self
+
+    def stream(
+        self, request: dict[str, object], config: object, stream_mode: str
+    ) -> Iterator[dict[str, object]]:
+        assert stream_mode == "values"
+        self.requests.append(request["messages"][0]["content"])
+        self.configs.append(config)
+        if self.error:
+            raise self.error
+        tools = {item.name: item for item in self.created[-1]["tools"]}
+        step = self.script.pop(0) if self.script else None
+        reply = (step(tools) if step else None) or self.reply
+        yield {"messages": [AIMessage([{"type": "text", "text": reply}])]}
+
+    @property
+    def tool_names(self) -> list[str]:
+        return [item.name for item in self.created[-1]["tools"]]
+
+    def forget(self) -> None:
+        """Drop what was recorded so far, such as the planning run."""
+        self.created.clear()
+        self.requests.clear()
+        self.configs.clear()
+
+
+def git(path: Path, *arguments: str) -> str:
+    """Run git directly to prepare or inspect a test repository."""
+    result = subprocess.run(
+        ["git", *arguments], cwd=path, text=True, capture_output=True, check=True
+    )
+    return result.stdout.strip()
+
+
+def commit_file(repository: Path, name: str, content: str) -> None:
+    target = repository / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    git(repository, "add", "--all")
+    git(repository, "commit", "--message", f"Add {name}")
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.pull_request: PullRequest | None = None
+        self.comments: list[Comment] = []
+        self.created: list[dict[str, object]] = []
+        self.replies: list[tuple[int, str]] = []
+
+    def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
+        return self.pull_request
+
+    def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
+        self.created.append({"slug": slug, **fields})
+        self.pull_request = PullRequest(7, PULL_REQUEST_URL, bool(fields["draft"]))
+        return self.pull_request
+
+    def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
+        return tuple(self.comments)
+
+    def add_comment(self, slug: str, number: int, body: str) -> None:
+        self.replies.append((number, body))
+
+
+def writes(
+    name: str, content: str = "VALUE = 1\n", report: str = "Changed files."
+) -> Step:
+    def step(tools: dict[str, object]) -> str:
+        tools["write_file"].invoke({"path": name, "content": content})
+        return report
+
+    return step
+
+
+def verdict(
+    met: bool = True,
+    criterion: str = "The feature works",
+    evidence: str = "tests cover it",
+) -> Step:
+    def step(tools: dict[str, object]) -> str:
+        tools["record_criterion"].invoke(
+            {"criterion": criterion, "met": met, "evidence": evidence}
+        )
+        return "Reviewed."
+
+    return step
+
+
+def failed(output: str) -> CompletedProcess[str]:
+    return CompletedProcess([], 1, output, "")
+
+
+def read_log(plan: Path) -> dict[str, object]:
+    return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
+
+
+def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+    assert cli.main(["implement", str(plan)]) == 0
+    agent_runs.forget()
+
+
+def subjects(origin: Path) -> list[str]:
+    """Commit subjects of the issue's branch on the remote, newest first."""
+    return git(origin, "log", "--format=%s", f"main..{BRANCH}").splitlines()

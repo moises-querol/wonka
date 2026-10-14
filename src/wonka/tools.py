@@ -5,13 +5,12 @@ from __future__ import annotations
 import functools
 import shlex
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from langchain.tools import tool
 
-from wonka.environment import subprocess_environment
+from wonka.environment import run_module
 from wonka.git import GitError, Repository
 
 EXCLUDED_PARTS = {
@@ -73,7 +72,7 @@ def _ruff_arguments(arguments: list[str], repository: Path) -> list[str]:
 
 
 def _command(command: str, repository: Path) -> list[str]:
-    """Turn an agent's command into the pytest or Ruff process to run.
+    """Turn an agent's command into the pytest or Ruff module call to run.
 
     The program always runs as a module of the repository's own interpreter, so
     `uv` and `python` prefixes are dropped rather than executed.
@@ -82,29 +81,10 @@ def _command(command: str, repository: Path) -> list[str]:
     if arguments[:2] in (["uv", "run"], ["python", "-m"]):
         arguments = arguments[2:]
     if arguments[:1] == ["pytest"]:
-        module_arguments = arguments
-    elif arguments[:1] == ["ruff"]:
-        module_arguments = ["ruff", *_ruff_arguments(arguments[1:], repository)]
-    else:
-        raise ValueError("Only pytest and ruff commands are permitted.")
-    target_python = repository / ".venv" / "bin" / "python"
-    python = target_python if target_python.is_file() else Path(sys.executable)
-    return [str(python), "-m", *module_arguments]
-
-
-def run_pytest(
-    repository: Path, command_timeout: int
-) -> subprocess.CompletedProcess[str]:
-    """Run the target repository's full pytest suite."""
-    return subprocess.run(
-        _command("pytest", repository),
-        cwd=repository,
-        env=subprocess_environment(),
-        text=True,
-        capture_output=True,
-        timeout=command_timeout,
-        check=False,
-    )
+        return arguments
+    if arguments[:1] == ["ruff"]:
+        return ["ruff", *_ruff_arguments(arguments[1:], repository)]
+    raise ValueError("Only pytest and ruff commands are permitted.")
 
 
 def _agent_tool(function: Callable[..., str]) -> Callable[..., str]:
@@ -183,14 +163,8 @@ def repository_tools(
     def run_command(command: str) -> str:
         """Run a pytest or ruff command in the repository and return its output."""
         try:
-            result = subprocess.run(
-                _command(command, repository),
-                cwd=repository,
-                env=subprocess_environment(),
-                text=True,
-                capture_output=True,
-                timeout=command_timeout,
-                check=False,
+            result = run_module(
+                repository, _command(command, repository), command_timeout
             )
         except subprocess.TimeoutExpired:
             return f"The command did not finish within {command_timeout} seconds."

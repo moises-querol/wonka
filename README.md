@@ -54,10 +54,11 @@ contents and pull requests on the repositories you work on.
 | `WONKA_MODEL` | `gpt-5.6-Terra` | Model that plans and writes code |
 | `WONKA_REVIEW_MODEL` | Same as `WONKA_MODEL` | Model that reviews the work; its provider key is required too |
 | `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to the model |
-| `WONKA_MAX_ITERATIONS` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
+| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
 | `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
 
@@ -71,7 +72,7 @@ ollama pull qwen3
 # in .env
 WONKA_MODEL=ollama:qwen3
 WONKA_MODEL_TIMEOUT_SECONDS=600
-WONKA_MAX_ITERATIONS=60
+WONKA_MAX_AGENT_STEPS=60
 ```
 
 Wonka talks to Ollama's OpenAI-compatible endpoint; set `OLLAMA_BASE_URL` to
@@ -83,14 +84,15 @@ use another host. Notes:
   prompts. Raise it on the server, for example
   `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 - Local models are slower and take more steps, so raise
-  `WONKA_MODEL_TIMEOUT_SECONDS` and `WONKA_MAX_ITERATIONS` as shown above.
+  `WONKA_MODEL_TIMEOUT_SECONDS` and `WONKA_MAX_AGENT_STEPS` as shown above.
   Models without reasoning support may ignore `WONKA_REASONING_EFFORT`.
 
 ## Usage
 
-Target repositories must be Python projects tested with pytest, and ones your
-token can push to, such as those of your own organization. Contributing
-through a fork is not supported. Wonka only reads comments written by the
+Target repositories must be Python projects managed with uv and tested with
+pytest: a committed `uv.lock` whose environment includes pytest. They must
+also be ones your token can push to, such as those of your own organization.
+Contributing through a fork is not supported. Wonka only reads comments written by the
 repository's owners, members, and collaborators.
 
 ### Plan
@@ -110,11 +112,18 @@ wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
 Wonka implements the plan on a branch named after the issue, such as
-`42-add-git-support`, and prints the URL of the draft pull request it opens.
+`wonka/42-add-git-support`, and prints the URL of the draft pull request it
+opens. Branches under `wonka/` (`WONKA_PREFIX`) are Wonka's own: it rebases
+them and may force-push them, so do not keep other work there. It never
+touches a branch outside the prefix.
 The pull request is opened only when the repository's tests pass and the work
 meets every acceptance criterion in the plan. Wonka then tries to clean up the
 code it wrote; a cleanup that keeps the tests passing arrives as a second,
 `refactor:` commit, and one that does not is dropped.
+
+Before changing anything, Wonka runs the repository's tests. When they already
+fail, or pytest is not installed for the repository, it stops there and says
+so: fix the default branch first.
 
 When Wonka cannot get there within `WONKA_MAX_ROUNDS`, it exits with an error
 that says what still fails. Nothing is pushed and the changes stay in the
@@ -136,7 +145,7 @@ wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
 ```text
-10:02:11 branch: 42-add-git-support
+10:02:11 branch: wonka/42-add-git-support
 10:02:11 $ git fetch --prune origin
 10:02:14 round 1: started because of plan
 10:02:15 implementation agent: read_file(path='src/app.py')
@@ -155,7 +164,8 @@ where the issue stands:
 
 | Situation | What happens |
 | --- | --- |
-| The previous call failed or was interrupted | Continues the work instead of starting over |
+| The previous call failed or was interrupted | Continues the work instead of starting over. A cleanup that was cut short is dropped |
+| The model provider timed out or was unavailable | Same: the error says so, and the next call continues |
 | The pull request is open and nothing changed | Prints the pull request URL |
 | The pull request has new or edited comments | Addresses the comments that ask for something, pushes, and posts one short reply |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
@@ -204,4 +214,5 @@ directly instead of the installed command.
 Issues and pull requests use the templates in `.github/`, and commit and pull
 request titles follow the Conventional Commits summary in `AGENTS.md`.
 
-GitHub Actions runs `make lint` and `make test` on every pull request.
+GitHub Actions runs `make lint` and `make test` on every pull request and on
+every push to `main`, on Python 3.11, the oldest version Wonka supports.

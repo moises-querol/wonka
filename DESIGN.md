@@ -33,26 +33,26 @@ Wonka does for its user, and how to install, configure, and run it, is in
 ```text
 src/wonka/
   __init__.py
-  cli.py          # argument parsing and error reporting
+  cli.py          # argument parsing, debug output, and error reporting
   settings.py     # environment-backed settings
   models.py       # simple factory for LangChain chat models
-  workspace.py    # per-issue folder, its log, and its lock
+  workspace.py    # per-issue folder, its log, its audit view, and its lock
   bot.py          # the name Wonka signs its automatic work with
   agent.py        # agent runner and plain model calls shared by the commands
-  tools.py        # repository-scoped agent tools
-  environment.py  # credential-free environment and dependency installation
+  tools.py        # repository-scoped agent tools and the commands they allow
+  environment.py  # runs the clone's own code: tests, linter, install, baseline
   plan/
     command.py    # the plan command
   implement/
     command.py    # branch, trigger, and the order of the steps
+    work.py       # what the steps of one call share
     rounds.py     # implement, test, and review rounds
-    requests.py   # text and audit log sent to the agents
     comments.py   # new review comments and their triage
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
     publish.py    # commit, push, pull request, and reply
   git/
-    command.py    # subprocess runner for git and gh
+    process.py    # subprocess runner for git and gh
     repository.py # local operations on one clone
     github.py     # issues, comments, and pull requests
   prompts/
@@ -64,19 +64,30 @@ src/wonka/
     pull_request.md
     reply.md
 tests/
-  conftest.py     # local remotes and a fake GitHub
+  conftest.py     # fixtures: local remotes, a fake GitHub, fake agents
+  helpers.py      # the fakes and small helpers the tests import
   test_cli.py
   test_models.py
   test_agent.py
   test_plan.py
   test_prompts.py
-  test_implement.py
   test_tools.py
   test_environment.py
   test_git_repository.py
   test_git_github.py
   test_workspace.py
+  implement/      # one test file per module of the implement command
+    conftest.py
+    test_command.py
+    test_rounds.py
+    test_comments.py
+    test_publish.py
+    test_refactor.py
 ```
+
+Every process that executes code from a clone (pytest, Ruff, `uv sync`) is
+started in `environment.py`. `tools.py` decides which commands an agent may ask
+for; `environment.py` runs them. A sandbox would replace only the latter.
 
 `models.py` owns provider resolution, required credential names, and model
 construction. The CLI and agent use only its provider-agnostic simple-factory
@@ -151,7 +162,7 @@ another `version` is rejected.
   "version": 1,
   "repository": "acme/widgets",
   "issue": {"url": "...", "number": 42, "title": "Add a feature"},
-  "branch": "42-add-a-feature",
+  "branch": "wonka/42-add-a-feature",
   "status": "pr_open",
   "updated_at": "2026-10-14T10:05:40+00:00",
   "plan_sha256": "...",
@@ -191,7 +202,7 @@ another `version` is rejected.
   `refactoring`, `publishing`, `failed`, or `pr_open`.
 - A run's `refactor` entry has the fields of a round plus an `outcome`:
   `applied`, `reverted`, or `nothing`. It is absent when the step did not
-  run.
+  run, and its `outcome` is `null` while it runs or after a call died in it.
 - A run's `trigger` is `plan`, `resume`, `plan_updated`, or `pr_comments`. Its
   `outcome` is `published`, `failed` (rounds ran out), or `error` (with an
   `error` message).
@@ -240,14 +251,21 @@ Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
 
 Setup, on every call:
 
-1. Take the issue's lock and open or clone the repository.
+1. Take the issue's lock and open or clone the repository. When the last run
+   has a `refactor` entry without an outcome, that call died during its
+   refactor: discard the uncommitted changes, mark the entry `reverted`, and
+   restore the criteria verdicts of the run's last round.
 2. Choose the branch: the one recorded in the log, else an existing local or
-   remote branch starting with `<number>-`, else `<number>-<slug of the
-   title>`. An existing branch is checked out and pulled; a new one is created
-   from the up-to-date default branch.
+   remote branch starting with `<prefix><number>-`, else
+   `<prefix><number>-<slug of the title>`. The prefix is `WONKA_PREFIX`,
+   `wonka/` by default; it marks the branches Wonka may rebase and force-push,
+   so a branch someone else made for the issue outside it is never adopted. An
+   existing branch is checked out and pulled; a new one is created from the
+   up-to-date default branch.
 3. Rebase the branch onto the default branch. Conflicts abort the rebase and
    stop the command.
-4. Run `uv sync` when the clone has a `uv.lock` and no `.venv`.
+4. Run `uv sync` when the clone has a `uv.lock`. It runs on every call,
+   because the rebase may have brought new dependencies.
 5. Look up the branch's open pull request and read its comments. Keep those
    that are trusted, do not carry Wonka's reply marker, and are not in
    `addressed_comments` with the same edit time.
@@ -266,6 +284,12 @@ Then decide the run's trigger:
 | New or edited comments that ask for something | `pr_comments` |
 | None of the above | No run: print the pull request URL and exit 0 |
 
+Baseline, when there is a trigger and the clone does not differ from the
+default branch: run the full pytest suite before anything changes. A failure,
+a timeout, or a missing pytest stops the command with an error and starts no
+run, so rounds are never spent on failures the work did not cause. Exit code
+5, a suite with no tests yet, is accepted.
+
 Rounds, up to `WONKA_MAX_ROUNDS`:
 
 1. Run the implementation agent with the repository tools. Its request
@@ -283,7 +307,9 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
    against the default branch, and the audit log, and records one verdict per
    acceptance criterion. Its prompt treats the audit log as a guide to where to
    look, not as evidence. An unmet criterion, no verdict at all, or a review
-   cut short by the step limit starts the next round.
+   cut short by the step limit starts the next round. In the last two cases
+   an unmet verdict that names the reason is added to the recorded ones, so
+   the review fails and the audit log says why.
 
 Commit, once the tests pass and every criterion is met:
 
@@ -315,12 +341,16 @@ Refactor, unless the run addresses review comments:
    the committed work; the outcome is `reverted`.
 
 The refactor gets one attempt and never fails the run: the committed work is
-published either way.
+published either way. An error that ends the call during the refactor leaves
+its changes uncommitted; the next call discards them in setup step 1.
 
 Publish:
 
-- Push with `--force-with-lease` (the rebase may have rewritten the branch)
-  and, without a pull request, open one as a draft. A sentence about the
+- Push the branch. When it only adds commits to what the remote has, the push
+  is a plain one. When the rebase rewrote its history, the push is forced with
+  `--force-with-lease=<branch>:<commit>`, naming the remote commit last
+  fetched, so it is refused if anyone pushed since. Without a pull request,
+  open one as a draft. A sentence about the
   refactor commit is added to its description when one was applied.
 - After addressing comments, one model call writes a short reply that is
   posted as a single conversation comment ending in a hidden marker, and the
@@ -337,7 +367,7 @@ When a run does not get that far:
 `agent.py` builds every agent and reports tool calls and token usage after each
 step, including when the agent ends with an error. Model retries are disabled.
 
-`WONKA_MAX_ITERATIONS` is the only limit on an agent run, and it is passed
+`WONKA_MAX_AGENT_STEPS` is the only limit on an agent run, and it is passed
 unchanged as the agent graph's step limit (LangGraph's `recursion_limit`). A
 model decision is one step, and running the tool calls of that decision is one
 more. The agent must finish before it reaches the limit, so a run of one tool
@@ -401,6 +431,12 @@ the agent instead of raising, so one wrong path does not end the run.
   error that directs the user to set `WONKA_MODEL`.
 - If a provider reports a rate limit or exhausted quota, exit with a clear CLI
   error that directs the user to retry later or check API billing.
+- If a provider rejects the API key, a model request times out, or the
+  provider cannot be reached or reports a server failure, exit with a clear
+  CLI error. Requests are not retried; running `implement` again continues
+  from the log. Any other model error is reported with the provider's message.
+- If the repository's tests fail before any change, or pytest is not installed
+  for the repository, exit with a clear CLI error before starting a run.
 - If Anthropic rejects a request because the account credit balance is too low,
   exit with a clear CLI error that directs the user to purchase credits or
   upgrade their Anthropic plan. Other Anthropic invalid-request errors are
@@ -419,7 +455,7 @@ the agent instead of raising, so one wrong path does not end the run.
 only, so libraries stay quiet. Each module logs through its own
 `logging.getLogger(__name__)`:
 
-- `git/command.py` logs every `git` and `gh` command before running it, with
+- `git/process.py` logs every `git` and `gh` command before running it, with
   long arguments cut short. Tokens are never arguments, so none can appear.
 - `agent.py` logs each agent's start, every tool call as it happens (without
   file content, as in the log file), and its end with token usage.
@@ -440,6 +476,7 @@ scripted model.
 
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
 wrapper operations, the implement triggers, rounds, publishing, and replies,
-the refactor step and its revert, comment triage, credential stripping, tool-scoped file reads and writes,
+the refactor step, its revert, and the discard of an unfinished one, the
+baseline test run, comment triage, credential stripping, tool-scoped file reads and writes,
 rejected paths, each agent's tool set, pytest command execution, error
 reporting, provider selection, and CLI behavior.

@@ -10,15 +10,18 @@ from langchain_core.language_models import BaseChatModel
 from wonka import prompts
 from wonka.agent import AgentProgress, StepLimitError, run_agent
 from wonka.git import Repository
-from wonka.implement.requests import review_request
 from wonka.tools import reading_tools
 
 MAX_DIFF_CHARS = 60_000
-UNFINISHED = {
-    "criterion": "Every acceptance criterion has a verdict",
-    "met": False,
-    "evidence": "The review ended before recording all of its verdicts.",
-}
+
+
+def _unfinished(evidence: str) -> dict[str, object]:
+    """An unmet verdict standing for the criteria a review did not get to."""
+    return {
+        "criterion": "Every acceptance criterion has a verdict",
+        "met": False,
+        "evidence": evidence,
+    }
 
 
 def review(
@@ -27,7 +30,7 @@ def review(
     repository: Repository,
     plan: str,
     history: str,
-    max_iterations: int,
+    max_steps: int,
     on_progress: Callable[[AgentProgress], None],
 ) -> list[dict[str, object]]:
     """Ask the review agent for a verdict on every acceptance criterion.
@@ -46,17 +49,30 @@ def review(
         return "Recorded."
 
     diff = repository.diff()
+    sections = [
+        f"Implementation plan:\n{plan}",
+        f"Changes against the default branch:\n{diff[:MAX_DIFF_CHARS]}",
+        history,
+    ]
+    request = "\n\n".join(section for section in sections if section)
     try:
         run_agent(
             name="review",
             model=model,
             system_prompt=prompts.load("review.md"),
             tools=[*reading_tools(repository.path), record_criterion],
-            request=review_request(plan, diff[:MAX_DIFF_CHARS], history),
-            max_iterations=max_iterations,
+            request=request,
+            max_steps=max_steps,
             on_progress=on_progress,
         )
     except StepLimitError:
-        # Verdicts recorded so far may not cover every criterion.
-        return [*verdicts, dict(UNFINISHED)]
-    return verdicts or [dict(UNFINISHED)]
+        # Verdicts recorded so far may not cover every criterion, so the review
+        # fails and the audit log says why.
+        return [
+            *verdicts,
+            _unfinished(
+                "The review reached its step limit before recording all of its "
+                "verdicts."
+            ),
+        ]
+    return verdicts or [_unfinished("The review ended without recording a verdict.")]

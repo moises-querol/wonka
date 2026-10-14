@@ -9,7 +9,16 @@ import sys
 
 from dotenv import find_dotenv, load_dotenv
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
-from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelError,
+    ModelNotFoundError,
+    ModelPermissionDeniedError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 
 from wonka.agent import StepLimitError
 from wonka.git import GitError
@@ -81,9 +90,26 @@ def main(argv: list[str] | None = None) -> int:
                 "upgrade your Anthropic plan."
             )
         parser.error(f"Anthropic rejected the request: {error}")
+    except (ModelAuthenticationError, ModelPermissionDeniedError):
+        parser.error(
+            "The model provider rejected the API key. Check the key of the "
+            "configured model in .env."
+        )
+    except ModelTimeoutError:
+        parser.error(
+            "The model did not answer within WONKA_MODEL_TIMEOUT_SECONDS. Run "
+            "the command again, or raise the limit if it keeps happening."
+        )
+    except (ModelConnectionError, ModelAPIError) as error:
+        parser.error(
+            f"The model provider is unavailable: {error}. Run the command "
+            "again; `implement` continues from where it stopped."
+        )
+    except ModelError as error:
+        parser.error(f"The model request failed: {error}")
     except StepLimitError:
         parser.error(
-            "The agent used all WONKA_MAX_ITERATIONS steps before finishing. "
+            "The agent used all WONKA_MAX_AGENT_STEPS steps before finishing. "
             "Raise it to allow more."
         )
     except (GitError, OSError, ValueError) as error:

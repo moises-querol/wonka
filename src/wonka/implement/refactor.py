@@ -6,21 +6,41 @@ import logging
 
 from wonka import prompts
 from wonka.agent import StepLimitError, run_agent
-from wonka.implement.requests import audit_log, refactor_request
-from wonka.implement.rounds import Work, run_review, run_tests
-from wonka.settings import command_timeout, max_iterations
+from wonka.git import Repository
+from wonka.implement.rounds import run_review, run_tests
+from wonka.implement.work import Work
+from wonka.settings import command_timeout, max_agent_steps
 from wonka.tools import repository_tools
+from wonka.workspace import IssueLog
 
 logger = logging.getLogger(__name__)
 
 
-def _revert(work: Work, entry: dict[str, object], criteria: object) -> bool:
+def _revert(
+    repository: Repository, log: IssueLog, entry: dict[str, object], criteria: object
+) -> bool:
     """Drop the refactor and restore the verdicts of the committed work."""
-    work.repository.discard_changes()
+    repository.discard_changes()
     entry["outcome"] = "reverted"
     logger.debug("refactor: reverted")
-    work.log.set(criteria=criteria)
+    log.set(criteria=criteria)
     return False
+
+
+def discard_unfinished(repository: Repository, log: IssueLog) -> None:
+    """Drop what a refactor left in the clone when an earlier call died in it.
+
+    The work was committed before that refactor began, so nothing of it is
+    lost; left alone, the half-done refactor would be taken for work in
+    progress and committed with it.
+    """
+    runs = log.data.get("runs") or []
+    entry = runs[-1].get("refactor") if runs else None
+    if entry is None or entry["outcome"] is not None:
+        return
+    logger.debug("refactor: discarding what an unfinished refactor left behind")
+    entry["report"] = entry["report"] or "The refactor did not finish."
+    _revert(repository, log, entry, runs[-1]["rounds"][-1]["review"]["criteria"])
 
 
 def refactor(work: Work) -> bool:
@@ -32,9 +52,13 @@ def refactor(work: Work) -> bool:
     fails the run.
     """
     criteria = work.log.data.get("criteria", [])
-    request = refactor_request(
-        work.plan, work.repository.changed_files(), audit_log(work.log.data)
-    )
+    listing = "\n".join(f"- {name}" for name in work.repository.changed_files())
+    sections = [
+        f"Files this branch changed:\n{listing}",
+        f"Implementation plan the code carries out:\n{work.plan}",
+        work.history(),
+    ]
+    request = "\n\n".join(section for section in sections if section)
     entry = work.log.data["runs"][-1]["refactor"] = {
         "round": "refactor",
         "input": "refactor",
@@ -53,13 +77,13 @@ def refactor(work: Work) -> bool:
             system_prompt=prompts.load("refactor.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
             request=request,
-            max_iterations=max_iterations(),
+            max_steps=max_agent_steps(),
             on_progress=lambda progress: work.record(entry, progress),
         )
     except StepLimitError:
         # A refactor cut short may be half done, so none of it is kept.
         entry["report"] = "The refactor ended at the step limit."
-        return _revert(work, entry, criteria)
+        return _revert(work.repository, work.log, entry, criteria)
     if not work.repository.has_changes():
         entry["outcome"] = "nothing"
         logger.debug("refactor: nothing to change")
@@ -67,7 +91,7 @@ def refactor(work: Work) -> bool:
         return False
     entry["tests"] = run_tests(work)
     if entry["tests"]["exit_code"] != 0 or run_review(work, entry):
-        return _revert(work, entry, criteria)
+        return _revert(work.repository, work.log, entry, criteria)
     number = work.log.data["issue"]["number"]
     work.repository.commit(f"refactor: clean up the implementation (#{number})")
     entry["outcome"] = "applied"

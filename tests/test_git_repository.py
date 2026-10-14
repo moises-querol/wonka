@@ -4,9 +4,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import commit_file, git
+from helpers import commit_file, git
 
-from wonka.git import GitError, Identity, Repository, command
+from wonka.git import GitError, Identity, Repository, process
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ def test_commit_and_push_publish_the_branch(
     assert git(origin, "log", "-1", "--format=%s", commit) == "feat: add feature (#42)"
 
 
-def test_rebase_onto_default_replays_the_branch_and_allows_a_forced_push(
+def test_rebase_onto_default_replays_the_branch_and_the_push_is_forced(
     repository: Repository, origin: Path, push_to_origin: Callable[..., None]
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -110,10 +110,61 @@ def test_rebase_onto_default_replays_the_branch_and_allows_a_forced_push(
     push_to_origin("remote.py", "REMOTE = 1\n")
 
     assert repository.rebase_onto_default() is True
-    repository.push(force_with_lease=True)
+    repository.push()
 
     assert (repository.path / "remote.py").is_file()
     assert git(origin, "rev-parse", "42-add-a-feature") == repository.head_commit()
+
+
+def test_push_forces_only_a_branch_whose_history_was_rewritten(
+    repository: Repository,
+    push_to_origin: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pushes: list[list[str]] = []
+    run = process.run
+
+    def recording(arguments: list[str], **kwargs: object) -> str:
+        if "push" in arguments:
+            pushes.append(arguments[arguments.index("push") :])
+        return run(arguments, **kwargs)
+
+    monkeypatch.setattr("wonka.git.repository.run", recording)
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    repository.push()
+    first = repository.head_commit()
+    commit_file(repository.path, "more.py", "MORE = 1\n")
+    repository.push()
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    second = repository.head_commit()
+    repository.rebase_onto_default()
+    repository.push()
+
+    plain = ["push", "--set-upstream", "origin", "42-add-a-feature"]
+    assert first != second
+    assert pushes == [
+        plain,
+        plain,
+        [*plain, f"--force-with-lease=42-add-a-feature:{second}"],
+    ]
+
+
+def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
+    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    repository.push()
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    repository.rebase_onto_default()
+    push_to_origin("theirs.py", "THEIRS = 1\n", branch="42-add-a-feature")
+    theirs = git(origin, "rev-parse", "42-add-a-feature")
+
+    with pytest.raises(GitError, match="git failed"):
+        repository.push()
+
+    assert git(origin, "rev-parse", "42-add-a-feature") == theirs
 
 
 def test_rebase_onto_default_reports_no_change_when_up_to_date(
@@ -282,13 +333,13 @@ def test_network_commands_authenticate_through_gh_without_prompting(
     repository: Repository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[tuple[list[str], dict[str, str]]] = []
-    real_run = command.subprocess.run
+    real_run = process.subprocess.run
 
     def recording_run(arguments: list[str], **kwargs: object) -> object:
         calls.append((arguments, kwargs["env"]))
         return real_run(arguments, **kwargs)
 
-    monkeypatch.setattr(command.subprocess, "run", recording_run)
+    monkeypatch.setattr(process.subprocess, "run", recording_run)
 
     repository.fetch()
     repository.current_branch()
@@ -303,4 +354,4 @@ def test_missing_program_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "")
 
     with pytest.raises(GitError, match="git is not installed"):
-        command.run(["git", "--version"], timeout=5)
+        process.run(["git", "--version"], timeout=5)

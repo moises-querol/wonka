@@ -3,8 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import ISSUE_URL, FakeAgentRuns
-from langchain_core.exceptions import ModelNotFoundError, ModelRateLimitError
+from helpers import ISSUE_URL, FakeAgentRuns
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelError,
+    ModelNotFoundError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 
 from wonka import cli, git, settings
 from wonka.agent import StepLimitError
@@ -60,6 +68,31 @@ def test_cli_reports_rate_limit(
         cli.main(["plan", planned_issue])
 
     assert "billing settings" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (ModelAuthenticationError("bad key"), "rejected the API key"),
+        (ModelTimeoutError("timed out"), "WONKA_MODEL_TIMEOUT_SECONDS"),
+        (ModelConnectionError("no route"), "unavailable: no route. Run the command"),
+        (ModelAPIError("overloaded"), "unavailable: overloaded. Run the command"),
+        (ModelError("odd"), "The model request failed: odd"),
+    ],
+)
+def test_cli_reports_other_model_failures_without_a_traceback(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    error: ModelError,
+    message: str,
+) -> None:
+    agent_runs.error = error
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    assert message in " ".join(capsys.readouterr().err.split())
 
 
 def test_cli_reports_anthropic_insufficient_credit(
@@ -186,7 +219,7 @@ def test_cli_reports_the_step_limit(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
-    assert "WONKA_MAX_ITERATIONS" in capsys.readouterr().err
+    assert "WONKA_MAX_AGENT_STEPS" in capsys.readouterr().err
 
 
 def test_implement_requires_the_key_of_the_review_model(

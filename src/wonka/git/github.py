@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from wonka.git.command import run
+from wonka.git.process import run
 
 _ISSUE_URL = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"

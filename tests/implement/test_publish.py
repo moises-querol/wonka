@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from helpers import (
+    FakeAgentRuns,
+    FakeGitHub,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.implement.publish import pull_request_text
+
+
+def test_an_agent_that_changes_nothing_opens_no_pull_request(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: "Nothing needed.", verdict()]
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["implement", str(plan)])
+
+    assert "changed nothing" in capsys.readouterr().err
+    assert github.created == []
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["runs"][0]["outcome"] == "error"
+    assert "changed nothing" in log["runs"][0]["error"]
+    assert not (plan.parent / "run.lock").exists()
+
+
+def test_pull_request_uses_the_template_from_the_repository(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin(".github/pull_request_template.md", "## What changed\n")
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    cli.main(["implement", str(plan)])
+
+    name, request = agent_runs.model.calls[0]
+    assert name == "pull_request.md"
+    assert "Pull request template:\n## What changed" in request
+    assert "Issue #42: Add a feature" in request
+    assert "- feature.py" in request
+
+
+def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
+    agent_runs.model.answers["pull_request.md"] = answer
+    title, body, _ = pull_request_text(
+        model=agent_runs.model,
+        issue={"number": 42, "title": "Add a feature"},
+        plan="Plan",
+        report="Report",
+        changed_files=["app.py"],
+        template=None,
+    )
+    return title, body
+
+
+def test_pull_request_title_falls_back_to_the_issue_title(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    assert _text(agent_runs, "Added the feature\n\nBody.") == (
+        "feat: Add a feature (#42)",
+        "Body.\n\nCloses #42",
+    )
+
+
+def test_pull_request_text_keeps_a_valid_title_and_an_existing_issue_link(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    assert _text(agent_runs, "fix(api)!: drop v1 (#42)\n\nBody.\n\nFixes #42") == (
+        "fix(api)!: drop v1 (#42)",
+        "Body.\n\nFixes #42",
+    )

@@ -8,7 +8,12 @@ import logging
 from wonka import prompts
 from wonka.agent import run_agent
 from wonka.git import GitHub, Issue, IssueReference, Repository
-from wonka.settings import command_timeout, create_model, max_iterations, workspace_root
+from wonka.settings import (
+    command_timeout,
+    create_model,
+    max_agent_steps,
+    workspace_root,
+)
 from wonka.tools import reading_tools
 from wonka.workspace import LOG_VERSION, IssueWorkspace
 
@@ -84,7 +89,7 @@ def run(args: argparse.Namespace) -> int:
             system_prompt=prompts.load("plan.md"),
             tools=reading_tools(repository.path),
             request=_issue_text(issue),
-            max_iterations=max_iterations(),
+            max_steps=max_agent_steps(),
             on_progress=lambda progress: usage.update(progress.usage),
         )
         if not plan.strip():

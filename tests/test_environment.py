@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -62,14 +63,14 @@ def test_install_dependencies_skips_clones_without_a_lock_file(
     assert uv_calls == []
 
 
-def test_install_dependencies_skips_an_existing_environment(
+def test_install_dependencies_syncs_an_existing_environment_again(
     tmp_path: Path, uv_calls: list[dict[str, object]]
 ) -> None:
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     (tmp_path / ".venv").mkdir()
 
-    assert install_dependencies(tmp_path, 60) is False
-    assert uv_calls == []
+    assert install_dependencies(tmp_path, 60) is True
+    assert [call["arguments"] for call in uv_calls] == [["uv", "sync"]]
 
 
 def test_install_dependencies_reports_a_failed_sync(
@@ -86,3 +87,84 @@ def test_install_dependencies_reports_a_failed_sync(
 
     with pytest.raises(ValueError, match="uv sync failed: no solution found"):
         install_dependencies(tmp_path, 60)
+
+
+def test_modules_run_with_the_clone_environment_when_it_has_one(
+    tmp_path: Path, uv_calls: list[dict[str, object]]
+) -> None:
+    environment.run_module(tmp_path, ["ruff", "check"], 30)
+    target_python = tmp_path / ".venv" / "bin" / "python"
+    target_python.parent.mkdir(parents=True)
+    target_python.touch()
+    environment.run_module(tmp_path, ["ruff", "check"], 30)
+
+    own, target = (call["arguments"] for call in uv_calls)
+    assert own == [sys.executable, "-m", "ruff", "check"]
+    assert target == [str(target_python), "-m", "ruff", "check"]
+
+
+def test_run_pytest_runs_the_suite_without_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    (tmp_path / "test_env.py").write_text(
+        "import os\n\n\ndef test_no_credentials():\n"
+        "    assert 'GH_TOKEN' not in os.environ\n",
+        encoding="utf-8",
+    )
+
+    result = environment.run_pytest(tmp_path, 60)
+
+    assert result.returncode == 0
+    assert "1 passed" in result.stdout
+
+
+def _suite_result(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str = "", stderr: str = ""
+) -> None:
+    monkeypatch.setattr(
+        environment,
+        "run_pytest",
+        lambda repository, timeout: subprocess.CompletedProcess(
+            [], returncode, stdout, stderr
+        ),
+    )
+
+
+@pytest.mark.parametrize("returncode", [0, 5])
+def test_baseline_accepts_a_passing_or_empty_suite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+) -> None:
+    _suite_result(monkeypatch, returncode)
+
+    environment.check_baseline(tmp_path, 60)
+
+
+def test_baseline_reports_tests_that_already_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _suite_result(monkeypatch, 1, stdout="1 failed in 0.1s")
+
+    with pytest.raises(ValueError, match="before any change.*\n1 failed in 0.1s"):
+        environment.check_baseline(tmp_path, 60)
+
+
+def test_baseline_reports_a_repository_without_pytest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _suite_result(monkeypatch, 1, stderr="/usr/bin/python: No module named pytest")
+
+    with pytest.raises(ValueError, match="Wonka needs a uv project"):
+        environment.check_baseline(tmp_path, 60)
+
+
+def test_baseline_reports_a_suite_that_times_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def times_out(repository: Path, timeout: int) -> None:
+        raise subprocess.TimeoutExpired("pytest", timeout)
+
+    monkeypatch.setattr(environment, "run_pytest", times_out)
+
+    with pytest.raises(ValueError, match="did not finish within 60 seconds"):
+        environment.check_baseline(tmp_path, 60)

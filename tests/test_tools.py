@@ -4,9 +4,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import git
+from helpers import git
 
-from wonka import tools
+from wonka import environment
 from wonka.tools import _command, reading_tools, repository_tools
 
 
@@ -199,27 +199,14 @@ def test_ruff_is_limited_to_checking_and_formatting_inside_the_repository(
     )
 
 
-def test_commands_run_with_the_target_virtual_environment(tmp_path: Path) -> None:
-    target_python = tmp_path / ".venv" / "bin" / "python"
-    target_python.parent.mkdir(parents=True)
-    target_python.touch()
-
-    assert _command("pytest -q", tmp_path) == [str(target_python), "-m", "pytest", "-q"]
-    assert _command("ruff check src", tmp_path)[:4] == [
-        str(target_python),
-        "-m",
-        "ruff",
-        "check",
-    ]
-
-
 @pytest.mark.parametrize(
-    "command", ["uv run pytest tests -q", "python -m pytest tests -q"]
+    "command",
+    ["pytest tests -q", "uv run pytest tests -q", "python -m pytest tests -q"],
 )
 def test_uv_and_python_prefixes_are_dropped_not_executed(
     tmp_path: Path, command: str
 ) -> None:
-    assert _command(command, tmp_path)[1:] == ["-m", "pytest", "tests", "-q"]
+    assert _command(command, tmp_path) == ["pytest", "tests", "-q"]
 
 
 def test_tests_run_without_credentials(
@@ -236,7 +223,6 @@ def test_tests_run_without_credentials(
     assert "exit code: 0" in _tools(tmp_path)["run_command"].invoke(
         {"command": "pytest -q"}
     )
-    assert tools.run_pytest(tmp_path, 30).returncode == 0
     assert not (tmp_path / "__pycache__").exists()
 
 
@@ -246,7 +232,7 @@ def test_run_command_reports_a_timeout_to_the_agent(
     def timed_out(arguments: list[str], **kwargs: object) -> object:
         raise subprocess.TimeoutExpired(arguments, 30)
 
-    monkeypatch.setattr(tools.subprocess, "run", timed_out)
+    monkeypatch.setattr(environment.subprocess, "run", timed_out)
 
     assert "did not finish within 30 seconds" in _tools(tmp_path)["run_command"].invoke(
         {"command": "pytest"}

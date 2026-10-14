@@ -69,14 +69,14 @@ def run_agent(
     system_prompt: str,
     tools: Sequence[Callable[..., str]],
     request: str,
-    max_iterations: int,
+    max_steps: int,
     on_progress: Callable[[AgentProgress], None],
 ) -> str:
     """Run a tool-calling agent on one request and return its final message.
 
     `name` says which agent this is in the debug log.
 
-    `max_iterations` is passed unchanged as the agent graph's step limit. A
+    `max_steps` is passed unchanged as the agent graph's step limit. A
     model decision is one step and running the tool calls it asked for is
     another, and the agent must finish before it reaches the limit; otherwise
     `StepLimitError` is raised.
@@ -86,14 +86,14 @@ def run_agent(
     error.
     """
     agent = create_agent(model=model, tools=list(tools), system_prompt=system_prompt)
-    logger.debug("%s agent: started, limit of %d steps", name, max_iterations)
+    logger.debug("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
     with get_usage_metadata_callback() as usage:
         try:
             for state in agent.stream(
                 {"messages": [{"role": "user", "content": request}]},
-                {"recursion_limit": max_iterations},
+                {"recursion_limit": max_steps},
                 stream_mode="values",
             ):
                 calls = _tool_calls(state)
@@ -104,7 +104,7 @@ def run_agent(
         except GraphRecursionError as error:
             logger.debug("%s agent: reached its step limit", name)
             raise StepLimitError(
-                f"The agent reached its limit of {max_iterations} steps."
+                f"The agent reached its limit of {max_steps} steps."
             ) from error
         finally:
             on_progress(AgentProgress(_tool_calls(state), dict(usage.usage_metadata)))

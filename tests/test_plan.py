@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import FakeAgentRuns, git
+from helpers import FakeAgentRuns, git
 
 from wonka import cli, prompts
 

@@ -14,6 +14,8 @@ from pathlib import Path
 from wonka.git import IssueReference
 
 LOG_VERSION = 1
+MAX_AUDIT_LOG_CHARS = 30_000
+_ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +31,47 @@ def _is_running(process: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _audit_round(entry: dict[str, object]) -> dict[str, object]:
+    """Keep what a round did and how it ended; drop token usage."""
+    kept = {name: entry.get(name) for name in _ROUND_FIELDS}
+    if "outcome" in entry:
+        kept["outcome"] = entry["outcome"]
+    review = entry.get("review")
+    if review:
+        kept["review"] = {
+            "tool_calls": review.get("tool_calls", []),
+            "criteria": review.get("criteria", []),
+            "passed": review.get("passed"),
+        }
+    return kept
+
+
+def audit_log(log: dict[str, object], max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
+    """Render the issue's history of runs and rounds as JSON for an agent.
+
+    A run's refactor step is listed after its rounds, as round `refactor`.
+
+    The oldest rounds are dropped first when the history is too long; the most
+    recent round is always kept.
+    """
+    rounds = [
+        {"run": run["run"], "trigger": run["trigger"], **_audit_round(entry)}
+        for run in log.get("runs", [])
+        for entry in [*run["rounds"], *filter(None, [run.get("refactor")])]
+    ]
+    if not rounds:
+        return ""
+    omitted = 0
+    while True:
+        history = {"rounds": rounds[omitted:]}
+        if omitted:
+            history = {"earlier_rounds_omitted": omitted, **history}
+        text = json.dumps(history, indent=1)
+        if len(text) <= max_chars or omitted == len(rounds) - 1:
+            return text
+        omitted += 1
 
 
 @dataclass(frozen=True)

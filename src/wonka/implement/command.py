@@ -11,16 +11,18 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from wonka import bot
-from wonka.environment import install_dependencies
+from wonka.environment import check_baseline, install_dependencies
 from wonka.git import Comment, GitHub, IssueReference, Repository
 from wonka.implement.comments import check_comments, mark_checked
 from wonka.implement.publish import commit_work, publish
-from wonka.implement.refactor import refactor
-from wonka.implement.rounds import Work, run_rounds
+from wonka.implement.refactor import discard_unfinished, refactor
+from wonka.implement.rounds import run_rounds
+from wonka.implement.work import Work
 from wonka.settings import (
     command_timeout,
     create_model,
     create_review_model,
+    prefix,
 )
 from wonka.workspace import IssueLog, IssueWorkspace
 
@@ -29,23 +31,24 @@ logger = logging.getLogger(__name__)
 
 
 def branch_name(number: int, title: str) -> str:
-    """Name the issue's branch after its number and title."""
+    """Name the issue's branch after Wonka's prefix, its number, and its title."""
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     slug = slug[:_MAX_BRANCH_SLUG_CHARS].strip("-")
-    return f"{number}-{slug or 'issue'}"
+    return f"{prefix()}{number}-{slug or 'issue'}"
 
 
 def _prepare_branch(repository: Repository, log: IssueLog) -> str:
     """Switch to the issue's up-to-date branch, rebased onto the default branch.
 
-    A branch that already exists for the issue is reused, even when the issue
-    was renamed since.
+    A branch that already exists for the issue under Wonka's prefix is reused,
+    even when the issue was renamed since. Branches outside the prefix belong
+    to someone else and are never touched.
     """
     issue = log.data["issue"]
     repository.fetch()
     branch = (
         log.data.get("branch")
-        or repository.find_branch(f"{issue['number']}-")
+        or repository.find_branch(f"{prefix()}{issue['number']}-")
         or branch_name(issue["number"], issue["title"])
     )
     logger.debug("branch: %s", branch)
@@ -61,6 +64,7 @@ def _prepare_repository(
     repository = Repository.open_or_clone(
         reference.clone_url, workspace.repository, command_timeout(), bot.IDENTITY
     )
+    discard_unfinished(repository, log)
     log.set(branch=_prepare_branch(repository, log))
     install_dependencies(repository.path, command_timeout())
     return repository
@@ -104,6 +108,9 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             print(f"Checked {count} new comment(s); none asks for a change.")
         print(f"Nothing to do. Pull request: {url}")
         return 0
+    if not repository.changed_files():
+        logger.debug("baseline: running the tests before any change")
+        check_baseline(repository.path, command_timeout())
 
     run = log.begin_run(trigger)
     run["model_calls"] = comments.model_calls

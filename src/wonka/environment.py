@@ -1,15 +1,22 @@
-"""Environment for the processes that run a cloned repository's code."""
+"""Running a cloned repository's own code: its tests, linter, and install.
+
+Every process that executes code from a clone is started here, with an
+environment that carries no credentials.
+"""
 
 from __future__ import annotations
 
 import logging
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 _SECRET_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
 _ERROR_TAIL_CHARS = 2000
+# pytest's exit code for a suite that has no tests yet.
+_NO_TESTS_COLLECTED = 5
 
 
 def subprocess_environment() -> dict[str, str]:
@@ -31,11 +38,13 @@ def subprocess_environment() -> dict[str, str]:
 
 
 def install_dependencies(repository: Path, timeout: int) -> bool:
-    """Run `uv sync` in a clone that has a lock file but no environment yet.
+    """Run `uv sync` in a clone that has a lock file.
 
-    Returns whether dependencies were installed.
+    It runs on every call, because a rebase may have brought new dependencies;
+    an environment that is already up to date costs next to nothing. Returns
+    whether dependencies were installed.
     """
-    if not (repository / "uv.lock").is_file() or (repository / ".venv").exists():
+    if not (repository / "uv.lock").is_file():
         logger.debug("dependencies: nothing to install")
         return False
     logger.debug("dependencies: running uv sync in %s", repository)
@@ -58,3 +67,58 @@ def install_dependencies(repository: Path, timeout: int) -> bool:
     if result.returncode:
         raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
     return True
+
+
+def run_module(
+    repository: Path, arguments: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a Python module, such as pytest or Ruff, inside a clone.
+
+    The clone's own virtual environment is used when it has one, otherwise the
+    interpreter Wonka runs on.
+    """
+    target_python = repository / ".venv" / "bin" / "python"
+    python = target_python if target_python.is_file() else Path(sys.executable)
+    return subprocess.run(
+        [str(python), "-m", *arguments],
+        cwd=repository,
+        env=subprocess_environment(),
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def run_pytest(repository: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    """Run the clone's full pytest suite."""
+    logger.debug("tests: running pytest in %s", repository)
+    return run_module(repository, ["pytest"], timeout)
+
+
+def check_baseline(repository: Path, timeout: int) -> None:
+    """Fail when the clone's tests do not pass before anything was changed.
+
+    Otherwise every round would be spent on failures the work did not cause.
+    A suite that has no tests yet is accepted.
+    """
+    try:
+        result = run_pytest(repository, timeout)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(
+            f"The repository's tests did not finish within {timeout} seconds "
+            "before any change. Raise WONKA_COMMAND_TIMEOUT_SECONDS."
+        ) from error
+    if result.returncode in (0, _NO_TESTS_COLLECTED):
+        return
+    output = f"{result.stdout}{result.stderr}"
+    if "No module named pytest" in output:
+        raise ValueError(
+            "pytest is not installed for the repository. Wonka needs a uv "
+            "project: a uv.lock whose environment includes pytest."
+        )
+    raise ValueError(
+        "The repository's tests fail before any change, so nothing was "
+        "implemented. Fix them on the default branch first.\n"
+        f"{output[-_ERROR_TAIL_CHARS:]}"
+    )

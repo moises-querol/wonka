@@ -36,9 +36,9 @@ def create_model(name: str | None = None) -> BaseChatModel:
     )
 
 
-def max_iterations() -> int:
+def max_agent_steps() -> int:
     """Return the steps one agent run may take."""
-    return int(setting("WONKA_MAX_ITERATIONS", "20"))
+    return int(setting("WONKA_MAX_AGENT_STEPS", "20"))
 
 
 def max_rounds() -> int:
@@ -48,6 +48,15 @@ def max_rounds() -> int:
 
 def command_timeout() -> int:
     return int(setting("WONKA_COMMAND_TIMEOUT_SECONDS", "300"))
+
+
+def prefix() -> str:
+    """Return what the names of Wonka's branches start with.
+
+    Wonka rebases and force-pushes the branches under it, so it only reuses a
+    branch that carries it.
+    """
+    return setting("WONKA_PREFIX", "wonka/")
 
 
 def workspace_root() -> Path:
