@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from conftest import commit_file, git
 
-from wonka.git import GitError, Repository, command
+from wonka.git import GitError, Identity, Repository, command
 
 
 @pytest.fixture
@@ -154,6 +154,28 @@ def test_changed_files_and_commits_ahead_compare_with_the_default_branch(
     assert repository.commits_ahead() == 1
 
 
+def test_an_identity_signs_new_commits_and_recommits_rebased_ones(
+    origin: Path, tmp_path: Path, push_to_origin: Callable[..., None]
+) -> None:
+    repository = Repository.clone(str(origin), tmp_path / "clone")
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "human.py", "")
+    signed = Repository(
+        repository.path, identity=Identity("robot", "robot@example.com")
+    )
+    (signed.path / "robot.py").write_text("", encoding="utf-8")
+    signed.commit("feat: add robot")
+    push_to_origin("remote.py", "")
+
+    signed.rebase_onto_default()
+
+    log = git(signed.path, "log", "--format=%s: %an <%ae> / %cn", "origin/main..HEAD")
+    assert log.splitlines() == [
+        "feat: add robot: robot <robot@example.com> / robot",
+        "Add human.py: Test <test@example.com> / robot",
+    ]
+
+
 def test_discard_changes_returns_to_the_last_commit_but_keeps_ignored_files(
     repository: Repository,
 ) -> None:
@@ -219,6 +241,19 @@ def test_switch_to_branch_pulls_a_branch_that_exists_on_the_remote(
 
     assert repository.current_branch() == "42-add-a-feature"
     assert (repository.path / "feature.py").is_file()
+
+
+def test_files_lists_tracked_and_new_files_but_not_ignored_or_deleted_ones(
+    repository: Repository,
+) -> None:
+    commit_file(repository.path, ".gitignore", "dist/\n")
+    commit_file(repository.path, "gone.py", "")
+    (repository.path / "gone.py").unlink()
+    (repository.path / "new.py").write_text("", encoding="utf-8")
+    (repository.path / "dist").mkdir()
+    (repository.path / "dist" / "wheel.whl").write_text("", encoding="utf-8")
+
+    assert repository.files() == [Path(".gitignore"), Path("app.py"), Path("new.py")]
 
 
 def test_pull_request_template_is_found_in_the_usual_places(tmp_path: Path) -> None:

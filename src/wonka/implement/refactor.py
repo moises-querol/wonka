@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from wonka import prompts
 from wonka.agent import StepLimitError, run_agent
 from wonka.implement.requests import audit_log, refactor_request
@@ -9,11 +11,14 @@ from wonka.implement.rounds import Work, run_review, run_tests
 from wonka.settings import command_timeout, max_iterations
 from wonka.tools import repository_tools
 
+logger = logging.getLogger(__name__)
+
 
 def _revert(work: Work, entry: dict[str, object], criteria: object) -> bool:
     """Drop the refactor and restore the verdicts of the committed work."""
     work.repository.discard_changes()
     entry["outcome"] = "reverted"
+    logger.debug("refactor: reverted")
     work.log.set(criteria=criteria)
     return False
 
@@ -43,6 +48,7 @@ def refactor(work: Work) -> bool:
     work.log.set(status="refactoring")
     try:
         entry["report"] = run_agent(
+            name="refactor",
             model=work.model,
             system_prompt=prompts.load("refactor.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
@@ -56,6 +62,7 @@ def refactor(work: Work) -> bool:
         return _revert(work, entry, criteria)
     if not work.repository.has_changes():
         entry["outcome"] = "nothing"
+        logger.debug("refactor: nothing to change")
         work.log.save()
         return False
     entry["tests"] = run_tests(work)
@@ -64,5 +71,6 @@ def refactor(work: Work) -> bool:
     number = work.log.data["issue"]["number"]
     work.repository.commit(f"refactor: clean up the implementation (#{number})")
     entry["outcome"] = "applied"
+    logger.debug("refactor: applied and committed")
     work.log.save()
     return True

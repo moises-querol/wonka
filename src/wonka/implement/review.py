@@ -48,6 +48,7 @@ def review(
     diff = repository.diff()
     try:
         run_agent(
+            name="review",
             model=model,
             system_prompt=prompts.load("review.md"),
             tools=[*reading_tools(repository.path), record_criterion],

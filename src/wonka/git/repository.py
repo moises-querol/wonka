@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.git.command import GitError, execute, run
@@ -20,28 +21,59 @@ _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
 _REMOTE_REFS = "refs/remotes/origin/"
 
 
+@dataclass(frozen=True)
+class Identity:
+    """The name and email git records on commits."""
+
+    name: str
+    email: str
+
+
 class Repository:
     """A local clone and the git operations Wonka performs on it."""
 
-    def __init__(self, path: Path, timeout: int = 300) -> None:
+    def __init__(
+        self, path: Path, timeout: int = 300, identity: Identity | None = None
+    ) -> None:
+        """Wrap the clone at a path.
+
+        With an `identity`, commits made here are authored and committed under
+        it, and commits replayed by a rebase are committed under it, instead of
+        under the user's own git configuration.
+        """
         self.path = path
         self.timeout = timeout
+        self.identity = identity
 
     @classmethod
-    def clone(cls, url: str, path: Path, timeout: int = 300) -> Repository:
+    def clone(
+        cls,
+        url: str,
+        path: Path,
+        timeout: int = 300,
+        identity: Identity | None = None,
+    ) -> Repository:
         """Clone a repository quickly by fetching file contents on demand."""
         path.parent.mkdir(parents=True, exist_ok=True)
         run(
             ["git", *_CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
             timeout=timeout,
         )
-        return cls(path, timeout)
+        return cls(path, timeout, identity)
 
     @classmethod
-    def open_or_clone(cls, url: str, path: Path, timeout: int = 300) -> Repository:
+    def open_or_clone(
+        cls,
+        url: str,
+        path: Path,
+        timeout: int = 300,
+        identity: Identity | None = None,
+    ) -> Repository:
         """Return the clone at a path, cloning the repository there when missing."""
-        repository = cls(path, timeout)
-        return repository if repository.exists() else cls.clone(url, path, timeout)
+        repository = cls(path, timeout, identity)
+        if repository.exists():
+            return repository
+        return cls.clone(url, path, timeout, identity)
 
     def exists(self) -> bool:
         return (self.path / ".git").exists()
@@ -136,7 +168,7 @@ class Repository:
     def commit(self, message: str) -> str:
         """Commit every change in the working tree and return the new commit."""
         self._git("add", "--all")
-        self._git("commit", "--message", message)
+        self._git("commit", "--message", message, author=True)
         return self.head_commit()
 
     def discard_changes(self) -> None:
@@ -167,6 +199,18 @@ class Repository:
         """Count the commits the remote default branch does not have."""
         return int(self._git("rev-list", "--count", f"{self._remote_default()}..HEAD"))
 
+    def files(self) -> list[Path]:
+        """Return tracked and new files that git does not ignore, sorted.
+
+        Paths are relative to the clone. Files deleted from it are left out.
+        """
+        names = self._git(
+            "ls-files", "--cached", "--others", "--exclude-standard", "-z"
+        ).split("\0")
+        return sorted(
+            Path(name) for name in set(names) if name and (self.path / name).is_file()
+        )
+
     def pull_request_template(self) -> str | None:
         """Return the repository's pull request template, when it has one."""
         for folder in _TEMPLATE_FOLDERS:
@@ -187,9 +231,29 @@ class Repository:
         if self._has_reference(f"refs/remotes/{remote}"):
             self._rebase(remote)
 
-    def _git(self, *arguments: str, network: bool = False) -> str:
+    def _environment(self, author: bool = False) -> dict[str, str]:
+        """Name the identity as committer, and as author of a new commit.
+
+        The author of existing commits must survive a rebase, so it is only
+        set when a commit is created.
+        """
+        if self.identity is None:
+            return {}
+        roles = ("COMMITTER", "AUTHOR") if author else ("COMMITTER",)
+        environment: dict[str, str] = {}
+        for role in roles:
+            environment[f"GIT_{role}_NAME"] = self.identity.name
+            environment[f"GIT_{role}_EMAIL"] = self.identity.email
+        return environment
+
+    def _git(self, *arguments: str, network: bool = False, author: bool = False) -> str:
         options = _CREDENTIALS if network else []
-        return run(["git", *options, *arguments], cwd=self.path, timeout=self.timeout)
+        return run(
+            ["git", *options, *arguments],
+            cwd=self.path,
+            timeout=self.timeout,
+            environment=self._environment(author),
+        )
 
     def _has_reference(self, reference: str) -> bool:
         result = execute(
@@ -204,6 +268,7 @@ class Repository:
             ["git", "rebase", "--autostash", upstream],
             cwd=self.path,
             timeout=self.timeout,
+            environment=self._environment(),
         )
         if result.returncode:
             execute(["git", "rebase", "--abort"], cwd=self.path, timeout=self.timeout)

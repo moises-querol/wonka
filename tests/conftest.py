@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from collections.abc import Callable, Iterator
@@ -94,6 +95,16 @@ def commit_file(repository: Path, name: str, content: str) -> None:
     target.write_text(content, encoding="utf-8")
     git(repository, "add", "--all")
     git(repository, "commit", "--message", f"Add {name}")
+
+
+@pytest.fixture(autouse=True)
+def quiet_logging() -> Iterator[None]:
+    """Undo the logging a `--debug` run switched on."""
+    yield
+    logger = logging.getLogger("wonka")
+    logger.handlers.clear()
+    logger.propagate = True
+    logger.setLevel(logging.NOTSET)
 
 
 @pytest.fixture(autouse=True)

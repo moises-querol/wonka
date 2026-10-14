@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 
 from wonka import prompts
 from wonka.agent import run_agent
@@ -10,6 +11,8 @@ from wonka.git import GitHub, Issue, IssueReference, Repository
 from wonka.settings import command_timeout, create_model, max_iterations, workspace_root
 from wonka.tools import reading_tools
 from wonka.workspace import LOG_VERSION, IssueWorkspace
+
+logger = logging.getLogger(__name__)
 
 
 def _issue_text(issue: Issue) -> str:
@@ -65,10 +68,18 @@ def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue)
     issue = GitHub().issue(reference)
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    logger.debug(
+        "issue #%d %r with %d comments; workspace %s",
+        reference.number,
+        issue.title,
+        len(issue.comments),
+        workspace.root,
+    )
     with workspace.lock():
         repository = _prepare_repository(workspace, reference)
         usage: dict[str, object] = {}
         plan = run_agent(
+            name="planning",
             model=create_model(),
             system_prompt=prompts.load("plan.md"),
             tools=reading_tools(repository.path),
@@ -79,6 +90,7 @@ def run(args: argparse.Namespace) -> int:
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
+        logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
         _save_log(workspace, issue, usage)
     print(workspace.plan)
     return 0

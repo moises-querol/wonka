@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from wonka.tools import repository_tools, run_pytest
 from wonka.workspace import IssueLog, IssueWorkspace
 
 OUTPUT_TAIL_CHARS = 4000
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ def _implement(work: Work, reason: str) -> dict[str, object]:
     entry = work.log.begin_round(reason)
     try:
         entry["report"] = run_agent(
+            name="implementation",
             model=work.model,
             system_prompt=prompts.load("implement.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
@@ -84,6 +87,7 @@ def run_tests(work: Work) -> dict[str, object]:
     try:
         result = run_pytest(work.repository.path, command_timeout())
     except subprocess.TimeoutExpired:
+        logger.debug("tests: timed out")
         return {
             "exit_code": None,
             "output_tail": (
@@ -91,6 +95,11 @@ def run_tests(work: Work) -> dict[str, object]:
             ),
         }
     output = f"{result.stdout}{result.stderr}"
+    logger.debug(
+        "tests: exit code %d; %s",
+        result.returncode,
+        (output.strip().splitlines() or ["no output"])[-1],
+    )
     return {
         "exit_code": result.returncode,
         "output_tail": output[-OUTPUT_TAIL_CHARS:] if result.returncode else "",
@@ -115,6 +124,13 @@ def run_review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
         on_progress=lambda progress: work.record(outcome, progress),
     )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
+    for verdict in verdicts:
+        logger.debug(
+            "review: %s: %s (%s)",
+            "met" if verdict["met"] else "UNMET",
+            verdict["criterion"],
+            verdict["evidence"],
+        )
     outcome["criteria"] = verdicts
     outcome["passed"] = not unmet
     work.log.set(criteria=verdicts)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,6 +23,7 @@ class ScriptedModel(FakeMessagesListChatModel):
 
 def _run(on_progress: object = lambda progress: None) -> str:
     return agent.run_agent(
+        name="test",
         model=object(),
         system_prompt="Do the work.",
         tools=[],
@@ -79,6 +81,7 @@ def test_real_agent_calls_tools_and_reports_them_without_file_content(
     seen: list[AgentProgress] = []
 
     report = agent.run_agent(
+        name="test",
         model=model,
         system_prompt="Do the work.",
         tools=repository_tools(tmp_path, 10),
@@ -100,6 +103,7 @@ def test_real_agent_stops_at_the_step_limit(tmp_path: Path) -> None:
 
     with pytest.raises(StepLimitError):
         agent.run_agent(
+            name="test",
             model=ScriptedModel(responses=[call]),
             system_prompt="Do the work.",
             tools=repository_tools(tmp_path, 10),
@@ -127,6 +131,7 @@ def test_one_tool_round_and_an_answer_need_a_limit_of_four(
 
     def run() -> str:
         return agent.run_agent(
+            name="test",
             model=model,
             system_prompt="Do the work.",
             tools=repository_tools(tmp_path, 10),
@@ -140,6 +145,69 @@ def test_one_tool_round_and_an_answer_need_a_limit_of_four(
     else:
         with pytest.raises(StepLimitError, match=f"limit of {limit} steps"):
             run()
+
+
+def test_real_agent_keeps_going_after_a_refused_tool_call(tmp_path: Path) -> None:
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[
+                    {"name": "read_file", "args": {"path": "missing.py"}, "id": "1"}
+                ],
+            ),
+            AIMessage("The file does not exist."),
+        ]
+    )
+
+    report = agent.run_agent(
+        name="test",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="Read missing.py.",
+        max_iterations=10,
+        on_progress=lambda progress: None,
+    )
+
+    assert report == "The file does not exist."
+
+
+def test_agent_logs_each_tool_call_once_without_file_content(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"path": "app.py", "content": "SECRET = 1\n"},
+                        "id": "1",
+                    }
+                ],
+            ),
+            AIMessage("Done."),
+        ]
+    )
+    caplog.set_level(logging.DEBUG, logger="wonka")
+
+    agent.run_agent(
+        name="implementation",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="Write app.py.",
+        max_iterations=10,
+        on_progress=lambda progress: None,
+    )
+
+    assert caplog.messages == [
+        "implementation agent: started, limit of 10 steps",
+        "implementation agent: write_file(path='app.py')",
+        "implementation agent: finished after 1 tool calls; token usage {}",
+    ]
 
 
 def test_complete_returns_the_text_of_one_model_call() -> None:

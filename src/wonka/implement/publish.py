@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from langchain_core.language_models import BaseChatModel
 
-from wonka import prompts
+from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
 from wonka.implement.comments import REPLY_MARKER
 from wonka.implement.requests import comments_text
 from wonka.implement.rounds import Work
 
+logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
     "A separate `refactor:` commit cleans up the implementation without "
     "changing its behavior."
@@ -80,7 +82,7 @@ def reply_text(
             f"Summary of the changes made for them:\n{report}"
         ),
     )
-    return f"{text.strip()}\n\n{REPLY_MARKER}", usage
+    return f"{bot.sign(text.strip())}\n\n{REPLY_MARKER}", usage
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,10 @@ def commit_work(work: Work, pull_request: PullRequest | None) -> PullRequestText
     else:
         message = f"feat: update implementation (#{number})"
     if repository.has_changes():
+        logger.debug("commit: %s", message)
         repository.commit(message)
+    else:
+        logger.debug("commit: nothing new to commit")
     return text
 
 
@@ -137,12 +142,15 @@ def publish(
     # from the remote's. The lease refuses the push if someone else pushed since.
     repository.push(force_with_lease=True)
     if pull_request is None:
+        logger.debug("pull request: opening a draft titled %r", text.title)
         return github.create_pull_request(
             slug,
             branch=repository.current_branch(),
             base=repository.default_branch(),
             title=text.title,
-            body=f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body,
+            body=bot.sign(
+                f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body
+            ),
             draft=True,
         )
     if work.comments:
@@ -150,5 +158,6 @@ def publish(
             model=work.model, comments=work.comments, report=work.report()
         )
         work.record_model_call("reply", usage)
+        logger.debug("reply: posting on pull request #%d", pull_request.number)
         github.add_comment(slug, pull_request.number, reply)
     return pull_request

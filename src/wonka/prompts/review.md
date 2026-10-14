@@ -33,6 +33,9 @@ Call `record_criterion` exactly once for every item under the plan's
 If the plan has no acceptance criteria, record one criterion for each step of
 the plan instead.
 
+A tool call that is refused or fails returns a message starting with `Error:`.
+Read it and correct the call; do not repeat it unchanged.
+
 You have a limited number of steps. Each of your turns is one step, and running
 all the tool calls of that turn is one more, however many they are. So ask for
 several tool calls in the same turn. Read what you need in one batch, then record every

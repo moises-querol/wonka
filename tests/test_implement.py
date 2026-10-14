@@ -140,13 +140,16 @@ def test_first_run_publishes_a_draft_pull_request(
         "feat: add the feature (#42)"
     )
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"
+    assert git(origin, "log", "-1", "--format=%an <%ae> / %cn", BRANCH) == (
+        "wonka[bot] <wonka-bot@noreply.invalid> / wonka[bot]"
+    )
     assert github.created == [
         {
             "slug": "acme/widgets",
             "branch": BRANCH,
             "base": "main",
             "title": "feat: add the feature (#42)",
-            "body": "Adds the feature.\n\nCloses #42",
+            "body": "Adds the feature.\n\nCloses #42\n\n— wonka[bot]",
             "draft": True,
         }
     ]
@@ -230,7 +233,9 @@ def test_new_review_comments_are_addressed_and_answered_once(
         "fix: address review comments (#42)"
     )
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
-    assert github.replies == [(7, f"Renamed it as asked.\n\n{REPLY_MARKER}")]
+    assert github.replies == [
+        (7, f"Renamed it as asked.\n\n— wonka[bot]\n\n{REPLY_MARKER}")
+    ]
     assert [name for name, _ in agent_runs.model.calls] == [
         "pull_request.md",
         "triage.md",
@@ -467,6 +472,8 @@ def test_the_branch_is_rebased_onto_new_default_branch_commits(
 
     assert git(origin, "show", f"{BRANCH}:upstream.py") == "UPSTREAM = 1"
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
+    people = git(origin, "log", "--format=%an / %cn", f"main..{BRANCH}")
+    assert set(people.splitlines()) == {"wonka[bot] / wonka[bot]"}
 
 
 def test_a_round_that_hits_the_step_limit_still_gets_tested(
@@ -749,7 +756,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1  # tidy"
     assert git(origin, "show", f"{BRANCH}~1:feature.py") == "VALUE = 1"
     assert github.created[0]["body"] == (
-        f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}"
+        f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}\n\n— wonka[bot]"
     )
     request = agent_runs.requests[2]
     assert request.startswith("Files this branch changed:\n- feature.py")
@@ -759,6 +766,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
         "list_files",
         "read_file",
         "write_file",
+        "edit_file",
         "run_command",
     ]
     log = read_log(plan)
@@ -885,3 +893,34 @@ def test_addressing_review_comments_is_not_followed_by_a_refactor(
     assert len(agent_runs.created) == 2
     assert "refactor" not in read_log(plan)["runs"][1]
     assert subjects(origin)[0] == "fix: address review comments (#42)"
+
+
+def test_debug_shows_the_steps_of_an_implementation(
+    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["implement", str(plan), "--debug"]) == 0
+
+    steps = [line.split(" ", 1)[1] for line in capsys.readouterr().err.splitlines()]
+    expected = [
+        f"branch: {BRANCH}",
+        "dependencies: nothing to install",
+        "pull request: none open yet",
+        "run 1: started because of plan",
+        "round 1: started because of plan",
+        "status: implementing",
+        "implementation agent: started, limit of 20 steps",
+        "status: testing",
+        "status: reviewing",
+        "review: met: The feature works (tests cover it)",
+        "commit: feat: add the feature (#42)",
+        "status: refactoring",
+        "refactor: nothing to change",
+        "status: publishing",
+        "pull request: opening a draft titled 'feat: add the feature (#42)'",
+        "run 1: finished, outcome published",
+        "status: pr_open",
+    ]
+    assert [step for step in steps if step in expected] == expected
+    assert any(step.startswith("$ git ") and " push " in step for step in steps)

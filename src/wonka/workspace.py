@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,6 +14,7 @@ from pathlib import Path
 from wonka.git import IssueReference
 
 LOG_VERSION = 1
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -134,6 +136,8 @@ class IssueLog:
 
     def set(self, **fields: object) -> None:
         """Change top-level state, such as `status` or `branch`."""
+        if "status" in fields:
+            logger.debug("status: %s", fields["status"])
         self.data.update(fields)
         self.save()
 
@@ -148,6 +152,7 @@ class IssueLog:
             "rounds": [],
         }
         runs.append(run)
+        logger.debug("run %d: started because of %s", run["run"], trigger)
         self.save()
         return run
 
@@ -162,6 +167,7 @@ class IssueLog:
             "review": None,
         }
         rounds.append(entry)
+        logger.debug("round %d: started because of %s", entry["round"], reason)
         self.set(status="implementing")
         return entry
 
@@ -169,4 +175,5 @@ class IssueLog:
         run = self.data["runs"][-1]
         run["finished_at"] = _now()
         run["outcome"] = outcome
+        logger.debug("run %d: finished, outcome %s", run["run"], outcome)
         self.set(**fields)

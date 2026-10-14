@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -10,8 +11,10 @@ from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
 from langgraph.errors import GraphRecursionError
 
+logger = logging.getLogger(__name__)
+
 # Arguments left out of the log: file contents would make it huge.
-_OMITTED_ARGUMENTS = {"content"}
+_OMITTED_ARGUMENTS = {"content", "old_text", "new_text"}
 _MAX_ARGUMENT_CHARS = 200
 
 
@@ -52,8 +55,16 @@ def _final_message(state: object) -> str:
     return str(messages[-1].text) if messages else ""
 
 
+def _describe(call: dict[str, object]) -> str:
+    arguments = ", ".join(
+        f"{name}={value!r}" for name, value in call.items() if name != "tool"
+    )
+    return f"{call['tool']}({arguments})"
+
+
 def run_agent(
     *,
+    name: str,
     model: BaseChatModel,
     system_prompt: str,
     tools: Sequence[Callable[..., str]],
@@ -62,6 +73,8 @@ def run_agent(
     on_progress: Callable[[AgentProgress], None],
 ) -> str:
     """Run a tool-calling agent on one request and return its final message.
+
+    `name` says which agent this is in the debug log.
 
     `max_iterations` is passed unchanged as the agent graph's step limit. A
     model decision is one step and running the tool calls it asked for is
@@ -73,7 +86,9 @@ def run_agent(
     error.
     """
     agent = create_agent(model=model, tools=list(tools), system_prompt=system_prompt)
+    logger.debug("%s agent: started, limit of %d steps", name, max_iterations)
     state: object = None
+    logged = 0
     with get_usage_metadata_callback() as usage:
         try:
             for state in agent.stream(
@@ -81,15 +96,24 @@ def run_agent(
                 {"recursion_limit": max_iterations},
                 stream_mode="values",
             ):
-                on_progress(
-                    AgentProgress(_tool_calls(state), dict(usage.usage_metadata))
-                )
+                calls = _tool_calls(state)
+                for call in calls[logged:]:
+                    logger.debug("%s agent: %s", name, _describe(call))
+                logged = len(calls)
+                on_progress(AgentProgress(calls, dict(usage.usage_metadata)))
         except GraphRecursionError as error:
+            logger.debug("%s agent: reached its step limit", name)
             raise StepLimitError(
                 f"The agent reached its limit of {max_iterations} steps."
             ) from error
         finally:
             on_progress(AgentProgress(_tool_calls(state), dict(usage.usage_metadata)))
+    logger.debug(
+        "%s agent: finished after %d tool calls; token usage %s",
+        name,
+        logged,
+        dict(usage.usage_metadata),
+    )
     return _final_message(state)
 
 

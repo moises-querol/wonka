@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from wonka.workspace import IssueLog
 
 # Hidden in Wonka's replies so they are not read back as review comments.
 REPLY_MARKER = "<!-- wonka -->"
+logger = logging.getLogger(__name__)
 _VERDICT = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(act|skip)\b", re.IGNORECASE)
 
 
@@ -100,8 +102,14 @@ def check_comments(
         github.pull_request_comments(slug, pull_request.number),
         log.data.get("addressed_comments", []),
     )
+    logger.debug(
+        "comments: %d new on pull request #%d", len(found), pull_request.number
+    )
     if not found:
         return CommentCheck()
     actionable, skipped, usage = triage(model, found)
+    logger.debug(
+        "comments: %d ask for something, %d skipped", len(actionable), len(skipped)
+    )
     mark_checked(log, skipped, "skipped")
     return CommentCheck(actionable, skipped, [{"purpose": "triage", "usage": usage}])

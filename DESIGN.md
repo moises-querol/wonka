@@ -37,6 +37,7 @@ src/wonka/
   settings.py     # environment-backed settings
   models.py       # simple factory for LangChain chat models
   workspace.py    # per-issue folder, its log, and its lock
+  bot.py          # the name Wonka signs its automatic work with
   agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools
   environment.py  # credential-free environment and dependency installation
@@ -93,13 +94,17 @@ classes; agents have no access to it.
 
 - `Repository` wraps one local clone: open or clone, fetch, pull, push, find,
   create, and switch branches, rebase onto the default branch, commit, discard
-  uncommitted changes, and read the pull request template. Its diff, changed files, and count of commits
+  uncommitted changes, list the files git does not ignore, and read the pull
+  request template. Its diff, changed files, and count of commits
   ahead always compare with the remote default branch, so callers never build
   a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
   but keep full history. A rebase that conflicts is aborted and reported.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), and read a pull request's
   conversation comments, file comments, and review summaries.
+- The branch is pushed to the issue's own repository and the pull request is
+  looked up and opened there. Forks are out of scope by decision: Wonka is for
+  repositories its user can push to.
 - `IssueReference` parses `https://github.com/<owner>/<repository>/issues/<n>`.
   Only github.com is supported, and `.` or `..` are rejected as owner or
   repository because both become folder names.
@@ -108,6 +113,22 @@ classes; agents have no access to it.
   argument, and prompts are disabled so a missing credential fails fast.
 - `Comment.trusted` decides whose comments are read, from the author's
   association with the repository. Untrusted comments never reach a model.
+
+## Identity
+
+Everything Wonka does on its own carries the name in `bot.py`, `wonka[bot]`:
+
+- The clone `implement` works in is opened with that identity. New commits are
+  authored and committed under it. Commits replayed by a rebase keep their
+  author and are committed under it. The user's git configuration is not used
+  or changed; the identity is passed to each git command through its
+  environment.
+- The email belongs to no GitHub account, so the commits link to no profile.
+- Pull request descriptions and replies end with a signature line.
+
+The account GitHub shows for pushes, pull requests, and comments is the owner
+of the token, which Wonka cannot change. A real bot identity needs the token of
+a machine account or a GitHub App.
 
 ## Workspace
 
@@ -247,7 +268,7 @@ Then decide the run's trigger:
 
 Rounds, up to `WONKA_MAX_ROUNDS`:
 
-1. Run the implementation agent with the four repository tools. Its request
+1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
    files already changed, and the audit log. Each round is a new conversation;
    the audit log and the clone carry the state, within a call and across
@@ -279,7 +300,7 @@ Commit, once the tests pass and every criterion is met:
 
 Refactor, unless the run addresses review comments:
 
-1. Run the refactor agent with the four repository tools. Its request carries
+1. Run the refactor agent with the repository tools. Its request carries
    the files the branch changed, the plan, and the audit log. Its prompt
    limits it to those files, forbids changing behavior or what a test asserts,
    allows a design pattern only where it removes duplication or branching
@@ -326,13 +347,23 @@ reaches it raises `StepLimitError`.
 | Agent or call | Model | Tools |
 | --- | --- | --- |
 | Planning agent | `WONKA_MODEL` | `list_files`, `read_file` |
-| Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `run_command` |
+| Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `edit_file`, `run_command` |
 | Review agent | `WONKA_REVIEW_MODEL` | `list_files`, `read_file`, `record_criterion` |
-| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `run_command` |
+| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `edit_file`, `run_command` |
 | Comment triage, pull request text, reply | `WONKA_MODEL` | None; one plain model call each |
 
-All tools live in `tools.py`, which also holds the directory walker and
-exclusion list behind `list_files`.
+All tools live in `tools.py`:
+
+- `list_files(path)` lists the files below a path that git tracks or would
+  track, so ignored files such as build output never appear.
+- `read_file(path)` returns a text file.
+- `write_file(path, content)` creates a file or replaces all of one.
+- `edit_file(path, old_text, new_text)` replaces one piece of text that must
+  occur exactly once, so a large file is not rewritten for a small change.
+- `run_command(command)` runs a pytest or Ruff command.
+
+A call that is refused or fails returns a message starting with `Error:` to
+the agent instead of raising, so one wrong path does not end the run.
 
 ## Agent and tool boundaries
 
@@ -341,12 +372,16 @@ exclusion list behind `list_files`.
 - File paths must resolve within the clone. Path traversal, links that lead
   outside it, and excluded files are rejected: `.env` files, `.git`, `.venv`,
   tool caches, and `node_modules`.
-- `write_file` rejects paths under `.github/workflows`.
-- `run_command` permits pytest commands only. `pytest`, `python -m pytest`,
-  and `uv run pytest` are all executed as `<python> -m pytest`, using the
-  clone's `.venv/bin/python` when it exists and the running interpreter
-  otherwise. `uv` itself is never invoked by a tool. A timeout is reported to
-  the agent as text.
+- `write_file` and `edit_file` reject paths under `.github/workflows`.
+- `run_command` permits pytest and Ruff only. `pytest`, `ruff`, and the same
+  with a `uv run` or `python -m` prefix all run as `<python> -m <module>`,
+  using the clone's `.venv/bin/python` when it exists and the running
+  interpreter otherwise. `uv` itself is never invoked by a tool. A timeout is
+  reported to the agent as text.
+- Ruff is limited to `ruff check` and `ruff format`, with the flags `--fix`,
+  `--diff`, `--statistics`, and `--check`, and paths inside the clone. Other
+  options are refused because several of them read or write a path of the
+  caller's choosing. Ruff does not execute the code it checks.
 - Issue text, review comments, plans, the audit log, and repository file
   contents are untrusted. Every prompt says so.
 - These boundaries limit the tool interface, not the code under test. Pytest
@@ -377,6 +412,23 @@ exclusion list behind `list_files`.
   not the command.
 - Unexpected errors propagate without custom recovery.
 - Errors go to stderr; the plan path or pull request URL goes to stdout.
+
+## Debug output
+
+`--debug` on either command attaches a stderr handler to the `wonka` logger
+only, so libraries stay quiet. Each module logs through its own
+`logging.getLogger(__name__)`:
+
+- `git/command.py` logs every `git` and `gh` command before running it, with
+  long arguments cut short. Tokens are never arguments, so none can appear.
+- `agent.py` logs each agent's start, every tool call as it happens (without
+  file content, as in the log file), and its end with token usage.
+- `workspace.py` logs each status change and the start and end of runs and
+  rounds, so the debug output follows `log.json`.
+- The commands log their decisions: branch, pull request, comment triage,
+  test results, review verdicts, commits, the refactor outcome, and the reply.
+
+Without the flag nothing is logged and nothing is formatted.
 
 ## Verification
 

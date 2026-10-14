@@ -217,3 +217,25 @@ def test_review_model_defaults_to_the_main_model(
     settings.create_review_model()
 
     assert created == ["main-model", "review-model"]
+
+
+def test_commands_are_silent_on_stderr_without_debug(
+    planned_issue: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["plan", planned_issue]) == 0
+
+    assert capsys.readouterr().err == ""
+
+
+def test_debug_shows_every_step_on_stderr(
+    planned_issue: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["plan", planned_issue, "--debug"]) == 0
+
+    output = capsys.readouterr()
+    assert output.out.strip().endswith("plan.md")
+    steps = [line.split(" ", 1)[1] for line in output.err.splitlines()]
+    assert steps[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
+    assert any(step.startswith("$ git ") and " clone " in step for step in steps)
+    assert "planning agent: started, limit of 20 steps" in steps
+    assert any(step.startswith("plan: wrote 17 characters to") for step in steps)

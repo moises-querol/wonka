@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import logging
 import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from wonka import bot
 from wonka.environment import install_dependencies
 from wonka.git import Comment, GitHub, IssueReference, Repository
 from wonka.implement.comments import check_comments, mark_checked
@@ -23,6 +25,7 @@ from wonka.settings import (
 from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
+logger = logging.getLogger(__name__)
 
 
 def branch_name(number: int, title: str) -> str:
@@ -45,6 +48,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> str:
         or repository.find_branch(f"{issue['number']}-")
         or branch_name(issue["number"], issue["title"])
     )
+    logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch)
     repository.rebase_onto_default()
     return branch
@@ -55,7 +59,7 @@ def _prepare_repository(
 ) -> Repository:
     """Return the issue's clone on its branch, with dependencies installed."""
     repository = Repository.open_or_clone(
-        reference.clone_url, workspace.repository, command_timeout()
+        reference.clone_url, workspace.repository, command_timeout(), bot.IDENTITY
     )
     log.set(branch=_prepare_branch(repository, log))
     install_dependencies(repository.path, command_timeout())
@@ -87,6 +91,9 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         slug=reference.slug,
         pull_request=pull_request,
         log=log,
+    )
+    logger.debug(
+        "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
     plan_hash = hashlib.sha256(plan.encode("utf-8")).hexdigest()
     trigger = _trigger(log, plan_hash, comments.actionable, repository.has_changes())

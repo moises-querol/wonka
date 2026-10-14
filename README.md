@@ -12,10 +12,16 @@ Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), git, and the
 [GitHub CLI](https://cli.github.com/) (`gh`).
 
 ```bash
-uv sync
-cp .env.example .env
-uv run wonka --help
+make install
+wonka --help
 ```
+
+`make install` installs `wonka` as a command for your user. It is a copy of the
+code at that moment, so a run in progress is not affected by later edits to
+the checkout. Run `make reinstall` to bring the command up to date.
+
+It also creates `.env` from `.env.example` when there is none. An existing
+`.env` is never overwritten.
 
 Wonka reads `.env` from the directory you run it in, or the nearest parent
 directory that has one. An empty value in `.env` counts as unset.
@@ -82,13 +88,15 @@ use another host. Notes:
 
 ## Usage
 
-Target repositories must be Python projects tested with pytest. Wonka only
-reads comments written by the repository's owners, members, and collaborators.
+Target repositories must be Python projects tested with pytest, and ones your
+token can push to, such as those of your own organization. Contributing
+through a fork is not supported. Wonka only reads comments written by the
+repository's owners, members, and collaborators.
 
 ### Plan
 
 ```bash
-uv run wonka plan https://github.com/<owner>/<repository>/issues/<number>
+wonka plan https://github.com/<owner>/<repository>/issues/<number>
 ```
 
 Wonka reads the issue and its comments, clones the repository, and prints the
@@ -98,7 +106,7 @@ it. Running `plan` again replaces it.
 ### Implement
 
 ```bash
-uv run wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
+wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
 Wonka implements the plan on a branch named after the issue, such as
@@ -112,6 +120,33 @@ When Wonka cannot get there within `WONKA_MAX_ROUNDS`, it exits with an error
 that says what still fails. Nothing is pushed and the changes stay in the
 clone. When the branch conflicts with the default branch, Wonka stops and asks
 you to resolve the conflict in the clone.
+
+Commits are authored and committed as `wonka[bot]`, and the pull requests and
+replies Wonka writes end with `— wonka[bot]`. GitHub itself still shows the
+owner of `GH_TOKEN` as the one who pushed, opened the pull request, and
+commented; to change that, give Wonka the token of a separate bot account.
+
+### Watching a run
+
+Both commands are silent until they finish. Add `--debug` to see every step on
+the terminal as it happens:
+
+```bash
+wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
+```
+
+```text
+10:02:11 branch: 42-add-git-support
+10:02:11 $ git fetch --prune origin
+10:02:14 round 1: started because of plan
+10:02:15 implementation agent: read_file(path='src/app.py')
+10:02:31 implementation agent: edit_file(path='src/app.py')
+10:03:02 tests: exit code 0; 12 passed in 1.42s
+10:03:40 review: met: The command accepts an issue URL (tests/test_cli.py covers it)
+```
+
+The steps go to the error stream, so the plan path or pull request URL is still
+the only thing on standard output.
 
 ### Calling `implement` again
 
@@ -157,9 +192,16 @@ protected, so prefer `GH_TOKEN` over `gh auth login`. The exact limits are in
 ## Development
 
 ```bash
-uv run ruff check src/ tests/
-uv run pytest
+make test       # uv run pytest
+make lint       # Ruff check and format check, changing nothing
+make reinstall  # update the installed wonka command from this checkout
 ```
+
+`uv run` creates and updates the development environment by itself, so tests
+and lint need no install step. Use `uv run wonka` to run the checkout's code
+directly instead of the installed command.
 
 Issues and pull requests use the templates in `.github/`, and commit and pull
 request titles follow the Conventional Commits summary in `AGENTS.md`.
+
+GitHub Actions runs `make lint` and `make test` on every pull request.

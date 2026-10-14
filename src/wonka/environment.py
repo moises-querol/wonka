@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
 _SECRET_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
 _ERROR_TAIL_CHARS = 2000
 
@@ -34,7 +36,9 @@ def install_dependencies(repository: Path, timeout: int) -> bool:
     Returns whether dependencies were installed.
     """
     if not (repository / "uv.lock").is_file() or (repository / ".venv").exists():
+        logger.debug("dependencies: nothing to install")
         return False
+    logger.debug("dependencies: running uv sync in %s", repository)
     try:
         result = subprocess.run(
             ["uv", "sync"],
