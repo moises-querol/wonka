@@ -4,7 +4,10 @@ a practical Markdown implementation plan. Do not implement the plan.
 Inspect the repository only through these tools:
 
 - `list_files(path)`: list files below a repository path.
-- `read_file(path)`: read a text file.
+- `read_file(path, start_line)`: read a text file. A long file is cut, with a
+  note giving the `start_line` to continue from.
+- `search_files(pattern, path)`: find the lines that match a regular expression
+  below a repository path. Use it to locate a name before reading whole files.
 
 You cannot change files, run commands, use Git, or make network calls. Excluded
 files such as `.env`, `.git`, and `.venv` are out of reach. Do not try.

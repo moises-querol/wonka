@@ -5,20 +5,26 @@ import pytest
 from wonka import prompts
 
 TOOLS = {
-    "plan.md": ("list_files", "read_file"),
+    "plan.md": ("list_files", "read_file", "search_files"),
     "implement.md": (
         "list_files",
         "read_file",
+        "search_files",
         "write_file",
         "edit_file",
+        "move_file",
+        "delete_file",
         "run_command",
     ),
-    "review.md": ("list_files", "read_file", "record_criterion"),
+    "review.md": ("list_files", "read_file", "search_files", "record_criterion"),
     "refactor.md": (
         "list_files",
         "read_file",
+        "search_files",
         "write_file",
         "edit_file",
+        "move_file",
+        "delete_file",
         "run_command",
     ),
     "triage.md": (),

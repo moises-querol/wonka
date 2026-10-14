@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from helpers import git
 
-from wonka import environment
+from wonka import environment, tools
 from wonka.tools import _command, reading_tools, repository_tools
 
 
@@ -28,12 +28,16 @@ def test_implementation_tools_include_the_reading_tools(tmp_path: Path) -> None:
     assert [item.name for item in reading_tools(tmp_path)] == [
         "list_files",
         "read_file",
+        "search_files",
     ]
     assert list(_tools(tmp_path)) == [
         "list_files",
         "read_file",
+        "search_files",
         "write_file",
         "edit_file",
+        "move_file",
+        "delete_file",
         "run_command",
     ]
 
@@ -91,6 +95,128 @@ def test_list_files_reports_a_folder_that_is_not_there(clone: Path) -> None:
     )
 
 
+def test_list_files_cuts_a_long_listing_and_says_so(
+    clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.py", "b.py", "c.py"):
+        (clone / name).write_text("", encoding="utf-8")
+    monkeypatch.setattr(tools, "MAX_LISTED_FILES", 2)
+
+    assert _tools(clone)["list_files"].invoke({"path": "."}).splitlines() == [
+        ".gitignore",
+        "a.py",
+        "[2 more files are not shown. List a folder below this one to see its files.]",
+    ]
+
+
+def test_read_file_cuts_a_long_file_at_a_line_and_continues_from_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "app.py").write_text("A = 1\nB = 2\nC = 3\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "MAX_OUTPUT_CHARS", 12)
+    read_file = _tools(tmp_path)["read_file"]
+
+    assert read_file.invoke({"path": "app.py"}) == (
+        "A = 1\nB = 2\n\n[Cut after line 2 of 3. Call read_file with start_line=3 "
+        "for what follows.]"
+    )
+    assert read_file.invoke({"path": "app.py", "start_line": 3}) == "C = 3\n"
+    assert read_file.invoke({"path": "app.py", "start_line": 4}) == (
+        "Error: start_line must be between 1 and 3."
+    )
+
+
+def test_read_file_cuts_a_single_line_longer_than_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "data.txt").write_text("x" * 50 + "\nend\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "MAX_OUTPUT_CHARS", 10)
+
+    result = _tools(tmp_path)["read_file"].invoke({"path": "data.txt"})
+
+    assert result.startswith("x" * 10 + "\n[Cut after line 1 of 2.")
+
+
+def test_search_files_finds_matching_lines_but_not_in_ignored_or_excluded_files(
+    clone: Path,
+) -> None:
+    (clone / "pkg").mkdir()
+    (clone / "pkg" / "mod.py").write_text(
+        "import os\n\ndef load():\n    pass\n", encoding="utf-8"
+    )
+    (clone / "app.py").write_text("def load_all():\n    pass\n", encoding="utf-8")
+    (clone / "dist").mkdir()
+    (clone / "dist" / "built.py").write_text("def load(): pass\n", encoding="utf-8")
+    (clone / ".env").write_text("def load\n", encoding="utf-8")
+    (clone / "image.bin").write_bytes(b"\xff\xfe def load")
+    search_files = _tools(clone)["search_files"]
+
+    assert search_files.invoke({"pattern": r"def load\w*\("}).splitlines() == [
+        "app.py:1: def load_all():",
+        "pkg/mod.py:3: def load():",
+    ]
+    assert search_files.invoke({"pattern": "def load", "path": "pkg"}) == (
+        "pkg/mod.py:3: def load():"
+    )
+    assert search_files.invoke({"pattern": "nothing like this"}) == "No matches."
+
+
+def test_search_files_refuses_a_bad_pattern_and_a_path_outside(clone: Path) -> None:
+    search_files = _tools(clone)["search_files"]
+
+    assert search_files.invoke({"pattern": "("}).startswith(
+        "Error: Not a regular expression:"
+    )
+    assert search_files.invoke({"pattern": "x", "path": ".."}) == (
+        "Error: Path must stay within the repository."
+    )
+
+
+def test_search_files_stops_at_the_match_limit_and_says_so(
+    clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (clone / "app.py").write_text("x = 1\nx = 2\nx = 3\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "MAX_MATCHES", 2)
+
+    assert _tools(clone)["search_files"].invoke({"pattern": "x ="}).splitlines() == [
+        "app.py:1: x = 1",
+        "app.py:2: x = 2",
+        "[More matches are not shown. Narrow the search.]",
+    ]
+
+
+def test_move_file_renames_a_file_into_a_new_folder(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "taken.py").write_text("", encoding="utf-8")
+    move_file = _tools(tmp_path)["move_file"]
+
+    assert move_file.invoke({"source": "app.py", "destination": "taken.py"}) == (
+        "Error: Destination already exists."
+    )
+    assert move_file.invoke({"source": "gone.py", "destination": "new.py"}) == (
+        "Error: Source is not a file."
+    )
+    assert move_file.invoke({"source": "app.py", "destination": "pkg/core.py"}) == (
+        "Moved app.py to pkg/core.py"
+    )
+    assert not (tmp_path / "app.py").exists()
+    assert (tmp_path / "pkg" / "core.py").read_text(encoding="utf-8") == "A = 1\n"
+
+
+def test_delete_file_removes_a_file_and_nothing_else(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "old.py").write_text("", encoding="utf-8")
+    delete_file = _tools(tmp_path)["delete_file"]
+
+    assert delete_file.invoke({"path": "pkg"}) == "Error: Path is not a file."
+    assert delete_file.invoke({"path": "../outside.py"}) == (
+        "Error: Path must stay within the repository."
+    )
+    assert delete_file.invoke({"path": "pkg/old.py"}) == "Deleted pkg/old.py"
+    assert not (tmp_path / "pkg" / "old.py").exists()
+    assert (tmp_path / "pkg").is_dir()
+
+
 def test_write_file_creates_folders_and_replaces_content(tmp_path: Path) -> None:
     write_file = _tools(tmp_path)["write_file"]
 
@@ -127,11 +253,14 @@ def test_edit_file_refuses_text_that_is_not_unique(
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "A = 1\nB = 1\n"
 
 
-@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+@pytest.mark.parametrize(
+    "tool", ["write_file", "edit_file", "delete_file", "move_out", "move_in"]
+)
 def test_writing_tools_refuse_workflow_files(tmp_path: Path, tool: str) -> None:
     workflow = tmp_path / ".github" / "workflows" / "ci.yml"
     workflow.parent.mkdir(parents=True)
     workflow.write_text("on: push\n", encoding="utf-8")
+    (tmp_path / "app.yml").write_text("on: pull\n", encoding="utf-8")
     arguments = {
         "write_file": {"path": ".github/workflows/ci.yml", "content": "on: pull"},
         "edit_file": {
@@ -139,12 +268,17 @@ def test_writing_tools_refuse_workflow_files(tmp_path: Path, tool: str) -> None:
             "old_text": "push",
             "new_text": "pull",
         },
+        "delete_file": {"path": ".github/workflows/ci.yml"},
+        "move_out": {"source": ".github/workflows/ci.yml", "destination": "ci.yml"},
+        "move_in": {"source": "app.yml", "destination": ".github/workflows/new.yml"},
     }
+    name = "move_file" if tool.startswith("move") else tool
 
-    result = _tools(tmp_path)[tool].invoke(arguments[tool])
+    result = _tools(tmp_path)[name].invoke(arguments[tool])
 
     assert result == "Error: Workflow files cannot be changed."
     assert workflow.read_text(encoding="utf-8") == "on: push\n"
+    assert not (workflow.parent / "new.yml").exists()
 
 
 def test_run_command_runs_pytest(tmp_path: Path) -> None:
@@ -155,6 +289,22 @@ def test_run_command_runs_pytest(tmp_path: Path) -> None:
     assert "exit code: 0" in _tools(tmp_path)["run_command"].invoke(
         {"command": "pytest -q"}
     )
+
+
+def test_run_command_keeps_the_end_of_long_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "test_sample.py").write_text(
+        "def test_fails():\n    assert 1 == 2\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(tools, "MAX_OUTPUT_CHARS", 60)
+
+    result = _tools(tmp_path)["run_command"].invoke({"command": "pytest -q"})
+
+    assert "exit code: 1" in result
+    assert "characters were left out.]" in result
+    assert "1 failed" in result
+    assert "def test_fails" not in result
 
 
 def test_run_command_runs_ruff_check_and_format(tmp_path: Path) -> None:

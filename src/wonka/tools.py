@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -29,6 +30,12 @@ RUFF_FLAGS = {
     "check": {"--fix", "--diff", "--statistics"},
     "format": {"--check", "--diff"},
 }
+# Limits on what one tool call returns, so a large file, a long listing, or a
+# verbose test run cannot fill the agent's context.
+MAX_OUTPUT_CHARS = 20_000
+MAX_LISTED_FILES = 500
+MAX_MATCHES = 100
+MAX_MATCH_CHARS = 200
 
 
 def _is_excluded(relative: Path) -> bool:
@@ -87,6 +94,47 @@ def _command(command: str, repository: Path) -> list[str]:
     raise ValueError("Only pytest and ruff commands are permitted.")
 
 
+def _files(repository: Path, target: Path) -> list[Path]:
+    """Return the files at or below a path that an agent may see."""
+    below = target.relative_to(repository)
+    return [
+        name
+        for name in Repository(repository).files()
+        if name.is_relative_to(below) and not _is_excluded(name)
+    ]
+
+
+def _lines_from(text: str, start_line: int) -> str:
+    """Return a file's text from a line on, cut at a line end when too long."""
+    lines = text.splitlines(keepends=True)
+    if start_line < 1 or start_line > max(len(lines), 1):
+        raise ValueError(f"start_line must be between 1 and {max(len(lines), 1)}.")
+    kept: list[str] = []
+    size = 0
+    for line in lines[start_line - 1 :]:
+        if kept and size + len(line) > MAX_OUTPUT_CHARS:
+            break
+        kept.append(line[:MAX_OUTPUT_CHARS])
+        size += len(line)
+    last = start_line + len(kept) - 1
+    if last >= len(lines):
+        return "".join(kept)
+    return (
+        f"{''.join(kept)}\n[Cut after line {last} of {len(lines)}. Call read_file "
+        f"with start_line={last + 1} for what follows.]"
+    )
+
+
+def _tail(text: str) -> str:
+    """Keep the end of a command's output, where its failures are reported."""
+    if len(text) <= MAX_OUTPUT_CHARS:
+        return text
+    omitted = len(text) - MAX_OUTPUT_CHARS
+    return (
+        f"[The first {omitted} characters were left out.]\n{text[-MAX_OUTPUT_CHARS:]}"
+    )
+
+
 def _agent_tool(function: Callable[..., str]) -> Callable[..., str]:
     """Make a tool that tells the agent about a refused or failed call.
 
@@ -112,22 +160,55 @@ def reading_tools(repository: Path) -> list[Callable[..., str]]:
         target = _inside_repository(repository, path)
         if not target.is_dir():
             raise ValueError("Path is not a directory.")
-        below = target.relative_to(repository)
-        return "\n".join(
-            name.as_posix()
-            for name in Repository(repository).files()
-            if name.is_relative_to(below) and not _is_excluded(name)
+        names = [name.as_posix() for name in _files(repository, target)]
+        listing = "\n".join(names[:MAX_LISTED_FILES])
+        if len(names) <= MAX_LISTED_FILES:
+            return listing
+        return (
+            f"{listing}\n[{len(names) - MAX_LISTED_FILES} more files are not "
+            "shown. List a folder below this one to see its files.]"
         )
 
     @_agent_tool
-    def read_file(path: str) -> str:
-        """Read a UTF-8 text file within the repository."""
+    def read_file(path: str, start_line: int = 1) -> str:
+        """Read a UTF-8 text file within the repository, from a line on.
+
+        A long file is cut at a line end, with a note that says where to
+        continue.
+        """
         target = _inside_repository(repository, path)
         if not target.is_file():
             raise ValueError("Path is not a file.")
-        return target.read_text(encoding="utf-8")
+        return _lines_from(target.read_text(encoding="utf-8"), start_line)
 
-    return [list_files, read_file]
+    @_agent_tool
+    def search_files(pattern: str, path: str = ".") -> str:
+        """Find the lines that match a regular expression below a repository path.
+
+        Returns one `path:line: text` per match.
+        """
+        try:
+            expression = re.compile(pattern)
+        except re.error as error:
+            raise ValueError(f"Not a regular expression: {error}") from error
+        matches: list[str] = []
+        for name in _files(repository, _inside_repository(repository, path)):
+            try:
+                text = _inside_repository(repository, str(name)).read_text("utf-8")
+            except (ValueError, OSError):
+                # Not text, or a link that leaves the repository.
+                continue
+            for number, line in enumerate(text.splitlines(), start=1):
+                if not expression.search(line):
+                    continue
+                if len(matches) == MAX_MATCHES:
+                    return "\n".join(
+                        [*matches, "[More matches are not shown. Narrow the search.]"]
+                    )
+                matches.append(f"{name.as_posix()}:{number}: {line[:MAX_MATCH_CHARS]}")
+        return "\n".join(matches) or "No matches."
+
+    return [list_files, read_file, search_files]
 
 
 def repository_tools(
@@ -160,8 +241,36 @@ def repository_tools(
         return f"Edited {target.relative_to(repository)}"
 
     @_agent_tool
+    def move_file(source: str, destination: str) -> str:
+        """Move or rename a file; the destination must not exist yet."""
+        origin = _writable(repository, source)
+        target = _writable(repository, destination)
+        if not origin.is_file():
+            raise ValueError("Source is not a file.")
+        if target.exists():
+            raise ValueError("Destination already exists.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        origin.rename(target)
+        return (
+            f"Moved {origin.relative_to(repository)} to "
+            f"{target.relative_to(repository)}"
+        )
+
+    @_agent_tool
+    def delete_file(path: str) -> str:
+        """Delete a file from the repository."""
+        target = _writable(repository, path)
+        if not target.is_file():
+            raise ValueError("Path is not a file.")
+        target.unlink()
+        return f"Deleted {target.relative_to(repository)}"
+
+    @_agent_tool
     def run_command(command: str) -> str:
-        """Run a pytest or ruff command in the repository and return its output."""
+        """Run a pytest or ruff command in the repository and return its output.
+
+        Long output is cut to its end.
+        """
         try:
             result = run_module(
                 repository, _command(command, repository), command_timeout
@@ -170,8 +279,15 @@ def repository_tools(
             return f"The command did not finish within {command_timeout} seconds."
         return (
             f"exit code: {result.returncode}\n"
-            f"stdout:\n{result.stdout}\n"
-            f"stderr:\n{result.stderr}"
+            f"stdout:\n{_tail(result.stdout)}\n"
+            f"stderr:\n{_tail(result.stderr)}"
         )
 
-    return [*reading_tools(repository), write_file, edit_file, run_command]
+    return [
+        *reading_tools(repository),
+        write_file,
+        edit_file,
+        move_file,
+        delete_file,
+        run_command,
+    ]

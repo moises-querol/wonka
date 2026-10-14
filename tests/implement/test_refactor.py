@@ -52,8 +52,11 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     assert [item.name for item in refactorer["tools"]] == [
         "list_files",
         "read_file",
+        "search_files",
         "write_file",
         "edit_file",
+        "move_file",
+        "delete_file",
         "run_command",
     ]
     log = read_log(plan)

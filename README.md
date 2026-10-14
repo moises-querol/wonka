@@ -1,5 +1,9 @@
 # Wonka
 
+<p align="center">
+  <img src="assets/wonka-hat.png" alt="Wonka hat" width="300">
+</p>
+
 Wonka turns a GitHub issue into an implementation plan, implements that plan on
 a branch of the issue's repository, and opens a draft pull request.
 
@@ -182,43 +186,6 @@ where the issue stands:
 
 Different issues can be worked on at the same time, each in its own terminal.
 
-## Deploying on EC2
-
-[terraform/main.tf](terraform/main.tf) creates one `t3.small` Ubuntu instance in
-`us-east-1`, with SSH open to any address (key login only). It needs
-[Terraform](https://developer.hashicorp.com/terraform), AWS credentials in your
-environment, and the key `~/.ssh/id_ed25519.pub`.
-
-```bash
-cd terraform
-terraform init
-terraform apply
-```
-
-To allow SSH only from your address, which is safer because the instance holds
-your API key and `GH_TOKEN`, add `-var ssh_cidr=<your-public-ip>/32` to
-`terraform apply` and `terraform destroy`.
-
-Wonka is installed from your own session, so a private repository needs no
-credentials on the instance. Connect with agent forwarding, so your local SSH
-key reaches GitHub without being copied to the server:
-
-```bash
-ssh -A ubuntu@<public-ip>      # `apply` prints the address
-git clone git@github.com:<owner>/wonka.git ~/Wonka
-cd ~/Wonka && ./install.sh
-```
-
-Then edit `~/Wonka/.env` and set `WONKA_MODEL`, the provider key, and
-`GH_TOKEN`; Terraform never handles secrets. Prefer `GH_TOKEN` to
-`gh auth login`, as described under [Safety](#safety). To update Wonka later,
-connect with `ssh -A` again and run `make update` in `~/Wonka`. Run
-`terraform destroy` to remove everything, including the clones on the instance.
-
-The region, size, and key are fixed in `main.tf`; edit them there. No IAM role
-is attached and instance metadata requires IMDSv2, so code under test cannot
-read instance credentials.
-
 ## Workspace
 
 Every issue gets its own folder:
@@ -261,8 +228,6 @@ directly instead of the installed command.
 Issues and pull requests use the templates in `.github/`, and commit and pull
 request titles follow the Conventional Commits summary in `AGENTS.md`.
 
-GitHub Actions runs `make lint` and `make test` on every pull request and on
-every push to `main`, on Python 3.11, the oldest version Wonka supports. A
-second job runs `make tf-check` (`terraform fmt -check` and `terraform
-validate` on `terraform/`); it needs no AWS credentials. Run `terraform fmt`
-before committing changes there.
+## License
+
+Wonka is released under the [MIT License](LICENSE).

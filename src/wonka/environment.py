@@ -13,7 +13,9 @@ import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
-_SECRET_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+_SECRET_SUFFIXES = ("_KEY", "_KEY_ID", "_TOKEN", "_SECRET", "_PASSWORD")
+# A forwarded SSH agent signs in as the user without any key in the environment.
+_SECRET_NAMES = {"SSH_AUTH_SOCK"}
 _ERROR_TAIL_CHARS = 2000
 # pytest's exit code for a suite that has no tests yet.
 _NO_TESTS_COLLECTED = 5
@@ -28,7 +30,7 @@ def subprocess_environment() -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.endswith(_SECRET_SUFFIXES)
+        if not name.endswith(_SECRET_SUFFIXES) and name not in _SECRET_NAMES
     }
     # Wonka's own virtual environment must not leak into the target's tools.
     environment.pop("VIRTUAL_ENV", None)
@@ -38,11 +40,12 @@ def subprocess_environment() -> dict[str, str]:
 
 
 def install_dependencies(repository: Path, timeout: int) -> bool:
-    """Run `uv sync` in a clone that has a lock file.
+    """Run `uv sync --frozen` in a clone that has a lock file.
 
     It runs on every call, because a rebase may have brought new dependencies;
-    an environment that is already up to date costs next to nothing. Returns
-    whether dependencies were installed.
+    an environment that is already up to date costs next to nothing. The lock
+    file is installed as committed and never rewritten, so installing leaves
+    no change in the clone. Returns whether dependencies were installed.
     """
     if not (repository / "uv.lock").is_file():
         logger.debug("dependencies: nothing to install")
@@ -50,7 +53,7 @@ def install_dependencies(repository: Path, timeout: int) -> bool:
     logger.debug("dependencies: running uv sync in %s", repository)
     try:
         result = subprocess.run(
-            ["uv", "sync"],
+            ["uv", "sync", "--frozen"],
             cwd=repository,
             env=subprocess_environment(),
             text=True,

@@ -248,7 +248,7 @@ Input: the URL of a GitHub issue.
    left untouched when it is on another branch, because that branch holds work
    in progress.
 3. Run an agent with the planning prompt, the issue as its request, and only
-   the two read-only tools: `list_files(path)` and `read_file(path)`. The agent
+   the read-only tools: `list_files`, `read_file`, and `search_files`. The agent
    explores the clone and reads the files the change touches. No repository
    text is sent up front.
 4. The prompt asks for fixed sections: Summary, Steps, Tests, Acceptance
@@ -278,8 +278,10 @@ Setup, on every call:
    up-to-date default branch.
 3. Rebase the branch onto the default branch. Conflicts abort the rebase and
    stop the command.
-4. Run `uv sync` when the clone has a `uv.lock`. It runs on every call,
-   because the rebase may have brought new dependencies.
+4. Run `uv sync --frozen` when the clone has a `uv.lock`. It runs on every
+   call, because the rebase may have brought new dependencies. `--frozen`
+   installs the lock file as committed and never rewrites it, so installing
+   leaves no change in the clone that would be taken for work in progress.
 5. Look up the branch's open pull request and read its comments. Keep those
    that are trusted, do not carry Wonka's reply marker, and are not in
    `addressed_comments` with the same edit time.
@@ -403,21 +405,34 @@ reaches it raises `StepLimitError`.
 
 | Agent or call | Model | Tools |
 | --- | --- | --- |
-| Planning agent | `WONKA_MODEL` | `list_files`, `read_file` |
-| Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `edit_file`, `run_command` |
-| Review agent | `WONKA_REVIEW_MODEL` | `list_files`, `read_file`, `record_criterion` |
-| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `write_file`, `edit_file`, `run_command` |
+| Planning agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files` |
+| Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
+| Review agent | `WONKA_REVIEW_MODEL` | `list_files`, `read_file`, `search_files`, `record_criterion` |
+| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
 | Comment triage, pull request text, reply | `WONKA_MODEL` | None; one plain model call each |
 
 All tools live in `tools.py`:
 
 - `list_files(path)` lists the files below a path that git tracks or would
   track, so ignored files such as build output never appear.
-- `read_file(path)` returns a text file.
+- `read_file(path, start_line)` returns a text file from a line on.
+- `search_files(pattern, path)` returns the lines below a path that match a
+  regular expression, as `path:line: text`, so an agent can locate a name
+  without reading whole files.
 - `write_file(path, content)` creates a file or replaces all of one.
 - `edit_file(path, old_text, new_text)` replaces one piece of text that must
   occur exactly once, so a large file is not rewritten for a small change.
+- `move_file(source, destination)` moves or renames a file; it never
+  overwrites one.
+- `delete_file(path)` deletes a file.
 - `run_command(command)` runs a pytest or Ruff command.
+
+What one call returns is limited, so a large file, a long listing, or a
+verbose test run cannot fill an agent's context. `read_file` cuts at a line
+end after 20,000 characters and names the `start_line` to continue from.
+`run_command` keeps the last 20,000 characters of each output stream, where
+failures are reported. `list_files` shows 500 files and `search_files` 100
+matches, each of at most 200 characters. Every cut is stated in the result.
 
 A call that is refused or fails returns a message starting with `Error:` to
 the agent instead of raising, so one wrong path does not end the run.
@@ -429,7 +444,8 @@ the agent instead of raising, so one wrong path does not end the run.
 - File paths must resolve within the clone. Path traversal, links that lead
   outside it, and excluded files are rejected: `.env` files, `.git`, `.venv`,
   tool caches, and `node_modules`.
-- `write_file` and `edit_file` reject paths under `.github/workflows`.
+- `write_file`, `edit_file`, `move_file`, and `delete_file` reject paths under
+  `.github/workflows`.
 - `run_command` permits pytest and Ruff only. `pytest`, `ruff`, and the same
   with a `uv run` or `python -m` prefix all run as `<python> -m <module>`,
   using the clone's `.venv/bin/python` when it exists and the running
@@ -445,8 +461,10 @@ the agent instead of raising, so one wrong path does not end the run.
   and `uv sync` execute the cloned repository's code with the user's
   permissions, including network and filesystem access.
 - `environment.py` builds the environment for pytest and `uv sync`. It drops
-  every variable whose name ends in `_TOKEN`, `_API_KEY`, `_SECRET`, or
-  `_PASSWORD`, so the GitHub token and provider keys are not inherited.
+  every variable whose name ends in `_TOKEN`, `_KEY`, `_KEY_ID`, `_SECRET`,
+  or `_PASSWORD`, so the GitHub token, provider keys, and cloud keys such as
+  `AWS_SECRET_ACCESS_KEY` are not inherited. It also drops `SSH_AUTH_SOCK`, so
+  that code cannot sign in with an SSH agent forwarded by `ssh -A`.
   Credentials stored in files, such as a `gh auth login` session, are still
   readable by that code.
 

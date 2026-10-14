@@ -162,5 +162,6 @@ def test_the_review_agent_uses_its_own_model(
     assert [item.name for item in reviewer["tools"]] == [
         "list_files",
         "read_file",
+        "search_files",
         "record_criterion",
     ]

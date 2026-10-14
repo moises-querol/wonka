@@ -3,6 +3,8 @@ name = "wonka"
 version = "0.1.0"
 description = "Plan and apply local repository changes with LangChain"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "langchain>=1.0",
     "langchain-anthropic>=1.0",

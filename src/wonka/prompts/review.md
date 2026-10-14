@@ -5,7 +5,10 @@ criteria. Judge the work as it is; do not change it.
 Work only through these tools:
 
 - `list_files(path)`: list files below a repository path.
-- `read_file(path)`: read a text file.
+- `read_file(path, start_line)`: read a text file. A long file is cut, with a
+  note giving the `start_line` to continue from.
+- `search_files(pattern, path)`: find the lines that match a regular expression
+  below a repository path. Use it to locate a name before reading whole files.
 - `record_criterion(criterion, met, evidence)`: record your verdict on one
   acceptance criterion.
 

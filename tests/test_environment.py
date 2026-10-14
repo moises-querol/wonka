@@ -13,17 +13,23 @@ from wonka.environment import install_dependencies, subprocess_environment
 def test_subprocess_environment_drops_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "DB_PASSWORD"):
+    credentials = {
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "DB_PASSWORD",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "SSH_AUTH_SOCK",
+    }
+    for name in credentials:
         monkeypatch.setenv(name, "secret")
     monkeypatch.setenv("VIRTUAL_ENV", "/wonka/.venv")
     monkeypatch.setenv("WONKA_MODEL", "test-model")
 
     result = subprocess_environment()
 
-    assert not {"GH_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} & {
-        *result
-    }
-    assert "DB_PASSWORD" not in result
+    assert not (credentials | {"OPENAI_API_KEY"}) & {*result}
     assert "VIRTUAL_ENV" not in result
     assert result["WONKA_MODEL"] == "test-model"
     assert result["PATH"]
@@ -51,7 +57,7 @@ def test_install_dependencies_syncs_a_locked_clone_without_credentials(
     assert install_dependencies(tmp_path, 60) is True
 
     (call,) = uv_calls
-    assert call["arguments"] == ["uv", "sync"]
+    assert call["arguments"] == ["uv", "sync", "--frozen"]
     assert call["cwd"] == tmp_path
     assert "GH_TOKEN" not in call["env"]
 
@@ -70,7 +76,7 @@ def test_install_dependencies_syncs_an_existing_environment_again(
     (tmp_path / ".venv").mkdir()
 
     assert install_dependencies(tmp_path, 60) is True
-    assert [call["arguments"] for call in uv_calls] == [["uv", "sync"]]
+    assert [call["arguments"] for call in uv_calls] == [["uv", "sync", "--frozen"]]
 
 
 def test_install_dependencies_reports_a_failed_sync(
