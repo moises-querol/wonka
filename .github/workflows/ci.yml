@@ -21,3 +21,15 @@ jobs:
         run: make lint
       - name: Test
         run: make test
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+      - name: Generate a throwaway key (not yours) at the path main.tf reads
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+      - name: Check Terraform
+        run: make tf-check

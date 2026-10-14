@@ -64,6 +64,9 @@ src/wonka/
     triage.md
     pull_request.md
     reply.md
+install.sh        # checks and installs dependencies, then the wonka command
+terraform/        # one EC2 instance, ready for Wonka; no secrets, no IAM role
+  main.tf         # the whole deployment; Wonka is cloned by hand over ssh -A
 tests/
   conftest.py     # fixtures: local remotes, a fake GitHub, fake agents
   helpers.py      # the fakes and small helpers the tests import
