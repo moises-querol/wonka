@@ -90,11 +90,14 @@ class PullRequestText:
     body: str
 
 
-def commit_work(work: Work, pull_request: PullRequest | None) -> PullRequestText | None:
+def commit_work(
+    work: Work, pull_request: PullRequest | None, trigger: str
+) -> PullRequestText | None:
     """Commit the finished work; return the text of the pull request to open.
 
     Without a pull request, its title is written first and used as the commit
-    message. Returns None when the pull request already exists.
+    message. Returns None when the pull request already exists; the message
+    then follows from what the run was for.
     """
     repository = work.repository
     number = work.log.data["issue"]["number"]
@@ -117,6 +120,8 @@ def commit_work(work: Work, pull_request: PullRequest | None) -> PullRequestText
         message = title
     elif work.comments:
         message = f"fix: address review comments (#{number})"
+    elif trigger == "ci_failures":
+        message = f"fix: make CI pass (#{number})"
     else:
         message = f"feat: update implementation (#{number})"
     if repository.has_changes():

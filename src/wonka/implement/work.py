@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from langchain_core.language_models import BaseChatModel
 
 from wonka.agent import AgentProgress
-from wonka.git import Comment, Repository
+from wonka.git import Check, Comment, Repository
 from wonka.workspace import IssueLog, IssueWorkspace, audit_log
 
 
@@ -21,6 +21,7 @@ class Work:
     log: IssueLog
     plan: str
     comments: Sequence[Comment]
+    checks: Sequence[Check]
     model: BaseChatModel
     review_model: BaseChatModel
 

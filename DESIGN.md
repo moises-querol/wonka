@@ -48,6 +48,7 @@ src/wonka/
     work.py       # what the steps of one call share
     rounds.py     # implement, test, and review rounds
     comments.py   # new review comments and their triage
+    ci_review.py  # failed and running CI checks of the pushed commit
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
     publish.py    # commit, push, pull request, and reply
@@ -81,6 +82,7 @@ tests/
     test_command.py
     test_rounds.py
     test_comments.py
+    test_ci_review.py
     test_publish.py
     test_refactor.py
 ```
@@ -111,8 +113,12 @@ classes; agents have no access to it.
   a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
   but keep full history. A rebase that conflicts is aborted and reported.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
-  or create a pull request (a draft by default), and read a pull request's
-  conversation comments, file comments, and review summaries.
+  or create a pull request (a draft by default), read a pull request's
+  conversation comments, file comments, and review summaries, and read the
+  check runs of a commit. For a failed GitHub Actions job it also reads the
+  job's log, with timestamps removed and cut to the 4,000 characters that lead
+  up to its last `##[error]` line, since the steps that run after a failure
+  say nothing about it.
 - The branch is pushed to the issue's own repository and the pull request is
   looked up and opened there. Forks are out of scope by decision: Wonka is for
   repositories its user can push to.
@@ -167,6 +173,7 @@ another `version` is rejected.
   "updated_at": "2026-10-14T10:05:40+00:00",
   "plan_sha256": "...",
   "head_commit": "...",
+  "ci_reviewed_commit": "...",
   "pull_request": {"number": 7, "url": "..."},
   "criteria": [{"criterion": "...", "met": true, "evidence": "..."}],
   "addressed_comments": [
@@ -203,11 +210,15 @@ another `version` is rejected.
 - A run's `refactor` entry has the fields of a round plus an `outcome`:
   `applied`, `reverted`, or `nothing`. It is absent when the step did not
   run, and its `outcome` is `null` while it runs or after a call died in it.
-- A run's `trigger` is `plan`, `resume`, `plan_updated`, or `pr_comments`. Its
+- A run's `trigger` is `plan`, `resume`, `plan_updated`, `pr_comments`, or
+  `ci_failures`. A run that was given failed checks lists their names under
+  `ci_failures`. Its
   `outcome` is `published`, `failed` (rounds ran out), or `error` (with an
   `error` message).
 - A round's `input` is the run's trigger, `test_failures`, or
   `review_failures`.
+- `ci_reviewed_commit` is the commit whose failed checks a run already worked
+  on, so a failure that could not be fixed does not start a run on every call.
 - `tool_calls` summarise each call by tool and arguments, without file
   contents. `usage` is token usage by model.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
@@ -273,6 +284,11 @@ Setup, on every call:
    per comment. Skipped comments, which ask for nothing, are recorded in
    `addressed_comments` at once and go no further. A comment is skipped only
    on an explicit `skip`; anything else is acted on.
+7. Read the check runs of the pull request's head commit, but only when it is
+   the `head_commit` in the log, so they describe what Wonka pushed, and not
+   the `ci_reviewed_commit`. Keep the checks that concluded `failure` or
+   `timed_out`, with the log of up to five GitHub Actions jobs, and note those
+   still running. Checks the token may not read are skipped.
 
 Then decide the run's trigger:
 
@@ -282,7 +298,12 @@ Then decide the run's trigger:
 | `plan.md` differs from `plan_sha256` | `plan_updated` |
 | Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
 | New or edited comments that ask for something | `pr_comments` |
-| None of the above | No run: print the pull request URL and exit 0 |
+| Failed checks on the pushed commit | `ci_failures` |
+| None of the above | No run: print the pull request URL and exit 0, saying so when checks are still running |
+
+Wonka never waits for checks. Failed checks are part of the request of any
+run that has them, whatever its trigger, so comments and failures that arrive
+together are handled in one run.
 
 Baseline, when there is a trigger and the clone does not differ from the
 default branch: run the full pytest suite before anything changes. A failure,
@@ -294,7 +315,7 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 
 1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
-   files already changed, and the audit log. Each round is a new conversation;
+   output of any failed checks, the files already changed, and the audit log. Each round is a new conversation;
    the audit log and the clone carry the state, within a call and across
    calls.
 2. Save the agent's final message in the round's log entry and as `report.md`.
@@ -319,12 +340,13 @@ Commit, once the tests pass and every criterion is met:
   `feat: <issue title>`, and `Closes #<number>` is added when missing. The
   title is the commit message.
 - With an existing pull request, the commit message is
-  `fix: address review comments (#<number>)` or
+  `fix: address review comments (#<number>)`,
+  `fix: make CI pass (#<number>)` for a `ci_failures` run, or
   `feat: update implementation (#<number>)`.
 - When there is nothing to commit and no pull request exists, fail: the agent
   changed nothing.
 
-Refactor, unless the run addresses review comments:
+Refactor, unless the run addresses review comments or failed checks:
 
 1. Run the refactor agent with the repository tools. Its request carries
    the files the branch changed, the plan, and the audit log. Its prompt
@@ -355,6 +377,8 @@ Publish:
 - After addressing comments, one model call writes a short reply that is
   posted as a single conversation comment ending in a hidden marker, and the
   comments are added to `addressed_comments`.
+- After a run that was given failed checks, record their commit as
+  `ci_reviewed_commit`. No reply is posted for them.
 
 When a run does not get that far:
 
@@ -412,8 +436,8 @@ the agent instead of raising, so one wrong path does not end the run.
   `--diff`, `--statistics`, and `--check`, and paths inside the clone. Other
   options are refused because several of them read or write a path of the
   caller's choosing. Ruff does not execute the code it checks.
-- Issue text, review comments, plans, the audit log, and repository file
-  contents are untrusted. Every prompt says so.
+- Issue text, review comments, CI output, plans, the audit log, and repository
+  file contents are untrusted. Every prompt says so.
 - These boundaries limit the tool interface, not the code under test. Pytest
   and `uv sync` execute the cloned repository's code with the user's
   permissions, including network and filesystem access.
@@ -477,6 +501,6 @@ scripted model.
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
 wrapper operations, the implement triggers, rounds, publishing, and replies,
 the refactor step, its revert, and the discard of an unfinished one, the
-baseline test run, comment triage, credential stripping, tool-scoped file reads and writes,
+baseline test run, comment triage, failed, running, and stale CI checks, credential stripping, tool-scoped file reads and writes,
 rejected paths, each agent's tool set, pytest command execution, error
 reporting, provider selection, and CLI behavior.

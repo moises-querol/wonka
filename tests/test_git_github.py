@@ -116,13 +116,20 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
 def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls": json.dumps(
-            [{"number": 7, "html_url": "https://github.com/p/7", "draft": True}]
+            [
+                {
+                    "number": 7,
+                    "html_url": "https://github.com/p/7",
+                    "draft": True,
+                    "head": {"sha": "abc123"},
+                }
+            ]
         )
     }
 
     found = GitHub().find_pull_request("acme/widgets", "42-add-a-feature")
 
-    assert found == github.PullRequest(7, "https://github.com/p/7", True)
+    assert found == github.PullRequest(7, "https://github.com/p/7", True, "abc123")
     assert "head=acme:42-add-a-feature" in gh.calls[0]
     assert "state=open" in gh.calls[0]
 
@@ -181,3 +188,79 @@ def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
     ]
     assert (comments[1].path, comments[1].line) == ("src/app.py", 3)
     assert comments[2].updated_at == "2026-10-15"
+
+
+def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
+    first = {
+        "check_runs": [
+            {
+                "id": 1,
+                "name": "lint",
+                "status": "completed",
+                "conclusion": "failure",
+                "output": {"title": None, "summary": None},
+                "app": {"slug": "github-actions"},
+            }
+        ]
+    }
+    second = {
+        "check_runs": [
+            {
+                "id": 2,
+                "name": "coverage",
+                "status": "completed",
+                "conclusion": "timed_out",
+                "output": {"title": "Coverage", "summary": "Gave up."},
+                "app": {"slug": "codecov"},
+            },
+            {"id": 3, "name": "tests", "status": "in_progress", "conclusion": None},
+        ]
+    }
+    gh.responses = {
+        "repos/acme/widgets/commits/abc123/check-runs?per_page=100": (
+            json.dumps(first) + json.dumps(second)
+        )
+    }
+
+    lint, coverage, tests = GitHub().checks("acme/widgets", "abc123")
+
+    assert "--paginate" in gh.calls[0]
+    assert (lint.failed, lint.pending, lint.actions, lint.summary) == (
+        True,
+        False,
+        True,
+        "",
+    )
+    assert (coverage.failed, coverage.actions) == (True, False)
+    assert coverage.summary == "Coverage\nGave up."
+    assert (tests.failed, tests.pending) == (False, True)
+
+
+def test_check_log_keeps_what_leads_up_to_the_last_error(gh: FakeGh) -> None:
+    lines = [
+        "2026-10-14T10:00:00.1234567Z ##[group]Run make lint",
+        *[f"2026-10-14T10:00:01.0000000Z noise {number}" for number in range(1000)],
+        "2026-10-14T10:00:02.0000000Z feature.py:1:1: E501 line too long",
+        "2026-10-14T10:00:02.5000000Z ##[error]Process completed with exit code 1.",
+        "2026-10-14T10:00:03.0000000Z Post job cleanup.",
+        "2026-10-14T10:00:03.5000000Z Cleaning up orphan processes",
+    ]
+    gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "\n".join(lines)}
+    check = github.Check(1, "lint", "completed", "failure", actions=True)
+
+    excerpt = GitHub().check_log("acme/widgets", check)
+
+    assert excerpt.endswith(
+        "feature.py:1:1: E501 line too long\n"
+        "##[error]Process completed with exit code 1."
+    )
+    assert "2026-10-14" not in excerpt
+    assert "Run make lint" not in excerpt
+    assert len(excerpt) <= github.MAX_LOG_CHARS
+
+
+def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "first\nlast\n"}
+    check = github.Check(1, "lint", "completed", "failure", actions=True)
+
+    assert GitHub().check_log("acme/widgets", check) == "first\nlast"

@@ -12,7 +12,8 @@ from pathlib import Path
 
 from wonka import bot
 from wonka.environment import check_baseline, install_dependencies
-from wonka.git import Comment, GitHub, IssueReference, Repository
+from wonka.git import Check, Comment, GitHub, IssueReference, Repository
+from wonka.implement.ci_review import mark_reviewed, review_ci
 from wonka.implement.comments import check_comments, mark_checked
 from wonka.implement.publish import commit_work, publish
 from wonka.implement.refactor import discard_unfinished, refactor
@@ -71,7 +72,11 @@ def _prepare_repository(
 
 
 def _trigger(
-    log: IssueLog, plan_hash: str, comments: Sequence[Comment], has_changes: bool
+    log: IssueLog,
+    plan_hash: str,
+    comments: Sequence[Comment],
+    checks: Sequence[Check],
+    has_changes: bool,
 ) -> str | None:
     """Decide why this call has work to do, or return None when it has none."""
     if not log.data.get("runs"):
@@ -80,7 +85,9 @@ def _trigger(
         return "plan_updated"
     if log.data.get("status") != "pr_open" or has_changes:
         return "resume"
-    return "pr_comments" if comments else None
+    if comments:
+        return "pr_comments"
+    return "ci_failures" if checks else None
 
 
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
@@ -96,16 +103,23 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         pull_request=pull_request,
         log=log,
     )
+    ci = review_ci(
+        github=github, slug=reference.slug, pull_request=pull_request, log=log
+    )
     logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
     plan_hash = hashlib.sha256(plan.encode("utf-8")).hexdigest()
-    trigger = _trigger(log, plan_hash, comments.actionable, repository.has_changes())
+    trigger = _trigger(
+        log, plan_hash, comments.actionable, ci.failed, repository.has_changes()
+    )
     if trigger is None:
         url = pull_request.url if pull_request else log.data["pull_request"]["url"]
         if comments.skipped:
             count = len(comments.skipped)
             print(f"Checked {count} new comment(s); none asks for a change.")
+        if ci.pending:
+            print(f"{len(ci.pending)} CI check(s) are still running.")
         print(f"Nothing to do. Pull request: {url}")
         return 0
     if not repository.changed_files():
@@ -114,6 +128,8 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
 
     run = log.begin_run(trigger)
     run["model_calls"] = comments.model_calls
+    if ci.failed:
+        run["ci_failures"] = [check.name for check in ci.failed]
     log.set(plan_sha256=plan_hash)
     work = Work(
         repository=repository,
@@ -121,6 +137,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         log=log,
         plan=plan,
         comments=comments.actionable,
+        checks=ci.failed,
         model=model,
         review_model=create_review_model(),
     )
@@ -130,9 +147,10 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             log.finish_run("failed", status="failed")
             print(failure, file=sys.stderr)
             return 1
-        text = commit_work(work, pull_request)
-        # A run that addresses review comments must change nothing else.
-        refactored = not comments.actionable and refactor(work)
+        text = commit_work(work, pull_request, trigger)
+        # A run that addresses review comments or CI failures must change
+        # nothing else.
+        refactored = not (comments.actionable or ci.failed) and refactor(work)
         log.set(status="publishing")
         pull_request = publish(work, github, pull_request, text, refactored)
     except BaseException as error:
@@ -140,6 +158,8 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         log.finish_run("error", status="failed")
         raise
     mark_checked(log, comments.actionable, "addressed")
+    if ci.failed:
+        mark_reviewed(log, pull_request)
     log.finish_run(
         "published",
         status="pr_open",

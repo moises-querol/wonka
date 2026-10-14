@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 
 from langchain_core.messages import AIMessage
 
 from wonka import cli, prompts
-from wonka.git import Comment, PullRequest
+from wonka.git import Check, Comment, GitError, PullRequest
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
@@ -105,6 +106,10 @@ class FakeGitHub:
         self.comments: list[Comment] = []
         self.created: list[dict[str, object]] = []
         self.replies: list[tuple[int, str]] = []
+        self.check_runs: list[Check] = []
+        self.logs: dict[int, str] = {}
+        self.checked_commits: list[str] = []
+        self.checks_error: GitError | None = None
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         return self.pull_request
@@ -119,6 +124,21 @@ class FakeGitHub:
 
     def add_comment(self, slug: str, number: int, body: str) -> None:
         self.replies.append((number, body))
+
+    def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
+        self.checked_commits.append(commit)
+        if self.checks_error:
+            raise self.checks_error
+        return tuple(self.check_runs)
+
+    def check_log(self, slug: str, check: Check) -> str:
+        if check.id not in self.logs:
+            raise GitError("gh failed: HTTP 404: Not Found")
+        return self.logs[check.id]
+
+    def checks_ran_on(self, commit: str) -> None:
+        """Say which commit the pull request's checks ran on."""
+        self.pull_request = replace(self.pull_request, head_commit=commit)
 
 
 def writes(

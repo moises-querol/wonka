@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from helpers import (
+    BRANCH,
+    PULL_REQUEST_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    git,
+    publish_first,
+    read_log,
+    subjects,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.git import Check, Comment, GitError
+from wonka.implement.ci_review import MAX_LOGGED_CHECKS, checks_text
+
+LINT = Check(1, "lint", "completed", "failure", actions=True)
+TESTS = Check(2, "tests", "completed", "success", actions=True)
+
+
+@pytest.fixture
+def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+    """A plan whose pull request is open, with checks on the commit Wonka pushed."""
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    return plan
+
+
+def test_failed_checks_of_the_pull_request_are_fixed_and_pushed(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    pushed = read_log(published)["head_commit"]
+    github.check_runs = [LINT, TESTS]
+    github.logs = {1: "feature.py:1:1: E501 line too long"}
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    request = agent_runs.requests[0]
+    assert request.startswith("The plan is implemented and its pull request is open")
+    assert "Check `lint` (failure):\nEnd of its log:\nfeature.py:1:1: E501" in request
+    assert "`tests`" not in request
+    assert github.checked_commits == [pushed]
+    assert subjects(origin)[0] == "fix: make CI pass (#42)"
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 2"
+    assert github.replies == []
+    assert len(agent_runs.created) == 2
+    log = read_log(published)
+    run = log["runs"][1]
+    assert (run["trigger"], run["outcome"]) == ("ci_failures", "published")
+    assert run["ci_failures"] == ["lint"]
+    assert run["rounds"][0]["input"] == "ci_failures"
+    assert "refactor" not in run
+    assert log["ci_reviewed_commit"] == pushed
+    assert log["head_commit"] != pushed
+
+
+def test_checks_that_are_still_running_start_no_run(
+    published: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.check_runs = [Check(1, "lint", "in_progress", None), TESTS]
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "1 CI check(s) are still running.",
+        f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
+    ]
+    assert agent_runs.requests == []
+
+
+def test_checks_of_a_commit_wonka_did_not_push_are_ignored(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.checks_ran_on("0" * 40)
+    github.check_runs = [LINT]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.checked_commits == []
+    assert agent_runs.requests == []
+
+
+def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    github.check_runs = [LINT]
+    agent_runs.script = [lambda tools: "The workflow itself is broken.", verdict()]
+
+    assert cli.main(["implement", str(published)]) == 0
+    agent_runs.forget()
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    assert len(read_log(published)["runs"]) == 2
+
+
+def test_checks_the_token_may_not_read_are_skipped(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.checks_error = GitError("gh failed: HTTP 403: Resource not accessible")
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert agent_runs.requests == []
+
+
+def test_review_comments_and_failed_checks_are_handled_in_one_run(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    github.check_runs = [LINT]
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    request = agent_runs.requests[0]
+    assert "Comment by maintainer:\nRename." in request
+    assert "CI checks that fail on the pull request, to fix as well:" in request
+    assert read_log(published)["runs"][1]["trigger"] == "pr_comments"
+    assert subjects(origin)[0] == "fix: address review comments (#42)"
+    assert len(github.replies) == 1
+
+
+def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    jobs = [
+        Check(number, f"job-{number}", "completed", "failure", actions=True)
+        for number in range(MAX_LOGGED_CHECKS + 1)
+    ]
+    external = Check(99, "external", "completed", "timed_out", summary="Too slow")
+    github.check_runs = [external, *jobs]
+    github.logs = {check.id: f"log of {check.name}" for check in [external, *jobs]}
+    agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    request = agent_runs.requests[0]
+    assert "Check `external` (timed_out):\nToo slow" in request
+    assert "log of external" not in request
+    assert f"log of job-{MAX_LOGGED_CHECKS - 2}" in request
+    assert f"log of job-{MAX_LOGGED_CHECKS - 1}" not in request
+    assert f"Check `job-{MAX_LOGGED_CHECKS}` (failure):" in request
+
+
+def test_checks_text_says_when_github_reports_nothing() -> None:
+    text = checks_text([Check(1, "lint", "completed", "failure")])
+
+    assert text == "Check `lint` (failure):\nGitHub reports no output for it."

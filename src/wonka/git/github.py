@@ -14,6 +14,11 @@ _ISSUE_URL = re.compile(
 )
 # Comments from anyone else may be written by strangers on a public repository.
 _TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+_FAILED_CONCLUSIONS = {"failure", "timed_out"}
+_ACTIONS_APP = "github-actions"
+_LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
+_LOG_ERROR = "##[error]"
+MAX_LOG_CHARS = 4000
 
 
 @dataclass(frozen=True)
@@ -80,9 +85,38 @@ class Issue:
 
 @dataclass(frozen=True)
 class PullRequest:
+    """An open pull request; `head_commit` is the commit its checks ran on."""
+
     number: int
     url: str
     draft: bool
+    head_commit: str = ""
+
+
+@dataclass(frozen=True)
+class Check:
+    """The latest run of one check on a commit, such as a CI job.
+
+    `status` is `queued`, `in_progress`, or `completed`; `conclusion` is set
+    once it completed. `actions` says whether GitHub Actions ran it, which is
+    what makes its log readable.
+    """
+
+    id: int
+    name: str
+    status: str
+    conclusion: str | None
+    summary: str = ""
+    actions: bool = False
+    log: str = ""
+
+    @property
+    def failed(self) -> bool:
+        return self.conclusion in _FAILED_CONCLUSIONS
+
+    @property
+    def pending(self) -> bool:
+        return self.status != "completed"
 
 
 def _comment(payload: dict[str, object], kind: str) -> Comment:
@@ -104,11 +138,40 @@ def _pull_request(payload: dict[str, object]) -> PullRequest:
         number=int(payload["number"]),
         url=str(payload["html_url"]),
         draft=bool(payload.get("draft")),
+        head_commit=str((payload.get("head") or {}).get("sha") or ""),
     )
 
 
-def _pages(text: str) -> list[dict[str, object]]:
-    """Join the JSON arrays `gh api --paginate` prints one after another."""
+def _check(payload: dict[str, object]) -> Check:
+    output = payload.get("output") or {}
+    summary = [output.get("title"), output.get("summary")]
+    return Check(
+        id=int(payload["id"]),
+        name=str(payload["name"]),
+        status=str(payload.get("status") or ""),
+        conclusion=payload.get("conclusion"),
+        summary="\n".join(str(piece) for piece in summary if piece),
+        actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
+    )
+
+
+def _log_excerpt(text: str) -> str:
+    """Cut a job log down to what leads up to its last error.
+
+    The steps that still run after a failure add many lines that say nothing
+    about it, so the end of the log alone could miss the error.
+    """
+    text = _LOG_TIMESTAMP.sub("", text)
+    error = text.rfind(_LOG_ERROR)
+    end = len(text) if error < 0 else text.find("\n", error) + 1 or len(text)
+    return text[max(0, end - MAX_LOG_CHARS) : end].strip()
+
+
+def _pages(text: str, key: str | None = None) -> list[dict[str, object]]:
+    """Join the JSON arrays `gh api --paginate` prints one after another.
+
+    With a `key`, every page is an object that holds its array under it.
+    """
     decoder = json.JSONDecoder()
     items: list[dict[str, object]] = []
     position = 0
@@ -117,7 +180,7 @@ def _pages(text: str) -> list[dict[str, object]]:
             position += 1
             continue
         page, position = decoder.raw_decode(text, position)
-        items.extend(page)
+        items.extend(page[key] if key else page)
     return items
 
 
@@ -208,6 +271,16 @@ class GitHub:
             *self._comments(f"repos/{slug}/pulls/{number}/reviews", "review"),
         )
         return tuple(comment for comment in comments if comment.body.strip())
+
+    def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
+        """Read the latest run of every check on a commit."""
+        path = f"repos/{slug}/commits/{commit}/check-runs?per_page=100"
+        payloads = _pages(self._api("--paginate", path), "check_runs")
+        return tuple(_check(payload) for payload in payloads)
+
+    def check_log(self, slug: str, check: Check) -> str:
+        """Return the part of a GitHub Actions job's log that shows its error."""
+        return _log_excerpt(self._api(f"repos/{slug}/actions/jobs/{check.id}/logs"))
 
     def _comments(self, path: str, kind: str) -> tuple[Comment, ...]:
         payloads = _pages(self._api("--paginate", f"{path}?per_page=100"))

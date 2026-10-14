@@ -45,7 +45,9 @@ Choose a model that is available to that provider account.
 Wonka reads issues, clones, pushes, and opens pull requests through `gh`. Set
 `GH_TOKEN` in `.env` to a GitHub token, or sign in once with `gh auth login`. A
 fine-grained token needs read access to issues and read and write access to
-contents and pull requests on the repositories you work on.
+contents and pull requests on the repositories you work on. To let Wonka fix
+failed CI checks, it also needs read access to checks and Actions; without it
+that step is skipped.
 
 ### Settings
 
@@ -168,6 +170,8 @@ where the issue stands:
 | The model provider timed out or was unavailable | Same: the error says so, and the next call continues |
 | The pull request is open and nothing changed | Prints the pull request URL |
 | The pull request has new or edited comments | Addresses the comments that ask for something, pushes, and posts one short reply |
+| CI checks failed on the commit Wonka pushed | Fixes the failures from the checks' output and pushes, once per commit |
+| CI checks are still running | Says so and does nothing; call again when they finished |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 
 Different issues can be worked on at the same time, each in its own terminal.

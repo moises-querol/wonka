@@ -8,6 +8,7 @@ import subprocess
 from wonka import prompts
 from wonka.agent import StepLimitError, run_agent
 from wonka.environment import run_pytest
+from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
 from wonka.implement.review import review
 from wonka.implement.work import Work
@@ -31,6 +32,12 @@ _REASONS = {
         "The plan is implemented and its pull request is in review. Address the "
         "review comments below and change nothing else."
     ),
+    "ci_failures": (
+        "The plan is implemented and its pull request is open, but CI checks "
+        "fail on it. Fix the failures below and change nothing else. When one "
+        "cannot be fixed in the repository's code, such as a broken workflow, "
+        "leave it and say so in your report."
+    ),
     "test_failures": (
         "The full test suite fails after the previous round. Fix the failures; "
         "their output is in the last round of the audit log."
@@ -47,6 +54,11 @@ def _request(work: Work, reason: str) -> str:
     pieces = [_REASONS[reason], f"Implementation plan:\n{work.plan}"]
     if work.comments:
         pieces.append(f"Review comments to address:\n{comments_text(work.comments)}")
+    if work.checks:
+        pieces.append(
+            "CI checks that fail on the pull request, to fix as well:\n"
+            f"{checks_text(work.checks)}"
+        )
     changed_files = work.repository.changed_files()
     if changed_files:
         listing = "\n".join(f"- {name}" for name in changed_files)
