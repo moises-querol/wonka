@@ -4,14 +4,18 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, commit_file, git
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, commit_file, git
 
-from wonka import agent
+from wonka import agent, environment
 from wonka.git import Comment, Issue, IssueReference
+from wonka.implement import command as implement_command
+from wonka.implement import rounds
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
+from wonka.work import command as work_command
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +106,31 @@ def planned_issue(
     monkeypatch.setattr(IssueReference, "clone_url", property(lambda self: str(origin)))
     monkeypatch.setenv("WONKA_WORKSPACE", str(tmp_path / "workspace"))
     return ISSUE_URL
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub()
+    monkeypatch.setattr(implement_command, "GitHub", lambda: fake)
+    monkeypatch.setattr(work_command, "GitHub", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]]:
+    """Results of the next full test runs; runs beyond the list pass.
+
+    The test run made before any change passes unless a test replaces it.
+    """
+    results: list[CompletedProcess[str]] = []
+    monkeypatch.setattr(
+        environment,
+        "run_pytest",
+        lambda repository, timeout: CompletedProcess([], 0, "", ""),
+    )
+
+    def fake_run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
+        return results.pop(0) if results else CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(rounds, "run_pytest", fake_run_pytest)
+    return results

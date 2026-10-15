@@ -26,6 +26,7 @@ from wonka.implement import command as implement_command
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.settings import model_name, review_model_name
+from wonka.work import command as work_command
 
 
 def _configure_logging(debug: bool) -> None:
@@ -60,11 +61,16 @@ def main(argv: list[str] | None = None) -> int:
     implement = commands.add_parser("implement", parents=[debug])
     implement.add_argument("plan", help="plan.md written by `wonka plan`")
     implement.set_defaults(handler=implement_command.run)
+    work = commands.add_parser("work", parents=[debug])
+    work.add_argument(
+        "repository", help="<owner>/<repository> whose labelled issues to work on"
+    )
+    work.set_defaults(handler=work_command.run)
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         models = [model_name()]
-        if args.command == "implement":
+        if args.command in ("implement", "work"):
             models.append(review_model_name())
         for model in models:
             api_key = ModelFactory.required_api_key(model)

@@ -7,7 +7,8 @@ Wonka does for its user, and how to install, configure, and run it, is in
 
 ## Principles
 
-- Two commands, each in its own folder, one git wrapper, and packaged prompts.
+- Two commands, each in its own folder, and `work`, which runs them for every
+  labelled issue; one git wrapper, and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
   work on a clone. Wonka itself performs every git and GitHub operation.
 - State lives in files: the clone and the issue's log. Agents keep no
@@ -52,6 +53,8 @@ src/wonka/
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
     publish.py    # commit, push, pull request, and reply
+  work/
+    command.py    # the next step of every labelled issue of a repository
   git/
     process.py    # subprocess runner for git and gh
     repository.py # local operations on one clone
@@ -391,6 +394,33 @@ When a run does not get that far:
   and push nothing.
 - Any error marks the run's outcome `error` in the log and is re-raised.
 
+## `work`
+
+Input: a repository as `<owner>/<repository>`.
+
+1. List the repository's open issues that carry `WONKA_LABEL`, oldest first.
+   Pull requests, which GitHub lists as issues too, are left out. The label is
+   the only filter, so only people who can label issues decide what Wonka
+   works on.
+2. For each issue, in turn, take its next step:
+   - Without a `plan.md`, run `plan`, then `implement` on the new plan. The
+     plan is not reviewed in between.
+   - When the last run ran out of rounds and `plan.md` still has the hash that
+     run recorded, skip the issue and say so. Another call would most likely
+     fail the same way. Editing the plan, or running `implement` by hand,
+     makes the issue eligible again.
+   - Otherwise run `implement`, which decides whether there is anything to do.
+3. A failure that concerns one issue (a `git` or `gh` error, a held lock, a
+   failing baseline, a step limit, or a model timeout) is printed to stderr
+   and the next issue is taken. Other model errors, such as a rejected key or
+   a rate limit, would fail every issue, so they stop the command with the
+   usual CLI error.
+4. Exit 1 when any issue failed, 0 otherwise.
+
+`work` prints `Issue <url>` before each issue, followed by what `plan` and
+`implement` print for it. It keeps no state of its own: what each issue needs
+comes from its folder.
+
 ## Agents
 
 `agent.py` builds every agent and reports tool calls and token usage after each
@@ -493,10 +523,12 @@ the agent instead of raising, so one wrong path does not end the run.
   not the command.
 - Unexpected errors propagate without custom recovery.
 - Errors go to stderr; the plan path or pull request URL goes to stdout.
+- `work` reports a failure of one issue and goes on with the next; see
+  [`work`](#work).
 
 ## Debug output
 
-`--debug` on either command attaches a stderr handler to the `wonka` logger
+`--debug` on any command attaches a stderr handler to the `wonka` logger
 only, so libraries stay quiet. Each module logs through its own
 `logging.getLogger(__name__)`:
 

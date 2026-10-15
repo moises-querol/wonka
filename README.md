@@ -70,6 +70,7 @@ that step is skipped.
 | `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
@@ -185,6 +186,36 @@ where the issue stands:
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 
 Different issues can be worked on at the same time, each in its own terminal.
+
+### Work on every labelled issue
+
+```bash
+wonka work <owner>/<repository>
+```
+
+`work` takes the repository's open issues labelled `wonka` (`WONKA_LABEL`),
+oldest first, and gives each one its next step:
+
+- An issue without a plan is planned and then implemented right away, so the
+  plan is not reviewed first. Label an issue only when it is ready for that.
+- Any other issue goes through `implement`, as described above: unfinished work
+  continues, and an open pull request gets its new comments and failed CI
+  checks addressed.
+- An issue whose last run used up `WONKA_MAX_ROUNDS` is skipped until you edit
+  its `plan.md` or run `wonka implement` on it yourself, so repeated calls do
+  not spend model requests failing the same way.
+
+When one issue fails, `work` says why and goes on with the next; it exits 1 if
+any failed. Each issue's output follows an `Issue <url>` line.
+
+`work` is made to be run again and again, for example from cron. Wrap it in
+`flock` so a call does not start while the previous one is still running:
+
+```cron
+*/10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work acme/widgets >> /home/ubuntu/wonka-work.log 2>&1
+```
+
+Cron starts in your home folder, so keep `.env` there for Wonka to find it.
 
 ## Workspace
 

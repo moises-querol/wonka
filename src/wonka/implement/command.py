@@ -38,6 +38,11 @@ def branch_name(number: int, title: str) -> str:
     return f"{prefix()}{number}-{slug or 'issue'}"
 
 
+def plan_hash(plan: str) -> str:
+    """Fingerprint a plan, so a later call can tell that it was edited."""
+    return hashlib.sha256(plan.encode("utf-8")).hexdigest()
+
+
 def _prepare_branch(repository: Repository, log: IssueLog) -> str:
     """Switch to the issue's up-to-date branch, rebased onto the default branch.
 
@@ -73,7 +78,7 @@ def _prepare_repository(
 
 def _trigger(
     log: IssueLog,
-    plan_hash: str,
+    plan_sha256: str,
     comments: Sequence[Comment],
     checks: Sequence[Check],
     has_changes: bool,
@@ -81,7 +86,7 @@ def _trigger(
     """Decide why this call has work to do, or return None when it has none."""
     if not log.data.get("runs"):
         return "plan"
-    if log.data.get("plan_sha256") != plan_hash:
+    if log.data.get("plan_sha256") != plan_sha256:
         return "plan_updated"
     if log.data.get("status") != "pr_open" or has_changes:
         return "resume"
@@ -109,9 +114,9 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
-    plan_hash = hashlib.sha256(plan.encode("utf-8")).hexdigest()
+    plan_sha256 = plan_hash(plan)
     trigger = _trigger(
-        log, plan_hash, comments.actionable, ci.failed, repository.has_changes()
+        log, plan_sha256, comments.actionable, ci.failed, repository.has_changes()
     )
     if trigger is None:
         url = pull_request.url if pull_request else log.data["pull_request"]["url"]
@@ -130,7 +135,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     run["model_calls"] = comments.model_calls
     if ci.failed:
         run["ci_failures"] = [check.name for check in ci.failed]
-    log.set(plan_sha256=plan_hash)
+    log.set(plan_sha256=plan_sha256)
     work = Work(
         repository=repository,
         workspace=workspace,
@@ -170,10 +175,15 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     return 0
 
 
-def run(args: argparse.Namespace) -> int:
-    plan_path = Path(args.plan).resolve()
+def implement_plan(plan_path: Path) -> int:
+    """Carry the issue of a plan as far as it can go in one call."""
+    plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
     workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
     with workspace.lock():
         return _implement(workspace, log, plan)
+
+
+def run(args: argparse.Namespace) -> int:
+    return implement_plan(Path(args.plan))

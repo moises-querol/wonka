@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+from helpers import (
+    PULL_REQUEST_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    failed,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.git import IssueReference
+
+ISSUE = IssueReference("acme", "widgets", 42)
+
+
+@pytest.fixture
+def labelled(
+    planned_issue: str,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    tmp_path: Path,
+) -> Path:
+    """Issue 42 carries the label; return where its plan goes."""
+    github.labelled = [ISSUE]
+    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+
+
+def test_work_plans_and_implements_a_new_issue(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.listed == [("acme/widgets", "wonka")]
+    assert labelled.read_text(encoding="utf-8") == "# Plan\n"
+    assert read_log(labelled)["status"] == "pr_open"
+    assert capsys.readouterr().out.splitlines() == [
+        f"Issue {ISSUE.url}",
+        PULL_REQUEST_URL,
+    ]
+
+
+def test_work_continues_a_planned_issue_without_planning_again(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main(["plan", ISSUE.url])
+    labelled.write_text("# Edited plan\n", encoding="utf-8")
+    publish_first(labelled, agent_runs)
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert labelled.read_text(encoding="utf-8") == "# Edited plan\n"
+    assert f"Nothing to do. Pull request: {PULL_REQUEST_URL}" in (
+        capsys.readouterr().out
+    )
+
+
+def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    suite_results.append(failed("still broken"))
+    agent_runs.script = [lambda tools: "# Plan\n", writes("feature.py")]
+    assert cli.main(["work", "acme/widgets"]) == 1
+    assert read_log(labelled)["runs"][-1]["outcome"] == "failed"
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert "The last run failed and the plan is unchanged" in (capsys.readouterr().out)
+
+    labelled.write_text("# Better plan\n", encoding="utf-8")
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert read_log(labelled)["runs"][-1]["trigger"] == "plan_updated"
+    assert PULL_REQUEST_URL in capsys.readouterr().out
+
+
+def test_work_moves_on_when_one_issue_fails(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    busy = IssueReference("acme", "widgets", 41)
+    github.labelled = [busy, ISSUE]
+    folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
+    folder.mkdir(parents=True)
+    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    output = capsys.readouterr()
+    assert "Another wonka process" in output.err
+    assert output.out.splitlines() == [
+        f"Issue {busy.url}",
+        f"Issue {ISSUE.url}",
+        PULL_REQUEST_URL,
+    ]
+
+
+def test_work_without_labelled_issues_does_nothing(
+    github: FakeGitHub,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("WONKA_LABEL", "ready")
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.listed == [("acme/widgets", "ready")]
+    assert agent_runs.requests == []
+    assert "No open issues labelled 'ready' in acme/widgets." in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize("repository", ["acme", "acme/widgets/issues", "../widgets"])
+def test_work_rejects_what_is_not_a_repository(
+    repository: str, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["work", repository])
+
+    assert "Expected <owner>/<repository>" in capsys.readouterr().err
+    assert github.listed == []

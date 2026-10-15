@@ -205,6 +205,32 @@ class GitHub:
             comments=self._comments(f"{path}/comments", "conversation"),
         )
 
+    def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
+        """Return the open issues that carry a label, oldest first.
+
+        GitHub lists pull requests as issues too; they are left out.
+        """
+        payloads = _pages(
+            self._api(
+                "--paginate",
+                "--method",
+                "GET",
+                f"repos/{slug}/issues",
+                "--raw-field",
+                "state=open",
+                "--raw-field",
+                f"labels={label}",
+                "--raw-field",
+                "per_page=100",
+            )
+        )
+        references = [
+            IssueReference.parse(str(payload["html_url"]))
+            for payload in payloads
+            if "pull_request" not in payload
+        ]
+        return tuple(sorted(references, key=lambda reference: reference.number))
+
     def add_comment(self, slug: str, number: int, body: str) -> Comment:
         """Add a conversation comment to an issue or pull request."""
         payload = json.loads(

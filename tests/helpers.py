@@ -12,7 +12,7 @@ from subprocess import CompletedProcess
 from langchain_core.messages import AIMessage
 
 from wonka import cli, prompts
-from wonka.git import Check, Comment, GitError, PullRequest
+from wonka.git import Check, Comment, GitError, IssueReference, PullRequest
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
@@ -110,6 +110,12 @@ class FakeGitHub:
         self.logs: dict[int, str] = {}
         self.checked_commits: list[str] = []
         self.checks_error: GitError | None = None
+        self.labelled: list[IssueReference] = []
+        self.listed: list[tuple[str, str]] = []
+
+    def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
+        self.listed.append((slug, label))
+        return tuple(self.labelled)
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         return self.pull_request

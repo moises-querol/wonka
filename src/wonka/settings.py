@@ -59,6 +59,11 @@ def prefix() -> str:
     return setting("WONKA_PREFIX", "wonka/")
 
 
+def label() -> str:
+    """Return the label that marks the issues `work` takes on."""
+    return setting("WONKA_LABEL", "wonka")
+
+
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return Path(setting("WONKA_WORKSPACE", "~/.wonka/workspace")).expanduser().resolve()

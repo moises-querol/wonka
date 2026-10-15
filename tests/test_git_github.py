@@ -101,6 +101,34 @@ def test_comment_from_a_deleted_account_has_a_placeholder_author(gh: FakeGh) -> 
     assert issue.comments[0].author == "ghost"
 
 
+def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
+    gh: FakeGh,
+) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues": json.dumps(
+            [
+                {"html_url": "https://github.com/acme/widgets/issues/9"},
+                {
+                    "html_url": "https://github.com/acme/widgets/pull/8",
+                    "pull_request": {},
+                },
+            ]
+        )
+        + json.dumps([{"html_url": "https://github.com/acme/widgets/issues/3"}])
+    }
+
+    issues = GitHub().labelled_issues("acme/widgets", "wonka")
+
+    assert issues == (
+        IssueReference("acme", "widgets", 3),
+        IssueReference("acme", "widgets", 9),
+    )
+    call = gh.calls[0]
+    assert "--paginate" in call
+    assert "state=open" in call
+    assert "labels=wonka" in call
+
+
 def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, "@file"))

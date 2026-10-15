@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from pathlib import Path
 
 from wonka import prompts
 from wonka.agent import run_agent
@@ -69,8 +70,8 @@ def _save_log(
     workspace.write_log(log)
 
 
-def run(args: argparse.Namespace) -> int:
-    reference = IssueReference.parse(args.issue)
+def plan_issue(reference: IssueReference) -> Path:
+    """Write the issue's plan into its folder and return the plan's path."""
     issue = GitHub().issue(reference)
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.debug(
@@ -97,5 +98,9 @@ def run(args: argparse.Namespace) -> int:
         workspace.plan.write_text(plan, encoding="utf-8")
         logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
         _save_log(workspace, issue, usage)
-    print(workspace.plan)
+    return workspace.plan
+
+
+def run(args: argparse.Namespace) -> int:
+    print(plan_issue(IssueReference.parse(args.issue)))
     return 0

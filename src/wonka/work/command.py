@@ -1,0 +1,76 @@
+"""Plan and implement every open issue of a repository that carries the label."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+import sys
+
+from langchain_core.exceptions import ModelTimeoutError
+
+from wonka.agent import StepLimitError
+from wonka.git import GitError, GitHub, IssueReference
+from wonka.implement.command import implement_plan, plan_hash
+from wonka.plan.command import plan_issue
+from wonka.settings import label, workspace_root
+from wonka.workspace import IssueWorkspace
+
+_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
+# Failures that concern one issue, so the next issue may still succeed. Others,
+# such as a rejected API key, would fail every issue and stop the command.
+_ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutError)
+logger = logging.getLogger(__name__)
+
+
+def _parse_slug(text: str) -> str:
+    match = _SLUG.fullmatch(text.strip())
+    if not match or {match["owner"], match["repository"]} & {".", ".."}:
+        raise ValueError(f"Not a repository: {text}. Expected <owner>/<repository>.")
+    return f"{match['owner']}/{match['repository']}"
+
+
+def _needs_attention(workspace: IssueWorkspace) -> bool:
+    """Whether the last run used all its rounds and the plan is unchanged since.
+
+    Trying again would most likely fail the same way, so the issue waits for
+    an edited plan or an `implement` call made by hand.
+    """
+    log = workspace.read_log()
+    runs = log.get("runs") or []
+    if not runs or runs[-1].get("outcome") != "failed":
+        return False
+    plan = workspace.plan.read_text(encoding="utf-8")
+    return log.get("plan_sha256") == plan_hash(plan)
+
+
+def _work_on(reference: IssueReference) -> int:
+    """Take the issue's next step: plan it first if needed, then implement."""
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    if not workspace.plan.is_file():
+        logger.debug("issue #%d: no plan yet", reference.number)
+        plan_issue(reference)
+    elif _needs_attention(workspace):
+        print(
+            "The last run failed and the plan is unchanged. Edit "
+            f"{workspace.plan} or run `wonka implement` on it to try again."
+        )
+        return 0
+    return implement_plan(workspace.plan)
+
+
+def run(args: argparse.Namespace) -> int:
+    slug = _parse_slug(args.repository)
+    references = GitHub().labelled_issues(slug, label())
+    if not references:
+        print(f"No open issues labelled '{label()}' in {slug}.")
+        return 0
+    failures = 0
+    for reference in references:
+        print(f"Issue {reference.url}", flush=True)
+        try:
+            failures += _work_on(reference) != 0
+        except _ISSUE_FAILURES as error:
+            print(str(error) or type(error).__name__, file=sys.stderr)
+            failures += 1
+    return 1 if failures else 0
