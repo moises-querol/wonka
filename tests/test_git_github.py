@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -188,6 +189,40 @@ def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
     ]
     assert (comments[1].path, comments[1].line) == ("src/app.py", 3)
     assert comments[2].updated_at == "2026-10-15"
+
+
+def test_pull_request_comments_reads_the_three_kinds_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Each request waits for the other two, so reading them one after another
+    # breaks the barrier instead of returning.
+    barrier = threading.Barrier(3, timeout=5)
+
+    def run(arguments: list[str], *, timeout: int) -> str:
+        barrier.wait()
+        return json.dumps([_comment(1, "Fine.")])
+
+    monkeypatch.setattr(github, "run", run)
+
+    comments = GitHub().pull_request_comments("acme/widgets", 7)
+
+    assert [comment.kind for comment in comments] == [
+        "conversation",
+        "review_comment",
+        "review",
+    ]
+
+
+def test_pull_request_comments_fail_when_one_kind_cannot_be_read(
+    gh: FakeGh,
+) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/7/comments?per_page=100": "[]",
+        "repos/acme/widgets/pulls/7/reviews?per_page=100": "[]",
+    }
+
+    with pytest.raises(AssertionError, match="Unexpected gh call"):
+        GitHub().pull_request_comments("acme/widgets", 7)
 
 
 def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:

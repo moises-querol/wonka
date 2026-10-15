@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from wonka.git.process import run
@@ -264,12 +265,18 @@ class GitHub:
         return _pull_request(payload)
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
-        """Read conversation comments, file comments, and review summaries."""
-        comments = (
-            *self._comments(f"repos/{slug}/issues/{number}/comments", "conversation"),
-            *self._comments(f"repos/{slug}/pulls/{number}/comments", "review_comment"),
-            *self._comments(f"repos/{slug}/pulls/{number}/reviews", "review"),
+        """Read conversation comments, file comments, and review summaries.
+
+        The three kinds come from separate endpoints, so they are read at once.
+        """
+        sources = (
+            (f"repos/{slug}/issues/{number}/comments", "conversation"),
+            (f"repos/{slug}/pulls/{number}/comments", "review_comment"),
+            (f"repos/{slug}/pulls/{number}/reviews", "review"),
         )
+        with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+            pages = pool.map(lambda source: self._comments(*source), sources)
+            comments = [comment for page in pages for comment in page]
         return tuple(comment for comment in comments if comment.body.strip())
 
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
