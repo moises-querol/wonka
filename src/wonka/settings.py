@@ -67,3 +67,8 @@ def label() -> str:
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return Path(setting("WONKA_WORKSPACE", "~/.wonka/workspace")).expanduser().resolve()
+
+
+def prompts_root() -> Path:
+    """Return the folder whose files replace the packaged prompts of the same name."""
+    return Path(setting("WONKA_PROMPTS", "~/.wonka/prompts")).expanduser().resolve()

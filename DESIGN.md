@@ -25,9 +25,9 @@ Wonka does for its user, and how to install, configure, and run it, is in
 - uv for package management; pytest for tests.
 - git and the GitHub CLI (`gh`) for repositories, issues, and pull requests.
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
-  Commands read them only through `prompts.load(name)`, the single place to
-  add user overrides later. Overrides must never be read from a cloned
-  repository.
+  Commands read them only through `prompts.load(name)`, which prefers a file
+  of the same name in the user's prompts folder (`WONKA_PROMPTS`). Overrides
+  must never be read from a cloned repository.
 
 ## File layout
 

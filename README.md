@@ -73,7 +73,31 @@ that step is skipped.
 | `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
+| `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
+
+### Prompts
+
+Each agent follows a prompt packaged with Wonka. To change one, put a file of
+the same name in `~/.wonka/prompts` (`WONKA_PROMPTS`); it replaces the packaged
+prompt entirely, for every command that uses it:
+
+| File | Used by |
+| --- | --- |
+| `plan.md` | `plan`: the agent that writes the plan |
+| `implement.md` | `implement`: the agent that writes the code |
+| `review.md` | `implement`: the agent that checks the acceptance criteria |
+| `refactor.md` | `implement`: the cleanup after the work is done |
+| `pull_request.md` | `implement`: the pull request title and description |
+| `triage.md` | `implement`: deciding which comments ask for something |
+| `reply.md` | `implement`: the reply posted after addressing comments |
+
+`work` uses the same prompts as `plan` and `implement`. Start from the packaged
+file in [src/wonka/prompts/](src/wonka/prompts/) and keep what the other steps
+rely on: the tools it names, its output format (`plan.md` must produce the
+`## Steps` and `## Acceptance criteria` sections), and the warning that issue,
+comment, and file contents are untrusted. Prompts are never read from the
+repository being worked on.
 
 ### Local models with Ollama
 
