@@ -144,15 +144,13 @@ class Repository:
         self.fetch()
         self._update()
 
-    def rebase_onto_default(self) -> bool:
+    def rebase_onto_default(self) -> None:
         """Rebase the current branch onto the remote default branch.
 
-        Returns whether the branch head changed. Conflicts abort the rebase.
+        Conflicts abort the rebase.
         """
         self.fetch()
-        before = self.head_commit()
         self._rebase(self._remote_default())
-        return self.head_commit() != before
 
     def push(self) -> None:
         """Push the current branch and track it on the remote.
@@ -173,11 +171,10 @@ class Repository:
         """Report whether the working tree differs from the last commit."""
         return bool(self._git("status", "--porcelain").strip())
 
-    def commit(self, message: str) -> str:
-        """Commit every change in the working tree and return the new commit."""
+    def commit(self, message: str) -> None:
+        """Commit every change in the working tree."""
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
-        return self.head_commit()
 
     def discard_changes(self) -> None:
         """Return the working tree to the last commit, removing new files.

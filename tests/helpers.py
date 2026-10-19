@@ -122,7 +122,7 @@ class FakeGitHub:
 
     def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
         self.created.append({"slug": slug, **fields})
-        self.pull_request = PullRequest(7, PULL_REQUEST_URL, bool(fields["draft"]))
+        self.pull_request = PullRequest(7, PULL_REQUEST_URL)
         return self.pull_request
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:

@@ -153,7 +153,6 @@ def publish(
             body=bot.sign(
                 f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body
             ),
-            draft=True,
         )
     if work.comments:
         reply, usage = reply_text(

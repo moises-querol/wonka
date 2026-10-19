@@ -134,9 +134,8 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
         "repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, "@file"))
     }
 
-    comment = GitHub().add_comment("acme/widgets", 7, "@file")
+    GitHub().add_comment("acme/widgets", 7, "@file")
 
-    assert comment.id == 9
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
     assert call[call.index("--raw-field") + 1] == "body=@file"
@@ -158,7 +157,7 @@ def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
 
     found = GitHub().find_pull_request("acme/widgets", "42-add-a-feature")
 
-    assert found == github.PullRequest(7, "https://github.com/p/7", True, "abc123")
+    assert found == github.PullRequest(7, "https://github.com/p/7", "abc123")
     assert "head=acme:42-add-a-feature" in gh.calls[0]
     assert "state=open" in gh.calls[0]
 
@@ -169,7 +168,7 @@ def test_find_pull_request_returns_none_without_a_match(gh: FakeGh) -> None:
     assert GitHub().find_pull_request("acme/widgets", "42-add-a-feature") is None
 
 
-def test_create_pull_request_opens_a_draft_by_default(gh: FakeGh) -> None:
+def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls": json.dumps(
             {"number": 8, "html_url": "https://github.com/p/8", "draft": True}

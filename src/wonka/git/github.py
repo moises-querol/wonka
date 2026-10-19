@@ -90,7 +90,6 @@ class PullRequest:
 
     number: int
     url: str
-    draft: bool
     head_commit: str = ""
 
 
@@ -138,7 +137,6 @@ def _pull_request(payload: dict[str, object]) -> PullRequest:
     return PullRequest(
         number=int(payload["number"]),
         url=str(payload["html_url"]),
-        draft=bool(payload.get("draft")),
         head_commit=str((payload.get("head") or {}).get("sha") or ""),
     )
 
@@ -231,18 +229,15 @@ class GitHub:
         ]
         return tuple(sorted(references, key=lambda reference: reference.number))
 
-    def add_comment(self, slug: str, number: int, body: str) -> Comment:
+    def add_comment(self, slug: str, number: int, body: str) -> None:
         """Add a conversation comment to an issue or pull request."""
-        payload = json.loads(
-            self._api(
-                "--method",
-                "POST",
-                f"repos/{slug}/issues/{number}/comments",
-                "--raw-field",
-                f"body={body}",
-            )
+        self._api(
+            "--method",
+            "POST",
+            f"repos/{slug}/issues/{number}/comments",
+            "--raw-field",
+            f"body={body}",
         )
-        return _comment(payload, "conversation")
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         """Return the open pull request for a branch of the repository, if any."""
@@ -268,9 +263,8 @@ class GitHub:
         base: str,
         title: str,
         body: str,
-        draft: bool = True,
     ) -> PullRequest:
-        """Open a pull request from a pushed branch."""
+        """Open a draft pull request from a pushed branch."""
         payload = json.loads(
             self._api(
                 "--method",
@@ -285,7 +279,7 @@ class GitHub:
                 "--raw-field",
                 f"body={body}",
                 "--field",
-                f"draft={str(draft).lower()}",
+                "draft=true",
             )
         )
         return _pull_request(payload)

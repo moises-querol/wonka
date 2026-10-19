@@ -120,7 +120,6 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (GitError, OSError, ValueError) as error:
         parser.error(str(error))
-        return 2
 
 
 if __name__ == "__main__":

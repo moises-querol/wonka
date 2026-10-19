@@ -39,17 +39,17 @@ def subprocess_environment() -> dict[str, str]:
     return environment
 
 
-def install_dependencies(repository: Path, timeout: int) -> bool:
+def install_dependencies(repository: Path, timeout: int) -> None:
     """Run `uv sync --frozen` in a clone that has a lock file.
 
     It runs on every call, because a rebase may have brought new dependencies;
     an environment that is already up to date costs next to nothing. The lock
     file is installed as committed and never rewritten, so installing leaves
-    no change in the clone. Returns whether dependencies were installed.
+    no change in the clone.
     """
     if not (repository / "uv.lock").is_file():
         logger.debug("dependencies: nothing to install")
-        return False
+        return
     logger.debug("dependencies: running uv sync in %s", repository)
     try:
         result = subprocess.run(
@@ -69,7 +69,6 @@ def install_dependencies(repository: Path, timeout: int) -> bool:
         raise ValueError(f"uv sync did not finish within {timeout} seconds.") from error
     if result.returncode:
         raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
-    return True
 
 
 def run_module(

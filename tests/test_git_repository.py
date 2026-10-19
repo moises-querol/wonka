@@ -93,7 +93,8 @@ def test_commit_and_push_publish_the_branch(
     (repository.path / "feature.py").write_text("FEATURE = 1\n", encoding="utf-8")
     assert repository.has_changes()
 
-    commit = repository.commit("feat: add feature (#42)")
+    repository.commit("feat: add feature (#42)")
+    commit = repository.head_commit()
     repository.push()
 
     assert not repository.has_changes()
@@ -109,7 +110,7 @@ def test_rebase_onto_default_replays_the_branch_and_the_push_is_forced(
     repository.push()
     push_to_origin("remote.py", "REMOTE = 1\n")
 
-    assert repository.rebase_onto_default() is True
+    repository.rebase_onto_default()
     repository.push()
 
     assert (repository.path / "remote.py").is_file()
@@ -167,12 +168,15 @@ def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
     assert git(origin, "rev-parse", "42-add-a-feature") == theirs
 
 
-def test_rebase_onto_default_reports_no_change_when_up_to_date(
+def test_rebase_onto_default_leaves_an_up_to_date_branch_unchanged(
     repository: Repository,
 ) -> None:
     repository.create_branch("42-add-a-feature")
+    before = repository.head_commit()
 
-    assert repository.rebase_onto_default() is False
+    repository.rebase_onto_default()
+
+    assert repository.head_commit() == before
 
 
 def test_rebase_conflict_is_aborted_and_reported(

@@ -54,7 +54,7 @@ def test_install_dependencies_syncs_a_locked_clone_without_credentials(
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     monkeypatch.setenv("GH_TOKEN", "secret")
 
-    assert install_dependencies(tmp_path, 60) is True
+    install_dependencies(tmp_path, 60)
 
     (call,) = uv_calls
     assert call["arguments"] == ["uv", "sync", "--frozen"]
@@ -65,7 +65,8 @@ def test_install_dependencies_syncs_a_locked_clone_without_credentials(
 def test_install_dependencies_skips_clones_without_a_lock_file(
     tmp_path: Path, uv_calls: list[dict[str, object]]
 ) -> None:
-    assert install_dependencies(tmp_path, 60) is False
+    install_dependencies(tmp_path, 60)
+
     assert uv_calls == []
 
 
@@ -75,7 +76,7 @@ def test_install_dependencies_syncs_an_existing_environment_again(
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     (tmp_path / ".venv").mkdir()
 
-    assert install_dependencies(tmp_path, 60) is True
+    install_dependencies(tmp_path, 60)
     assert [call["arguments"] for call in uv_calls] == [["uv", "sync", "--frozen"]]
 
 
