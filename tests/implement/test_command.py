@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -237,6 +238,28 @@ def test_the_branch_is_rebased_onto_new_default_branch_commits(
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
     people = git(origin, "log", "--format=%an / %cn", f"main..{BRANCH}")
     assert set(people.splitlines()) == {"wonka[bot] / wonka[bot]"}
+
+
+def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    clone = plan.parent / "repo"
+    with pytest.raises(subprocess.CalledProcessError):
+        git(clone, "rebase", "--exec", "false", "HEAD~1")
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert not (clone / ".git" / "rebase-merge").exists()
+    assert git(clone, "branch", "--show-current") == BRANCH
+    assert (clone / "upstream.py").is_file()
+    assert capsys.readouterr().out.startswith("Nothing to do.")
 
 
 def test_dependencies_are_installed_in_the_clone(

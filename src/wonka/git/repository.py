@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,9 @@ _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
 _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
 _REMOTE_REFS = "refs/remotes/origin/"
+# Where git keeps a rebase that stopped partway, by the backend that ran it.
+_REBASE_STATE = ("rebase-merge", "rebase-apply")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -69,11 +73,18 @@ class Repository:
         timeout: int = 300,
         identity: Identity | None = None,
     ) -> Repository:
-        """Return the clone at a path, cloning the repository there when missing."""
+        """Return the clone at a path, cloning the repository there when missing.
+
+        A rebase that an interrupted call left in an existing clone is aborted
+        first, which restores the branch and the work in progress it had.
+        """
         repository = cls(path, timeout, identity)
-        if repository.exists():
-            return repository
-        return cls.clone(url, path, timeout, identity)
+        if not repository.exists():
+            return cls.clone(url, path, timeout, identity)
+        if repository._rebase_in_progress():
+            logger.debug("rebase: aborting one left behind by an interrupted call")
+            repository._git("rebase", "--abort")
+        return repository
 
     def exists(self) -> bool:
         return (self.path / ".git").exists()
@@ -283,9 +294,17 @@ class Repository:
             timeout=self.timeout,
             environment=self._environment(),
         )
-        if result.returncode:
-            execute(["git", "rebase", "--abort"], cwd=self.path, timeout=self.timeout)
-            raise GitError(
-                f"Could not rebase {self.current_branch()} onto {upstream}. "
-                "Resolve the conflicts in the clone and run the command again."
-            )
+        if not result.returncode:
+            return
+        if not self._rebase_in_progress():
+            # The rebase did not start, so there is no conflict to report.
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise GitError(f"git failed: {detail}")
+        self._git("rebase", "--abort")
+        raise GitError(
+            f"Could not rebase {self.current_branch()} onto {upstream}. "
+            "Resolve the conflicts in the clone and run the command again."
+        )
+
+    def _rebase_in_progress(self) -> bool:
+        return any((self.path / ".git" / name).exists() for name in _REBASE_STATE)

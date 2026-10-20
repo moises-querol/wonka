@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -193,6 +195,59 @@ def test_rebase_conflict_is_aborted_and_reported(
     assert repository.head_commit() == before
     assert repository.current_branch() == "42-add-a-feature"
     assert not repository.has_changes()
+
+
+def leave_a_rebase(repository: Repository, push_to_origin: Callable[..., None]) -> str:
+    """Stop a rebase partway with a conflict, as an interrupted call would."""
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 1\n")
+    (repository.path / "notes.txt").write_text("in progress\n", encoding="utf-8")
+    before = repository.head_commit()
+    push_to_origin("app.py", "answer = 2\n")
+    git(repository.path, "fetch", "origin")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(repository.path, "rebase", "--autostash", "origin/main")
+    assert (repository.path / ".git" / "rebase-merge").is_dir()
+    return before
+
+
+def test_opening_a_clone_aborts_a_rebase_left_behind(
+    repository: Repository,
+    push_to_origin: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    before = leave_a_rebase(repository, push_to_origin)
+    caplog.set_level(logging.DEBUG, logger="wonka")
+
+    opened = Repository.open_or_clone("unused", repository.path)
+
+    assert not (repository.path / ".git" / "rebase-merge").exists()
+    assert opened.current_branch() == "42-add-a-feature"
+    assert opened.head_commit() == before
+    assert (repository.path / "notes.txt").read_text() == "in progress\n"
+    assert "rebase: aborting one left behind by an interrupted call" in caplog.text
+    opened.checkout("main")
+    opened.pull()
+
+
+def test_opening_a_clone_without_a_rebase_aborts_nothing(
+    repository: Repository, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="wonka")
+
+    Repository.open_or_clone("unused", repository.path)
+
+    assert "rebase" not in caplog.text
+
+
+def test_a_rebase_that_fails_without_conflicts_reports_git_s_error(
+    repository: Repository,
+) -> None:
+    with pytest.raises(GitError) as raised:
+        repository._rebase("origin/missing")
+
+    assert "invalid upstream" in str(raised.value)
+    assert "Resolve the conflicts" not in str(raised.value)
 
 
 def test_changed_files_and_commits_ahead_compare_with_the_default_branch(

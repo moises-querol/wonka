@@ -144,7 +144,10 @@ classes; agents have no access to it.
   request template. Its diff, changed files, and count of commits
   ahead always compare with the remote default branch, so callers never build
   a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
-  but keep full history. A rebase that conflicts is aborted and reported.
+  but keep full history. A rebase that conflicts is aborted and reported as a
+  conflict; one that fails before it starts is reported with git's own
+  message. Opening an existing clone aborts a rebase left in it by an
+  interrupted call.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), read a pull request's
   conversation comments, file comments, and review summaries, and read the
@@ -313,8 +316,11 @@ Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
 
 Setup, on every call:
 
-1. Take the issue's lock and open or clone the repository. When the last run
-   has a `refactor` entry without an outcome, that call died during its
+1. Take the issue's lock and open or clone the repository. A rebase that an
+   interrupted call left in the clone (`.git/rebase-merge` or
+   `.git/rebase-apply`) is aborted with `git rebase --abort` before any other
+   git command changes the clone, which restores the branch and its work in
+   progress. When the last run has a `refactor` entry without an outcome, that call died during its
    refactor: discard the uncommitted changes, mark the entry `reverted`, and
    restore the criteria verdicts of the run's last round.
 2. Choose the branch: the one recorded in the log, else an existing local or
