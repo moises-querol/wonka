@@ -14,6 +14,7 @@ from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
 from wonka.implement.comments import REPLY_MARKER, comments_text
 from wonka.implement.work import Work
+from wonka.models import ModelFactory
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
@@ -108,7 +109,7 @@ def commit_work(
                 "The agent changed nothing, so there is no pull request to open."
             )
         title, body, usage = pull_request_text(
-            model=work.model,
+            model=ModelFactory.create(work.models["pull_request"]),
             issue=work.log.data["issue"],
             plan=work.plan,
             report=work.report(),
@@ -156,7 +157,9 @@ def publish(
         )
     if work.comments:
         reply, usage = reply_text(
-            model=work.model, comments=work.comments, report=work.report()
+            model=ModelFactory.create(work.models["reply"]),
+            comments=work.comments,
+            report=work.report(),
         )
         work.record_model_call("reply", usage)
         logger.debug("reply: posting on pull request #%d", pull_request.number)

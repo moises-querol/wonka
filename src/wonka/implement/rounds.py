@@ -12,7 +12,8 @@ from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
 from wonka.implement.review import review
 from wonka.implement.work import Work
-from wonka.settings import command_timeout, max_agent_steps, max_rounds
+from wonka.models import ModelFactory
+from wonka.settings import command_timeout, max_rounds
 from wonka.tools import repository_tools
 
 OUTPUT_TAIL_CHARS = 4000
@@ -70,15 +71,17 @@ def _request(work: Work, reason: str) -> str:
 def _implement(work: Work, reason: str) -> dict[str, object]:
     """Run the implementation agent for one round and return its log entry."""
     request = _request(work, reason)
+    model = work.models["implement"]
     entry = work.log.begin_round(reason)
+    entry["model"] = model.label
     try:
         entry["report"] = run_agent(
             name="implementation",
-            model=work.model,
+            model=ModelFactory.create(model),
             system_prompt=prompts.load("implement.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
             request=request,
-            max_steps=max_agent_steps(),
+            max_steps=model.max_agent_steps,
             on_progress=lambda progress: work.record(entry, progress),
         )
     except StepLimitError:
@@ -118,18 +121,20 @@ def run_tests(work: Work) -> dict[str, object]:
 def run_review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
     """Run the review agent, log its verdicts in an entry, return the unmet ones."""
     work.log.set(status="reviewing")
+    model = work.models["review"]
     outcome = entry["review"] = {
+        "model": model.label,
         "passed": False,
         "criteria": [],
         "tool_calls": [],
         "usage": {},
     }
     verdicts = review(
-        model=work.review_model,
+        model=ModelFactory.create(model),
         repository=work.repository,
         plan=work.plan,
         history=work.history(),
-        max_steps=max_agent_steps(),
+        max_steps=model.max_agent_steps,
         on_progress=lambda progress: work.record(outcome, progress),
     )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]

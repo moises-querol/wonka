@@ -30,6 +30,22 @@ def quiet_logging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # The CLI loads the .env of the working directory, so none may be found.
+    settings = tmp_path / "settings"
+    settings.mkdir()
+    monkeypatch.chdir(settings)
+    for name in (
+        "WONKA_MODEL",
+        "WONKA_REVIEW_MODEL",
+        "WONKA_REASONING_EFFORT",
+        "WONKA_MODEL_TIMEOUT_SECONDS",
+        "WONKA_MAX_AGENT_STEPS",
+        "OLLAMA_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    config = settings / "config.toml"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("WONKA_CONFIG", str(config))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("WONKA_PROMPTS", str(tmp_path / "prompts"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)

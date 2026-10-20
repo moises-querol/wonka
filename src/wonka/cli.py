@@ -21,11 +21,11 @@ from langchain_core.exceptions import (
 )
 
 from wonka.agent import StepLimitError
+from wonka.config import ROLES
 from wonka.git import GitError
 from wonka.implement import command as implement_command
-from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
-from wonka.settings import model_name, review_model_name
+from wonka.settings import model_settings
 from wonka.work import command as work_command
 
 
@@ -69,19 +69,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
-        models = [model_name()]
-        if args.command in ("implement", "work"):
-            models.append(review_model_name())
-        for model in models:
-            api_key = ModelFactory.required_api_key(model)
+        # `plan` uses the plan role only; `implement` and `work` use them all.
+        roles = ["plan"] if args.command == "plan" else list(ROLES)
+        for settings in model_settings(roles).values():
+            api_key = settings.provider.api_key_env
             if api_key and not os.getenv(api_key):
                 parser.error(f"{api_key} is required. Add it to .env or export it.")
         return args.handler(args)
-    except ModelNotFoundError:
-        model = model_name()
+    except ModelNotFoundError as error:
         parser.error(
-            f"Model '{model}' is unavailable. Set WONKA_MODEL to a model "
-            "available to the configured provider account."
+            f"A model is unavailable: {error}. Set WONKA_MODEL, "
+            "WONKA_REVIEW_MODEL, or the config file to models available to "
+            "the provider accounts."
         )
     except ModelRateLimitError:
         parser.error(
@@ -103,8 +102,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ModelTimeoutError:
         parser.error(
-            "The model did not answer within WONKA_MODEL_TIMEOUT_SECONDS. Run "
-            "the command again, or raise the limit if it keeps happening."
+            "The model did not answer within its time limit. Run the command "
+            "again, or raise WONKA_MODEL_TIMEOUT_SECONDS or timeout_seconds in "
+            "the config file if it keeps happening."
         )
     except (ModelConnectionError, ModelAPIError) as error:
         parser.error(
@@ -115,8 +115,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"The model request failed: {error}")
     except StepLimitError:
         parser.error(
-            "The agent used all WONKA_MAX_AGENT_STEPS steps before finishing. "
-            "Raise it to allow more."
+            "The agent used all of its steps before finishing. Raise "
+            "WONKA_MAX_AGENT_STEPS, or max_agent_steps in the config file, to "
+            "allow more."
         )
     except (GitError, OSError, ValueError) as error:
         parser.error(str(error))

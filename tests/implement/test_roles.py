@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, read_log, verdict, writes
+
+from wonka import cli
+from wonka.git import Comment
+from wonka.models import ModelFactory, ModelSettings
+
+CONFIG = """
+[models.coder]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "medium"
+
+[models.local]
+provider = "ollama"
+model = "qwen3-coder"
+timeout_seconds = 600
+
+[models.cheap]
+provider = "anthropic"
+model = "claude-haiku-5-5"
+
+[default]
+model = "coder"
+
+[roles.plan]
+reasoning_effort = "high"
+max_agent_steps = 30
+
+[roles.review]
+model = "local"
+max_agent_steps = 60
+
+[roles.triage]
+model = "cheap"
+
+[roles.reply]
+model = "openai:gpt-5.6-Terra"
+"""
+CODER = "anthropic:claude-opus-5-5"
+LOCAL = "ollama:qwen3-coder"
+
+
+@pytest.fixture
+def used(
+    agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> list[ModelSettings]:
+    """Configure the roles and record the settings of every model created."""
+    Path(os.environ["WONKA_CONFIG"]).write_text(CONFIG, encoding="utf-8")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    created: list[ModelSettings] = []
+
+    def create(settings: ModelSettings) -> object:
+        created.append(settings)
+        return agent_runs.model
+
+    monkeypatch.setattr(ModelFactory, "create", create)
+    return created
+
+
+def steps(agent_runs: FakeAgentRuns) -> list[int]:
+    return [config["recursion_limit"] for config in agent_runs.configs]
+
+
+def test_planning_uses_the_plan_role(
+    plan: Path, agent_runs: FakeAgentRuns, used: list[ModelSettings]
+) -> None:
+    assert cli.main(["plan", ISSUE_URL]) == 0
+
+    (settings,) = used
+    assert (settings.label, settings.reasoning_effort) == (CODER, "high")
+    assert steps(agent_runs) == [30]
+    assert read_log(plan)["planning"]["model"] == CODER
+
+
+def test_each_step_of_implement_uses_its_role(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    used: list[ModelSettings],
+) -> None:
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        writes("feature.py", "VALUE = 2\n", "Tidied."),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert [settings.label for settings in used] == [
+        CODER,
+        LOCAL,
+        CODER,
+        CODER,
+        LOCAL,
+    ]
+    assert [settings.timeout for settings in used] == [120, 600, 120, 120, 600]
+    assert steps(agent_runs) == [20, 60, 20, 60]
+    run = read_log(plan)["runs"][0]
+    assert run["rounds"][0]["model"] == CODER
+    assert run["rounds"][0]["review"]["model"] == LOCAL
+    assert run["refactor"]["outcome"] == "applied"
+    assert run["refactor"]["model"] == CODER
+    assert run["refactor"]["review"]["model"] == LOCAL
+    assert run["model_calls"] == [
+        {"purpose": "pull_request", "model": CODER, "usage": {}}
+    ]
+
+    agent_runs.forget()
+    used.clear()
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert [settings.label for settings in used] == [
+        "anthropic:claude-haiku-5-5",
+        CODER,
+        LOCAL,
+        "openai:gpt-5.6-Terra",
+    ]
+    assert [call["model"] for call in read_log(plan)["runs"][1]["model_calls"]] == [
+        "anthropic:claude-haiku-5-5",
+        "openai:gpt-5.6-Terra",
+    ]

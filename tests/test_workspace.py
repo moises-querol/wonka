@@ -27,7 +27,8 @@ def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
 
 
 def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
-    workspace = IssueWorkspace(tmp_path)
+    workspace = IssueWorkspace(tmp_path / "issue")
+    workspace.root.mkdir()
     assert workspace.read_log() == {}
 
     workspace.write_log({"version": LOG_VERSION, "status": "planned"})
@@ -36,7 +37,7 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     assert log["status"] == "planned"
     assert log["updated_at"]
     assert json.loads(workspace.log.read_text(encoding="utf-8")) == log
-    assert list(tmp_path.iterdir()) == [workspace.log]
+    assert list(workspace.root.iterdir()) == [workspace.log]
 
 
 def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:

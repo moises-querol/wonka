@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import prompts
 from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
+from wonka.models import ModelFactory, ModelSettings
 from wonka.workspace import IssueLog
 
 # Hidden in Wonka's replies so they are not read back as review comments.
@@ -99,7 +100,7 @@ def mark_checked(log: IssueLog, comments: Sequence[Comment], action: str) -> Non
 def check_comments(
     *,
     github: GitHub,
-    model: BaseChatModel,
+    model: ModelSettings,
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
@@ -119,9 +120,13 @@ def check_comments(
     )
     if not found:
         return CommentCheck()
-    actionable, skipped, usage = triage(model, found)
+    actionable, skipped, usage = triage(ModelFactory.create(model), found)
     logger.debug(
         "comments: %d ask for something, %d skipped", len(actionable), len(skipped)
     )
     mark_checked(log, skipped, "skipped")
-    return CommentCheck(actionable, skipped, [{"purpose": "triage", "usage": usage}])
+    return CommentCheck(
+        actionable,
+        skipped,
+        [{"purpose": "triage", "model": model.label, "usage": usage}],
+    )

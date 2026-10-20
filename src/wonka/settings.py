@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
-from langchain_core.language_models import BaseChatModel
-
-from wonka.models import ModelFactory
+from wonka.config import ROLES, Config, Role, load_config
+from wonka.models import ModelSettings
 
 
 def setting(name: str, default: str) -> str:
@@ -15,30 +15,67 @@ def setting(name: str, default: str) -> str:
     return os.getenv(name) or default
 
 
-def model_name() -> str:
-    return setting("WONKA_MODEL", "gpt-5.6-Terra")
+DEFAULT_MODEL = "gpt-5.6-Terra"
 
 
-def review_model_name() -> str:
-    """Return the review agent's model; the main model unless set otherwise."""
-    return setting("WONKA_REVIEW_MODEL", model_name())
+def config() -> Config:
+    """Read the config file named by `WONKA_CONFIG`, or the default one if any."""
+    explicit = os.getenv("WONKA_CONFIG")
+    path = Path(explicit or "~/.wonka/config.toml").expanduser()
+    return load_config(path, required=bool(explicit))
 
 
-def create_review_model() -> BaseChatModel:
-    return create_model(review_model_name())
+def _first_set(*values: object) -> object:
+    return next(value for value in values if value is not None)
 
 
-def create_model(name: str | None = None) -> BaseChatModel:
-    return ModelFactory.create(
-        name or model_name(),
+def _role_settings(config: Config, role: str) -> ModelSettings:
+    """Resolve a role's model, then each setting from role, model, environment.
+
+    `WONKA_REVIEW_MODEL` replaces the review role's model. Every other role
+    without a model of its own uses `WONKA_MODEL`, else `[default]`.
+    """
+    entry = config.roles.get(role, Role())
+    review_model = os.getenv("WONKA_REVIEW_MODEL") if role == "review" else None
+    if review_model:
+        choice = config.choose(review_model)
+    elif entry.model:
+        choice = entry.model
+    elif main_model := os.getenv("WONKA_MODEL"):
+        choice = config.choose(main_model)
+    else:
+        choice = config.default or config.choose(DEFAULT_MODEL)
+    role_values, model_values = entry.overrides, choice.overrides
+    effort = _first_set(
+        role_values.reasoning_effort,
+        model_values.reasoning_effort,
         setting("WONKA_REASONING_EFFORT", "medium"),
-        int(setting("WONKA_MODEL_TIMEOUT_SECONDS", "120")),
+    )
+    return ModelSettings(
+        provider=choice.provider,
+        model=choice.model,
+        reasoning_effort=effort or None,
+        timeout=int(
+            _first_set(
+                role_values.timeout_seconds,
+                model_values.timeout_seconds,
+                setting("WONKA_MODEL_TIMEOUT_SECONDS", "120"),
+            )
+        ),
+        max_agent_steps=int(
+            _first_set(
+                role_values.max_agent_steps,
+                model_values.max_agent_steps,
+                setting("WONKA_MAX_AGENT_STEPS", "20"),
+            )
+        ),
     )
 
 
-def max_agent_steps() -> int:
-    """Return the steps one agent run may take."""
-    return int(setting("WONKA_MAX_AGENT_STEPS", "20"))
+def model_settings(roles: Sequence[str] = ROLES) -> dict[str, ModelSettings]:
+    """Return the model settings of each role, reading the config file once."""
+    loaded = config()
+    return {role: _role_settings(loaded, role) for role in roles}
 
 
 def max_rounds() -> int:

@@ -9,7 +9,8 @@ from wonka.agent import StepLimitError, run_agent
 from wonka.git import Repository
 from wonka.implement.rounds import run_review, run_tests
 from wonka.implement.work import Work
-from wonka.settings import command_timeout, max_agent_steps
+from wonka.models import ModelFactory
+from wonka.settings import command_timeout
 from wonka.tools import repository_tools
 from wonka.workspace import IssueLog
 
@@ -59,9 +60,11 @@ def refactor(work: Work) -> bool:
         work.history(),
     ]
     request = "\n\n".join(section for section in sections if section)
+    model = work.models["refactor"]
     entry = work.log.data["runs"][-1]["refactor"] = {
         "round": "refactor",
         "input": "refactor",
+        "model": model.label,
         "outcome": None,
         "tool_calls": [],
         "usage": {},
@@ -73,11 +76,11 @@ def refactor(work: Work) -> bool:
     try:
         entry["report"] = run_agent(
             name="refactor",
-            model=work.model,
+            model=ModelFactory.create(model),
             system_prompt=prompts.load("refactor.md"),
             tools=repository_tools(work.repository.path, command_timeout()),
             request=request,
-            max_steps=max_agent_steps(),
+            max_steps=model.max_agent_steps,
             on_progress=lambda progress: work.record(entry, progress),
         )
     except StepLimitError:

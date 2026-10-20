@@ -16,7 +16,6 @@ from helpers import (
 
 from wonka import cli
 from wonka.agent import StepLimitError
-from wonka.implement import command as implement_command
 from wonka.workspace import audit_log
 
 
@@ -146,19 +145,12 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
     assert read_log(plan)["status"] == "pr_open"
 
 
-def test_the_review_agent_uses_its_own_model(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    review_model = object()
-    monkeypatch.setattr(implement_command, "create_review_model", lambda: review_model)
+def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    implementer, reviewer, refactorer = agent_runs.created
-    assert implementer["model"] is agent_runs.model
-    assert reviewer["model"] is review_model
-    assert refactorer["model"] is agent_runs.model
+    _, reviewer, _ = agent_runs.created
     assert [item.name for item in reviewer["tools"]] == [
         "list_files",
         "read_file",

@@ -14,7 +14,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 
-from wonka import cli, git, settings
+from wonka import cli, git, models, settings
 from wonka.agent import StepLimitError
 from wonka.plan import command as plan_command
 
@@ -42,7 +42,7 @@ def test_cli_reports_unavailable_model(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        cli.ModelFactory,
+        models.ModelFactory,
         "create",
         lambda *args: (_ for _ in ()).throw(ModelNotFoundError("not found")),
     )
@@ -59,7 +59,7 @@ def test_cli_reports_rate_limit(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        cli.ModelFactory,
+        models.ModelFactory,
         "create",
         lambda *args: (_ for _ in ()).throw(ModelRateLimitError("rate limited")),
     )
@@ -184,10 +184,15 @@ def test_empty_settings_fall_back_to_defaults(
     monkeypatch.setenv("WONKA_REASONING_EFFORT", "")
     monkeypatch.setenv("WONKA_MODEL_TIMEOUT_SECONDS", "")
     monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-    monkeypatch.setattr(cli.ModelFactory, "create", fake_create)
+    monkeypatch.setattr(models.ModelFactory, "create", fake_create)
 
     assert cli.main(["plan", planned_issue]) == 0
-    assert captured == [("gpt-5.6-Terra", "medium", 120)]
+    (settings_used,) = captured
+    assert settings_used == (
+        models.ModelSettings(
+            models.builtin_providers()["openai"], "gpt-5.6-Terra", "medium", 120, 20
+        ),
+    )
 
 
 def test_cli_loads_dotenv_from_current_directory(
@@ -203,10 +208,10 @@ def test_cli_loads_dotenv_from_current_directory(
     monkeypatch.setenv("WONKA_MODEL", "placeholder")
     monkeypatch.delenv("WONKA_MODEL")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli.ModelFactory, "create", fake_create)
+    monkeypatch.setattr(models.ModelFactory, "create", fake_create)
 
     assert cli.main(["plan", planned_issue]) == 0
-    assert captured[0][0] == "ollama:from-dotenv"
+    assert captured[0][0].label == "ollama:from-dotenv"
 
 
 def test_cli_reports_the_step_limit(
@@ -238,18 +243,11 @@ def test_implement_requires_the_key_of_the_review_model(
 def test_review_model_defaults_to_the_main_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    created: list[object] = []
-    monkeypatch.setattr(
-        cli.ModelFactory, "create", lambda *args: created.append(args[0])
-    )
     monkeypatch.setenv("WONKA_MODEL", "main-model")
-    monkeypatch.delenv("WONKA_REVIEW_MODEL", raising=False)
 
-    settings.create_review_model()
+    assert settings.model_settings(["review"])["review"].model == "main-model"
     monkeypatch.setenv("WONKA_REVIEW_MODEL", "review-model")
-    settings.create_review_model()
-
-    assert created == ["main-model", "review-model"]
+    assert settings.model_settings(["review"])["review"].model == "review-model"
 
 
 def test_commands_are_silent_on_stderr_without_debug(

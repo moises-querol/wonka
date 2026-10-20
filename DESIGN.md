@@ -18,10 +18,13 @@ Wonka does for its user, and how to install, configure, and run it, is in
 
 ## Technology
 
-- Python and LangChain. `models.py` builds the chat model for the provider
-  that the model name selects: the OpenAI Responses API, the Anthropic
-  Messages API, Xiaomi MiMo's OpenAI-compatible API, or a local Ollama
-  server's OpenAI-compatible chat completions API.
+- Python and LangChain. A model runs on a provider, which speaks one of three
+  APIs: OpenAI chat completions (`openai-chat`), the OpenAI Responses API
+  (`openai-responses`), or the Anthropic Messages API (`anthropic`).
+  `anthropic`, `openai`, `mimo` (Xiaomi MiMo), and `ollama` (a local Ollama
+  server) are built in; the config file adds others and names models.
+- The config file is TOML, read with the standard library's `tomllib`, from
+  `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read from a clone.
 - uv for package management; pytest for tests.
 - git and the GitHub CLI (`gh`) for repositories, issues, and pull requests.
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
@@ -35,8 +38,9 @@ Wonka does for its user, and how to install, configure, and run it, is in
 src/wonka/
   __init__.py
   cli.py          # argument parsing, debug output, and error reporting
-  settings.py     # environment-backed settings
-  models.py       # simple factory for LangChain chat models
+  settings.py     # environment-backed settings and each role's model settings
+  config.py       # config file: providers, named models, default, and roles
+  models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
   bot.py          # the name Wonka signs its automatic work with
   agent.py        # agent runner and plain model calls shared by the commands
@@ -75,6 +79,7 @@ tests/
   helpers.py      # the fakes and small helpers the tests import
   test_cli.py
   test_models.py
+  test_config.py
   test_agent.py
   test_plan.py
   test_prompts.py
@@ -91,20 +96,42 @@ tests/
     test_ci_review.py
     test_publish.py
     test_refactor.py
+    test_roles.py
 ```
 
 Every process that executes code from a clone (pytest, Ruff, `uv sync`) is
 started in `environment.py`. `tools.py` decides which commands an agent may ask
 for; `environment.py` runs them. A sandbox would replace only the latter.
 
-`models.py` owns provider resolution, required credential names, and model
-construction. The CLI and agent use only its provider-agnostic simple-factory
-API. Adding a provider requires one new branch in the factory rather than
-changes to command or agent code.
+`models.py` defines a `Provider` (name, API, optional `base_url`, and the
+name of the variable holding its key), the built-in providers, and
+`ModelSettings`: a provider, a model name, a reasoning effort (or none, to
+leave the field out), a timeout, and a step limit. `ModelFactory.create`
+builds the LangChain chat model for one `ModelSettings`, choosing the client
+by the provider's API, with retries disabled. Adding a provider is a table in
+the config file, not code.
+
+`config.py` parses and validates the config file into providers, named
+models, the `[default]` model, and roles. Every error names the file and the
+problem. A model name is resolved in this order:
+
+1. A named model from the file.
+2. `<provider>:<model>`, when the part before the first `:` is a known
+   provider; the rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`.
+3. Only for `WONKA_MODEL` and `WONKA_REVIEW_MODEL`, the guess Wonka always
+   made: `claude*` to `anthropic`, `mimo-*` to `mimo`, anything else to
+   `openai`. Names inside the file are never guessed.
 
 `settings.py` reads every setting from the environment and holds its default.
-`cli.py` loads `.env`, checks that the keys of the models a command uses are
-present, and turns known failures into CLI errors.
+`model_settings` resolves each role's `ModelSettings`: the role's model is
+`WONKA_REVIEW_MODEL` for the review role when set, else the role's own
+`model`, else `WONKA_MODEL`, else `[default]`, else `gpt-5.6-Terra`. Each of
+`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` is taken from the
+role, then the model, then its `WONKA_*` variable. `cli.py` loads `.env`,
+reads the config file, checks that the keys of the models a command's roles
+use are set and not empty (the plan role for `plan`, every role for
+`implement` and `work`), and turns known failures into CLI errors. All of this
+happens before anything is cloned or any model is called.
 
 ## Git wrapper
 
@@ -185,7 +212,7 @@ another `version` is rejected.
   "addressed_comments": [
     {"kind": "review_comment", "id": 1, "updated_at": "...", "action": "addressed"}
   ],
-  "planning": {"usage": {}},
+  "planning": {"model": "anthropic:claude-opus-5-5", "usage": {}},
   "runs": [
     {
       "run": 1,
@@ -193,17 +220,31 @@ another `version` is rejected.
       "started_at": "...",
       "finished_at": "...",
       "outcome": "published",
-      "model_calls": [{"purpose": "pull_request", "usage": {}}],
-      "refactor": {"round": "refactor", "outcome": "applied", "report": "..."},
+      "model_calls": [
+        {"purpose": "pull_request", "model": "anthropic:claude-opus-5-5", "usage": {}}
+      ],
+      "refactor": {
+        "round": "refactor",
+        "model": "anthropic:claude-opus-5-5",
+        "outcome": "applied",
+        "report": "..."
+      },
       "rounds": [
         {
           "round": 1,
           "input": "plan",
+          "model": "anthropic:claude-opus-5-5",
           "tool_calls": [{"tool": "write_file", "path": "src/app.py"}],
           "usage": {},
           "report": "...",
           "tests": {"exit_code": 0, "output_tail": ""},
-          "review": {"passed": true, "criteria": [], "tool_calls": [], "usage": {}}
+          "review": {
+            "model": "ollama:qwen3-coder",
+            "passed": true,
+            "criteria": [],
+            "tool_calls": [],
+            "usage": {}
+          }
         }
       ]
     }
@@ -225,6 +266,10 @@ another `version` is rejected.
   `review_failures`.
 - `ci_reviewed_commit` is the commit whose failed checks a run already worked
   on, so a failure that could not be fixed does not start a run on every call.
+- `model` is `<provider>:<model>` of the model the planning agent, a
+  round's implementation agent, a review, the refactor agent, or an entry of
+  `model_calls` used. `model_calls` holds the plain model calls of a run:
+  `triage`, `pull_request`, and `reply`.
 - `tool_calls` summarise each call by tool and arguments, without file
   contents. `usage` is token usage by model.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
@@ -426,20 +471,26 @@ comes from its folder.
 `agent.py` builds every agent and reports tool calls and token usage after each
 step, including when the agent ends with an error. Model retries are disabled.
 
-`WONKA_MAX_AGENT_STEPS` is the only limit on an agent run, and it is passed
+The role's `max_agent_steps` is the only limit on an agent run, and it is passed
 unchanged as the agent graph's step limit (LangGraph's `recursion_limit`). A
 model decision is one step, and running the tool calls of that decision is one
 more. The agent must finish before it reaches the limit, so a run of one tool
 round and a final answer, three steps, needs a limit of four. An agent that
 reaches it raises `StepLimitError`.
 
-| Agent or call | Model | Tools |
+Each agent and plain model call belongs to a role, and takes its model and
+settings from that role (see `settings.py` above). The role's name is also the
+name of its prompt file.
+
+| Agent or call | Role | Tools |
 | --- | --- | --- |
-| Planning agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files` |
-| Implementation agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
-| Review agent | `WONKA_REVIEW_MODEL` | `list_files`, `read_file`, `search_files`, `record_criterion` |
-| Refactor agent | `WONKA_MODEL` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
-| Comment triage, pull request text, reply | `WONKA_MODEL` | None; one plain model call each |
+| Planning agent | `plan` | `list_files`, `read_file`, `search_files` |
+| Implementation agent | `implement` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
+| Review agent, also after a refactor | `review` | `list_files`, `read_file`, `search_files`, `record_criterion` |
+| Refactor agent | `refactor` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
+| Comment triage | `triage` | None; one plain model call |
+| Pull request text | `pull_request` | None; one plain model call |
+| Reply | `reply` | None; one plain model call |
 
 All tools live in `tools.py`:
 
@@ -500,10 +551,13 @@ the agent instead of raising, so one wrong path does not end the run.
 
 ## Failure behavior
 
+- If the config file is invalid, or `WONKA_CONFIG` names a missing file, exit
+  with a CLI error that names the file and the problem.
 - If the key a model's provider requires is missing, exit with a clear CLI
   error before creating a model client.
-- If the configured model is unavailable to the API key, exit with a clear CLI
-  error that directs the user to set `WONKA_MODEL`.
+- If a configured model is unavailable to the API key, exit with a clear CLI
+  error that directs the user to `WONKA_MODEL`, `WONKA_REVIEW_MODEL`, or the
+  config file.
 - If a provider reports a rate limit or exhausted quota, exit with a clear CLI
   error that directs the user to retry later or check API billing.
 - If a provider rejects the API key, a model request times out, or the
@@ -556,4 +610,7 @@ wrapper operations, the implement triggers, rounds, publishing, and replies,
 the refactor step, its revert, and the discard of an unfinished one, the
 baseline test run, comment triage, failed, running, and stale CI checks, credential stripping, tool-scoped file reads and writes,
 rejected paths, each agent's tool set, pytest command execution, error
-reporting, provider selection, and CLI behavior.
+reporting, provider selection, the config file and its errors, each role's
+model and step limit, and CLI behavior. Config tests use files in a temporary
+folder; the test environment points `WONKA_CONFIG` at an empty one and runs
+from a folder without `.env`.

@@ -33,7 +33,7 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
         "title": "Add a feature",
     }
     assert log["runs"] == []
-    assert log["planning"] == {"usage": {}}
+    assert log["planning"] == {"model": "openai:gpt-5.6-Terra", "usage": {}}
     assert log["updated_at"]
 
 

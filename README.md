@@ -38,8 +38,8 @@ directory that has one. An empty value in `.env` counts as unset.
 
 ### Model
 
-Set `WONKA_MODEL` and the key of its provider. The provider follows from the
-model's name:
+Set `WONKA_MODEL` and the key of its provider. Without a config file, the
+provider follows from the model's name:
 
 | Model name | Provider | Key |
 | --- | --- | --- |
@@ -49,6 +49,122 @@ model's name:
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
 Choose a model that is available to that provider account.
+
+#### Config file
+
+To use any other server, such as OpenRouter, vLLM, LM Studio, LiteLLM, or a
+company gateway, or to give models their own settings, describe them in
+`~/.wonka/config.toml` (`WONKA_CONFIG`). Without the file, Wonka behaves as
+the table above says.
+
+```toml
+[providers.openrouter]
+api = "openai-chat"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+[providers.gpu-box]
+api = "openai-chat"
+base_url = "http://gpu-box:8000/v1"
+
+[models.coder]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "high"
+
+[models.local]
+provider = "gpu-box"
+model = "qwen3-coder"
+reasoning_effort = false
+timeout_seconds = 600
+
+[default]
+model = "coder"
+```
+
+A provider says where and how to connect:
+
+- `api` is `openai-chat` (chat completions), `openai-responses` (the Responses
+  API), or `anthropic`.
+- `base_url` is the server's address. `openai-chat` requires it.
+- `api_key_env` names the variable that holds the key; the key itself never
+  goes in the file. It must end in `_KEY`, `_TOKEN`, or `_SECRET`, so the key
+  is kept from the code of the repositories Wonka runs. Without it, the
+  provider needs no key.
+- `anthropic`, `openai`, `mimo`, and `ollama` are built in, as in the table
+  above. A provider of the same name in the file replaces the built-in one.
+
+A named model is a model on a provider. `provider` and `model` are required.
+`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` replace
+`WONKA_REASONING_EFFORT`, `WONKA_MODEL_TIMEOUT_SECONDS`, and
+`WONKA_MAX_AGENT_STEPS` for that model; `reasoning_effort = false` leaves the
+field out of requests, for servers that reject it. A named model's name may not
+contain `:`.
+
+`WONKA_MODEL` and `WONKA_REVIEW_MODEL` take a named model (`WONKA_MODEL=local`)
+or `<provider>:<model>` for any provider, such as
+`openrouter:meta-llama/llama-3.3-70b-instruct`. A value is read as a named
+model first, then as `<provider>:<model>`, and only then by the table above.
+Only a prefix that names a provider is split off, so `ollama:qwen3:8b` works
+and `ft:gpt-4o:acme::abc` still goes to OpenAI.
+
+The model is chosen from `WONKA_MODEL`, then `[default]`, then
+`gpt-5.6-Terra`. Inside the file, a model is a named model or
+`<provider>:<model>` and is never guessed, so a typo is an error rather than a
+request to OpenAI. Any problem with the file stops every command with an error
+that names the file, before anything is cloned or any model is called.
+
+#### Roles
+
+Each agent has a role: `plan`, `implement`, `review`, `refactor`, `triage`
+(which review comments ask for something), `pull_request` (its title and
+description), and `reply` (the reply posted after addressing comments). These
+are also the names of their [prompts](#prompts). A `[roles.<role>]` table
+chooses the role's model and may change its settings:
+
+```toml
+[models.coder]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "medium"
+
+[models.local]
+provider = "ollama"
+model = "qwen3-coder"
+timeout_seconds = 600
+
+[models.cheap]
+provider = "anthropic"
+model = "claude-haiku-5-5"
+
+[default]
+model = "coder"
+
+[roles.plan]
+reasoning_effort = "high"       # the default model, with more effort
+
+[roles.review]
+model = "local"
+max_agent_steps = 60
+
+[roles.triage]
+model = "cheap"
+
+[roles.reply]
+model = "openai:gpt-5.6-Terra"
+```
+
+- `model` is a named model or `<provider>:<model>`. Without it, the role uses
+  the default model: `WONKA_MODEL`, else `[default]`.
+- `WONKA_REVIEW_MODEL`, when set, replaces the review role's model.
+- `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
+  the role, then from its model, then from the `WONKA_*` variable.
+- `triage`, `pull_request`, and `reply` make one model call each and take no
+  `max_agent_steps`.
+
+`plan` checks the key of the plan role's model when it starts; `implement` and
+`work` check the keys of every role's model. `log.json` records the model each
+agent and model call used.
 
 ### GitHub
 
@@ -63,12 +179,13 @@ that step is skipped.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `WONKA_MODEL` | `gpt-5.6-Terra` | Model that plans and writes code |
-| `WONKA_REVIEW_MODEL` | Same as `WONKA_MODEL` | Model that reviews the work; its provider key is required too |
-| `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to the model |
-| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
+| `WONKA_CONFIG` | `~/.wonka/config.toml` | Config file of providers, models, and roles; see [Config file](#config-file). A missing file is an error only when this is set |
+| `WONKA_MODEL` | `[default]` of the config file, else `gpt-5.6-Terra` | Model of every role without one of its own |
+| `WONKA_REVIEW_MODEL` | The review role's model | Model that reviews the work; its provider key is required too |
+| `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
+| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
 | `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
-| `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request |
+| `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
 | `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |

@@ -19,12 +19,7 @@ from wonka.implement.publish import commit_work, publish
 from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
-from wonka.settings import (
-    command_timeout,
-    create_model,
-    create_review_model,
-    prefix,
-)
+from wonka.settings import command_timeout, model_settings, prefix
 from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
@@ -99,11 +94,11 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
     repository = _prepare_repository(workspace, reference, log)
     github = GitHub()
-    model = create_model()
+    models = model_settings()
     pull_request = github.find_pull_request(reference.slug, log.data["branch"])
     comments = check_comments(
         github=github,
-        model=model,
+        model=models["triage"],
         slug=reference.slug,
         pull_request=pull_request,
         log=log,
@@ -143,8 +138,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         plan=plan,
         comments=comments.actionable,
         checks=ci.failed,
-        model=model,
-        review_model=create_review_model(),
+        models=models,
     )
     try:
         failure = run_rounds(work, trigger)

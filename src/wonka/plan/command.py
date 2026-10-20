@@ -9,12 +9,8 @@ from pathlib import Path
 from wonka import prompts
 from wonka.agent import run_agent
 from wonka.git import GitHub, Issue, IssueReference, Repository
-from wonka.settings import (
-    command_timeout,
-    create_model,
-    max_agent_steps,
-    workspace_root,
-)
+from wonka.models import ModelFactory, ModelSettings
+from wonka.settings import command_timeout, model_settings, workspace_root
 from wonka.tools import reading_tools
 from wonka.workspace import LOG_VERSION, IssueWorkspace
 
@@ -51,7 +47,10 @@ def _prepare_repository(
 
 
 def _save_log(
-    workspace: IssueWorkspace, issue: Issue, usage: dict[str, object]
+    workspace: IssueWorkspace,
+    issue: Issue,
+    model: ModelSettings,
+    usage: dict[str, object],
 ) -> None:
     """Create the issue's log, or refresh the issue details of an existing one."""
     log = workspace.read_log() or {
@@ -66,7 +65,7 @@ def _save_log(
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log["planning"] = {"usage": usage}
+    log["planning"] = {"model": model.label, "usage": usage}
     workspace.write_log(log)
 
 
@@ -83,21 +82,22 @@ def plan_issue(reference: IssueReference) -> Path:
     )
     with workspace.lock():
         repository = _prepare_repository(workspace, reference)
+        model = model_settings(["plan"])["plan"]
         usage: dict[str, object] = {}
         plan = run_agent(
             name="planning",
-            model=create_model(),
+            model=ModelFactory.create(model),
             system_prompt=prompts.load("plan.md"),
             tools=reading_tools(repository.path),
             request=_issue_text(issue),
-            max_steps=max_agent_steps(),
+            max_steps=model.max_agent_steps,
             on_progress=lambda progress: usage.update(progress.usage),
         )
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
         logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
-        _save_log(workspace, issue, usage)
+        _save_log(workspace, issue, model, usage)
     return workspace.plan
 
 
