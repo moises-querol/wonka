@@ -6,6 +6,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Any
 
 from wonka.git.account import Account
 from wonka.git.process import run
@@ -21,6 +22,8 @@ _ACTIONS_APP = "github-actions"
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
+# A JSON object from GitHub's API, read field by field where it is parsed.
+JsonObject = dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,7 @@ class Check:
         return self.status != "completed"
 
 
-def _comment(payload: dict[str, object], kind: str) -> Comment:
+def _comment(payload: JsonObject, kind: str) -> Comment:
     user = payload.get("user") or {}
     return Comment(
         id=int(payload["id"]),
@@ -134,7 +137,7 @@ def _comment(payload: dict[str, object], kind: str) -> Comment:
     )
 
 
-def _pull_request(payload: dict[str, object]) -> PullRequest:
+def _pull_request(payload: JsonObject) -> PullRequest:
     return PullRequest(
         number=int(payload["number"]),
         url=str(payload["html_url"]),
@@ -142,7 +145,7 @@ def _pull_request(payload: dict[str, object]) -> PullRequest:
     )
 
 
-def _check(payload: dict[str, object]) -> Check:
+def _check(payload: JsonObject) -> Check:
     output = payload.get("output") or {}
     summary = [output.get("title"), output.get("summary")]
     return Check(
@@ -167,13 +170,13 @@ def _log_excerpt(text: str) -> str:
     return text[max(0, end - MAX_LOG_CHARS) : end].strip()
 
 
-def _pages(text: str, key: str | None = None) -> list[dict[str, object]]:
+def _pages(text: str, key: str | None = None) -> list[JsonObject]:
     """Join the JSON arrays `gh api --paginate` prints one after another.
 
     With a `key`, every page is an object that holds its array under it.
     """
     decoder = json.JSONDecoder()
-    items: list[dict[str, object]] = []
+    items: list[JsonObject] = []
     position = 0
     while position < len(text):
         if text[position].isspace():

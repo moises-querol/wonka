@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal, NotRequired, TypedDict, Unpack, cast
 
 from wonka.git import IssueReference
 
@@ -17,6 +18,113 @@ LOG_VERSION = 1
 MAX_AUDIT_LOG_CHARS = 30_000
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 logger = logging.getLogger(__name__)
+Usage = dict[str, object]
+ToolCall = dict[str, object]
+
+
+class Criterion(TypedDict):
+    criterion: str
+    met: bool
+    evidence: str
+
+
+class AgentEntry(TypedDict):
+    """What an agent run writes as it goes: its tool calls and token usage."""
+
+    tool_calls: list[ToolCall]
+    usage: Usage
+
+
+class Review(AgentEntry):
+    model: str
+    passed: bool
+    criteria: list[Criterion]
+
+
+class Tests(TypedDict):
+    exit_code: int | None
+    output_tail: str
+
+
+class Round(AgentEntry):
+    """One round of a run; the refactor step has the same fields."""
+
+    round: int | Literal["refactor"]
+    input: str
+    model: NotRequired[str]
+    report: NotRequired[str]
+    tests: Tests | None
+    review: Review | None
+
+
+class Refactor(Round):
+    outcome: Literal["applied", "reverted", "nothing"] | None
+
+
+class ModelCall(TypedDict):
+    purpose: str
+    model: str
+    usage: Usage
+
+
+class Run(TypedDict):
+    run: int
+    trigger: str
+    started_at: str
+    finished_at: str | None
+    outcome: str | None
+    rounds: list[Round]
+    model_calls: list[ModelCall]
+    refactor: NotRequired[Refactor]
+    ci_failures: NotRequired[list[str]]
+    error: NotRequired[str]
+
+
+class IssueDetails(TypedDict):
+    url: str
+    number: int
+    title: str
+
+
+class PullRequestDetails(TypedDict):
+    number: int
+    url: str
+
+
+class AddressedComment(TypedDict):
+    kind: str
+    id: int
+    updated_at: str
+    action: Literal["addressed", "skipped"]
+
+
+class Planning(TypedDict):
+    model: str
+    usage: Usage
+
+
+class LogFields(TypedDict, total=False):
+    """The top-level state of an issue that a command may change."""
+
+    branch: str | None
+    status: str
+    updated_at: str
+    plan_sha256: str
+    head_commit: str
+    ci_reviewed_commit: str
+    pull_request: PullRequestDetails
+    criteria: list[Criterion]
+    addressed_comments: list[AddressedComment]
+    planning: Planning
+
+
+class Log(LogFields):
+    """The whole of `log.json`; DESIGN.md shows an example."""
+
+    version: int
+    repository: str
+    issue: IssueDetails
+    runs: list[Run]
 
 
 def _now() -> str:
@@ -33,22 +141,22 @@ def _is_running(process: int) -> bool:
     return True
 
 
-def _audit_round(entry: dict[str, object]) -> dict[str, object]:
+def _audit_round(entry: Round) -> dict[str, object]:
     """Keep what a round did and how it ended; drop token usage."""
-    kept = {name: entry.get(name) for name in _ROUND_FIELDS}
+    kept: dict[str, object] = {name: entry.get(name) for name in _ROUND_FIELDS}
     if "outcome" in entry:
         kept["outcome"] = entry["outcome"]
     review = entry.get("review")
     if review:
         kept["review"] = {
-            "tool_calls": review.get("tool_calls", []),
-            "criteria": review.get("criteria", []),
-            "passed": review.get("passed"),
+            "tool_calls": review["tool_calls"],
+            "criteria": review["criteria"],
+            "passed": review["passed"],
         }
     return kept
 
 
-def audit_log(log: dict[str, object], max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
+def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
     """Render the issue's history of runs and rounds as JSON for an agent.
 
     A run's refactor step is listed after its rounds, as round `refactor`.
@@ -58,14 +166,14 @@ def audit_log(log: dict[str, object], max_chars: int = MAX_AUDIT_LOG_CHARS) -> s
     """
     rounds = [
         {"run": run["run"], "trigger": run["trigger"], **_audit_round(entry)}
-        for run in log.get("runs", [])
+        for run in log["runs"]
         for entry in [*run["rounds"], *filter(None, [run.get("refactor")])]
     ]
     if not rounds:
         return ""
     omitted = 0
     while True:
-        history = {"rounds": rounds[omitted:]}
+        history: dict[str, object] = {"rounds": rounds[omitted:]}
         if omitted:
             history = {"earlier_rounds_omitted": omitted, **history}
         text = json.dumps(history, indent=1)
@@ -132,11 +240,11 @@ class IssueWorkspace:
         finally:
             path.unlink(missing_ok=True)
 
-    def read_log(self) -> dict[str, object]:
-        """Return the issue's log, or an empty one when none was written yet."""
+    def read_log(self) -> Log | None:
+        """Return the issue's log, or None when none was written yet."""
         if not self.log.is_file():
-            return {}
-        log = json.loads(self.log.read_text(encoding="utf-8"))
+            return None
+        log: Log = json.loads(self.log.read_text(encoding="utf-8"))
         if log.get("version") != LOG_VERSION:
             raise ValueError(
                 f"{self.log} has log version {log.get('version')}; "
@@ -144,12 +252,12 @@ class IssueWorkspace:
             )
         return log
 
-    def write_log(self, log: dict[str, object]) -> None:
+    def write_log(self, log: Log) -> None:
         """Replace the log in one step so readers never see a partial file."""
         log["updated_at"] = _now()
         temporary = self.log.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
-        os.replace(temporary, self.log)
+        temporary.replace(self.log)
 
 
 class IssueLog:
@@ -160,14 +268,14 @@ class IssueLog:
     file always shows how far the work has got.
     """
 
-    def __init__(self, workspace: IssueWorkspace, data: dict[str, object]) -> None:
+    def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
         self.workspace = workspace
         self.data = data
 
     @classmethod
     def load(cls, workspace: IssueWorkspace) -> IssueLog:
         data = workspace.read_log()
-        if "issue" not in data:
+        if data is None or "issue" not in data:
             raise ValueError(
                 f"{workspace.root} has no issue log. Create the plan with "
                 "`wonka plan <issue-url>` first."
@@ -177,31 +285,33 @@ class IssueLog:
     def save(self) -> None:
         self.workspace.write_log(self.data)
 
-    def set(self, **fields: object) -> None:
+    def set(self, **fields: Unpack[LogFields]) -> None:
         """Change top-level state, such as `status` or `branch`."""
         if "status" in fields:
             logger.debug("status: %s", fields["status"])
-        self.data.update(fields)
+        # Every field of LogFields is a field of Log with the same type.
+        self.data.update(cast(Log, fields))
         self.save()
 
-    def begin_run(self, trigger: str) -> dict[str, object]:
-        runs = self.data.setdefault("runs", [])
-        run: dict[str, object] = {
+    def begin_run(self, trigger: str) -> Run:
+        runs = self.data["runs"]
+        run: Run = {
             "run": len(runs) + 1,
             "trigger": trigger,
             "started_at": _now(),
             "finished_at": None,
             "outcome": None,
             "rounds": [],
+            "model_calls": [],
         }
         runs.append(run)
         logger.debug("run %d: started because of %s", run["run"], trigger)
         self.save()
         return run
 
-    def begin_round(self, reason: str) -> dict[str, object]:
+    def begin_round(self, reason: str) -> Round:
         rounds = self.data["runs"][-1]["rounds"]
-        entry: dict[str, object] = {
+        entry: Round = {
             "round": len(rounds) + 1,
             "input": reason,
             "tool_calls": [],
@@ -214,7 +324,7 @@ class IssueLog:
         self.set(status="implementing")
         return entry
 
-    def finish_run(self, outcome: str, **fields: object) -> None:
+    def finish_run(self, outcome: str, **fields: Unpack[LogFields]) -> None:
         run = self.data["runs"][-1]
         run["finished_at"] = _now()
         run["outcome"] = outcome

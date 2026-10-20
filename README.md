@@ -445,7 +445,7 @@ generate a new one.
 
 ```bash
 make test       # uv run pytest
-make lint       # Ruff check and format check, changing nothing
+make lint       # Ruff check and format check, then pyright, changing nothing
 make reinstall  # update the installed wonka command from this checkout
 ```
 

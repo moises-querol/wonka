@@ -17,7 +17,7 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.tools import reading_tools
-from wonka.workspace import LOG_VERSION, IssueWorkspace
+from wonka.workspace import LOG_VERSION, IssueDetails, IssueWorkspace
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,11 @@ def _issue_text(issue: Issue) -> str:
         f"Title: {issue.title}",
         f"Description:\n{issue.body}",
     ]
-    for comment in issue.comments:
-        if comment.trusted:
-            pieces.append(f"Comment by {comment.author}:\n{comment.body}")
+    pieces.extend(
+        f"Comment by {comment.author}:\n{comment.body}"
+        for comment in issue.comments
+        if comment.trusted
+    )
     return "\n\n".join(pieces)
 
 
@@ -61,18 +63,20 @@ def _save_log(
     usage: dict[str, object],
 ) -> None:
     """Create the issue's log, or refresh the issue details of an existing one."""
-    log = workspace.read_log() or {
-        "version": LOG_VERSION,
-        "repository": issue.reference.slug,
-        "branch": None,
-        "status": "planned",
-        "runs": [],
-    }
-    log["issue"] = {
+    details: IssueDetails = {
         "url": issue.reference.url,
         "number": issue.reference.number,
         "title": issue.title,
     }
+    log = workspace.read_log() or {
+        "version": LOG_VERSION,
+        "repository": issue.reference.slug,
+        "issue": details,
+        "branch": None,
+        "status": "planned",
+        "runs": [],
+    }
+    log["issue"] = details
     log["planning"] = {"model": model.label, "usage": usage}
     workspace.write_log(log)
 

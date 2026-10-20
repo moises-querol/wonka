@@ -18,11 +18,11 @@ from wonka.git.repository import Identity, Repository
 __all__ = [
     "Account",
     "AppError",
-    "GitHubApp",
     "Check",
     "Comment",
     "GitError",
     "GitHub",
+    "GitHubApp",
     "Identity",
     "Issue",
     "IssueReference",

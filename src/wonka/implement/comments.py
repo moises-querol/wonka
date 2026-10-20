@@ -6,6 +6,7 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
 
@@ -13,7 +14,7 @@ from wonka import prompts
 from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
 from wonka.models import ModelFactory, ModelSettings
-from wonka.workspace import IssueLog
+from wonka.workspace import AddressedComment, IssueLog, ModelCall
 
 # Hidden in Wonka's replies so they are not read back as review comments.
 REPLY_MARKER = "<!-- wonka -->"
@@ -27,7 +28,7 @@ class CommentCheck:
 
     actionable: list[Comment] = field(default_factory=list)
     skipped: list[Comment] = field(default_factory=list)
-    model_calls: list[dict[str, object]] = field(default_factory=list)
+    model_calls: list[ModelCall] = field(default_factory=list)
 
 
 def comments_text(comments: Sequence[Comment]) -> str:
@@ -43,7 +44,7 @@ def comments_text(comments: Sequence[Comment]) -> str:
 
 
 def new_comments(
-    comments: Sequence[Comment], addressed: Sequence[dict[str, object]]
+    comments: Sequence[Comment], addressed: Sequence[AddressedComment]
 ) -> list[Comment]:
     """Keep trusted review comments that were added or edited since last time."""
     seen = {(entry["kind"], entry["id"], entry["updated_at"]) for entry in addressed}
@@ -83,9 +84,13 @@ def triage(
     return actionable, skipped, usage
 
 
-def mark_checked(log: IssueLog, comments: Sequence[Comment], action: str) -> None:
+def mark_checked(
+    log: IssueLog,
+    comments: Sequence[Comment],
+    action: Literal["addressed", "skipped"],
+) -> None:
     """Record in the log that comments were `addressed` or `skipped`."""
-    entries = [
+    entries: list[AddressedComment] = [
         {
             "kind": comment.kind,
             "id": comment.id,

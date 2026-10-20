@@ -152,7 +152,7 @@ def test_baseline_reports_tests_that_already_fail(
 ) -> None:
     _suite_result(monkeypatch, 1, stdout="1 failed in 0.1s")
 
-    with pytest.raises(ValueError, match="before any change.*\n1 failed in 0.1s"):
+    with pytest.raises(ValueError, match=r"before any change.*\n1 failed in 0\.1s"):
         environment.check_baseline(tmp_path, 60)
 
 

@@ -35,7 +35,7 @@ class AppError(Exception):
     """The GitHub App cannot act on a repository."""
 
 
-class _NotFound(AppError):
+class _NotFoundError(AppError):
     """GitHub answered 404."""
 
 
@@ -49,12 +49,15 @@ class Account(Protocol):
 
     def name(self) -> str:
         """Return the name that signs Wonka's pull requests and replies."""
+        ...
 
     def environment(self, slug: str) -> dict[str, str]:
         """Return the variables `gh` and git need to act on a repository."""
+        ...
 
     def identity(self, slug: str) -> Identity:
         """Return the identity of commits made in a repository's clone."""
+        ...
 
 
 class UserAccount:
@@ -80,9 +83,10 @@ class UserAccount:
 def _https(
     method: str, url: str, headers: dict[str, str], body: bytes | None
 ) -> tuple[int, object]:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    # Every URL starts with _API, so only https is ever opened.
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)  # noqa: S310
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:  # noqa: S310
             return response.status, json.load(response)
     except urllib.error.HTTPError as error:
         return error.code, None
@@ -143,7 +147,7 @@ class GitHubApp:
         if self._slug is None:
             try:
                 app = self._request("GET", "/app", self._jwt())
-            except _NotFound:
+            except _NotFoundError:
                 # GitHub answers 404 for an unknown App ID and 401 for a wrong key.
                 raise AppError(_MISMATCH) from None
             self._slug = str(app["slug"])
@@ -159,7 +163,7 @@ class GitHubApp:
                 installation = self._request(
                     "GET", f"/repos/{slug}/installation", self._jwt()
                 )
-            except _NotFound:
+            except _NotFoundError:
                 raise AppError(
                     f"The GitHub App is not installed on {slug}. Install it at "
                     f"https://github.com/apps/{app}/installations/new"
@@ -207,7 +211,7 @@ class GitHubApp:
             headers["Content-Type"] = "application/json"
         status, payload = self._transport(method, f"{_API}{path}", headers, data)
         if status == 404:
-            raise _NotFound(f"GitHub answered 404 to {method} {path}.")
+            raise _NotFoundError(f"GitHub answered 404 to {method} {path}.")
         if status == 401:
             raise AppError(_MISMATCH)
         if not 200 <= status < 300 or not isinstance(payload, dict):

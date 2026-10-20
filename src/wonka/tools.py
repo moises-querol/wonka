@@ -9,7 +9,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from langchain.tools import tool
+from langchain.tools import BaseTool, tool
 
 from wonka.environment import run_module
 from wonka.git import GitError, Repository
@@ -135,7 +135,7 @@ def _tail(text: str) -> str:
     )
 
 
-def _agent_tool(function: Callable[..., str]) -> Callable[..., str]:
+def _agent_tool(function: Callable[..., str]) -> BaseTool:
     """Make a tool that tells the agent about a refused or failed call.
 
     Without this, one wrong path from the model would end the whole run.
@@ -151,7 +151,7 @@ def _agent_tool(function: Callable[..., str]) -> Callable[..., str]:
     return tool(reporting)
 
 
-def reading_tools(repository: Path) -> list[Callable[..., str]]:
+def reading_tools(repository: Path) -> list[BaseTool]:
     """Return the tools that inspect a repository without changing it."""
 
     @_agent_tool
@@ -211,9 +211,7 @@ def reading_tools(repository: Path) -> list[Callable[..., str]]:
     return [list_files, read_file, search_files]
 
 
-def repository_tools(
-    repository: Path, command_timeout: int
-) -> list[Callable[..., str]]:
+def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
     """Return the tools that inspect, change, and check a repository."""
 
     @_agent_tool

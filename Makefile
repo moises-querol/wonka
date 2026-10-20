@@ -17,9 +17,10 @@ update: ## Pull the latest code and replace the installed wonka command with it
 test: ## Run the test suite
 	uv run pytest
 
-lint: ## Check the code with Ruff without changing it
+lint: ## Check the code with Ruff and its types with pyright, without changing it
 	uv run ruff check src/ tests/
 	uv run ruff format --check src/ tests/
+	uv run pyright
 
 tf-check: ## Check the Terraform files without needing AWS credentials
 	terraform -chdir=terraform fmt -check

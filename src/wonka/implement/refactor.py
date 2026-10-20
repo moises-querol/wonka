@@ -12,13 +12,16 @@ from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout
 from wonka.tools import repository_tools
-from wonka.workspace import IssueLog
+from wonka.workspace import Criterion, IssueLog, Refactor
 
 logger = logging.getLogger(__name__)
 
 
 def _revert(
-    repository: Repository, log: IssueLog, entry: dict[str, object], criteria: object
+    repository: Repository,
+    log: IssueLog,
+    entry: Refactor,
+    criteria: list[Criterion],
 ) -> bool:
     """Drop the refactor and restore the verdicts of the committed work."""
     repository.discard_changes()
@@ -35,13 +38,14 @@ def discard_unfinished(repository: Repository, log: IssueLog) -> None:
     lost; left alone, the half-done refactor would be taken for work in
     progress and committed with it.
     """
-    runs = log.data.get("runs") or []
+    runs = log.data["runs"]
     entry = runs[-1].get("refactor") if runs else None
     if entry is None or entry["outcome"] is not None:
         return
     logger.debug("refactor: discarding what an unfinished refactor left behind")
-    entry["report"] = entry["report"] or "The refactor did not finish."
-    _revert(repository, log, entry, runs[-1]["rounds"][-1]["review"]["criteria"])
+    entry["report"] = entry.get("report") or "The refactor did not finish."
+    review = runs[-1]["rounds"][-1]["review"]
+    _revert(repository, log, entry, review["criteria"] if review else [])
 
 
 def refactor(work: Work) -> bool:
@@ -61,7 +65,7 @@ def refactor(work: Work) -> bool:
     ]
     request = "\n\n".join(section for section in sections if section)
     model = work.models["refactor"]
-    entry = work.log.data["runs"][-1]["refactor"] = {
+    entry: Refactor = {
         "round": "refactor",
         "input": "refactor",
         "model": model.label,
@@ -72,6 +76,7 @@ def refactor(work: Work) -> bool:
         "tests": None,
         "review": None,
     }
+    work.log.data["runs"][-1]["refactor"] = entry
     work.log.set(status="refactoring")
     try:
         entry["report"] = run_agent(

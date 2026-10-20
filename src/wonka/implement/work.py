@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from wonka.agent import AgentProgress
 from wonka.git import Check, Comment, Repository
 from wonka.models import ModelSettings
-from wonka.workspace import IssueLog, IssueWorkspace, audit_log
+from wonka.workspace import AgentEntry, IssueLog, IssueWorkspace, audit_log
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class Work:
         )
         self.log.save()
 
-    def record(self, entry: dict[str, object], progress: AgentProgress) -> None:
+    def record(self, entry: AgentEntry, progress: AgentProgress) -> None:
         """Write an agent's tool calls and token usage so far to the log."""
         entry["tool_calls"] = progress.tool_calls
         entry["usage"] = progress.usage

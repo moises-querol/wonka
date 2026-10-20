@@ -102,7 +102,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     repository = _prepare_repository(workspace, reference, log, account)
     github = GitHub(account)
     models = model_settings()
-    pull_request = github.find_pull_request(reference.slug, log.data["branch"])
+    pull_request = github.find_pull_request(reference.slug, repository.current_branch())
     comments = check_comments(
         github=github,
         model=models["triage"],
@@ -121,7 +121,12 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         log, plan_sha256, comments.actionable, ci.failed, repository.has_changes()
     )
     if trigger is None:
-        url = pull_request.url if pull_request else log.data["pull_request"]["url"]
+        # A pull request that is no longer open is still the one in the log.
+        recorded = log.data.get("pull_request")
+        if pull_request:
+            url = pull_request.url
+        else:
+            url = recorded["url"] if recorded else "none"
         if comments.skipped:
             count = len(comments.skipped)
             print(f"Checked {count} new comment(s); none asks for a change.")
@@ -153,12 +158,12 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             log.finish_run("failed", status="failed")
             print(failure, file=sys.stderr)
             return 1
-        text = commit_work(work, pull_request, trigger)
+        target = commit_work(work, pull_request, trigger)
         # A run that addresses review comments or CI failures must change
         # nothing else.
         refactored = not (comments.actionable or ci.failed) and refactor(work)
         log.set(status="publishing")
-        pull_request = publish(work, github, pull_request, text, refactored)
+        pull_request = publish(work, github, target, refactored)
     except BaseException as error:
         run["error"] = str(error) or type(error).__name__
         log.finish_run("error", status="failed")

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from langchain.agents import create_agent
 from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
+from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
 logger = logging.getLogger(__name__)
@@ -30,7 +32,7 @@ class AgentProgress:
     usage: dict[str, object]
 
 
-def _messages(state: object) -> list[object]:
+def _messages(state: object) -> list[BaseMessage]:
     return state.get("messages", []) if isinstance(state, dict) else []
 
 
@@ -67,7 +69,7 @@ def run_agent(
     name: str,
     model: BaseChatModel,
     system_prompt: str,
-    tools: Sequence[Callable[..., str]],
+    tools: Sequence[BaseTool],
     request: str,
     max_steps: int,
     on_progress: Callable[[AgentProgress], None],

@@ -37,8 +37,7 @@ def _needs_attention(workspace: IssueWorkspace) -> bool:
     an edited plan or an `implement` call made by hand.
     """
     log = workspace.read_log()
-    runs = log.get("runs") or []
-    if not runs or runs[-1].get("outcome") != "failed":
+    if log is None or not log["runs"] or log["runs"][-1]["outcome"] != "failed":
         return False
     plan = workspace.plan.read_text(encoding="utf-8")
     return log.get("plan_sha256") == plan_hash(plan)

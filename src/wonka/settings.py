@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TypeVar
 
 from wonka import bot
 from wonka.config import ROLES, Config, Role, load_config
@@ -18,6 +19,7 @@ def setting(name: str, default: str) -> str:
 
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
+T = TypeVar("T")
 
 
 def config() -> Config:
@@ -27,7 +29,7 @@ def config() -> Config:
     return load_config(path, required=bool(explicit))
 
 
-def _first_set(*values: object) -> object:
+def _first_set(*values: T | None) -> T:
     return next(value for value in values if value is not None)
 
 
@@ -56,7 +58,7 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
     return ModelSettings(
         provider=choice.provider,
         model=choice.model,
-        reasoning_effort=effort or None,
+        reasoning_effort=effort if isinstance(effort, str) else None,
         timeout=int(
             _first_set(
                 role_values.timeout_seconds,

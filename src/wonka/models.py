@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
 APIS = ("openai-chat", "openai-responses", "anthropic")
+_ANTHROPIC_EFFORTS = ("max", "xhigh", "high", "medium", "low")
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
 
@@ -71,24 +73,33 @@ class ModelFactory:
     @staticmethod
     def create(settings: ModelSettings) -> BaseChatModel:
         provider = settings.provider
-        options: dict[str, object] = {
-            "model": settings.model,
-            "api_key": (
-                os.environ[provider.api_key_env] if provider.api_key_env else _NO_KEY
-            ),
-            "timeout": settings.timeout,
-            "max_retries": 0,
-        }
-        if provider.base_url:
-            options["base_url"] = provider.base_url
-        if settings.reasoning_effort is not None:
-            options["reasoning_effort"] = settings.reasoning_effort
+        api_key = os.environ[provider.api_key_env] if provider.api_key_env else _NO_KEY
         match provider.api:
             case "anthropic":
-                return ChatAnthropic(**options)
-            case "openai-responses":
-                return ChatOpenAI(**options, use_responses_api=True)
-            case "openai-chat":
-                return ChatOpenAI(**options, use_responses_api=False)
+                effort = settings.reasoning_effort
+                if effort is not None and effort not in _ANTHROPIC_EFFORTS:
+                    raise ValueError(
+                        f"Anthropic does not accept reasoning effort {effort!r} "
+                        f"for {settings.label}; use one of {_ANTHROPIC_EFFORTS}."
+                    )
+                return ChatAnthropic(
+                    model_name=settings.model,
+                    api_key=SecretStr(api_key),
+                    base_url=provider.base_url,
+                    effort=effort,
+                    timeout=settings.timeout,
+                    stop=None,
+                    max_retries=0,
+                )
+            case "openai-responses" | "openai-chat":
+                return ChatOpenAI(
+                    model=settings.model,
+                    api_key=SecretStr(api_key),
+                    base_url=provider.base_url,
+                    reasoning_effort=settings.reasoning_effort,
+                    timeout=settings.timeout,
+                    max_retries=0,
+                    use_responses_api=provider.api == "openai-responses",
+                )
             case api:
                 raise ValueError(f"Unsupported model API: {api}")

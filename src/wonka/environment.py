@@ -52,8 +52,9 @@ def install_dependencies(repository: Path, timeout: int) -> None:
         return
     logger.debug("dependencies: running uv sync in %s", repository)
     try:
+        # uv is looked up on PATH like every tool Wonka runs.
         result = subprocess.run(
-            ["uv", "sync", "--frozen"],
+            ["uv", "sync", "--frozen"],  # noqa: S607
             cwd=repository,
             env=subprocess_environment(),
             text=True,
@@ -81,7 +82,8 @@ def run_module(
     """
     target_python = repository / ".venv" / "bin" / "python"
     python = target_python if target_python.is_file() else Path(sys.executable)
-    return subprocess.run(
+    # The arguments come from `tools._command`, which allows pytest and Ruff only.
+    return subprocess.run(  # noqa: S603
         [str(python), "-m", *arguments],
         cwd=repository,
         env=subprocess_environment(),

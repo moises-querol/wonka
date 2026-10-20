@@ -11,11 +11,12 @@ from wonka import prompts
 from wonka.agent import AgentProgress, StepLimitError, run_agent
 from wonka.git import Repository
 from wonka.tools import reading_tools
+from wonka.workspace import Criterion
 
 MAX_DIFF_CHARS = 60_000
 
 
-def _unfinished(evidence: str) -> dict[str, object]:
+def _unfinished(evidence: str) -> Criterion:
     """An unmet verdict standing for the criteria a review did not get to."""
     return {
         "criterion": "Every acceptance criterion has a verdict",
@@ -32,7 +33,7 @@ def review(
     history: str,
     max_steps: int,
     on_progress: Callable[[AgentProgress], None],
-) -> list[dict[str, object]]:
+) -> list[Criterion]:
     """Ask the review agent for a verdict on every acceptance criterion.
 
     The review agent is separate from the implementation agent: it has its own
@@ -40,7 +41,7 @@ def review(
     reports through a tool, so the verdicts do not have to be parsed out of
     prose.
     """
-    verdicts: list[dict[str, object]] = []
+    verdicts: list[Criterion] = []
 
     @tool
     def record_criterion(criterion: str, met: bool, evidence: str) -> str:

@@ -32,7 +32,8 @@ def execute(
         shlex.join(argument[:_MAX_LOGGED_ARGUMENT_CHARS] for argument in arguments),
     )
     try:
-        return subprocess.run(
+        # An argument list, never a shell, so nothing in it is interpreted.
+        return subprocess.run(  # noqa: S603
             arguments,
             cwd=cwd,
             text=True,

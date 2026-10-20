@@ -62,12 +62,17 @@ class Config:
     roles: Mapping[str, Role] = field(default_factory=dict)
 
     def find(self, reference: str) -> ModelChoice | None:
-        """Look up a named model, or `<provider>:<model>` with a known provider."""
+        """Look up a named model, or `<provider>:<model>` with a known provider.
+
+        A provider's name matches exactly, else in lower case, so `OLLAMA:`
+        still means Ollama as it always did.
+        """
         if reference in self.models:
             return self.models[reference]
-        provider, separator, model = reference.partition(":")
-        if separator and model and provider in self.providers:
-            return ModelChoice(self.providers[provider], model)
+        prefix, separator, model = reference.partition(":")
+        provider = self.providers.get(prefix) or self.providers.get(prefix.lower())
+        if separator and model and provider:
+            return ModelChoice(provider, model)
         return None
 
     def choose(self, reference: str) -> ModelChoice:
@@ -144,7 +149,7 @@ class _Parser:
                 "variable that holds it with `api_key_env`."
             )
         self.fields(where, table, _PROVIDER_FIELDS)
-        api = self.string(where, "api", table.get("api"), required=True)
+        api = self.required(where, "api", table.get("api"))
         if api not in APIS:
             raise self.fail(f"{where} has unknown api {api!r}; use one of {APIS}.")
         base_url = self.string(where, "base_url", table.get("base_url"))
@@ -166,8 +171,8 @@ class _Parser:
         if ":" in name:
             raise self.fail(f"{where}: a model's name may not contain ':'.")
         self.fields(where, table, _MODEL_FIELDS)
-        provider = self.string(where, "provider", table.get("provider"), required=True)
-        model = self.string(where, "model", table.get("model"), required=True)
+        provider = self.required(where, "provider", table.get("provider"))
+        model = self.required(where, "model", table.get("model"))
         if provider not in providers:
             raise self.fail(f"{where} uses unknown provider {provider!r}.")
         return ModelChoice(providers[provider], model, self.overrides(where, table))
@@ -227,11 +232,10 @@ class _Parser:
         if unknown:
             raise self.fail(f"{where} has unknown field(s): {', '.join(unknown)}.")
 
-    def string(
-        self, where: str, name: str, value: object, required: bool = False
-    ) -> str | None:
-        if value is None and not required:
-            return None
+    def string(self, where: str, name: str, value: object) -> str | None:
+        return None if value is None else self.required(where, name, value)
+
+    def required(self, where: str, name: str, value: object) -> str:
         if not isinstance(value, str) or not value:
             raise self.fail(f"{where} needs `{name}` as a non-empty string.")
         return value

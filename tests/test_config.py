@@ -266,7 +266,7 @@ def test_a_missing_wonka_config_file_is_an_error(
 ) -> None:
     monkeypatch.setenv("WONKA_CONFIG", str(tmp_path / "missing.toml"))
 
-    with pytest.raises(ConfigError, match="missing.toml does not exist"):
+    with pytest.raises(ConfigError, match=r"missing\.toml does not exist"):
         resolve()
 
 

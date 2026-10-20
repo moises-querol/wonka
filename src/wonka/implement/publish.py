@@ -15,6 +15,7 @@ from wonka.git import Comment, GitHub, PullRequest
 from wonka.implement.comments import REPLY_MARKER, comments_text
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
+from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
@@ -34,7 +35,7 @@ def _closes(number: int, body: str) -> bool:
 def pull_request_text(
     *,
     model: BaseChatModel,
-    issue: dict[str, object],
+    issue: IssueDetails,
     plan: str,
     report: str,
     changed_files: Sequence[str],
@@ -45,7 +46,7 @@ def pull_request_text(
     The title is a Conventional Commits subject and is also used for the
     commit. The body always links the issue so merging closes it.
     """
-    number = int(issue["number"])
+    number = issue["number"]
     listing = "\n".join(f"- {name}" for name in changed_files)
     text, usage = complete(
         model=model,
@@ -93,16 +94,15 @@ class PullRequestText:
 
 def commit_work(
     work: Work, pull_request: PullRequest | None, trigger: str
-) -> PullRequestText | None:
-    """Commit the finished work; return the text of the pull request to open.
+) -> PullRequest | PullRequestText:
+    """Commit the finished work; return its pull request, or the text of a new one.
 
     Without a pull request, its title is written first and used as the commit
-    message. Returns None when the pull request already exists; the message
-    then follows from what the run was for.
+    message. With one, the message follows from what the run was for.
     """
     repository = work.repository
     number = work.log.data["issue"]["number"]
-    text = None
+    target: PullRequest | PullRequestText
     if pull_request is None:
         if not repository.has_changes() and not repository.commits_ahead():
             raise ValueError(
@@ -117,42 +117,43 @@ def commit_work(
             template=repository.pull_request_template(),
         )
         work.record_model_call("pull_request", usage)
-        text = PullRequestText(title, body)
+        target = PullRequestText(title, body)
         message = title
-    elif work.comments:
-        message = f"fix: address review comments (#{number})"
-    elif trigger == "ci_failures":
-        message = f"fix: make CI pass (#{number})"
     else:
-        message = f"feat: update implementation (#{number})"
+        target = pull_request
+        if work.comments:
+            message = f"fix: address review comments (#{number})"
+        elif trigger == "ci_failures":
+            message = f"fix: make CI pass (#{number})"
+        else:
+            message = f"feat: update implementation (#{number})"
     if repository.has_changes():
         logger.debug("commit: %s", message)
         repository.commit(message)
     else:
         logger.debug("commit: nothing new to commit")
-    return text
+    return target
 
 
 def publish(
     work: Work,
     github: GitHub,
-    pull_request: PullRequest | None,
-    text: PullRequestText | None,
+    target: PullRequest | PullRequestText,
     refactored: bool,
 ) -> PullRequest:
     """Push the committed work, open its draft pull request, or reply on it."""
     repository = work.repository
     slug = work.log.data["repository"]
     repository.push()
-    if pull_request is None:
-        logger.debug("pull request: opening a draft titled %r", text.title)
+    if isinstance(target, PullRequestText):
+        logger.debug("pull request: opening a draft titled %r", target.title)
         return github.create_pull_request(
             slug,
             branch=repository.current_branch(),
             base=repository.default_branch(),
-            title=text.title,
+            title=target.title,
             body=bot.sign(
-                f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body,
+                f"{target.body}\n\n{REFACTOR_NOTE}" if refactored else target.body,
                 github.account.name(),
             ),
         )
@@ -164,6 +165,6 @@ def publish(
             name=github.account.name(),
         )
         work.record_model_call("reply", usage)
-        logger.debug("reply: posting on pull request #%d", pull_request.number)
-        github.add_comment(slug, pull_request.number, reply)
-    return pull_request
+        logger.debug("reply: posting on pull request #%d", target.number)
+        github.add_comment(slug, target.number, reply)
+    return target

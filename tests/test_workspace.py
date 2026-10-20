@@ -29,7 +29,7 @@ def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
 def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path / "issue")
     workspace.root.mkdir()
-    assert workspace.read_log() == {}
+    assert workspace.read_log() is None
 
     workspace.write_log({"version": LOG_VERSION, "status": "planned"})
 
@@ -106,10 +106,12 @@ def test_lock_is_released_after_use(tmp_path: Path) -> None:
 def test_lock_refuses_a_second_holder(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path)
 
-    with workspace.lock():
-        with pytest.raises(ValueError, match="Another wonka process"):
-            with workspace.lock():
-                pass
+    with (
+        workspace.lock(),
+        pytest.raises(ValueError, match="Another wonka process"),
+        workspace.lock(),
+    ):
+        pass
 
     assert not (workspace.root / "run.lock").exists()
 

@@ -15,6 +15,7 @@ from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
 from wonka.tools import repository_tools
+from wonka.workspace import Criterion, Review, Round, Tests
 
 OUTPUT_TAIL_CHARS = 4000
 logger = logging.getLogger(__name__)
@@ -68,14 +69,14 @@ def _request(work: Work, reason: str) -> str:
     return "\n\n".join(piece for piece in pieces if piece)
 
 
-def _implement(work: Work, reason: str) -> dict[str, object]:
+def _implement(work: Work, reason: str) -> Round:
     """Run the implementation agent for one round and return its log entry."""
     request = _request(work, reason)
     model = work.models["implement"]
     entry = work.log.begin_round(reason)
     entry["model"] = model.label
     try:
-        entry["report"] = run_agent(
+        report = run_agent(
             name="implementation",
             model=ModelFactory.create(model),
             system_prompt=prompts.load("implement.md"),
@@ -86,14 +87,13 @@ def _implement(work: Work, reason: str) -> dict[str, object]:
         )
     except StepLimitError:
         # The round's changes are kept; the tests decide what happens next.
-        entry["report"] = (
-            "The round ended at the step limit before the agent wrote its report."
-        )
-    work.workspace.report.write_text(entry["report"], encoding="utf-8")
+        report = "The round ended at the step limit before the agent wrote its report."
+    entry["report"] = report
+    work.workspace.report.write_text(report, encoding="utf-8")
     return entry
 
 
-def run_tests(work: Work) -> dict[str, object]:
+def run_tests(work: Work) -> Tests:
     """Run the full test suite; keep the end of the output when it fails."""
     work.log.set(status="testing")
     try:
@@ -118,17 +118,18 @@ def run_tests(work: Work) -> dict[str, object]:
     }
 
 
-def run_review(work: Work, entry: dict[str, object]) -> list[dict[str, object]]:
+def run_review(work: Work, entry: Round) -> list[Criterion]:
     """Run the review agent, log its verdicts in an entry, return the unmet ones."""
     work.log.set(status="reviewing")
     model = work.models["review"]
-    outcome = entry["review"] = {
+    outcome: Review = {
         "model": model.label,
         "passed": False,
         "criteria": [],
         "tool_calls": [],
         "usage": {},
     }
+    entry["review"] = outcome
     verdicts = review(
         model=ModelFactory.create(model),
         repository=work.repository,
