@@ -11,7 +11,7 @@ import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 import jwt
 
@@ -35,6 +35,15 @@ class AppError(Exception):
     """The GitHub App cannot act on a repository."""
 
 
+class _NotFound(AppError):
+    """GitHub answered 404."""
+
+
+class _Token(NamedTuple):
+    value: str
+    expires_at: float
+
+
 class Account(Protocol):
     """Who Wonka's GitHub requests, pushes, commits, and posts belong to."""
 
@@ -46,6 +55,26 @@ class Account(Protocol):
 
     def identity(self, slug: str) -> Identity:
         """Return the identity of commits made in a repository's clone."""
+
+
+class UserAccount:
+    """Act as the owner of `GH_TOKEN` or of the `gh auth login` session.
+
+    GitHub shows that user for every request and push, so commits and posts
+    carry the identity given instead.
+    """
+
+    def __init__(self, identity: Identity) -> None:
+        self._identity = identity
+
+    def name(self) -> str:
+        return self._identity.name
+
+    def environment(self, slug: str) -> dict[str, str]:
+        return {}
+
+    def identity(self, slug: str) -> Identity:
+        return self._identity
 
 
 def _https(
@@ -91,7 +120,7 @@ class GitHubApp:
         self._lock = threading.Lock()
         self._slug: str | None = None
         self._identity: Identity | None = None
-        self._tokens: dict[str, tuple[str, float]] = {}
+        self._tokens: dict[str, _Token] = {}
 
     def name(self) -> str:
         return f"{self._app_slug()}[bot]"
@@ -112,27 +141,29 @@ class GitHubApp:
 
     def _app_slug(self) -> str:
         if self._slug is None:
-            # GitHub answers 404 for an unknown App ID and 401 for a wrong key.
-            app = self._request("GET", "/app", self._jwt(), missing=True)
-            if app is None:
-                raise AppError(_MISMATCH)
+            try:
+                app = self._request("GET", "/app", self._jwt())
+            except _NotFound:
+                # GitHub answers 404 for an unknown App ID and 401 for a wrong key.
+                raise AppError(_MISMATCH) from None
             self._slug = str(app["slug"])
         return self._slug
 
     def _token(self, slug: str) -> str:
         with self._lock:
             cached = self._tokens.get(slug)
-            if cached and cached[1] - self._clock() > _RENEW_BEFORE:
-                return cached[0]
+            if cached and cached.expires_at - self._clock() > _RENEW_BEFORE:
+                return cached.value
             app = self._app_slug()
-            installation = self._request(
-                "GET", f"/repos/{slug}/installation", self._jwt(), missing=True
-            )
-            if installation is None:
+            try:
+                installation = self._request(
+                    "GET", f"/repos/{slug}/installation", self._jwt()
+                )
+            except _NotFound:
                 raise AppError(
                     f"The GitHub App is not installed on {slug}. Install it at "
                     f"https://github.com/apps/{app}/installations/new"
-                )
+                ) from None
             payload = self._request(
                 "POST",
                 f"/app/installations/{installation['id']}/access_tokens",
@@ -140,8 +171,8 @@ class GitHubApp:
                 {"repositories": [slug.split("/", 1)[1]]},
             )
             expires = datetime.fromisoformat(str(payload["expires_at"]))
-            self._tokens[slug] = (str(payload["token"]), expires.timestamp())
-            return self._tokens[slug][0]
+            self._tokens[slug] = _Token(str(payload["token"]), expires.timestamp())
+            return self._tokens[slug].value
 
     def _jwt(self) -> str:
         now = int(self._clock())
@@ -164,9 +195,8 @@ class GitHubApp:
         path: str,
         token: str,
         body: dict[str, object] | None = None,
-        missing: bool = False,
-    ) -> dict[str, object] | None:
-        """Call the REST API; with `missing`, a 404 returns None."""
+    ) -> dict[str, object]:
+        """Call the REST API and return the object it answers with."""
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
@@ -176,8 +206,8 @@ class GitHubApp:
         if data is not None:
             headers["Content-Type"] = "application/json"
         status, payload = self._transport(method, f"{_API}{path}", headers, data)
-        if status == 404 and missing:
-            return None
+        if status == 404:
+            raise _NotFound(f"GitHub answered 404 to {method} {path}.")
         if status == 401:
             raise AppError(_MISMATCH)
         if not 200 <= status < 300 or not isinstance(payload, dict):

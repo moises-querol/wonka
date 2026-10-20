@@ -12,9 +12,15 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, git, read_log, verdict, writes
 
 from wonka import cli, settings
-from wonka.bot import UserAccount
 from wonka.environment import subprocess_environment
-from wonka.git import AppError, GitHub, GitHubApp, Identity, repository
+from wonka.git import (
+    AppError,
+    GitHub,
+    GitHubApp,
+    Identity,
+    UserAccount,
+    repository,
+)
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
 

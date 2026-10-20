@@ -6,9 +6,9 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from wonka.bot import UserAccount
+from wonka import bot
 from wonka.config import ROLES, Config, Role, load_config
-from wonka.git import Account, AppError, GitHubApp
+from wonka.git import Account, AppError, GitHubApp, UserAccount
 from wonka.models import ModelSettings
 
 
@@ -85,7 +85,7 @@ def github_account() -> Account:
     app_id = setting("WONKA_APP_ID", "")
     key_file = setting("WONKA_APP_KEY_FILE", "")
     if not app_id and not key_file:
-        return UserAccount()
+        return UserAccount(bot.IDENTITY)
     if not app_id or not key_file:
         missing = "WONKA_APP_KEY_FILE" if app_id else "WONKA_APP_ID"
         raise AppError(

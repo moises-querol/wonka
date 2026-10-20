@@ -42,7 +42,7 @@ src/wonka/
   config.py       # config file: providers, named models, default, and roles
   models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
-  bot.py          # the user's account and the name Wonka signs its work with
+  bot.py          # the name and identity Wonka signs its work with
   agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools and the commands they allow
   environment.py  # runs the clone's own code: tests, linter, install, baseline
@@ -61,7 +61,7 @@ src/wonka/
     command.py    # the next step of every labelled issue of a repository
   git/
     process.py    # subprocess runner for git and gh
-    account.py    # who Wonka acts as: the Account protocol and the GitHub App
+    account.py    # who Wonka acts as: the user of gh, or a GitHub App
     repository.py # local operations on one clone
     github.py     # issues, comments, and pull requests
   prompts/
@@ -178,7 +178,8 @@ Wonka acts on GitHub through an `Account` (`git/account.py`), which gives the
 variables `gh` and git need for a repository, the identity of commits, and the
 name that signs posts. `settings.github_account()` chooses it once per command:
 
-- `UserAccount` (`bot.py`), when neither App setting is set. `gh` and git use
+- `UserAccount`, given the identity in `bot.py`, when neither App setting is
+  set. `gh` and git use
   `GH_TOKEN` or the `gh auth login` session, so GitHub shows the token's owner
   for pushes, pull requests, and comments. Commits are made as
   `wonka[bot] <wonka-bot@noreply.invalid>`, an address that belongs to no
