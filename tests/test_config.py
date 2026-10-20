@@ -314,7 +314,7 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
 ) -> None:
     config_file.write_text(text, encoding="utf-8")
 
-    def no_github() -> None:
+    def no_github(account: object) -> None:
         raise AssertionError("GitHub was called")
 
     monkeypatch.setattr(cli.plan_command, "GitHub", no_github)

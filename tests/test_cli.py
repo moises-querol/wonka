@@ -141,6 +141,9 @@ def test_cli_reports_git_failures(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class FailingGitHub:
+        def __init__(self, account: object) -> None:
+            pass
+
         def issue(self, reference: object) -> object:
             raise git.GitError("gh failed: HTTP 404: Not Found")
 

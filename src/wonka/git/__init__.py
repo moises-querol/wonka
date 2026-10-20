@@ -3,6 +3,7 @@
 This package is the only place in Wonka that runs `git` or `gh`.
 """
 
+from wonka.git.account import Account, AppError, GitHubApp
 from wonka.git.github import (
     Check,
     Comment,
@@ -15,6 +16,9 @@ from wonka.git.process import GitError
 from wonka.git.repository import Identity, Repository
 
 __all__ = [
+    "Account",
+    "AppError",
+    "GitHubApp",
     "Check",
     "Comment",
     "GitError",

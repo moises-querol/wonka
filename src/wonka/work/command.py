@@ -13,7 +13,7 @@ from wonka.agent import StepLimitError
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.implement.command import implement_plan, plan_hash
 from wonka.plan.command import plan_issue
-from wonka.settings import label, workspace_root
+from wonka.settings import github_account, label, workspace_root
 from wonka.workspace import IssueWorkspace
 
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
@@ -61,7 +61,7 @@ def _work_on(reference: IssueReference) -> int:
 
 def run(args: argparse.Namespace) -> int:
     slug = _parse_slug(args.repository)
-    references = GitHub().labelled_issues(slug, label())
+    references = GitHub(github_account()).labelled_issues(slug, label())
     if not references:
         print(f"No open issues labelled '{label()}' in {slug}.")
         return 0

@@ -1,0 +1,185 @@
+"""Who Wonka acts as on GitHub: the user of `gh`, or a GitHub App."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Protocol
+
+import jwt
+
+from wonka.git.repository import Identity
+
+_API = "https://api.github.com"
+# A token is renewed when less than this many seconds remain before it expires.
+_RENEW_BEFORE = 300
+# The JWT is dated a minute back to allow for clock drift, and GitHub accepts
+# one valid for at most ten minutes.
+_JWT_DRIFT = 60
+_JWT_LIFETIME = 540
+_TIMEOUT = 30
+_MISMATCH = (
+    "GitHub rejected WONKA_APP_ID and the key in WONKA_APP_KEY_FILE: they do not match."
+)
+Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, object]]
+
+
+class AppError(Exception):
+    """The GitHub App cannot act on a repository."""
+
+
+class Account(Protocol):
+    """Who Wonka's GitHub requests, pushes, commits, and posts belong to."""
+
+    def name(self) -> str:
+        """Return the name that signs Wonka's pull requests and replies."""
+
+    def environment(self, slug: str) -> dict[str, str]:
+        """Return the variables `gh` and git need to act on a repository."""
+
+    def identity(self, slug: str) -> Identity:
+        """Return the identity of commits made in a repository's clone."""
+
+
+def _https(
+    method: str, url: str, headers: dict[str, str], body: bytes | None
+) -> tuple[int, object]:
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, None
+    except urllib.error.URLError as error:
+        raise AppError(f"GitHub could not be reached: {error.reason}") from error
+
+
+class GitHubApp:
+    """Act as a GitHub App's installation, one repository at a time.
+
+    The App signs a JWT with its private key to ask GitHub for installation
+    tokens. Each token is limited to one repository and kept until it nearly
+    expires. Tokens reach `gh` and git only through their environment, never
+    through arguments, logs, or messages.
+    """
+
+    def __init__(
+        self,
+        app_id: str,
+        key_file: Path,
+        *,
+        transport: Transport = _https,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        try:
+            self._key = key_file.read_text(encoding="utf-8")
+        except OSError as error:
+            raise AppError(
+                f"WONKA_APP_KEY_FILE {key_file} cannot be read: {error.strerror}."
+            ) from error
+        self._app_id = app_id
+        self._key_file = key_file
+        self._transport = transport
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._slug: str | None = None
+        self._identity: Identity | None = None
+        self._tokens: dict[str, tuple[str, float]] = {}
+
+    def name(self) -> str:
+        return f"{self._app_slug()}[bot]"
+
+    def environment(self, slug: str) -> dict[str, str]:
+        return {"GH_TOKEN": self._token(slug)}
+
+    def identity(self, slug: str) -> Identity:
+        """Name the App's bot account, with the email GitHub links to it."""
+        if self._identity is None:
+            name = self.name()
+            user = self._request(
+                "GET", f"/users/{urllib.parse.quote(name)}", self._token(slug)
+            )
+            email = f"{user['id']}+{name}@users.noreply.github.com"
+            self._identity = Identity(name, email)
+        return self._identity
+
+    def _app_slug(self) -> str:
+        if self._slug is None:
+            # GitHub answers 404 for an unknown App ID and 401 for a wrong key.
+            app = self._request("GET", "/app", self._jwt(), missing=True)
+            if app is None:
+                raise AppError(_MISMATCH)
+            self._slug = str(app["slug"])
+        return self._slug
+
+    def _token(self, slug: str) -> str:
+        with self._lock:
+            cached = self._tokens.get(slug)
+            if cached and cached[1] - self._clock() > _RENEW_BEFORE:
+                return cached[0]
+            app = self._app_slug()
+            installation = self._request(
+                "GET", f"/repos/{slug}/installation", self._jwt(), missing=True
+            )
+            if installation is None:
+                raise AppError(
+                    f"The GitHub App is not installed on {slug}. Install it at "
+                    f"https://github.com/apps/{app}/installations/new"
+                )
+            payload = self._request(
+                "POST",
+                f"/app/installations/{installation['id']}/access_tokens",
+                self._jwt(),
+                {"repositories": [slug.split("/", 1)[1]]},
+            )
+            expires = datetime.fromisoformat(str(payload["expires_at"]))
+            self._tokens[slug] = (str(payload["token"]), expires.timestamp())
+            return self._tokens[slug][0]
+
+    def _jwt(self) -> str:
+        now = int(self._clock())
+        claims = {
+            "iat": now - _JWT_DRIFT,
+            "exp": now + _JWT_LIFETIME,
+            "iss": self._app_id,
+        }
+        try:
+            return jwt.encode(claims, self._key, algorithm="RS256")
+        except (ValueError, TypeError, jwt.PyJWTError) as error:
+            raise AppError(
+                f"WONKA_APP_KEY_FILE {self._key_file} does not hold the App's "
+                "private key."
+            ) from error
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        token: str,
+        body: dict[str, object] | None = None,
+        missing: bool = False,
+    ) -> dict[str, object] | None:
+        """Call the REST API; with `missing`, a 404 returns None."""
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        data = json.dumps(body).encode() if body is not None else None
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        status, payload = self._transport(method, f"{_API}{path}", headers, data)
+        if status == 404 and missing:
+            return None
+        if status == 401:
+            raise AppError(_MISMATCH)
+        if not 200 <= status < 300 or not isinstance(payload, dict):
+            raise AppError(f"GitHub answered {status} to {method} {path}.")
+        return payload

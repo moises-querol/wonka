@@ -42,7 +42,7 @@ src/wonka/
   config.py       # config file: providers, named models, default, and roles
   models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
-  bot.py          # the name Wonka signs its automatic work with
+  bot.py          # the user's account and the name Wonka signs its work with
   agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools and the commands they allow
   environment.py  # runs the clone's own code: tests, linter, install, baseline
@@ -61,6 +61,7 @@ src/wonka/
     command.py    # the next step of every labelled issue of a repository
   git/
     process.py    # subprocess runner for git and gh
+    account.py    # who Wonka acts as: the Account protocol and the GitHub App
     repository.py # local operations on one clone
     github.py     # issues, comments, and pull requests
   prompts/
@@ -87,6 +88,7 @@ tests/
   test_environment.py
   test_git_repository.py
   test_git_github.py
+  test_git_account.py
   test_workspace.py
   implement/      # one test file per module of the implement command
     conftest.py
@@ -161,6 +163,9 @@ classes; agents have no access to it.
 - `IssueReference` parses `https://github.com/<owner>/<repository>/issues/<n>`.
   Only github.com is supported, and `.` or `..` are rejected as owner or
   repository because both become folder names.
+- `GitHub` and `Repository` take the account Wonka acts as. Every `gh api`
+  call and every network git command adds the account's variables for that
+  repository to its environment; for the user's account there are none.
 - Network git commands use `gh auth git-credential` as the credential helper
   for that process only. No token is stored in the clone or passed as an
   argument, and prompts are disabled so a missing credential fails fast.
@@ -169,19 +174,51 @@ classes; agents have no access to it.
 
 ## Identity
 
-Everything Wonka does on its own carries the name in `bot.py`, `wonka[bot]`:
+Wonka acts on GitHub through an `Account` (`git/account.py`), which gives the
+variables `gh` and git need for a repository, the identity of commits, and the
+name that signs posts. `settings.github_account()` chooses it once per command:
 
-- The clone `implement` works in is opened with that identity. New commits are
-  authored and committed under it. Commits replayed by a rebase keep their
-  author and are committed under it. The user's git configuration is not used
-  or changed; the identity is passed to each git command through its
-  environment.
-- The email belongs to no GitHub account, so the commits link to no profile.
-- Pull request descriptions and replies end with a signature line.
+- `UserAccount` (`bot.py`), when neither App setting is set. `gh` and git use
+  `GH_TOKEN` or the `gh auth login` session, so GitHub shows the token's owner
+  for pushes, pull requests, and comments. Commits are made as
+  `wonka[bot] <wonka-bot@noreply.invalid>`, an address that belongs to no
+  GitHub account, and posts are signed `— wonka[bot]`.
+- `GitHubApp`, when `WONKA_APP_ID` and `WONKA_APP_KEY_FILE` are both set; one
+  of them alone is an error. GitHub then shows `<app-slug>[bot]` for
+  everything, and commits are made as `<app-slug>[bot]` with the email
+  `<id>+<app-slug>[bot]@users.noreply.github.com`, which links them to the
+  App's bot account (`<id>` from
+  `GET /users/<app-slug>[bot]`), and posts are signed `— <app-slug>[bot]`.
 
-The account GitHub shows for pushes, pull requests, and comments is the owner
-of the token, which Wonka cannot change. A real bot identity needs the token of
-a machine account or a GitHub App.
+In both cases the clone `implement` works in is opened with that identity. New
+commits are authored and committed under it. Commits replayed by a rebase keep
+their author and are committed under it. The user's git configuration is not
+used or changed; the identity is passed to each git command through its
+environment. Pull request descriptions and replies end with the signature.
+
+### GitHub App
+
+`GitHubApp` signs a JWT (RS256, issued a minute in the past for clock drift,
+valid for nine minutes after that) with the private key, and makes three
+requests with it through `urllib`, never through `gh`, so the JWT is never a
+command argument: `GET /app` for the slug, `GET /repos/{owner}/{repo}/installation`,
+and `POST /app/installations/{id}/access_tokens` with `repositories` set to the
+one repository. The installation token is kept per repository and renewed when
+less than five minutes remain, so a call longer than an hour keeps working.
+Requests from several threads share one token.
+
+The token reaches `gh` and git only as `GH_TOKEN` in the environment of each
+command, which overrides any `GH_TOKEN` or `gh` login of the user; `gh auth
+git-credential` hands it to git. It is never put in Wonka's own environment,
+so `environment.py` cannot pass it to the code under test, and it never
+appears in arguments, the debug output, `log.json`, or an error. Before
+anything is cloned, the command stops with a CLI error when:
+
+- only one of the two settings is set;
+- the key file cannot be read or holds no private key;
+- GitHub rejects the ID and key (404 for an unknown App, 401 for a wrong key);
+- the App is not installed on the repository; the error links to
+  `https://github.com/apps/<app-slug>/installations/new`.
 
 ## Workspace
 
@@ -552,8 +589,11 @@ the agent instead of raising, so one wrong path does not end the run.
   or `_PASSWORD`, so the GitHub token, provider keys, and cloud keys such as
   `AWS_SECRET_ACCESS_KEY` are not inherited. It also drops `SSH_AUTH_SOCK`, so
   that code cannot sign in with an SSH agent forwarded by `ssh -A`.
-  Credentials stored in files, such as a `gh auth login` session, are still
-  readable by that code.
+  Credentials stored in files, such as a `gh auth login` session or a GitHub
+  App's key file, are still readable by that code. A GitHub App's key can act
+  on every repository the App is installed on.
+- A GitHub App's installation tokens never enter Wonka's own environment, so
+  they are withheld from that code as `GH_TOKEN` is.
 
 ## Failure behavior
 

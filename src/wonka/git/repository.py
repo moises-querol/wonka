@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,7 @@ _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
 _REMOTE_REFS = "refs/remotes/origin/"
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
+Credentials = Callable[[], dict[str, str]]
 logger = logging.getLogger(__name__)
 
 
@@ -37,17 +39,26 @@ class Repository:
     """A local clone and the git operations Wonka performs on it."""
 
     def __init__(
-        self, path: Path, timeout: int = 300, identity: Identity | None = None
+        self,
+        path: Path,
+        timeout: int = 300,
+        identity: Identity | None = None,
+        credentials: Credentials | None = None,
     ) -> None:
         """Wrap the clone at a path.
 
         With an `identity`, commits made here are authored and committed under
         it, and commits replayed by a rebase are committed under it, instead of
         under the user's own git configuration.
+
+        `credentials` returns the variables that network commands add to their
+        environment, such as a token of the account Wonka acts as. It is called
+        for each command, so a token can be renewed in between.
         """
         self.path = path
         self.timeout = timeout
         self.identity = identity
+        self.credentials = credentials or dict
 
     @classmethod
     def clone(
@@ -56,14 +67,17 @@ class Repository:
         path: Path,
         timeout: int = 300,
         identity: Identity | None = None,
+        credentials: Credentials | None = None,
     ) -> Repository:
         """Clone a repository quickly by fetching file contents on demand."""
+        repository = cls(path, timeout, identity, credentials)
         path.parent.mkdir(parents=True, exist_ok=True)
         run(
             ["git", *_CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
             timeout=timeout,
+            environment=repository.credentials(),
         )
-        return cls(path, timeout, identity)
+        return repository
 
     @classmethod
     def open_or_clone(
@@ -72,15 +86,16 @@ class Repository:
         path: Path,
         timeout: int = 300,
         identity: Identity | None = None,
+        credentials: Credentials | None = None,
     ) -> Repository:
         """Return the clone at a path, cloning the repository there when missing.
 
         A rebase that an interrupted call left in an existing clone is aborted
         first, which restores the branch and the work in progress it had.
         """
-        repository = cls(path, timeout, identity)
+        repository = cls(path, timeout, identity, credentials)
         if not repository.exists():
-            return cls.clone(url, path, timeout, identity)
+            return cls.clone(url, path, timeout, identity, credentials)
         if repository._rebase_in_progress():
             logger.debug("rebase: aborting one left behind by an interrupted call")
             repository._git("rebase", "--abort")
@@ -264,11 +279,14 @@ class Repository:
 
     def _git(self, *arguments: str, network: bool = False, author: bool = False) -> str:
         options = _CREDENTIALS if network else []
+        environment = self._environment(author)
+        if network:
+            environment.update(self.credentials())
         return run(
             ["git", *options, *arguments],
             cwd=self.path,
             timeout=self.timeout,
-            environment=self._environment(author),
+            environment=environment,
         )
 
     def _has_reference(self, reference: str) -> bool:

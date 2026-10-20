@@ -41,6 +41,8 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "WONKA_MODEL_TIMEOUT_SECONDS",
         "WONKA_MAX_AGENT_STEPS",
         "OLLAMA_BASE_URL",
+        "WONKA_APP_ID",
+        "WONKA_APP_KEY_FILE",
     ):
         monkeypatch.delenv(name, raising=False)
     config = settings / "config.toml"
@@ -116,6 +118,9 @@ def planned_issue(
     """Serve one issue from a fake GitHub and a local remote; return its URL."""
 
     class FakeGitHub:
+        def __init__(self, account: object) -> None:
+            pass
+
         def issue(self, reference: IssueReference) -> Issue:
             return issue
 
@@ -128,8 +133,8 @@ def planned_issue(
 @pytest.fixture
 def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub()
-    monkeypatch.setattr(implement_command, "GitHub", lambda: fake)
-    monkeypatch.setattr(work_command, "GitHub", lambda: fake)
+    monkeypatch.setattr(implement_command, "GitHub", lambda account: fake)
+    monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
     return fake
 
 

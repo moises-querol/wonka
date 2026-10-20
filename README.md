@@ -175,6 +175,53 @@ contents and pull requests on the repositories you work on. To let Wonka fix
 failed CI checks, it also needs read access to checks and Actions; without it
 that step is skipped.
 
+### Give Wonka its own identity
+
+By default Wonka acts as the owner of the token, so its pull requests are
+yours: GitHub will not let you approve them, does not notify you of them, and
+shows its replies as yours. A GitHub App gives Wonka an account of its own,
+`<app-slug>[bot]`, that you review and approve like anyone else.
+
+1. Create the App by hand: on GitHub, open **Settings → Developer settings →
+   GitHub Apps → New GitHub App** (for an organization, the organization's
+   settings). Give it any name and homepage URL, turn **Webhook** off, and
+   choose **Only on this account**. Grant these repository permissions:
+
+   | Permission | Access |
+   | --- | --- |
+   | Contents | Read and write |
+   | Issues | Read and write |
+   | Pull requests | Read and write |
+   | Checks | Read |
+   | Actions | Read |
+
+   GitHub may refuse a push whose rebase brought workflow changes in from the
+   default branch unless the App also has **Workflows: Read and write**. Add it
+   only if you hit that.
+2. On the App's page, note its **App ID** and, under **Private keys**,
+   generate a key. Store the downloaded `.pem` file outside any repository, for
+   example in `~/.wonka/app.pem`, readable only by you (`chmod 600`).
+3. Under **Install App**, install it on the repositories Wonka works on.
+4. Set both variables, in `.env` or the environment:
+
+   ```bash
+   WONKA_APP_ID=123456
+   WONKA_APP_KEY_FILE=~/.wonka/app.pem
+   ```
+
+With both set, every GitHub request and every clone, fetch, and push uses a
+token of the App's installation, limited to the one repository and renewed
+before it expires. `GH_TOKEN` and `gh auth login` are not used. Commits are
+authored as `<app-slug>[bot]` and pull requests and replies are signed with that
+name. Setting only one of the two, an unreadable key file, an ID and key that
+do not match, or a repository the App is not installed on stops the command
+before anything is cloned.
+
+To require a review of Wonka's work, add a branch ruleset to the repository:
+**Settings → Rules → Rulesets → New branch ruleset**, target the default
+branch, and turn on **Require a pull request before merging** with at least one
+required approval. You can then approve the App's pull requests yourself.
+
 ### Settings
 
 | Setting | Default | Meaning |
@@ -187,6 +234,8 @@ that step is skipped.
 | `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
+| `WONKA_APP_KEY_FILE` | Unset | Path of that App's private key file; required with `WONKA_APP_ID` |
 | `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
@@ -384,6 +433,13 @@ Environment variables that look like credentials are withheld from that code,
 so tests that need one will not find it. Files in your home folder are not
 protected, so prefer `GH_TOKEN` over `gh auth login`. The exact limits are in
 [DESIGN.md](DESIGN.md#agent-and-tool-boundaries).
+
+A GitHub App's key file is a file too: like `.env`, the code under test can
+read it. With it, that code can act as the App on every repository the App is
+installed on, not only the one being worked on. Keep the App installed on the
+repositories you trust Wonka with. If the key may have leaked, delete it under
+**Private keys** on the App's settings page, which revokes it at once, and
+generate a new one.
 
 ## Development
 

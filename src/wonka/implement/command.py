@@ -10,16 +10,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from wonka import bot
 from wonka.environment import check_baseline, install_dependencies
-from wonka.git import Check, Comment, GitHub, IssueReference, Repository
+from wonka.git import Account, Check, Comment, GitHub, IssueReference, Repository
 from wonka.implement.ci_review import mark_reviewed, review_ci
 from wonka.implement.comments import check_comments, mark_checked
 from wonka.implement.publish import commit_work, publish
 from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
-from wonka.settings import command_timeout, model_settings, prefix
+from wonka.settings import command_timeout, github_account, model_settings, prefix
 from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
@@ -59,11 +58,18 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> str:
 
 
 def _prepare_repository(
-    workspace: IssueWorkspace, reference: IssueReference, log: IssueLog
+    workspace: IssueWorkspace,
+    reference: IssueReference,
+    log: IssueLog,
+    account: Account,
 ) -> Repository:
     """Return the issue's clone on its branch, with dependencies installed."""
     repository = Repository.open_or_clone(
-        reference.clone_url, workspace.repository, command_timeout(), bot.IDENTITY
+        reference.clone_url,
+        workspace.repository,
+        command_timeout(),
+        account.identity(reference.slug),
+        lambda: account.environment(reference.slug),
     )
     discard_unfinished(repository, log)
     log.set(branch=_prepare_branch(repository, log))
@@ -92,8 +98,9 @@ def _trigger(
 
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
-    repository = _prepare_repository(workspace, reference, log)
-    github = GitHub()
+    account = github_account()
+    repository = _prepare_repository(workspace, reference, log, account)
+    github = GitHub(account)
     models = model_settings()
     pull_request = github.find_pull_request(reference.slug, log.data["branch"])
     comments = check_comments(

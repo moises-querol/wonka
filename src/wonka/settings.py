@@ -6,7 +6,9 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from wonka.bot import UserAccount
 from wonka.config import ROLES, Config, Role, load_config
+from wonka.git import Account, AppError, GitHubApp
 from wonka.models import ModelSettings
 
 
@@ -76,6 +78,21 @@ def model_settings(roles: Sequence[str] = ROLES) -> dict[str, ModelSettings]:
     """Return the model settings of each role, reading the config file once."""
     loaded = config()
     return {role: _role_settings(loaded, role) for role in roles}
+
+
+def github_account() -> Account:
+    """Return the GitHub App when both of its settings are set, else the user."""
+    app_id = setting("WONKA_APP_ID", "")
+    key_file = setting("WONKA_APP_KEY_FILE", "")
+    if not app_id and not key_file:
+        return UserAccount()
+    if not app_id or not key_file:
+        missing = "WONKA_APP_KEY_FILE" if app_id else "WONKA_APP_ID"
+        raise AppError(
+            f"{missing} is required too: a GitHub App needs WONKA_APP_ID and "
+            "WONKA_APP_KEY_FILE."
+        )
+    return GitHubApp(app_id, Path(key_file).expanduser())
 
 
 def max_rounds() -> int:

@@ -12,6 +12,7 @@ from subprocess import CompletedProcess
 from langchain_core.messages import AIMessage
 
 from wonka import cli, prompts
+from wonka.bot import UserAccount
 from wonka.git import Check, Comment, GitError, IssueReference, PullRequest
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
@@ -102,6 +103,7 @@ def commit_file(repository: Path, name: str, content: str) -> None:
 
 class FakeGitHub:
     def __init__(self) -> None:
+        self.account = UserAccount()
         self.pull_request: PullRequest | None = None
         self.comments: list[Comment] = []
         self.created: list[dict[str, object]] = []

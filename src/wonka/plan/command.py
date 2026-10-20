@@ -8,9 +8,14 @@ from pathlib import Path
 
 from wonka import prompts
 from wonka.agent import run_agent
-from wonka.git import GitHub, Issue, IssueReference, Repository
+from wonka.git import Account, GitHub, Issue, IssueReference, Repository
 from wonka.models import ModelFactory, ModelSettings
-from wonka.settings import command_timeout, model_settings, workspace_root
+from wonka.settings import (
+    command_timeout,
+    github_account,
+    model_settings,
+    workspace_root,
+)
 from wonka.tools import reading_tools
 from wonka.workspace import LOG_VERSION, IssueWorkspace
 
@@ -31,7 +36,7 @@ def _issue_text(issue: Issue) -> str:
 
 
 def _prepare_repository(
-    workspace: IssueWorkspace, reference: IssueReference
+    workspace: IssueWorkspace, reference: IssueReference, account: Account
 ) -> Repository:
     """Return the issue's clone, refreshed when it is still on the default branch.
 
@@ -39,7 +44,10 @@ def _prepare_repository(
     as it is.
     """
     repository = Repository.open_or_clone(
-        reference.clone_url, workspace.repository, command_timeout()
+        reference.clone_url,
+        workspace.repository,
+        command_timeout(),
+        credentials=lambda: account.environment(reference.slug),
     )
     if repository.current_branch() == repository.default_branch():
         repository.pull()
@@ -71,7 +79,8 @@ def _save_log(
 
 def plan_issue(reference: IssueReference) -> Path:
     """Write the issue's plan into its folder and return the plan's path."""
-    issue = GitHub().issue(reference)
+    account = github_account()
+    issue = GitHub(account).issue(reference)
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.debug(
         "issue #%d %r with %d comments; workspace %s",
@@ -81,7 +90,7 @@ def plan_issue(reference: IssueReference) -> Path:
         workspace.root,
     )
     with workspace.lock():
-        repository = _prepare_repository(workspace, reference)
+        repository = _prepare_repository(workspace, reference, account)
         model = model_settings(["plan"])["plan"]
         usage: dict[str, object] = {}
         plan = run_agent(

@@ -5,6 +5,7 @@ import threading
 
 import pytest
 
+from wonka.bot import UserAccount
 from wonka.git import GitHub, IssueReference, github
 
 
@@ -14,9 +15,13 @@ class FakeGh:
     def __init__(self, responses: dict[str, str]) -> None:
         self.responses = responses
         self.calls: list[list[str]] = []
+        self.environments: list[dict[str, str]] = []
 
-    def __call__(self, arguments: list[str], *, timeout: int) -> str:
+    def __call__(
+        self, arguments: list[str], *, timeout: int, environment: dict[str, str]
+    ) -> str:
         self.calls.append(arguments)
+        self.environments.append(environment)
         for path, response in self.responses.items():
             if path in arguments:
                 return response
@@ -79,7 +84,7 @@ def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
         ),
     }
 
-    issue = GitHub().issue(IssueReference("acme", "widgets", 42))
+    issue = GitHub(UserAccount()).issue(IssueReference("acme", "widgets", 42))
 
     assert issue.title == "Add a feature"
     assert issue.body == ""
@@ -96,7 +101,7 @@ def test_comment_from_a_deleted_account_has_a_placeholder_author(gh: FakeGh) -> 
         ),
     }
 
-    issue = GitHub().issue(IssueReference("acme", "widgets", 42))
+    issue = GitHub(UserAccount()).issue(IssueReference("acme", "widgets", 42))
 
     assert issue.comments[0].author == "ghost"
 
@@ -117,7 +122,7 @@ def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
         + json.dumps([{"html_url": "https://github.com/acme/widgets/issues/3"}])
     }
 
-    issues = GitHub().labelled_issues("acme/widgets", "wonka")
+    issues = GitHub(UserAccount()).labelled_issues("acme/widgets", "wonka")
 
     assert issues == (
         IssueReference("acme", "widgets", 3),
@@ -134,7 +139,7 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
         "repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, "@file"))
     }
 
-    GitHub().add_comment("acme/widgets", 7, "@file")
+    GitHub(UserAccount()).add_comment("acme/widgets", 7, "@file")
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
@@ -155,7 +160,7 @@ def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
         )
     }
 
-    found = GitHub().find_pull_request("acme/widgets", "42-add-a-feature")
+    found = GitHub(UserAccount()).find_pull_request("acme/widgets", "42-add-a-feature")
 
     assert found == github.PullRequest(7, "https://github.com/p/7", "abc123")
     assert "head=acme:42-add-a-feature" in gh.calls[0]
@@ -165,7 +170,10 @@ def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
 def test_find_pull_request_returns_none_without_a_match(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/pulls": "[]"}
 
-    assert GitHub().find_pull_request("acme/widgets", "42-add-a-feature") is None
+    assert (
+        GitHub(UserAccount()).find_pull_request("acme/widgets", "42-add-a-feature")
+        is None
+    )
 
 
 def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
@@ -175,7 +183,7 @@ def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
         )
     }
 
-    created = GitHub().create_pull_request(
+    created = GitHub(UserAccount()).create_pull_request(
         "acme/widgets",
         branch="42-add-a-feature",
         base="main",
@@ -207,7 +215,7 @@ def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
         ),
     }
 
-    comments = GitHub().pull_request_comments("acme/widgets", 7)
+    comments = GitHub(UserAccount()).pull_request_comments("acme/widgets", 7)
 
     assert [(comment.kind, comment.id) for comment in comments] == [
         ("conversation", 1),
@@ -225,13 +233,13 @@ def test_pull_request_comments_reads_the_three_kinds_at_once(
     # breaks the barrier instead of returning.
     barrier = threading.Barrier(3, timeout=5)
 
-    def run(arguments: list[str], *, timeout: int) -> str:
+    def run(arguments: list[str], *, timeout: int, environment: dict[str, str]) -> str:
         barrier.wait()
         return json.dumps([_comment(1, "Fine.")])
 
     monkeypatch.setattr(github, "run", run)
 
-    comments = GitHub().pull_request_comments("acme/widgets", 7)
+    comments = GitHub(UserAccount()).pull_request_comments("acme/widgets", 7)
 
     assert [comment.kind for comment in comments] == [
         "conversation",
@@ -249,7 +257,7 @@ def test_pull_request_comments_fail_when_one_kind_cannot_be_read(
     }
 
     with pytest.raises(AssertionError, match="Unexpected gh call"):
-        GitHub().pull_request_comments("acme/widgets", 7)
+        GitHub(UserAccount()).pull_request_comments("acme/widgets", 7)
 
 
 def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
@@ -284,7 +292,7 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
         )
     }
 
-    lint, coverage, tests = GitHub().checks("acme/widgets", "abc123")
+    lint, coverage, tests = GitHub(UserAccount()).checks("acme/widgets", "abc123")
 
     assert "--paginate" in gh.calls[0]
     assert (lint.failed, lint.pending, lint.actions, lint.summary) == (
@@ -310,7 +318,7 @@ def test_check_log_keeps_what_leads_up_to_the_last_error(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "\n".join(lines)}
     check = github.Check(1, "lint", "completed", "failure", actions=True)
 
-    excerpt = GitHub().check_log("acme/widgets", check)
+    excerpt = GitHub(UserAccount()).check_log("acme/widgets", check)
 
     assert excerpt.endswith(
         "feature.py:1:1: E501 line too long\n"
@@ -325,4 +333,4 @@ def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "first\nlast\n"}
     check = github.Check(1, "lint", "completed", "failure", actions=True)
 
-    assert GitHub().check_log("acme/widgets", check) == "first\nlast"
+    assert GitHub(UserAccount()).check_log("acme/widgets", check) == "first\nlast"

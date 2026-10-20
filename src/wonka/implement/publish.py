@@ -71,7 +71,7 @@ def pull_request_text(
 
 
 def reply_text(
-    *, model: BaseChatModel, comments: Sequence[Comment], report: str
+    *, model: BaseChatModel, comments: Sequence[Comment], report: str, name: str
 ) -> tuple[str, dict[str, object]]:
     """Write one short reply covering the review comments just addressed."""
     text, usage = complete(
@@ -82,7 +82,7 @@ def reply_text(
             f"Summary of the changes made for them:\n{report}"
         ),
     )
-    return f"{bot.sign(text.strip())}\n\n{REPLY_MARKER}", usage
+    return f"{bot.sign(text.strip(), name)}\n\n{REPLY_MARKER}", usage
 
 
 @dataclass(frozen=True)
@@ -152,7 +152,8 @@ def publish(
             base=repository.default_branch(),
             title=text.title,
             body=bot.sign(
-                f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body
+                f"{text.body}\n\n{REFACTOR_NOTE}" if refactored else text.body,
+                github.account.name(),
             ),
         )
     if work.comments:
@@ -160,6 +161,7 @@ def publish(
             model=ModelFactory.create(work.models["reply"]),
             comments=work.comments,
             report=work.report(),
+            name=github.account.name(),
         )
         work.record_model_call("reply", usage)
         logger.debug("reply: posting on pull request #%d", pull_request.number)

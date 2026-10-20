@@ -22,10 +22,10 @@ from langchain_core.exceptions import (
 
 from wonka.agent import StepLimitError
 from wonka.config import ROLES
-from wonka.git import GitError
+from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
-from wonka.settings import model_settings
+from wonka.settings import github_account, model_settings
 from wonka.work import command as work_command
 
 
@@ -70,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         # `plan` uses the plan role only; `implement` and `work` use them all.
+        github_account()
         roles = ["plan"] if args.command == "plan" else list(ROLES)
         for settings in model_settings(roles).values():
             api_key = settings.provider.api_key_env
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             "WONKA_MAX_AGENT_STEPS, or max_agent_steps in the config file, to "
             "allow more."
         )
-    except (GitError, OSError, ValueError) as error:
+    except (AppError, GitError, OSError, ValueError) as error:
         parser.error(str(error))
 
 

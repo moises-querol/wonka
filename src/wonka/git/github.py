@@ -7,6 +7,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from wonka.git.account import Account
 from wonka.git.process import run
 
 _ISSUE_URL = re.compile(
@@ -186,21 +187,23 @@ def _pages(text: str, key: str | None = None) -> list[dict[str, object]]:
 class GitHub:
     """Read and write GitHub issues and pull requests with `gh`.
 
-    `gh` authenticates with `GH_TOKEN` or its own stored login.
+    `gh` authenticates as the account: with the variables it gives for each
+    repository, or else with `GH_TOKEN` or its own stored login.
     """
 
-    def __init__(self, timeout: int = 60) -> None:
+    def __init__(self, account: Account, timeout: int = 60) -> None:
+        self.account = account
         self.timeout = timeout
 
     def issue(self, reference: IssueReference) -> Issue:
         """Read an issue with all of its comments."""
         path = f"repos/{reference.slug}/issues/{reference.number}"
-        payload = json.loads(self._api(path))
+        payload = json.loads(self._api(reference.slug, path))
         return Issue(
             reference=reference,
             title=str(payload["title"]),
             body=str(payload.get("body") or ""),
-            comments=self._comments(f"{path}/comments", "conversation"),
+            comments=self._comments(reference.slug, f"{path}/comments", "conversation"),
         )
 
     def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
@@ -210,6 +213,7 @@ class GitHub:
         """
         payloads = _pages(
             self._api(
+                slug,
                 "--paginate",
                 "--method",
                 "GET",
@@ -232,6 +236,7 @@ class GitHub:
     def add_comment(self, slug: str, number: int, body: str) -> None:
         """Add a conversation comment to an issue or pull request."""
         self._api(
+            slug,
             "--method",
             "POST",
             f"repos/{slug}/issues/{number}/comments",
@@ -244,6 +249,7 @@ class GitHub:
         owner = slug.split("/", 1)[0]
         found = _pages(
             self._api(
+                slug,
                 "--method",
                 "GET",
                 f"repos/{slug}/pulls",
@@ -267,6 +273,7 @@ class GitHub:
         """Open a draft pull request from a pushed branch."""
         payload = json.loads(
             self._api(
+                slug,
                 "--method",
                 "POST",
                 f"repos/{slug}/pulls",
@@ -295,25 +302,28 @@ class GitHub:
             (f"repos/{slug}/pulls/{number}/reviews", "review"),
         )
         with ThreadPoolExecutor(max_workers=len(sources)) as pool:
-            pages = pool.map(lambda source: self._comments(*source), sources)
+            pages = pool.map(lambda source: self._comments(slug, *source), sources)
             comments = [comment for page in pages for comment in page]
         return tuple(comment for comment in comments if comment.body.strip())
 
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
         """Read the latest run of every check on a commit."""
         path = f"repos/{slug}/commits/{commit}/check-runs?per_page=100"
-        payloads = _pages(self._api("--paginate", path), "check_runs")
+        payloads = _pages(self._api(slug, "--paginate", path), "check_runs")
         return tuple(_check(payload) for payload in payloads)
 
     def check_log(self, slug: str, check: Check) -> str:
         """Return the part of a GitHub Actions job's log that shows its error."""
-        return _log_excerpt(self._api(f"repos/{slug}/actions/jobs/{check.id}/logs"))
+        return _log_excerpt(
+            self._api(slug, f"repos/{slug}/actions/jobs/{check.id}/logs")
+        )
 
-    def _comments(self, path: str, kind: str) -> tuple[Comment, ...]:
-        payloads = _pages(self._api("--paginate", f"{path}?per_page=100"))
+    def _comments(self, slug: str, path: str, kind: str) -> tuple[Comment, ...]:
+        payloads = _pages(self._api(slug, "--paginate", f"{path}?per_page=100"))
         return tuple(_comment(payload, kind) for payload in payloads)
 
-    def _api(self, *arguments: str) -> str:
+    def _api(self, slug: str, *arguments: str) -> str:
+        """Run `gh api` with the account's credentials for a repository."""
         return run(
             [
                 "gh",
@@ -323,4 +333,5 @@ class GitHub:
                 *arguments,
             ],
             timeout=self.timeout,
+            environment=self.account.environment(slug),
         )
