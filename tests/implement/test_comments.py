@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 from helpers import (
@@ -15,6 +16,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
 from wonka.git import Comment
@@ -172,7 +174,7 @@ def test_triage_acts_on_a_comment_unless_told_to_skip_it(
     ]
     agent_runs.model.answers["triage.md"] = "1: SKIP\n2: act\nnot sure about three"
 
-    actionable, skipped, _ = triage(agent_runs.model, comments)
+    actionable, skipped, _ = triage(cast(BaseChatModel, agent_runs.model), comments)
 
     assert [comment.id for comment in actionable] == [2, 3]
     assert [comment.id for comment in skipped] == [1]

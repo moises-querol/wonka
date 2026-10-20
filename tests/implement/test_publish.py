@@ -2,15 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 from helpers import (
+    ISSUE_URL,
     FakeAgentRuns,
     FakeGitHub,
     read_log,
     verdict,
     writes,
 )
+from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
 from wonka.implement.publish import pull_request_text
@@ -56,8 +59,8 @@ def test_pull_request_uses_the_template_from_the_repository(
 def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
     agent_runs.model.answers["pull_request.md"] = answer
     title, body, _ = pull_request_text(
-        model=agent_runs.model,
-        issue={"number": 42, "title": "Add a feature"},
+        model=cast(BaseChatModel, agent_runs.model),
+        issue={"url": ISSUE_URL, "number": 42, "title": "Add a feature"},
         plan="Plan",
         report="Report",
         changed_files=["app.py"],

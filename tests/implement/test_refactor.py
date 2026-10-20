@@ -16,6 +16,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
@@ -84,7 +85,7 @@ def test_a_refactor_that_breaks_the_tests_is_reverted_and_the_work_published(
         [CompletedProcess([], 0, "", ""), failed("broken by refactor")]
     )
 
-    def breaks(tools: dict[str, object]) -> str:
+    def breaks(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "BROKEN\n")(tools)
         writes("helper.py", "HELPER = 1\n")(tools)
         return "Moved things."
@@ -128,7 +129,7 @@ def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
 def test_a_refactor_cut_short_by_the_step_limit_is_reverted(
     plan: Path, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
-    def runs_out(tools: dict[str, object]) -> str:
+    def runs_out(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "HALF DONE\n")(tools)
         raise StepLimitError("out of steps")
 
@@ -188,7 +189,7 @@ def test_addressing_review_comments_is_not_followed_by_a_refactor(
 def test_a_refactor_that_died_is_discarded_by_the_next_call(
     plan: Path, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
-    def dies(tools: dict[str, object]) -> str:
+    def dies(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "HALF DONE\n")(tools)
         writes("helper.py", "HELPER = 1\n")(tools)
         raise RuntimeError("connection lost")

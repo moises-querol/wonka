@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 from helpers import git
@@ -10,7 +11,7 @@ from wonka import environment, tools
 from wonka.tools import _command, reading_tools, repository_tools
 
 
-def _tools(repository: Path) -> dict[str, object]:
+def _tools(repository: Path) -> dict[str, Any]:
     return {item.name: item for item in repository_tools(repository, 30)}
 
 

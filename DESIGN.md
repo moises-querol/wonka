@@ -26,7 +26,7 @@ Wonka does for its user, and how to install, configure, and run it, is in
 - The config file is TOML, read with the standard library's `tomllib`, from
   `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read from a clone.
 - uv for package management; pytest for tests; Ruff for lint and format;
-  pyright, in standard mode, for the types of `src`. The log's shape is
+  pyright, in standard mode, for the types of `src` and `tests`. The log's shape is
   described with `TypedDict`s in `workspace.py`, so a misspelt key or a
   missing field fails the type check instead of a run.
 - git and the GitHub CLI (`gh`) for repositories, issues, and pull requests.

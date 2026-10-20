@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import jwt
 import pytest
@@ -14,6 +15,7 @@ from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, git, read_log, verdict
 from wonka import cli, settings
 from wonka.environment import subprocess_environment
 from wonka.git import (
+    Account,
     AppError,
     GitHub,
     GitHubApp,
@@ -294,7 +296,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
     network: list[dict[str, str]] = []
     real_run = repository.run
 
-    def recording_run(arguments: list[str], **options: object) -> str:
+    def recording_run(arguments: list[str], **options: Any) -> str:
         if "credential.helper=!gh auth git-credential" in arguments:
             network.append(dict(options["environment"]))
         return real_run(arguments, **options)
@@ -333,10 +335,10 @@ def test_plan_reads_the_issue_and_clones_as_the_app(
     api: FakeApi,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    accounts: list[object] = []
+    accounts: list[Account] = []
     fake = plan_command.GitHub
 
-    def recording(account: object) -> object:
+    def recording(account: Account) -> object:
         accounts.append(account)
         return fake(account)
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from helpers import ISSUE_URL, FakeAgentRuns
@@ -202,7 +203,7 @@ def test_cli_loads_dotenv_from_current_directory(
     planned_issue: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / ".env").write_text("WONKA_MODEL=ollama:from-dotenv\n", "utf-8")
-    captured: list[tuple[object, ...]] = []
+    captured: list[tuple[Any, ...]] = []
 
     def fake_create(*args: object) -> object:
         captured.append(args)

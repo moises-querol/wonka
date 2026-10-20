@@ -4,6 +4,7 @@ import logging
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from helpers import commit_file, git
@@ -127,7 +128,7 @@ def test_push_forces_only_a_branch_whose_history_was_rewritten(
     pushes: list[list[str]] = []
     run = process.run
 
-    def recording(arguments: list[str], **kwargs: object) -> str:
+    def recording(arguments: list[str], **kwargs: Any) -> str:
         if "push" in arguments:
             pushes.append(arguments[arguments.index("push") :])
         return run(arguments, **kwargs)
@@ -394,7 +395,7 @@ def test_network_commands_authenticate_through_gh_without_prompting(
     calls: list[tuple[list[str], dict[str, str]]] = []
     real_run = process.subprocess.run
 
-    def recording_run(arguments: list[str], **kwargs: object) -> object:
+    def recording_run(arguments: list[str], **kwargs: Any) -> Any:
         calls.append((arguments, kwargs["env"]))
         return real_run(arguments, **kwargs)
 

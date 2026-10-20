@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from wonka import models, settings
 from wonka.models import ModelSettings, Provider
 
 
-def describe(model: BaseChatModel) -> dict[str, object]:
+def describe(model: BaseChatModel) -> dict[str, Any]:
     """Read back what a real chat model client was configured with."""
     if isinstance(model, ChatAnthropic):
         return {
@@ -22,7 +25,7 @@ def describe(model: BaseChatModel) -> dict[str, object]:
             "max_retries": model.max_retries,
         }
     assert isinstance(model, ChatOpenAI)
-    assert model.openai_api_key is not None
+    assert isinstance(model.openai_api_key, SecretStr)
     return {
         "client": "openai",
         "model": model.model_name,
@@ -35,7 +38,7 @@ def describe(model: BaseChatModel) -> dict[str, object]:
     }
 
 
-def create() -> dict[str, object]:
+def create() -> dict[str, Any]:
     return describe(
         models.ModelFactory.create(settings.model_settings(["plan"])["plan"])
     )
@@ -137,6 +140,7 @@ def test_factory_leaves_out_a_reasoning_effort_of_none(
         "max_retries": 0,
         "use_responses_api": False,
     }
+    assert isinstance(model, ChatOpenAI)
     assert "reasoning_effort" not in model._default_params
 
 

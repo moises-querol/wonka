@@ -8,8 +8,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any
 
 from langchain_core.messages import AIMessage
+from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
 from wonka.bot import IDENTITY
@@ -18,7 +20,7 @@ from wonka.git import Check, Comment, GitError, IssueReference, PullRequest, Use
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
-Step = Callable[[dict[str, object]], str | None]
+Step = Callable[[dict[str, BaseTool]], str | None]
 
 
 class FakeModel:
@@ -51,19 +53,19 @@ class FakeAgentRuns:
     def __init__(self) -> None:
         self.reply = "# Generated plan\n"
         self.error: Exception | None = None
-        self.script: list[Callable[[dict[str, object]], str | None]] = []
+        self.script: list[Callable[[dict[str, BaseTool]], str | None]] = []
         self.model = FakeModel()
-        self.created: list[dict[str, object]] = []
+        self.created: list[dict[str, Any]] = []
         self.requests: list[str] = []
-        self.configs: list[object] = []
+        self.configs: list[Any] = []
 
     def create_agent(self, **kwargs: object) -> FakeAgentRuns:
         self.created.append(kwargs)
         return self
 
     def stream(
-        self, request: dict[str, object], config: object, stream_mode: str
-    ) -> Iterator[dict[str, object]]:
+        self, request: dict[str, Any], config: object, stream_mode: str
+    ) -> Iterator[dict[str, Any]]:
         assert stream_mode == "values"
         self.requests.append(request["messages"][0]["content"])
         self.configs.append(config)
@@ -106,7 +108,7 @@ class FakeGitHub:
         self.account = UserAccount(IDENTITY)
         self.pull_request: PullRequest | None = None
         self.comments: list[Comment] = []
-        self.created: list[dict[str, object]] = []
+        self.created: list[dict[str, Any]] = []
         self.replies: list[tuple[int, str]] = []
         self.check_runs: list[Check] = []
         self.logs: dict[int, str] = {}
@@ -146,13 +148,14 @@ class FakeGitHub:
 
     def checks_ran_on(self, commit: str) -> None:
         """Say which commit the pull request's checks ran on."""
+        assert self.pull_request is not None
         self.pull_request = replace(self.pull_request, head_commit=commit)
 
 
 def writes(
     name: str, content: str = "VALUE = 1\n", report: str = "Changed files."
 ) -> Step:
-    def step(tools: dict[str, object]) -> str:
+    def step(tools: dict[str, BaseTool]) -> str:
         tools["write_file"].invoke({"path": name, "content": content})
         return report
 
@@ -164,7 +167,7 @@ def verdict(
     criterion: str = "The feature works",
     evidence: str = "tests cover it",
 ) -> Step:
-    def step(tools: dict[str, object]) -> str:
+    def step(tools: dict[str, BaseTool]) -> str:
         tools["record_criterion"].invoke(
             {"criterion": criterion, "met": met, "evidence": evidence}
         )
@@ -177,7 +180,7 @@ def failed(output: str) -> CompletedProcess[str]:
     return CompletedProcess([], 1, output, "")
 
 
-def read_log(plan: Path) -> dict[str, object]:
+def read_log(plan: Path) -> Any:
     return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
 
 

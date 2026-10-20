@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 import pytest
 from helpers import FakeAgentRuns
+from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
@@ -21,10 +24,12 @@ class ScriptedModel(FakeMessagesListChatModel):
         return self
 
 
-def _run(on_progress: object = lambda progress: None) -> str:
+def _run(
+    on_progress: Callable[[AgentProgress], None] = lambda progress: None,
+) -> str:
     return agent.run_agent(
         name="test",
-        model=object(),
+        model=cast(BaseChatModel, object()),
         system_prompt="Do the work.",
         tools=[],
         request="Add a test.",
@@ -44,10 +49,10 @@ def test_agent_step_limit_is_the_configured_number(agent_runs: FakeAgentRuns) ->
 def test_agent_reports_usage_even_when_it_fails(
     agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    usage = {"test-model": {"input_tokens": 10, "output_tokens": 20}}
+    usage: dict[str, object] = {"test-model": {"input_tokens": 10, "output_tokens": 20}}
 
     @contextmanager
-    def fake_usage_callback() -> object:
+    def fake_usage_callback() -> Iterator[object]:
         yield type("Usage", (), {"usage_metadata": usage})()
 
     monkeypatch.setattr(agent, "get_usage_metadata_callback", fake_usage_callback)

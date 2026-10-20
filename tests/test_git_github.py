@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+from typing import Any
 
 import pytest
 
@@ -37,7 +38,7 @@ def gh(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
     return fake
 
 
-def _comment(identifier: int, body: str, **extra: object) -> dict[str, object]:
+def _comment(identifier: int, body: str, **extra: object) -> dict[str, Any]:
     return {
         "id": identifier,
         "user": {"login": "maintainer"},

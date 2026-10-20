@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -37,8 +38,8 @@ def test_subprocess_environment_drops_credentials(
 
 
 @pytest.fixture
-def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
-    calls: list[dict[str, object]] = []
+def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
 
     def fake_run(arguments: list[str], **kwargs: object) -> object:
         calls.append({"arguments": arguments, **kwargs})
@@ -49,7 +50,7 @@ def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
 
 
 def test_install_dependencies_syncs_a_locked_clone_without_credentials(
-    tmp_path: Path, uv_calls: list[dict[str, object]], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, uv_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     monkeypatch.setenv("GH_TOKEN", "secret")
@@ -63,7 +64,7 @@ def test_install_dependencies_syncs_a_locked_clone_without_credentials(
 
 
 def test_install_dependencies_skips_clones_without_a_lock_file(
-    tmp_path: Path, uv_calls: list[dict[str, object]]
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     install_dependencies(tmp_path, 60)
 
@@ -71,7 +72,7 @@ def test_install_dependencies_skips_clones_without_a_lock_file(
 
 
 def test_install_dependencies_syncs_an_existing_environment_again(
-    tmp_path: Path, uv_calls: list[dict[str, object]]
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     (tmp_path / ".venv").mkdir()
@@ -97,7 +98,7 @@ def test_install_dependencies_reports_a_failed_sync(
 
 
 def test_modules_run_with_the_clone_environment_when_it_has_one(
-    tmp_path: Path, uv_calls: list[dict[str, object]]
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     environment.run_module(tmp_path, ["ruff", "check"], 30)
     target_python = tmp_path / ".venv" / "bin" / "python"

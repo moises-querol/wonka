@@ -13,6 +13,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.agent import StepLimitError
@@ -112,7 +113,7 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def records_one_then_runs_out(tools: dict[str, object]) -> str:
+    def records_one_then_runs_out(tools: dict[str, BaseTool]) -> str:
         verdict()(tools)
         raise StepLimitError("out of steps")
 
@@ -133,7 +134,7 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
 def test_a_round_that_hits_the_step_limit_still_gets_tested(
     plan: Path, agent_runs: FakeAgentRuns
 ) -> None:
-    def writes_then_runs_out(tools: dict[str, object]) -> str:
+    def writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
         writes("feature.py")(tools)
         raise StepLimitError("out of steps")
 

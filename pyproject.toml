@@ -31,7 +31,7 @@ build-backend = "hatchling.build"
 testpaths = ["tests"]
 
 [tool.pyright]
-include = ["src"]
+include = ["src", "tests"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 

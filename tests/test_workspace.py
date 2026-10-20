@@ -3,16 +3,19 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from wonka.git import IssueReference
-from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace, audit_log
+from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace, Log, audit_log
 
 
 def _log(tmp_path: Path) -> IssueLog:
     workspace = IssueWorkspace(tmp_path)
-    workspace.write_log({"version": LOG_VERSION, "issue": {"number": 42}, "runs": []})
+    workspace.write_log(
+        cast(Log, {"version": LOG_VERSION, "issue": {"number": 42}, "runs": []})
+    )
     return IssueLog.load(workspace)
 
 
@@ -31,11 +34,12 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     workspace.root.mkdir()
     assert workspace.read_log() is None
 
-    workspace.write_log({"version": LOG_VERSION, "status": "planned"})
+    workspace.write_log(cast(Log, {"version": LOG_VERSION, "status": "planned"}))
 
     log = workspace.read_log()
-    assert log["status"] == "planned"
-    assert log["updated_at"]
+    assert log is not None
+    assert log.get("status") == "planned"
+    assert log.get("updated_at")
     assert json.loads(workspace.log.read_text(encoding="utf-8")) == log
     assert list(workspace.root.iterdir()) == [workspace.log]
 
@@ -57,7 +61,8 @@ def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     log.save()
 
     saved = log.workspace.read_log()
-    assert saved["status"] == "implementing"
+    assert saved is not None
+    assert saved.get("status") == "implementing"
     assert saved["runs"][0]["trigger"] == "plan"
     assert saved["runs"][0]["finished_at"] is None
     assert saved["runs"][0]["rounds"] == [
@@ -74,7 +79,8 @@ def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     log.finish_run("published", status="pr_open")
 
     saved = log.workspace.read_log()
-    assert saved["status"] == "pr_open"
+    assert saved is not None
+    assert saved.get("status") == "pr_open"
     assert saved["runs"][0]["outcome"] == "published"
     assert saved["runs"][0]["finished_at"]
     assert run["run"] == 1
@@ -132,21 +138,24 @@ def test_lock_left_by_a_dead_process_is_taken_over(
 
 
 def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
-    log = {
-        "runs": [
-            {
-                "run": 1,
-                "trigger": "plan",
-                "rounds": [
-                    {"round": number, "input": "plan", "report": "x" * 400}
-                    for number in (1, 2, 3)
-                ],
-            },
-            {"run": 2, "trigger": "resume", "rounds": []},
-        ]
-    }
+    log = cast(
+        Log,
+        {
+            "runs": [
+                {
+                    "run": 1,
+                    "trigger": "plan",
+                    "rounds": [
+                        {"round": number, "input": "plan", "report": "x" * 400}
+                        for number in (1, 2, 3)
+                    ],
+                },
+                {"run": 2, "trigger": "resume", "rounds": []},
+            ]
+        },
+    )
 
-    assert audit_log({"runs": []}) == ""
+    assert audit_log(cast(Log, {"runs": []})) == ""
     assert len(json.loads(audit_log(log))["rounds"]) == 3
 
     trimmed = json.loads(audit_log(log, max_chars=1200))
