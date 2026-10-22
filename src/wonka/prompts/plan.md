@@ -67,7 +67,9 @@ verifies.
 ## Acceptance criteria
 A checklist of observable outcomes that are all true once the issue is
 resolved. Each one must be verifiable from the code or its tests, and together
-they must cover everything the issue asks for.
+they must cover everything the issue asks for. When the issue lists acceptance
+criteria of its own, include each of them, reworded only to make it
+verifiable.
 
 ## Documentation
 Documentation that must change, or "None".
