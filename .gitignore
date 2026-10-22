@@ -15,4 +15,4 @@ build/
 # Terraform
 terraform/.terraform/
 terraform/*.tfstate*
-COMMANDS.md
+*_PLAN.md

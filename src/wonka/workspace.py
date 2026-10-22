@@ -119,7 +119,7 @@ class LogFields(TypedDict, total=False):
 
 
 class Log(LogFields):
-    """The whole of `log.json`; DESIGN.md shows an example."""
+    """The whole of `log.json`; docs/DESIGN.md shows an example."""
 
     version: int
     repository: str

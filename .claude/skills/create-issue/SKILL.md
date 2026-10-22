@@ -33,8 +33,8 @@ its order, and drop the `<!-- -->` hints and the front matter.
   work against exactly these lines, so leave out vague ones such as "works
   well". Always include:
   - a criterion that tests cover the new behavior, and
-  - a criterion for `README.md` and/or `DESIGN.md` when the change touches what
-    `AGENTS.md` says they document.
+  - a criterion for `README.md` and/or `docs/DESIGN.md` when the change
+    touches what `AGENTS.md` says they document.
 - **Out of scope**: related work that must not be done in this issue, or
   "None".
 - **Notes**: affected files and existing code to reuse. Check that every file,

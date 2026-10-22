@@ -3,7 +3,7 @@
 This document describes how Wonka is built: its modules, the steps each command
 takes, the limits placed on the agents, and how failures are handled. What
 Wonka does for its user, and how to install, configure, and run it, is in
-[README.md](README.md) and is not repeated here.
+[README.md](../README.md) and is not repeated here.
 
 ## Principles
 
@@ -86,6 +86,8 @@ src/wonka/
     triage.md
     pull_request.md
     reply.md
+docs/
+  DESIGN.md       # this document
 install.sh        # checks and installs dependencies, then the wonka command
 terraform/        # one EC2 instance, ready for Wonka; no secrets, no IAM role
   main.tf         # the whole deployment; Wonka is cloned by hand over ssh -A
@@ -238,8 +240,8 @@ anything is cloned, the command stops with a CLI error when:
 ## Workspace
 
 `workspace.py` maps an issue to its folder, whose layout is shown in the
-README. Each issue has its own clone, so issues of the same repository share no
-state.
+[README](../README.md#workspace). Each issue has its own clone, so issues of
+the same repository share no state.
 
 `plan` and `implement` also keep a `run.lock` in the folder, holding their
 process id, while they work, so two commands never change the same issue at

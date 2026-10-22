@@ -4,114 +4,56 @@
   <img src="assets/wonka-hat.png" alt="Wonka hat" width="300">
 </p>
 
-Wonka turns a GitHub issue into an implementation plan, implements that plan on
-a branch of the issue's repository, and opens a draft pull request.
+Wonka works through the GitHub issues you label `wonka`. For each one it writes
+an implementation plan, implements it on a branch, and opens a draft pull
+request. On later runs it addresses your review comments and fixes failed CI
+checks.
 
-This file covers installing, configuring, and using Wonka. How it works inside
-is described in [DESIGN.md](DESIGN.md).
+See [repository requirements](#repositories-wonka-works-on) before starting. Wonka
+works best on an issue that asks for one focused change, small enough for a
+reviewer to read in one sitting. How Wonka works inside is described in
+[DESIGN.md](docs/DESIGN.md).
 
-## Before you start
-
-Wonka works only on repositories that meet all of these:
-
-- **Python, uv, and pytest.** The repository has a committed `uv.lock` whose
-  environment includes pytest, and its tests pass on the default branch.
-- **On github.com, and you can push to it.** Wonka pushes its branch to the
-  issue's own repository. Contributing through a fork and GitHub Enterprise
-  are not supported.
-- **Trusted.** Wonka installs the repository's dependencies and runs its tests
-  on your machine, with your permissions and no sandbox. Use it only on
-  repositories and issues you trust; see [Safety](#safety).
-
-Wonka works best on an issue that asks for one focused change, small enough
-for a reviewer to read in one sitting. Its agents can read, write, move, and
-delete files and run pytest and Ruff, and nothing else, so they cannot:
-
-- install or upgrade dependencies;
-- read or change `.env` files or other environment configuration;
-- edit GitHub Actions workflows under `.github/workflows`;
-- run other tools, such as a type checker or a build, or reach the network.
-
-Plans leave such steps out. When a plan asks for one anyway, the agent does
-the rest of the work and names what it left in its report, `report.md`.
-Wonka reads only the comments of the repository's owners, members, and
-collaborators.
-
-## Quickstart
-
-From nothing to a first pull request:
-
-1. Install Wonka:
-
-   ```bash
-   git clone https://github.com/moises-querol/wonka.git
-   cd wonka
-   make install
-   ```
-
-2. Configure it. In the `.env` that `make install` created, set a model and
-   its key, for example:
-
-   ```bash
-   WONKA_MODEL=claude-opus-5-5
-   ANTHROPIC_API_KEY=sk-ant-...
-   ```
-
-   Then sign in to GitHub with `gh auth login`, or set `GH_TOKEN` in `.env`.
-   Run Wonka from this folder, or copy `.env` to the folder you run it from.
-
-3. Plan an issue of a repository that meets [Before you start](#before-you-start):
-
-   ```bash
-   wonka plan https://github.com/<owner>/<repository>/issues/<number>
-   ```
-
-   Wonka prints the path of `plan.md`. Read it and edit it until it says what
-   you want, especially its `## Acceptance criteria`: the work is published
-   only when every one of them is met.
-
-4. Implement it:
-
-   ```bash
-   wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
-   ```
-
-   Wonka prints the URL of the draft pull request. Review it on GitHub. To
-   have Wonka address your review comments or failed CI checks, run the same
-   command again.
-
-If a step stops with an error, see [When something goes wrong](#when-something-goes-wrong).
-
-## Setup
-
-Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), git, and the
-[GitHub CLI](https://cli.github.com/) (`gh`).
+## Installation
 
 ```bash
+git clone https://github.com/moises-querol/wonka.git
+cd wonka
 make install
-wonka --help
 ```
 
-`make install` runs `./install.sh`, which first checks for git, `gh`, make,
-curl, and uv and installs the missing ones with apt, dnf, or Homebrew. uv
-downloads a suitable Python by itself when the system has none. On a machine
-without make, run `./install.sh` directly.
+`make install` runs `./install.sh`, which checks for git, the
+[GitHub CLI](https://cli.github.com/) (`gh`), make, curl, and
+[uv](https://docs.astral.sh/uv/) and installs missing tools with apt, dnf,
+or Homebrew. Without make, run `./install.sh` directly. Wonka needs
+Python 3.11 or later; uv provides it when the system has none.
 
-It then installs `wonka` as a command for your user. It is a copy of the
-code at that moment, so a run in progress is not affected by later edits to
-the checkout. Run `make update` to pull the latest code and bring the command
-up to date, or `make reinstall` to reinstall the checkout as it is.
+The installer adds `wonka` as a command for your user, using a copy of
+the checkout so later edits do not affect a run in progress. Run
+`wonka --help` to check the installation. It also creates `.env` from
+`.env.example` if none exists, keeping any existing file.
 
-It also creates `.env` from `.env.example` when there is none. An existing
-`.env` is never overwritten.
+To update later, run `make update` to pull the latest code and update the
+installed command, or `make reinstall` to reinstall the checkout as it is.
+
+Next, [configure a model](#model), [sign in to GitHub](#github-access), and
+follow [Usage](#usage).
+
+## Configuration
 
 Wonka reads `.env` from the directory you run it in, or the nearest parent
 directory that has one. An empty value in `.env` counts as unset.
 
 ### Model
 
-Set `WONKA_MODEL` and the key of its provider. Without a config file, the
-provider follows from the model's name:
+In `.env`, set `WONKA_MODEL` and the key of its provider, for example:
+
+```bash
+WONKA_MODEL=claude-opus-5-5
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Without a config file, the provider follows from the model's name:
 
 | Model name | Provider | Key |
 | --- | --- | --- |
@@ -126,8 +68,7 @@ Choose a model that is available to that provider account.
 
 To use any other server, such as OpenRouter, vLLM, LM Studio, LiteLLM, or a
 company gateway, or to give models their own settings, describe them in
-`~/.wonka/config.toml` (`WONKA_CONFIG`). Without the file, Wonka behaves as
-the table above says.
+`~/.wonka/config.toml` (`WONKA_CONFIG`).
 
 ```toml
 [providers.openrouter]
@@ -167,10 +108,10 @@ A provider says where and how to connect:
   above. A provider of the same name in the file replaces the built-in one.
 
 A named model is a model on a provider. `provider` and `model` are required.
-`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` replace
-`WONKA_REASONING_EFFORT`, `WONKA_MODEL_TIMEOUT_SECONDS`, and
-`WONKA_MAX_AGENT_STEPS` for that model; `reasoning_effort = false` leaves the
-field out of requests, for servers that reject it. A named model's name may not
+`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are optional
+settings; their precedence is described under [Roles](#roles). Setting
+`reasoning_effort = false` leaves the field out of requests, for servers
+that reject it. A named model's name may not
 contain `:`.
 
 `WONKA_MODEL` and `WONKA_REVIEW_MODEL` take a named model (`WONKA_MODEL=local`)
@@ -180,40 +121,24 @@ model first, then as `<provider>:<model>`, and only then by the table above.
 Only a prefix that names a provider is split off, so `ollama:qwen3:8b` works
 and `ft:gpt-4o:acme::abc` still goes to OpenAI.
 
-The model is chosen from `WONKA_MODEL`, then `[default]`, then
-`gpt-5.6-Terra`. Inside the file, a model is a named model or
+Inside the file, a model is a named model or
 `<provider>:<model>` and is never guessed, so a typo is an error rather than a
 request to OpenAI. Any problem with the file stops every command with an error
 that names the file, before anything is cloned or any model is called.
 
 #### Roles
 
-Each agent has a role: `plan`, `implement`, `review`, `refactor`, `triage`
-(which review comments ask for something), `pull_request` (its title and
-description), and `reply` (the reply posted after addressing comments). These
-are also the names of their [prompts](#prompts). A `[roles.<role>]` table
-chooses the role's model and may change its settings:
+Each agent has a role, named after its [prompt](#prompts). A `[roles.<role>]`
+table chooses the role's model and may change its settings. Extend the config
+above with, for example:
 
 ```toml
-[models.coder]
-provider = "anthropic"
-model = "claude-opus-5-5"
-reasoning_effort = "medium"
-
-[models.local]
-provider = "ollama"
-model = "qwen3-coder"
-timeout_seconds = 600
-
 [models.cheap]
 provider = "anthropic"
 model = "claude-haiku-5-5"
 
-[default]
-model = "coder"
-
 [roles.plan]
-reasoning_effort = "high"       # the default model, with more effort
+reasoning_effort = "high"       # effort for the planning role
 
 [roles.review]
 model = "local"
@@ -226,19 +151,88 @@ model = "cheap"
 model = "openai:gpt-5.6-Terra"
 ```
 
-- `model` is a named model or `<provider>:<model>`. Without it, the role uses
-  the default model: `WONKA_MODEL`, else `[default]`.
-- `WONKA_REVIEW_MODEL`, when set, replaces the review role's model.
+- Without `model`, the role uses the default from [Settings](#settings).
 - `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
-  the role, then from its model, then from the `WONKA_*` variable.
+  the role, then from its model, then from `WONKA_REASONING_EFFORT`,
+  `WONKA_MODEL_TIMEOUT_SECONDS`, or `WONKA_MAX_AGENT_STEPS`, respectively.
 - `triage`, `pull_request`, and `reply` make one model call each and take no
   `max_agent_steps`.
 
 `plan` checks the key of the plan role's model when it starts; `implement` and
-`work` check the keys of every role's model. `log.json` records the model each
-agent and model call used.
+`work` check the keys of every role's model.
 
-### GitHub
+### Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `WONKA_CONFIG` | `~/.wonka/config.toml` | Config file of providers, models, and roles; see [Config file](#config-file). A missing file is an error only when this is set |
+| `WONKA_MODEL` | `[default]` of the config file, else `gpt-5.6-Terra` | Model of every role without one of its own |
+| `WONKA_REVIEW_MODEL` | The review role's model | Overrides the review role's model |
+| `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
+| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
+| `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
+| `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
+| `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
+| `WONKA_APP_KEY_FILE` | Unset | Path of that App's private key file; required with `WONKA_APP_ID` |
+| `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
+| `WONKA_PREFIX` | `wonka/` | Branch name prefix; see [Implement](#implement) for branch handling |
+| `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
+| `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
+| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
+
+### Prompts
+
+Each agent follows a prompt packaged with Wonka. To change one, put a file of
+the same name in the `WONKA_PROMPTS` folder; it replaces the packaged
+prompt entirely, for every command that uses it:
+
+| File | Used by |
+| --- | --- |
+| `security.md` | Every agent and model call: the security rules placed before each prompt |
+| `plan.md` | `plan`: the agent that writes the plan |
+| `implement.md` | `implement`: the agent that writes the code |
+| `review.md` | `implement`: the agent that checks the acceptance criteria |
+| `refactor.md` | `implement`: the cleanup after the work is done |
+| `pull_request.md` | `implement`: the pull request title and description |
+| `triage.md` | `implement`: deciding which comments ask for something |
+| `reply.md` | `implement`: the reply posted after addressing comments |
+
+`work` uses the same prompts as `plan` and `implement`. Start from the packaged
+file in [src/wonka/prompts/](src/wonka/prompts/) and keep what the other steps
+rely on: the tools it names, its output format (`plan.md` must produce the
+`## Steps` and `## Acceptance criteria` sections, or `## Refused`), the
+criterion `review.md` quotes, and the warning that issue, comment, and file
+contents are untrusted. Prompts are never read from the repository being
+worked on.
+
+### Local models with Ollama
+
+For a local [Ollama](https://ollama.com) instance:
+
+```bash
+ollama pull qwen3
+# in .env
+WONKA_MODEL=ollama:qwen3
+WONKA_MODEL_TIMEOUT_SECONDS=600
+WONKA_MAX_AGENT_STEPS=60
+```
+
+Wonka talks to Ollama's OpenAI-compatible endpoint; set `OLLAMA_BASE_URL` to
+use another host. Notes:
+
+- Wonka's agents call tools, so choose a model that supports tool calling (for
+  example qwen3, llama3.1, or gpt-oss).
+- Ollama's default context window is small and silently truncates long
+  prompts. Raise it on the server, for example
+  `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
+- Local models are slower and take more steps, so raise
+  `WONKA_MODEL_TIMEOUT_SECONDS` and `WONKA_MAX_AGENT_STEPS` as shown above.
+  Models without reasoning support may ignore `WONKA_REASONING_EFFORT`.
+
+## GitHub access
+
+### Signing in
 
 Wonka reads issues, clones, pushes, and opens pull requests through `gh`. Set
 `GH_TOKEN` in `.env` to a GitHub token, or sign in once with `gh auth login`. A
@@ -247,12 +241,15 @@ contents and pull requests on the repositories you work on. To let Wonka fix
 failed CI checks, it also needs read access to checks and Actions; without it
 that step is skipped.
 
+Commits are authored and committed as `wonka[bot]`, and pull requests and
+replies end with `— wonka[bot]`. GitHub still shows the token or login owner
+as the one who pushed, opened the pull request, and commented. GitHub will
+not let you approve your own pull requests and does not notify you of them.
+
 ### Give Wonka its own identity
 
-By default Wonka acts as the owner of the token, so its pull requests are
-yours: GitHub will not let you approve them, does not notify you of them, and
-shows its replies as yours. A GitHub App gives Wonka an account of its own,
-`<app-slug>[bot]`, that you review and approve like anyone else.
+A GitHub App gives Wonka an account of its own that you review and approve
+like anyone else.
 
 1. Create the App by hand: on GitHub, open **Settings → Developer settings →
    GitHub Apps → New GitHub App** (for an organization, the organization's
@@ -294,80 +291,23 @@ To require a review of Wonka's work, add a branch ruleset to the repository:
 branch, and turn on **Require a pull request before merging** with at least one
 required approval. You can then approve the App's pull requests yourself.
 
-### Settings
-
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `WONKA_CONFIG` | `~/.wonka/config.toml` | Config file of providers, models, and roles; see [Config file](#config-file). A missing file is an error only when this is set |
-| `WONKA_MODEL` | `[default]` of the config file, else `gpt-5.6-Terra` | Model of every role without one of its own |
-| `WONKA_REVIEW_MODEL` | The review role's model | Model that reviews the work; its provider key is required too |
-| `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
-| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
-| `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
-| `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
-| `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
-| `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
-| `WONKA_APP_KEY_FILE` | Unset | Path of that App's private key file; required with `WONKA_APP_ID` |
-| `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
-| `WONKA_PREFIX` | `wonka/` | Start of the names of Wonka's branches. Wonka only reuses branches under it |
-| `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
-| `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
-| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
-
-### Prompts
-
-Each agent follows a prompt packaged with Wonka. To change one, put a file of
-the same name in `~/.wonka/prompts` (`WONKA_PROMPTS`); it replaces the packaged
-prompt entirely, for every command that uses it:
-
-| File | Used by |
-| --- | --- |
-| `security.md` | Every agent and model call: the security rules placed before each prompt |
-| `plan.md` | `plan`: the agent that writes the plan |
-| `implement.md` | `implement`: the agent that writes the code |
-| `review.md` | `implement`: the agent that checks the acceptance criteria |
-| `refactor.md` | `implement`: the cleanup after the work is done |
-| `pull_request.md` | `implement`: the pull request title and description |
-| `triage.md` | `implement`: deciding which comments ask for something |
-| `reply.md` | `implement`: the reply posted after addressing comments |
-
-`work` uses the same prompts as `plan` and `implement`. Start from the packaged
-file in [src/wonka/prompts/](src/wonka/prompts/) and keep what the other steps
-rely on: the tools it names, its output format (`plan.md` must produce the
-`## Steps` and `## Acceptance criteria` sections, or `## Refused`), the
-criterion `review.md` quotes, and the warning that issue, comment, and file
-contents are untrusted. Prompts are never read from the repository being
-worked on.
-
-### Local models with Ollama
-
-Prefix the model name with `ollama:` to use a model served by a local
-[Ollama](https://ollama.com) instance. No API key is needed.
-
-```bash
-ollama pull qwen3
-# in .env
-WONKA_MODEL=ollama:qwen3
-WONKA_MODEL_TIMEOUT_SECONDS=600
-WONKA_MAX_AGENT_STEPS=60
-```
-
-Wonka talks to Ollama's OpenAI-compatible endpoint; set `OLLAMA_BASE_URL` to
-use another host. Notes:
-
-- Wonka's agents call tools, so choose a model that supports tool calling (for
-  example qwen3, llama3.1, or gpt-oss).
-- Ollama's default context window is small and silently truncates long
-  prompts. Raise it on the server, for example
-  `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
-- Local models are slower and take more steps, so raise
-  `WONKA_MODEL_TIMEOUT_SECONDS` and `WONKA_MAX_AGENT_STEPS` as shown above.
-  Models without reasoning support may ignore `WONKA_REASONING_EFFORT`.
-
 ## Usage
 
-Target repositories must meet the requirements in
-[Before you start](#before-you-start).
+To review a plan before implementation, use [Plan](#plan) and then
+[Implement](#implement). For unattended runs, use
+[Work on every labelled issue](#work-on-every-labelled-issue).
+
+### Repositories Wonka works on
+
+Wonka works only on repositories that meet all of these:
+
+- **Python, uv, and pytest.** The repository has a committed `uv.lock` whose
+  environment includes pytest, and its tests pass on the default branch.
+  `implement` checks this before changing anything.
+- **On github.com, and you can push to it.** Wonka pushes its branch to the
+  issue's own repository. Contributing through a fork and GitHub Enterprise
+  are not supported.
+- **Trusted.** See [Safety](#safety) for execution risks and credential handling.
 
 ### Plan
 
@@ -378,6 +318,10 @@ wonka plan https://github.com/<owner>/<repository>/issues/<number>
 Wonka reads the issue and its comments, clones the repository, and prints the
 path of the generated `plan.md`. Review or edit the plan before implementing
 it. Running `plan` again replaces it.
+
+The plan's `## Acceptance criteria` are what the review checks the work
+against. The planning agent writes them from the issue; when the issue lists
+acceptance criteria of its own, the plan keeps each of them.
 
 The planning agent refuses an issue whose main purpose breaks Wonka's security
 rules, such as reading credentials or deleting most of the repository. The plan
@@ -396,35 +340,21 @@ Wonka implements the plan on a branch named after the issue, such as
 opens. Branches under `wonka/` (`WONKA_PREFIX`) are Wonka's own: it rebases
 them and may force-push them, so do not keep other work there. It never
 touches a branch outside the prefix.
+
 The pull request is opened only when the repository's tests pass and the work
 meets every acceptance criterion in the plan. Wonka then tries to clean up the
 code it wrote; a cleanup that keeps the tests passing arrives as a second,
 `refactor:` commit, and one that does not is dropped.
 
-Before changing anything, Wonka runs the repository's tests. When they already
-fail, or pytest is not installed for the repository, it stops there and says
-so: fix the default branch first.
-
-When Wonka cannot get there within `WONKA_MAX_ROUNDS`, it exits with an error
-that says what still fails. Nothing is pushed and the changes stay in the
-clone. When the branch conflicts with the default branch, Wonka stops and asks
-you to resolve the conflict in the clone.
-
-Without a GitHub App, commits are authored and committed as `wonka[bot]`, and
-the pull requests and replies Wonka writes end with `— wonka[bot]`, but GitHub
-still shows the owner of `GH_TOKEN` or the `gh` login as the one who pushed,
-opened the pull request, and commented. With a GitHub App, all of it is the
-App's `<app-slug>[bot]`; see
-[Give Wonka its own identity](#give-wonka-its-own-identity).
+For failing baseline tests, exhausted rounds, or branch conflicts, see
+[When something goes wrong](#when-something-goes-wrong). Commit and pull request
+identity is described under [GitHub access](#github-access).
 
 ### Watching a run
 
-Both commands are silent until they finish. Add `--debug` to see every step on
-the terminal as it happens:
-
-```bash
-wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
-```
+`plan` and `implement` are silent until they finish. Add `--debug` after the
+subcommand (`plan`, `implement`, or `work`) to see every step on the terminal
+as it happens:
 
 ```text
 10:02:11 branch: wonka/42-add-git-support
@@ -436,8 +366,7 @@ wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 10:03:40 review: met: The command accepts an issue URL (tests/test_cli.py covers it)
 ```
 
-The steps go to the error stream, so the plan path or pull request URL is still
-the only thing on standard output.
+The steps go to the error stream, leaving standard output unchanged.
 
 ### Calling `implement` again
 
@@ -446,15 +375,15 @@ where the issue stands:
 
 | Situation | What happens |
 | --- | --- |
-| The previous call failed or was interrupted | Continues the work instead of starting over. A cleanup that was cut short is dropped |
-| The model provider timed out or was unavailable | Same: the error says so, and the next call continues |
 | The pull request is open and nothing changed | Prints the pull request URL |
 | The pull request has new or edited comments | Addresses the comments that ask for something, pushes, and posts one short reply |
 | CI checks failed on the commit Wonka pushed | Fixes the failures from the checks' output and pushes, once per commit |
 | CI checks are still running | Says so and does nothing; call again when they finished |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 
-Different issues can be worked on at the same time, each in its own terminal.
+For failed or interrupted calls and closed pull requests, see
+[When something goes wrong](#when-something-goes-wrong). Different issues can
+be worked on at the same time, each in its own terminal.
 
 ### Work on every labelled issue
 
@@ -467,12 +396,10 @@ oldest first, and gives each one its next step:
 
 - An issue without a plan is planned and then implemented right away, so the
   plan is not reviewed first. Label an issue only when it is ready for that.
-- Any other issue goes through `implement`, as described above: unfinished work
-  continues, and an open pull request gets its new comments and failed CI
-  checks addressed.
-- An issue whose last run used up `WONKA_MAX_ROUNDS` is skipped until you edit
-  its `plan.md` or run `wonka implement` on it yourself, so repeated calls do
-  not spend model requests failing the same way.
+- An issue with a plan goes through [Implement](#implement), including its
+  [follow-up behavior](#calling-implement-again), except for the cases below.
+- An issue whose last run used up `WONKA_MAX_ROUNDS` is skipped; see
+  [recovery instructions](#when-something-goes-wrong).
 - An issue whose plan refuses it is skipped, with the reason, until you replace
   its `plan.md`.
 
@@ -488,10 +415,43 @@ any failed. Each issue's output follows an `Issue <url>` line.
 
 Cron starts in your home folder, so keep `.env` there for Wonka to find it.
 
-### When something goes wrong
+#### On a server
 
-The issue's clone is `~/.wonka/workspace/<owner>/<repository>/<number>/repo`;
-`log.json` next to it says where the issue stands.
+`terraform/main.tf` creates one Ubuntu EC2 instance in `us-east-1` for running
+Wonka unattended. It has no IAM role and allows only IMDSv2, so the code under
+test cannot reach instance credentials, and it installs only git. It reads
+your SSH key from `~/.ssh/id_ed25519.pub`; set `ssh_cidr` to your own address
+to restrict SSH.
+
+```bash
+terraform -chdir=terraform init
+terraform -chdir=terraform apply -var ssh_cidr=203.0.113.7/32
+```
+
+The `ssh` output prints the command to connect. Connect with `ssh -A`, clone
+Wonka, and follow [Installation](#installation) on the instance. The forwarded
+agent lets you clone without leaving a credential on the instance.
+
+### Workspace
+
+Every issue gets its own folder:
+
+```text
+~/.wonka/workspace/<owner>/<repository>/<number>/
+  repo/       # this issue's own clone, on this issue's branch
+  plan.md     # the issue's plan
+  log.json    # progress, state, and the model used for each agent and call
+  report.md   # the latest report of the agent that writes the code
+```
+
+Open `log.json` to follow a run in progress; its format is in
+[DESIGN.md](docs/DESIGN.md#log). Deleting an issue's folder makes Wonka start
+that issue from scratch.
+
+## When something goes wrong
+
+Find the issue's clone and `log.json` in its [workspace folder](#workspace).
+Paths here and in the other examples assume the default `WONKA_WORKSPACE`.
 
 **The tests fail before any change, or pytest is missing.** Nothing was
 changed. Fix the repository's default branch, then run `implement` again.
@@ -501,7 +461,7 @@ clone, where Wonka has already fetched the default branch, and push the result:
 
 ```bash
 cd ~/.wonka/workspace/<owner>/<repository>/<number>/repo
-git rebase origin/main   # the repository's default branch
+git rebase origin/HEAD   # the repository's default branch
 # fix the conflicting files, then
 git add <files>
 git rebase --continue
@@ -518,7 +478,7 @@ nothing was pushed and the changes stay in the clone. Then either:
 
 - run `implement` again, which gives the work `WONKA_MAX_ROUNDS` more rounds;
 - edit `plan.md` to clarify the step or criterion that keeps failing, then run
-  `implement`, which applies the plan again on top of the work so far;
+  `implement`;
 - or fix the code in the clone yourself, without committing, and run
   `implement`, which continues from your changes.
 
@@ -531,7 +491,8 @@ file, and run `plan` again.
 **The call was interrupted, or the model provider failed or timed out.** Run
 the same command again; it continues from the log. That holds when the work
 was committed but not yet pushed or its pull request not opened: the next
-call runs one more round on it, then pushes and opens the pull request.
+call runs one more round on it, then pushes and opens the pull request. A
+cleanup that was cut short is dropped.
 
 **The pull request was closed without merging.** `implement` prints `Nothing to
 do` with the closed pull request's URL. To go on with it, reopen it on GitHub
@@ -539,23 +500,24 @@ and run `implement` again. To start over, delete the branch on GitHub and the
 issue's folder, then run `plan` again. Editing `plan.md` while the pull
 request is closed opens a second pull request from the same branch.
 
-## Workspace
-
-Every issue gets its own folder:
-
-```text
-~/.wonka/workspace/<owner>/<repository>/<number>/
-  repo/       # this issue's own clone, on this issue's branch
-  plan.md     # the plan written by `wonka plan`
-  log.json    # what Wonka has done on the issue and where it stands
-  report.md   # the latest report of the agent that writes the code
-```
-
-Open `log.json` to follow a run in progress; its format is in
-[DESIGN.md](DESIGN.md#log). Deleting an issue's folder makes Wonka start that
-issue from scratch.
-
 ## Safety
+
+### What the agents can do
+
+Wonka's agents can read, write, move, and delete files and run pytest and
+Ruff, and nothing else, so they cannot:
+
+- install or upgrade dependencies;
+- read or change `.env` files or other environment configuration;
+- edit GitHub Actions workflows under `.github/workflows`;
+- run other tools, such as a type checker or a build, or reach the network.
+
+Plans leave such steps out. When a plan asks for one anyway, the agent does
+the rest of the work and names what it left in its report, `report.md`.
+Wonka reads only the comments of the repository's owners, members, and
+collaborators.
+
+### Execution risks
 
 Wonka runs the cloned repository's tests and installs its dependencies on your
 machine, with your permissions and no sandbox. Only use it on repositories and
@@ -572,7 +534,7 @@ label.
 Environment variables that look like credentials are withheld from that code,
 so tests that need one will not find it. Files in your home folder are not
 protected, so prefer `GH_TOKEN` over `gh auth login`. The exact limits are in
-[DESIGN.md](DESIGN.md#agent-and-tool-boundaries).
+[DESIGN.md](docs/DESIGN.md#agent-and-tool-boundaries).
 
 A GitHub App's key file is a file too: like `.env`, the code under test can
 read it. With it, that code can act as the App on every repository the App is
@@ -586,7 +548,7 @@ generate a new one.
 ```bash
 make test       # uv run pytest -n auto
 make lint       # Ruff check and format check, then pyright, changing nothing
-make reinstall  # update the installed wonka command from this checkout
+make tf-check   # check the Terraform files without AWS credentials
 ```
 
 `uv run` creates and updates the development environment by itself, so tests
