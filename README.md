@@ -10,6 +10,78 @@ a branch of the issue's repository, and opens a draft pull request.
 This file covers installing, configuring, and using Wonka. How it works inside
 is described in [DESIGN.md](DESIGN.md).
 
+## Before you start
+
+Wonka works only on repositories that meet all of these:
+
+- **Python, uv, and pytest.** The repository has a committed `uv.lock` whose
+  environment includes pytest, and its tests pass on the default branch.
+- **On github.com, and you can push to it.** Wonka pushes its branch to the
+  issue's own repository. Contributing through a fork and GitHub Enterprise
+  are not supported.
+- **Trusted.** Wonka installs the repository's dependencies and runs its tests
+  on your machine, with your permissions and no sandbox. Use it only on
+  repositories and issues you trust; see [Safety](#safety).
+
+Wonka works best on an issue that asks for one focused change, small enough
+for a reviewer to read in one sitting. Its agents can read, write, move, and
+delete files and run pytest and Ruff, and nothing else, so they cannot:
+
+- install or upgrade dependencies;
+- read or change `.env` files or other environment configuration;
+- edit GitHub Actions workflows under `.github/workflows`;
+- run other tools, such as a type checker or a build, or reach the network.
+
+Plans leave such steps out. When a plan asks for one anyway, the agent does
+the rest of the work and names what it left in its report, `report.md`.
+Wonka reads only the comments of the repository's owners, members, and
+collaborators.
+
+## Quickstart
+
+From nothing to a first pull request:
+
+1. Install Wonka:
+
+   ```bash
+   git clone https://github.com/moises-querol/wonka.git
+   cd wonka
+   make install
+   ```
+
+2. Configure it. In the `.env` that `make install` created, set a model and
+   its key, for example:
+
+   ```bash
+   WONKA_MODEL=claude-opus-5-5
+   ANTHROPIC_API_KEY=sk-ant-...
+   ```
+
+   Then sign in to GitHub with `gh auth login`, or set `GH_TOKEN` in `.env`.
+   Run Wonka from this folder, or copy `.env` to the folder you run it from.
+
+3. Plan an issue of a repository that meets [Before you start](#before-you-start):
+
+   ```bash
+   wonka plan https://github.com/<owner>/<repository>/issues/<number>
+   ```
+
+   Wonka prints the path of `plan.md`. Read it and edit it until it says what
+   you want, especially its `## Acceptance criteria`: the work is published
+   only when every one of them is met.
+
+4. Implement it:
+
+   ```bash
+   wonka implement --debug ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
+   ```
+
+   Wonka prints the URL of the draft pull request. Review it on GitHub. To
+   have Wonka address your review comments or failed CI checks, run the same
+   command again.
+
+If a step stops with an error, see [When something goes wrong](#when-something-goes-wrong).
+
 ## Setup
 
 Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), git, and the
@@ -294,11 +366,8 @@ use another host. Notes:
 
 ## Usage
 
-Target repositories must be Python projects managed with uv and tested with
-pytest: a committed `uv.lock` whose environment includes pytest. They must
-also be ones your token can push to, such as those of your own organization.
-Contributing through a fork is not supported. Wonka only reads comments written by the
-repository's owners, members, and collaborators.
+Target repositories must meet the requirements in
+[Before you start](#before-you-start).
 
 ### Plan
 
@@ -341,10 +410,12 @@ that says what still fails. Nothing is pushed and the changes stay in the
 clone. When the branch conflicts with the default branch, Wonka stops and asks
 you to resolve the conflict in the clone.
 
-Commits are authored and committed as `wonka[bot]`, and the pull requests and
-replies Wonka writes end with `— wonka[bot]`. GitHub itself still shows the
-owner of `GH_TOKEN` as the one who pushed, opened the pull request, and
-commented; to change that, give Wonka the token of a separate bot account.
+Without a GitHub App, commits are authored and committed as `wonka[bot]`, and
+the pull requests and replies Wonka writes end with `— wonka[bot]`, but GitHub
+still shows the owner of `GH_TOKEN` or the `gh` login as the one who pushed,
+opened the pull request, and commented. With a GitHub App, all of it is the
+App's `<app-slug>[bot]`; see
+[Give Wonka its own identity](#give-wonka-its-own-identity).
 
 ### Watching a run
 
@@ -416,6 +487,57 @@ any failed. Each issue's output follows an `Issue <url>` line.
 ```
 
 Cron starts in your home folder, so keep `.env` there for Wonka to find it.
+
+### When something goes wrong
+
+The issue's clone is `~/.wonka/workspace/<owner>/<repository>/<number>/repo`;
+`log.json` next to it says where the issue stands.
+
+**The tests fail before any change, or pytest is missing.** Nothing was
+changed. Fix the repository's default branch, then run `implement` again.
+
+**The branch conflicts with the default branch.** Resolve the conflict in the
+clone, where Wonka has already fetched the default branch, and push the result:
+
+```bash
+cd ~/.wonka/workspace/<owner>/<repository>/<number>/repo
+git rebase origin/main   # the repository's default branch
+# fix the conflicting files, then
+git add <files>
+git rebase --continue
+git push --force-with-lease
+```
+
+Pushing needs git credentials for github.com, for example after
+`gh auth setup-git`. Push before running `implement` again: Wonka first brings
+the branch up to date with its remote copy, which would replay the conflict.
+It also aborts a rebase it finds in progress, so finish the rebase first.
+
+**The rounds ran out.** The error says which tests or criteria still fail;
+nothing was pushed and the changes stay in the clone. Then either:
+
+- run `implement` again, which gives the work `WONKA_MAX_ROUNDS` more rounds;
+- edit `plan.md` to clarify the step or criterion that keeps failing, then run
+  `implement`, which applies the plan again on top of the work so far;
+- or fix the code in the clone yourself, without committing, and run
+  `implement`, which continues from your changes.
+
+`work` skips such an issue until you do one of these.
+
+**The planning agent ran out of steps.** No plan was written. Raise
+`WONKA_MAX_AGENT_STEPS`, or `max_agent_steps` of the plan role in the config
+file, and run `plan` again.
+
+**The call was interrupted, or the model provider failed or timed out.** Run
+the same command again; it continues from the log. That holds when the work
+was committed but not yet pushed or its pull request not opened: the next
+call runs one more round on it, then pushes and opens the pull request.
+
+**The pull request was closed without merging.** `implement` prints `Nothing to
+do` with the closed pull request's URL. To go on with it, reopen it on GitHub
+and run `implement` again. To start over, delete the branch on GitHub and the
+issue's folder, then run `plan` again. Editing `plan.md` while the pull
+request is closed opens a second pull request from the same branch.
 
 ## Workspace
 
