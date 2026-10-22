@@ -18,6 +18,7 @@ from wonka.implement.publish import commit_work, publish
 from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
+from wonka.plan.command import refusal
 from wonka.settings import command_timeout, github_account, model_settings, prefix
 from wonka.workspace import IssueLog, IssueWorkspace
 
@@ -185,6 +186,12 @@ def implement_plan(plan_path: Path) -> int:
     """Carry the issue of a plan as far as it can go in one call."""
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
+    reason = refusal(plan)
+    if reason is not None:
+        raise ValueError(
+            f"The plan refuses its issue: {reason} Replace {plan_path} with a "
+            "plan to implement it."
+        )
     workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
     with workspace.lock():

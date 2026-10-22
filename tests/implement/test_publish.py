@@ -9,6 +9,7 @@ from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
     FakeGitHub,
+    fenced,
     read_log,
     verdict,
     writes,
@@ -51,8 +52,8 @@ def test_pull_request_uses_the_template_from_the_repository(
 
     name, request = agent_runs.model.calls[0]
     assert name == "pull_request.md"
-    assert "Pull request template:\n## What changed" in request
-    assert "Issue #42: Add a feature" in request
+    assert fenced(request, "template") == "## What changed\n"
+    assert fenced(request, "issue_title") == "Add a feature"
     assert "- feature.py" in request
 
 

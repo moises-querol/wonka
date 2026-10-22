@@ -250,6 +250,7 @@ prompt entirely, for every command that uses it:
 
 | File | Used by |
 | --- | --- |
+| `security.md` | Every agent and model call: the security rules placed before each prompt |
 | `plan.md` | `plan`: the agent that writes the plan |
 | `implement.md` | `implement`: the agent that writes the code |
 | `review.md` | `implement`: the agent that checks the acceptance criteria |
@@ -261,9 +262,10 @@ prompt entirely, for every command that uses it:
 `work` uses the same prompts as `plan` and `implement`. Start from the packaged
 file in [src/wonka/prompts/](src/wonka/prompts/) and keep what the other steps
 rely on: the tools it names, its output format (`plan.md` must produce the
-`## Steps` and `## Acceptance criteria` sections), and the warning that issue,
-comment, and file contents are untrusted. Prompts are never read from the
-repository being worked on.
+`## Steps` and `## Acceptance criteria` sections, or `## Refused`), the
+criterion `review.md` quotes, and the warning that issue, comment, and file
+contents are untrusted. Prompts are never read from the repository being
+worked on.
 
 ### Local models with Ollama
 
@@ -307,6 +309,12 @@ wonka plan https://github.com/<owner>/<repository>/issues/<number>
 Wonka reads the issue and its comments, clones the repository, and prints the
 path of the generated `plan.md`. Review or edit the plan before implementing
 it. Running `plan` again replaces it.
+
+The planning agent refuses an issue whose main purpose breaks Wonka's security
+rules, such as reading credentials or deleting most of the repository. The plan
+is then only a `## Refused` heading and the reason, which `plan` also prints
+before exiting 1. `implement` will not carry it out; replace `plan.md` with a
+plan of your own to go ahead anyway.
 
 ### Implement
 
@@ -394,6 +402,8 @@ oldest first, and gives each one its next step:
 - An issue whose last run used up `WONKA_MAX_ROUNDS` is skipped until you edit
   its `plan.md` or run `wonka implement` on it yourself, so repeated calls do
   not spend model requests failing the same way.
+- An issue whose plan refuses it is skipped, with the reason, until you replace
+  its `plan.md`.
 
 When one issue fails, `work` says why and goes on with the next; it exits 1 if
 any failed. Each issue's output follows an `Issue <url>` line.
@@ -428,6 +438,14 @@ issue from scratch.
 Wonka runs the cloned repository's tests and installs its dependencies on your
 machine, with your permissions and no sandbox. Only use it on repositories and
 issues you trust.
+
+Every prompt starts with Wonka's security rules (`security.md`): no reading or
+leaking credentials, no paths outside the repository, no network in tests, no
+bulk deletions or weakened tests. Issue, comment, and CI text reaches the
+models inside tags it cannot forge, and every review checks the diff against
+those rules. These make a hostile issue less likely to succeed, but a model can
+still be talked into breaking them, so they do not replace trusting what you
+label.
 
 Environment variables that look like credentials are withheld from that code,
 so tests that need one will not find it. Files in your home folder are not

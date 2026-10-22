@@ -51,12 +51,16 @@ def pull_request_text(
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("pull_request.md"),
-        request=(
-            f"Issue #{number}: {issue['title']}\n\n"
-            f"Implementation plan:\n{plan}\n\n"
-            f"Implementation report:\n{report}\n\n"
-            f"Changed files:\n{listing}\n\n"
-            f"Pull request template:\n{template or 'None'}"
+        request="\n\n".join(
+            [
+                f"Issue #{number}:\n" + prompts.fence("issue_title", issue["title"]),
+                prompts.fence("plan", plan),
+                "Implementation report:\n" + prompts.fence("report", report),
+                "Changed files:\n" + prompts.fence("changed_files", listing),
+                "Pull request template:\n" + prompts.fence("template", template)
+                if template
+                else "The repository has no pull request template.",
+            ]
         ),
     )
     title, _, body = text.strip().partition("\n")
@@ -80,7 +84,7 @@ def reply_text(
         system_prompt=prompts.load("reply.md"),
         request=(
             f"Review comments:\n{comments_text(comments)}\n\n"
-            f"Summary of the changes made for them:\n{report}"
+            "Summary of the changes made for them:\n" + prompts.fence("report", report)
         ),
     )
     return f"{bot.sign(text.strip(), name)}\n\n{REPLY_MARKER}", usage

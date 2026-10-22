@@ -35,11 +35,14 @@ def comments_text(comments: Sequence[Comment]) -> str:
     """Render review comments with their author and, when known, their place."""
     pieces: list[str] = []
     for comment in comments:
-        place = ""
+        place: dict[str, str | int] = {}
         if comment.path:
-            line = f":{comment.line}" if comment.line else ""
-            place = f" on {comment.path}{line}"
-        pieces.append(f"Comment by {comment.author}{place}:\n{comment.body}")
+            place["path"] = comment.path
+        if comment.line:
+            place["line"] = comment.line
+        pieces.append(
+            prompts.fence("comment", comment.body, author=comment.author, **place)
+        )
     return "\n\n".join(pieces)
 
 
@@ -66,7 +69,7 @@ def triage(
     A comment is skipped only when the model says so explicitly.
     """
     numbered = "\n\n".join(
-        f"Comment {number}:\n{comment.body}"
+        prompts.fence("comment", comment.body, number=number)
         for number, comment in enumerate(comments, start=1)
     )
     text, usage = complete(

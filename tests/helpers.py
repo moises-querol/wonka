@@ -16,6 +16,7 @@ from langchain_core.tools import BaseTool
 from wonka import cli, prompts
 from wonka.bot import IDENTITY
 from wonka.git import Check, Comment, GitError, IssueReference, PullRequest, UserAccount
+from wonka.implement.review import SECURITY_CRITERION
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
@@ -171,9 +172,19 @@ def verdict(
         tools["record_criterion"].invoke(
             {"criterion": criterion, "met": met, "evidence": evidence}
         )
+        tools["record_criterion"].invoke(
+            {"criterion": SECURITY_CRITERION, "met": True, "evidence": "none is broken"}
+        )
         return "Reviewed."
 
     return step
+
+
+def fenced(request: str, tag: str) -> str:
+    """Return the text of the first `<tag>` section of a request."""
+    start = request.index(f"<{tag}")
+    body = request.index(">\n", start) + 2
+    return request[body : request.index(f"\n</{tag}>", body)]
 
 
 def failed(output: str) -> CompletedProcess[str]:

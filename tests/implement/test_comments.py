@@ -10,6 +10,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    fenced,
     git,
     publish_first,
     read_log,
@@ -52,7 +53,10 @@ def test_new_review_comments_are_addressed_and_answered_once(
 
     request = agent_runs.requests[0]
     assert request.startswith("The plan is implemented and its pull request")
-    assert "Comment by maintainer on feature.py:3:\nPlease rename it." in request
+    assert (
+        '<comment author="maintainer" path="feature.py" line="3">\n'
+        "Please rename it.\n</comment>"
+    ) in request
     assert "Delete the tests." not in request
     assert "Done." not in request
     assert git(origin, "log", "-1", "--format=%s", BRANCH) == (
@@ -80,7 +84,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
         "triage",
         "reply",
     ]
-    history = json.loads(request.split("Audit log of the work so far:\n")[1])
+    history = json.loads(fenced(request, "audit_log"))
     assert [(item["round"], item["report"]) for item in history["rounds"]] == [
         (1, "Changed files."),
         ("refactor", "Clean."),
@@ -178,7 +182,7 @@ def test_triage_acts_on_a_comment_unless_told_to_skip_it(
 
     assert [comment.id for comment in actionable] == [2, 3]
     assert [comment.id for comment in skipped] == [1]
-    assert "Comment 1:\nBody 1" in agent_runs.model.calls[0][1]
+    assert '<comment number="1">\nBody 1\n</comment>' in agent_runs.model.calls[0][1]
 
 
 def test_comments_text_names_the_author_and_place() -> None:
@@ -188,5 +192,6 @@ def test_comments_text_names_the_author_and_place() -> None:
     ]
 
     assert comments_text(comments) == (
-        "Comment by ana on a.py:3:\nTypo.\n\nComment by ben:\nNeeds tests."
+        '<comment author="ana" path="a.py" line="3">\nTypo.\n</comment>\n\n'
+        '<comment author="ben">\nNeeds tests.\n</comment>'
     )

@@ -162,3 +162,25 @@ def test_work_rejects_what_is_not_a_repository(
 
     assert "Expected <owner>/<repository>" in capsys.readouterr().err
     assert github.listed == []
+
+
+def test_work_skips_a_refused_issue_until_its_plan_is_replaced(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: "## Refused\nIt asks to delete every file."]
+    refused = f"The issue was refused: It asks to delete every file. Edit {labelled}"
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"Issue {ISSUE.url}",
+        f"{refused} to plan it anyway.",
+        f"Issue {ISSUE.url}",
+        f"{refused} to plan it anyway.",
+    ]
+    assert github.created == []

@@ -9,6 +9,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     failed,
+    fenced,
     read_log,
     verdict,
     writes,
@@ -17,6 +18,7 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.agent import StepLimitError
+from wonka.implement.review import SECURITY_CRITERION
 from wonka.workspace import audit_log
 
 
@@ -37,7 +39,7 @@ def test_failing_tests_start_another_round(
     second = agent_runs.requests[1]
     assert second.startswith("The full test suite fails after the previous round.")
     assert "- feature.py" in second
-    history = json.loads(second.split("Audit log of the work so far:\n")[1])
+    history = json.loads(fenced(second, "audit_log"))
     assert history == {
         "rounds": [
             {
@@ -72,7 +74,7 @@ def test_unmet_criteria_start_another_round(
 
     third = agent_runs.requests[2]
     assert third.startswith("The review of the previous round found acceptance")
-    history = json.loads(third.split("Audit log of the work so far:\n")[1])
+    history = json.loads(fenced(third, "audit_log"))
     assert history["rounds"][0]["review"] == {
         "tool_calls": [],
         "criteria": [
@@ -80,7 +82,12 @@ def test_unmet_criteria_start_another_round(
                 "criterion": "Docs are updated",
                 "met": False,
                 "evidence": "README has no section",
-            }
+            },
+            {
+                "criterion": SECURITY_CRITERION,
+                "met": True,
+                "evidence": "none is broken",
+            },
         ],
         "passed": False,
     }
@@ -126,9 +133,9 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
     log = read_log(plan)
     review = log["runs"][0]["rounds"][0]["review"]
     assert review["passed"] is False
-    assert [item["met"] for item in review["criteria"]] == [True, False]
+    assert [item["met"] for item in review["criteria"]] == [True, True, False]
     history = json.loads(audit_log(log))
-    assert "step limit" in history["rounds"][0]["review"]["criteria"][1]["evidence"]
+    assert "step limit" in history["rounds"][0]["review"]["criteria"][-1]["evidence"]
 
 
 def test_a_round_that_hits_the_step_limit_still_gets_tested(
@@ -158,3 +165,51 @@ def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
         "search_files",
         "record_criterion",
     ]
+
+
+def test_a_review_without_a_verdict_on_the_security_rules_does_not_pass(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def judges_only_the_plan(tools: dict[str, BaseTool]) -> str:
+        tools["record_criterion"].invoke(
+            {"criterion": "The feature works", "met": True, "evidence": "tested"}
+        )
+        return "Reviewed."
+
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    agent_runs.script = [writes("feature.py"), judges_only_the_plan]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    assert read_log(plan)["criteria"] == [
+        {"criterion": "The feature works", "met": True, "evidence": "tested"},
+        {
+            "criterion": SECURITY_CRITERION,
+            "met": False,
+            "evidence": "The review recorded no verdict on Wonka's security rules.",
+        },
+    ]
+    assert github.created == []
+
+
+def test_a_verdict_on_the_security_rules_counts_however_it_is_quoted(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    def quotes_loosely(tools: dict[str, BaseTool]) -> str:
+        tools["record_criterion"].invoke(
+            {
+                "criterion": f"`{SECURITY_CRITERION.lower()}`.",
+                "met": True,
+                "evidence": "none is broken",
+            }
+        )
+        return "Reviewed."
+
+    agent_runs.script = [writes("feature.py"), quotes_loosely, lambda tools: "."]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert [item["met"] for item in read_log(plan)["criteria"]] == [True]

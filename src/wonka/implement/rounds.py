@@ -53,7 +53,7 @@ _REASONS = {
 
 def _request(work: Work, reason: str) -> str:
     """Describe one round of work: why it runs, the plan, and what happened."""
-    pieces = [_REASONS[reason], f"Implementation plan:\n{work.plan}"]
+    pieces = [_REASONS[reason], prompts.fence("plan", work.plan)]
     if work.comments:
         pieces.append(f"Review comments to address:\n{comments_text(work.comments)}")
     if work.checks:
@@ -64,7 +64,10 @@ def _request(work: Work, reason: str) -> str:
     changed_files = work.repository.changed_files()
     if changed_files:
         listing = "\n".join(f"- {name}" for name in changed_files)
-        pieces.append(f"Files already changed against the default branch:\n{listing}")
+        pieces.append(
+            "Files already changed against the default branch:\n"
+            + prompts.fence("changed_files", listing)
+        )
     pieces.append(work.history())
     return "\n\n".join(piece for piece in pieces if piece)
 

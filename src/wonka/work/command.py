@@ -12,7 +12,7 @@ from langchain_core.exceptions import ModelTimeoutError
 from wonka.agent import StepLimitError
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.implement.command import implement_plan, plan_hash
-from wonka.plan.command import plan_issue
+from wonka.plan.command import plan_issue, refusal
 from wonka.settings import github_account, label, workspace_root
 from wonka.workspace import IssueWorkspace
 
@@ -49,7 +49,13 @@ def _work_on(reference: IssueReference) -> int:
     if not workspace.plan.is_file():
         logger.debug("issue #%d: no plan yet", reference.number)
         plan_issue(reference)
-    elif _needs_attention(workspace):
+    reason = refusal(workspace.plan.read_text(encoding="utf-8"))
+    if reason is not None:
+        print(
+            f"The issue was refused: {reason} Edit {workspace.plan} to plan it anyway."
+        )
+        return 0
+    if _needs_attention(workspace):
         print(
             "The last run failed and the plan is unchanged. Edit "
             f"{workspace.plan} or run `wonka implement` on it to try again."

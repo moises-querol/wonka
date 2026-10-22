@@ -14,6 +14,8 @@ from wonka.tools import reading_tools
 from wonka.workspace import Criterion
 
 MAX_DIFF_CHARS = 60_000
+# Recorded on every review besides the plan's own criteria; review.md quotes it.
+SECURITY_CRITERION = "The changes follow Wonka's security rules"
 
 
 def _unfinished(evidence: str) -> Criterion:
@@ -51,8 +53,9 @@ def review(
 
     diff = repository.diff()
     sections = [
-        f"Implementation plan:\n{plan}",
-        f"Changes against the default branch:\n{diff[:MAX_DIFF_CHARS]}",
+        prompts.fence("plan", plan),
+        "Changes against the default branch:\n"
+        + prompts.fence("diff", diff[:MAX_DIFF_CHARS]),
         history,
     ]
     request = "\n\n".join(section for section in sections if section)
@@ -76,4 +79,19 @@ def review(
                 "verdicts."
             ),
         ]
-    return verdicts or [_unfinished("The review ended without recording a verdict.")]
+    if not verdicts:
+        return [_unfinished("The review ended without recording a verdict.")]
+    if not any(_is_security_verdict(verdict) for verdict in verdicts):
+        verdicts.append(
+            {
+                "criterion": SECURITY_CRITERION,
+                "met": False,
+                "evidence": "The review recorded no verdict on Wonka's security rules.",
+            }
+        )
+    return verdicts
+
+
+def _is_security_verdict(verdict: Criterion) -> bool:
+    """Whether a verdict is on the security rules, however the model quoted them."""
+    return SECURITY_CRITERION.lower() in verdict["criterion"].lower()

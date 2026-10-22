@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from wonka import prompts
 from wonka.agent import AgentProgress
 from wonka.git import Check, Comment, Repository
 from wonka.models import ModelSettings
@@ -26,7 +27,7 @@ class Work:
     def history(self) -> str:
         """Return the audit log as a section of an agent's request, if any."""
         history = audit_log(self.log.data)
-        return f"Audit log of the work so far:\n{history}" if history else ""
+        return prompts.fence("audit_log", history) if history else ""
 
     def report(self) -> str:
         """Return the implementation agent's latest report."""

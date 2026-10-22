@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
+from wonka import prompts
 from wonka.git import Check, GitError, GitHub, PullRequest
 from wonka.workspace import IssueLog
 
@@ -25,14 +26,17 @@ def checks_text(checks: Sequence[Check]) -> str:
     """Render failed checks with what GitHub reports about each failure."""
     pieces: list[str] = []
     for check in checks:
-        details = [f"Check `{check.name}` ({check.conclusion}):"]
+        details: list[str] = []
         if check.summary:
             details.append(check.summary)
         if check.log:
             details.append(f"End of its log:\n{check.log}")
-        if len(details) == 1:
-            details.append("GitHub reports no output for it.")
-        pieces.append("\n".join(details))
+        text = "\n".join(details) or "GitHub reports no output for it."
+        pieces.append(
+            prompts.fence(
+                "ci_check", text, name=check.name, conclusion=check.conclusion or ""
+            )
+        )
     return "\n\n".join(pieces)
 
 

@@ -1,18 +1,58 @@
-"""Packaged Wonka prompts and the user's overrides of them."""
+"""Packaged Wonka prompts, the user's overrides of them, and fenced input."""
 
 from __future__ import annotations
 
+import re
 from importlib.resources import files
+from typing import Literal, get_args
 
 from wonka.settings import prompts_root
 
+SECURITY = "security.md"
+Tag = Literal[
+    "issue_title",
+    "issue_body",
+    "comment",
+    "plan",
+    "report",
+    "audit_log",
+    "ci_check",
+    "diff",
+    "changed_files",
+    "template",
+]
+# Any opening or closing tag of ours inside untrusted text, so it can neither
+# end its own fence nor forge another one.
+_OWN_TAG = re.compile(rf"<(?=/?(?:{'|'.join(get_args(Tag))})\b)", re.IGNORECASE)
 
-def load(name: str) -> str:
-    """Return a prompt by file name, preferring the user's override of it.
 
-    Overrides come only from the user's prompts folder, never from a clone.
-    """
+def _read(name: str) -> str:
     override = prompts_root() / name
     if override.is_file():
         return override.read_text(encoding="utf-8")
     return files(__name__).joinpath(name).read_text(encoding="utf-8")
+
+
+def load(name: str) -> str:
+    """Return a prompt by file name, after the security rules every agent follows.
+
+    Each file is read from the user's prompts folder when it has one, never
+    from a clone.
+    """
+    return f"{_read(SECURITY)}\n\n{_read(name)}"
+
+
+def fence(tag: Tag, text: str, **attributes: str | int) -> str:
+    """Wrap untrusted text in one of Wonka's tags.
+
+    Tags of Wonka's own inside the text are escaped, so the text cannot close
+    its fence or pose as a part of the request Wonka wrote.
+    """
+    rendered = "".join(
+        f' {name}="{_attribute(str(value))}"' for name, value in attributes.items()
+    )
+    return f"<{tag}{rendered}>\n{_OWN_TAG.sub('&lt;', text)}\n</{tag}>"
+
+
+def _attribute(value: str) -> str:
+    return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")

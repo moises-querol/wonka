@@ -59,8 +59,9 @@ def refactor(work: Work) -> bool:
     criteria = work.log.data.get("criteria", [])
     listing = "\n".join(f"- {name}" for name in work.repository.changed_files())
     sections = [
-        f"Files this branch changed:\n{listing}",
-        f"Implementation plan the code carries out:\n{work.plan}",
+        "Files this branch changed:\n" + prompts.fence("changed_files", listing),
+        "Implementation plan the code carries out:\n"
+        + prompts.fence("plan", work.plan),
         work.history(),
     ]
     request = "\n\n".join(section for section in sections if section)

@@ -10,6 +10,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     failed,
+    fenced,
     git,
     read_log,
     subjects,
@@ -47,7 +48,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
         f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}\n\n— wonka[bot]"
     )
     request = agent_runs.requests[2]
-    assert request.startswith("Files this branch changed:\n- feature.py")
+    assert fenced(request, "changed_files") == "- feature.py"
     refactorer = agent_runs.created[2]
     assert refactorer["system_prompt"] == prompts.load("refactor.md")
     assert [item.name for item in refactorer["tools"]] == [
@@ -123,7 +124,7 @@ def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
     log = read_log(plan)
     assert log["runs"][0]["refactor"]["outcome"] == "reverted"
     assert log["runs"][0]["refactor"]["review"]["passed"] is False
-    assert [verdict["met"] for verdict in log["criteria"]] == [True]
+    assert [verdict["met"] for verdict in log["criteria"]] == [True, True]
 
 
 def test_a_refactor_cut_short_by_the_step_limit_is_reverted(

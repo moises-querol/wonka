@@ -44,7 +44,10 @@ def test_failed_checks_of_the_pull_request_are_fixed_and_pushed(
 
     request = agent_runs.requests[0]
     assert request.startswith("The plan is implemented and its pull request is open")
-    assert "Check `lint` (failure):\nEnd of its log:\nfeature.py:1:1: E501" in request
+    assert (
+        '<ci_check name="lint" conclusion="failure">\n'
+        "End of its log:\nfeature.py:1:1: E501"
+    ) in request
     assert "`tests`" not in request
     assert github.checked_commits == [pushed]
     assert subjects(origin)[0] == "fix: make CI pass (#42)"
@@ -128,7 +131,7 @@ def test_review_comments_and_failed_checks_are_handled_in_one_run(
     assert cli.main(["implement", str(published)]) == 0
 
     request = agent_runs.requests[0]
-    assert "Comment by maintainer:\nRename." in request
+    assert '<comment author="maintainer">\nRename.\n</comment>' in request
     assert "CI checks that fail on the pull request, to fix as well:" in request
     assert read_log(published)["runs"][1]["trigger"] == "pr_comments"
     assert subjects(origin)[0] == "fix: address review comments (#42)"
@@ -150,14 +153,18 @@ def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
     assert cli.main(["implement", str(published)]) == 0
 
     request = agent_runs.requests[0]
-    assert "Check `external` (timed_out):\nToo slow" in request
+    assert '<ci_check name="external" conclusion="timed_out">\nToo slow' in request
     assert "log of external" not in request
     assert f"log of job-{MAX_LOGGED_CHECKS - 2}" in request
     assert f"log of job-{MAX_LOGGED_CHECKS - 1}" not in request
-    assert f"Check `job-{MAX_LOGGED_CHECKS}` (failure):" in request
+    assert f'<ci_check name="job-{MAX_LOGGED_CHECKS}" conclusion="failure">' in request
 
 
 def test_checks_text_says_when_github_reports_nothing() -> None:
     text = checks_text([Check(1, "lint", "completed", "failure")])
 
-    assert text == "Check `lint` (failure):\nGitHub reports no output for it."
+    assert text == (
+        '<ci_check name="lint" conclusion="failure">\n'
+        "GitHub reports no output for it.\n"
+        "</ci_check>"
+    )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 from wonka import prompts
@@ -20,21 +21,31 @@ from wonka.tools import reading_tools
 from wonka.workspace import LOG_VERSION, IssueDetails, IssueWorkspace
 
 logger = logging.getLogger(__name__)
+# The first line of a plan that refuses its issue instead of planning it.
+REFUSED = "## Refused"
 
 
 def _issue_text(issue: Issue) -> str:
     """Render the issue and the comments of people with a role in the repository."""
     pieces = [
         f"Issue: {issue.reference.url}",
-        f"Title: {issue.title}",
-        f"Description:\n{issue.body}",
+        prompts.fence("issue_title", issue.title),
+        prompts.fence("issue_body", issue.body),
     ]
     pieces.extend(
-        f"Comment by {comment.author}:\n{comment.body}"
+        prompts.fence("comment", comment.body, author=comment.author)
         for comment in issue.comments
         if comment.trusted
     )
     return "\n\n".join(pieces)
+
+
+def refusal(plan: str) -> str | None:
+    """Return why the planning agent refused the issue, or None for a plan."""
+    heading, _, reason = plan.strip().partition("\n")
+    if heading.strip().lower() != REFUSED.lower():
+        return None
+    return reason.strip() or "The planning agent gave no reason."
 
 
 def _prepare_repository(
@@ -115,5 +126,10 @@ def plan_issue(reference: IssueReference) -> Path:
 
 
 def run(args: argparse.Namespace) -> int:
-    print(plan_issue(IssueReference.parse(args.issue)))
-    return 0
+    path = plan_issue(IssueReference.parse(args.issue))
+    print(path)
+    reason = refusal(path.read_text(encoding="utf-8"))
+    if reason is None:
+        return 0
+    print(f"The issue was refused: {reason}", file=sys.stderr)
+    return 1

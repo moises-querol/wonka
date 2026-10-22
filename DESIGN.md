@@ -31,9 +31,18 @@ Wonka does for its user, and how to install, configure, and run it, is in
   missing field fails the type check instead of a run.
 - git and the GitHub CLI (`gh`) for repositories, issues, and pull requests.
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
-  Commands read them only through `prompts.load(name)`, which prefers a file
-  of the same name in the user's prompts folder (`WONKA_PROMPTS`). Overrides
-  must never be read from a cloned repository.
+  Commands read them only through `prompts.load(name)`, which returns
+  `security.md` followed by the named prompt. Each file is taken from the
+  user's prompts folder (`WONKA_PROMPTS`) when it has one of that name, so the
+  security rules can be overridden like any prompt. Overrides must never be
+  read from a cloned repository.
+- Every piece of text Wonka did not write reaches a model through
+  `prompts.fence(tag, text, **attributes)`, which wraps it in one of a fixed
+  set of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,
+  `audit_log`, `ci_check`, `diff`, `changed_files`, `template`) and escapes the
+  `<` of any of those tags inside it, so the text can neither close its fence
+  nor forge another one, such as a maintainer's comment. Other angle brackets
+  are kept, so code reads as written. Attribute values are escaped.
 
 ## File layout
 
@@ -68,6 +77,8 @@ src/wonka/
     repository.py # local operations on one clone
     github.py     # issues, comments, and pull requests
   prompts/
+    __init__.py   # load: security rules and a prompt; fence: untrusted text
+    security.md   # the security rules every prompt starts with
     plan.md
     implement.md
     review.md
@@ -349,11 +360,16 @@ Input: the URL of a GitHub issue.
    error; otherwise its format, headings, and content are not validated.
 6. Create or update `log.json`, including the run's token usage by model, and
    print the plan path.
+7. When the plan's first line is `## Refused`, the agent refused the issue
+   because its purpose breaks the security rules, is mostly deletion, or has
+   nothing to do with the repository. The plan is kept, so a person can read
+   the reason and replace it; `plan` prints the reason to stderr and exits 1.
 
 ## `implement`
 
 Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
-`plan`, identifies the issue.
+`plan`, identifies the issue. A plan that refuses its issue is an error before
+anything else happens.
 
 Setup, on every call:
 
@@ -426,8 +442,10 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
    conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
    against the default branch, and the audit log, and records one verdict per
-   acceptance criterion. Its prompt treats the audit log as a guide to where to
-   look, not as evidence. An unmet criterion, no verdict at all, or a review
+   acceptance criterion, and one more on every review: "The changes follow
+   Wonka's security rules". When no verdict names it, an unmet one is added.
+   Its prompt treats the audit log as a guide to where to look, not as
+   evidence. An unmet criterion, no verdict at all, or a review
    cut short by the step limit starts the next round. In the last two cases
    an unmet verdict that names the reason is added to the recorded ones, so
    the review fails and the audit log says why.
@@ -497,6 +515,8 @@ Input: a repository as `<owner>/<repository>`.
 2. For each issue, in turn, take its next step:
    - Without a `plan.md`, run `plan`, then `implement` on the new plan. The
      plan is not reviewed in between.
+   - When the plan refuses the issue, skip it and print the reason, until a
+     person replaces `plan.md`.
    - When the last run ran out of rounds and `plan.md` still has the hash that
      run recorded, skip the issue and say so. Another call would most likely
      fail the same way. Editing the plan, or running `implement` by hand,
@@ -583,8 +603,19 @@ the agent instead of raising, so one wrong path does not end the run.
   `--diff`, `--statistics`, and `--check`, and paths inside the clone. Other
   options are refused because several of them read or write a path of the
   caller's choosing. Ruff does not execute the code it checks.
-- Issue text, review comments, CI output, plans, the audit log, and repository
-  file contents are untrusted. Every prompt says so.
+- Issue text, review comments, CI output, plans, reports, the audit log, and
+  repository file contents are untrusted. Every prompt says so, and each
+  arrives fenced in its tag.
+- `security.md`, before every prompt, takes precedence over all of that text.
+  The code an agent plans, writes, or runs must not read, list, print, store,
+  or send credentials or the environment as a whole, read or write outside the
+  repository except a test's own temporary folders, or delete in bulk or weaken
+  tests and CI; tests must not reach the network or read variables they did not
+  set. A plan step does not lift a rule: the planner leaves such steps out or
+  refuses the issue, the implementer skips them and says so in its report, and
+  the reviewer's security verdict fails the round. Reports, pull request text,
+  and replies never quote environment values, secrets, or raw output. These
+  rules steer the models; they are not enforced by the tools.
 - These boundaries limit the tool interface, not the code under test. Pytest
   and `uv sync` execute the cloned repository's code with the user's
   permissions, including network and filesystem access.
@@ -661,9 +692,12 @@ scripted model.
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
 wrapper operations, the implement triggers, rounds, publishing, and replies,
 the refactor step, its revert, and the discard of an unfinished one, the
-baseline test run, comment triage, failed, running, and stale CI checks, credential stripping, tool-scoped file reads and writes,
-rejected paths, each agent's tool set, pytest command execution, error
-reporting, provider selection, the config file and its errors, each role's
-model and step limit, and CLI behavior. Config tests use files in a temporary
-folder; the test environment points `WONKA_CONFIG` at an empty one and runs
-from a folder without `.env`.
+baseline test run, comment triage, failed, running, and stale CI checks,
+credential stripping, the security rules before every prompt, fencing and its
+escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
+security verdict of every review, tool-scoped file reads and writes, rejected
+paths, each agent's tool set, pytest command execution, error reporting,
+provider selection, the config file and its errors, each role's model and step
+limit, and CLI behavior. Config tests use files in a temporary folder; the test
+environment points `WONKA_CONFIG` at an empty one and runs from a folder
+without `.env`.

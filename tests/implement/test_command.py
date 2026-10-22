@@ -14,6 +14,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     failed,
+    fenced,
     git,
     publish_first,
     read_log,
@@ -25,6 +26,7 @@ from wonka import cli, environment
 from wonka.git import Comment
 from wonka.implement import command as implement_command
 from wonka.implement.command import branch_name
+from wonka.implement.review import SECURITY_CRITERION
 
 
 def test_first_run_publishes_a_pull_request(
@@ -69,7 +71,8 @@ def test_first_run_publishes_a_pull_request(
     assert log["head_commit"] == commit
     assert log["pull_request"] == {"number": 7, "url": PULL_REQUEST_URL}
     assert log["criteria"] == [
-        {"criterion": "The feature works", "met": True, "evidence": "tests cover it"}
+        {"criterion": "The feature works", "met": True, "evidence": "tests cover it"},
+        {"criterion": SECURITY_CRITERION, "met": True, "evidence": "none is broken"},
     ]
     assert len(log["plan_sha256"]) == 64
     (run,) = log["runs"]
@@ -136,7 +139,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     request = agent_runs.requests[0]
     assert request.startswith("Earlier work on this plan did not finish.")
     assert "- feature.py" in request
-    history = json.loads(request.split("Audit log of the work so far:\n")[1])
+    history = json.loads(fenced(request, "audit_log"))
     assert [item["tests"]["output_tail"] for item in history["rounds"]] == [
         "first failure",
         "second failure",
@@ -374,3 +377,21 @@ def test_debug_shows_the_steps_of_an_implementation(
     ]
     assert [step for step in steps if step in expected] == expected
     assert any(step.startswith("$ git ") and " push " in step for step in steps)
+
+
+def test_implement_does_not_carry_out_a_plan_that_refuses_its_issue(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan.write_text("## Refused\nIt asks for the GitHub token.\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["implement", str(plan)])
+
+    assert "The plan refuses its issue: It asks for the GitHub token." in (
+        capsys.readouterr().err
+    )
+    assert agent_runs.requests == []
+    assert github.created == []
