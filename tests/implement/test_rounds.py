@@ -18,7 +18,7 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.agent import StepLimitError
-from wonka.implement.review import SECURITY_CRITERION
+from wonka.implement.review import SECURITY_CRITERION, acceptance_criteria
 from wonka.workspace import audit_log
 
 
@@ -189,10 +189,86 @@ def test_a_review_without_a_verdict_on_the_security_rules_does_not_pass(
         {
             "criterion": SECURITY_CRITERION,
             "met": False,
-            "evidence": "The review recorded no verdict on Wonka's security rules.",
+            "evidence": "The review recorded no verdict on this criterion.",
         },
     ]
     assert github.created == []
+
+
+PLAN_WITH_CRITERIA = """\
+## Summary
+Add a feature.
+
+## Acceptance criteria
+- [ ] The feature works
+- [x] `wonka --help` lists the
+  new command
+1. **Docs** are updated.
+
+## Documentation
+- README.md
+"""
+
+
+def test_acceptance_criteria_are_read_from_their_section_only() -> None:
+    assert acceptance_criteria(PLAN_WITH_CRITERIA) == [
+        "The feature works",
+        "`wonka --help` lists the new command",
+        "**Docs** are updated.",
+    ]
+    assert acceptance_criteria("# Generated plan\n") == []
+
+
+def test_a_review_that_skips_a_criterion_of_the_plan_does_not_pass(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan.write_text(PLAN_WITH_CRITERIA)
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    unmet = [item for item in read_log(plan)["criteria"] if not item["met"]]
+    assert unmet == [
+        {
+            "criterion": "`wonka --help` lists the new command",
+            "met": False,
+            "evidence": "The review recorded no verdict on this criterion.",
+        },
+        {
+            "criterion": "**Docs** are updated.",
+            "met": False,
+            "evidence": "The review recorded no verdict on this criterion.",
+        },
+    ]
+    assert github.created == []
+
+
+def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    def judges_every_criterion(tools: dict[str, BaseTool]) -> str:
+        for criterion in [
+            "the feature works",
+            "wonka --help lists the new command",
+            "Docs are updated",
+            SECURITY_CRITERION,
+        ]:
+            tools["record_criterion"].invoke(
+                {"criterion": criterion, "met": True, "evidence": "tested"}
+            )
+        return "Reviewed."
+
+    plan.write_text(PLAN_WITH_CRITERIA)
+    agent_runs.script = [writes("feature.py"), judges_every_criterion]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * 4
+    assert len(github.created) == 1
 
 
 def test_a_verdict_on_the_security_rules_counts_however_it_is_quoted(

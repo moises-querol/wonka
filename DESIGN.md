@@ -443,7 +443,12 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
    against the default branch, and the audit log, and records one verdict per
    acceptance criterion, and one more on every review: "The changes follow
-   Wonka's security rules". When no verdict names it, an unmet one is added.
+   Wonka's security rules". The criteria are the list items under the plan's
+   `Acceptance criteria` heading, an indented line continuing its item. For
+   each of them and the security criterion that no verdict quotes, an unmet
+   verdict is added; a quote matches when it holds the criterion's words in
+   order, whatever its case, punctuation, or Markdown. For a plan without
+   the section, only the security verdict is required.
    Its prompt treats the audit log as a guide to where to look, not as
    evidence. An unmet criterion, no verdict at all, or a review
    cut short by the step limit starts the next round. In the last two cases

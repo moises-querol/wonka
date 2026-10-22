@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from langchain.tools import tool
@@ -16,6 +17,39 @@ from wonka.workspace import Criterion
 MAX_DIFF_CHARS = 60_000
 # Recorded on every review besides the plan's own criteria; review.md quotes it.
 SECURITY_CRITERION = "The changes follow Wonka's security rules"
+_HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
+# A list item, with an optional task-list checkbox before its text.
+_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
+
+
+def acceptance_criteria(plan: str) -> list[str]:
+    """Return the items listed under the plan's "Acceptance criteria" heading.
+
+    A line that continues an item, indented below it, is part of that item.
+    A plan without the section yields no criteria.
+    """
+    criteria: list[str] = []
+    inside = False
+    for line in plan.splitlines():
+        if heading := _HEADING.fullmatch(line):
+            inside = heading["title"].lower() == "acceptance criteria"
+            continue
+        if not inside or not line.strip():
+            continue
+        if item := _ITEM.fullmatch(line):
+            criteria.append(item["text"].strip())
+        elif criteria and line[0].isspace():
+            criteria[-1] = f"{criteria[-1]} {line.strip()}"
+    return [criterion for criterion in criteria if criterion]
+
+
+def _words(text: str) -> str:
+    """Text reduced to its lowercase words, ignoring Markdown and punctuation.
+
+    Each word is followed by a space and the first is preceded by one, so one
+    result contains another only on whole words.
+    """
+    return "".join(f" {word}" for word in re.findall(r"\w+", text.casefold())) + " "
 
 
 def _unfinished(evidence: str) -> Criterion:
@@ -81,17 +115,15 @@ def review(
         ]
     if not verdicts:
         return [_unfinished("The review ended without recording a verdict.")]
-    if not any(_is_security_verdict(verdict) for verdict in verdicts):
-        verdicts.append(
-            {
-                "criterion": SECURITY_CRITERION,
-                "met": False,
-                "evidence": "The review recorded no verdict on Wonka's security rules.",
-            }
-        )
+    recorded = [_words(verdict["criterion"]) for verdict in verdicts]
+    # A verdict counts when it quotes the criterion, however it formats it.
+    verdicts.extend(
+        {
+            "criterion": criterion,
+            "met": False,
+            "evidence": "The review recorded no verdict on this criterion.",
+        }
+        for criterion in [*acceptance_criteria(plan), SECURITY_CRITERION]
+        if not any(_words(criterion) in quoted for quoted in recorded)
+    )
     return verdicts
-
-
-def _is_security_verdict(verdict: Criterion) -> bool:
-    """Whether a verdict is on the security rules, however the model quoted them."""
-    return SECURITY_CRITERION.lower() in verdict["criterion"].lower()
