@@ -462,7 +462,7 @@ generate a new one.
 ## Development
 
 ```bash
-make test       # uv run pytest
+make test       # uv run pytest -n auto
 make lint       # Ruff check and format check, then pyright, changing nothing
 make reinstall  # update the installed wonka command from this checkout
 ```

@@ -15,7 +15,7 @@ update: ## Pull the latest code and replace the installed wonka command with it
 	$(MAKE) reinstall
 
 test: ## Run the test suite
-	uv run pytest
+	uv run pytest -n auto
 
 lint: ## Check the code with Ruff and its types with pyright, without changing it
 	uv run ruff check src/ tests/

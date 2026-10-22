@@ -2,7 +2,7 @@
 uv sync
 
 # Commands
-uv run pytest
+uv run pytest -n auto
 uv run pytest tests/test_cli.py
 uv run ruff check src/
 
