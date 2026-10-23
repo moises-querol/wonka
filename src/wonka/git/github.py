@@ -18,6 +18,8 @@ _ISSUE_URL = re.compile(
 # Comments from anyone else may be written by strangers on a public repository.
 _TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 _FAILED_CONCLUSIONS = {"failure", "timed_out"}
+# Conclusions that leave nothing to fix.
+_PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
 _ACTIONS_APP = "github-actions"
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
@@ -90,11 +92,16 @@ class Issue:
 
 @dataclass(frozen=True)
 class PullRequest:
-    """An open pull request; `head_commit` is the commit its checks ran on."""
+    """An open pull request; `head_commit` is the commit its checks ran on.
+
+    `node_id` is its GraphQL id, which changing its draft state needs.
+    """
 
     number: int
     url: str
     head_commit: str = ""
+    draft: bool = False
+    node_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,6 +129,10 @@ class Check:
     def pending(self) -> bool:
         return self.status != "completed"
 
+    @property
+    def passed(self) -> bool:
+        return not self.pending and self.conclusion in _PASSED_CONCLUSIONS
+
 
 def _comment(payload: JsonObject, kind: str) -> Comment:
     user = payload.get("user") or {}
@@ -142,6 +153,8 @@ def _pull_request(payload: JsonObject) -> PullRequest:
         number=int(payload["number"]),
         url=str(payload["html_url"]),
         head_commit=str((payload.get("head") or {}).get("sha") or ""),
+        draft=bool(payload.get("draft")),
+        node_id=str(payload.get("node_id") or ""),
     )
 
 
@@ -272,8 +285,9 @@ class GitHub:
         base: str,
         title: str,
         body: str,
+        draft: bool = True,
     ) -> PullRequest:
-        """Open a draft pull request from a pushed branch."""
+        """Open a pull request from a pushed branch, as a draft by default."""
         payload = json.loads(
             self._api(
                 slug,
@@ -289,10 +303,28 @@ class GitHub:
                 "--raw-field",
                 f"body={body}",
                 "--field",
-                "draft=true",
+                f"draft={'true' if draft else 'false'}",
             )
         )
         return _pull_request(payload)
+
+    def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
+        """Turn a pull request into a draft, or mark it ready for review.
+
+        The REST API cannot do either, so this goes through GraphQL.
+        """
+        mutation = (
+            "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+        )
+        self._api(
+            slug,
+            "graphql",
+            "--raw-field",
+            f"query=mutation($id: ID!) {{ {mutation}(input: {{pullRequestId: $id}}) "
+            "{ clientMutationId } }",
+            "--raw-field",
+            f"id={pull_request.node_id}",
+        )
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
         """Read conversation comments, file comments, and review summaries.

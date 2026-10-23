@@ -179,6 +179,7 @@ model = "openai:gpt-5.6-Terra"
 | `WONKA_APP_KEY_FILE` | Unset | Path of that App's private key file; required with `WONKA_APP_ID` |
 | `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `WONKA_PREFIX` | `wonka/` | Branch name prefix; see [Implement](#implement) for branch handling |
+| `WONKA_DRAFT` | `until-green` | When pull requests are drafts: `until-green`, `always`, or `never`; see [Implement](#implement) |
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
 | `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
@@ -380,6 +381,24 @@ meets every acceptance criterion in the plan. Wonka then tries to clean up the
 code it wrote; a cleanup that keeps the tests passing arrives as a second
 commit, and one that does not is dropped.
 
+The pull request stays a draft while Wonka still has work to do on it, so
+reviewers are asked only once it is done. With `WONKA_DRAFT=until-green`, the
+default:
+
+- It opens as a draft. A later call that finds every check on Wonka's commit
+  passed, or no checks at all, marks it ready for review, which is when GitHub
+  requests code owners and notifies watchers.
+- While a check runs or fails, it stays a draft, and Wonka fixes failures as
+  usual.
+- When a run starts on a pull request that is ready, for review comments,
+  failed checks, conflicts, or an edited plan, Wonka turns it back into a
+  draft until its new commit is green.
+- Once a person marks it ready or turns it into a draft, Wonka leaves that
+  state alone for good.
+
+`WONKA_DRAFT=always` leaves every pull request a draft for you to mark ready,
+and `never` opens it ready for review.
+
 For failing baseline tests, exhausted rounds, or branch conflicts, see
 [When something goes wrong](#when-something-goes-wrong). Commit and pull request
 identity is described under [GitHub access](#github-access).
@@ -422,6 +441,7 @@ where the issue stands:
 | Situation | What happens |
 | --- | --- |
 | The pull request is open and nothing changed | Prints the pull request URL |
+| Every check passed on the commit Wonka pushed | Marks the draft ready for review |
 | The pull request has new or edited comments | Addresses the comments that ask for something, pushes, and posts one short reply |
 | CI checks failed on the commit Wonka pushed | Fixes the failures from the checks' output and pushes, once per commit |
 | CI checks are still running | Says so and does nothing; call again when they finished |

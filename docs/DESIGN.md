@@ -75,6 +75,7 @@ src/wonka/
     rebase.py     # rebase onto the default branch, resolving its conflicts
     commit.py     # commit messages in the repository's own format
     publish.py    # commit, push, pull request, and reply
+    draft.py      # when the pull request is a draft and when it is ready
     learn.py      # lessons from a published run that was blocked or reviewed
   work/
     command.py    # the next step of every labelled issue of a repository
@@ -123,6 +124,7 @@ tests/
     test_comments.py
     test_ci_review.py
     test_publish.py
+    test_draft.py
     test_refactor.py
     test_rebase.py
     test_roles.py
@@ -190,7 +192,9 @@ classes; agents have no access to it.
   starts, or stops without conflicted files, is reported with git's own message.
   Opening an existing clone aborts a rebase left in it by an interrupted call.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
-  or create a pull request (a draft by default), read a pull request's
+  or create a pull request (a draft by default), turn one into a draft or mark
+  it ready for review (through GraphQL, which the REST API lacks), read a pull
+  request's
   conversation comments, file comments, and review summaries, and read the
   check runs of a commit. For a failed GitHub Actions job it also reads the
   job's log, with timestamps removed and cut to the 4,000 characters that lead
@@ -364,6 +368,8 @@ another `version` is rejected.
   absent when the run learned none.
 - `tool_calls` summarise each call by tool and arguments, without file
   contents. `usage` is token usage by model.
+- `draft_state` is the state Wonka last gave the pull request, `draft` or
+  `ready`, or `manual` once a person changed it.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
   edited review comments, and records whether each was `addressed` or
   `skipped`; `criteria` and the last round's `tests` say what is still open.
@@ -455,7 +461,7 @@ Then decide the run's trigger:
 | New or edited comments that ask for something | `pr_comments` |
 | Failed checks on the pushed commit | `ci_failures` |
 | The branch conflicts with the default branch | `conflicts` |
-| None of the above | No run: print the pull request URL and exit 0, saying so when checks are still running |
+| None of the above | No run: mark a draft ready when every check passed (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks are still running |
 
 Wonka never waits for checks. Failed checks are part of the request of any
 run that has them, whatever its trigger, so comments and failures that arrive
@@ -576,8 +582,9 @@ Publish:
   is a plain one. When the rebase rewrote its history, the push is forced with
   `--force-with-lease=<branch>:<commit>`, naming the remote commit last
   fetched, so it is refused if anyone pushed since. Without a pull request,
-  open one as a draft. A sentence about the
-  refactor commit is added to its description when one was applied.
+  open one, as a draft unless `WONKA_DRAFT` is `never`, and record its
+  `draft_state`. A sentence about the refactor commit is added to its
+  description when one was applied.
 - After addressing comments, one model call writes a short reply that is
   posted as a single conversation comment ending in a hidden marker, and the
   comments are added to `addressed_comments`.
@@ -593,6 +600,29 @@ When a run does not get that far:
 - When the rounds run out, set status `failed`, print what still fails, exit 1,
   and push nothing.
 - Any error marks the run's outcome `error` in the log and is re-raised.
+
+## Drafts
+
+`implement/draft.py` decides whether the pull request is a draft, following
+`WONKA_DRAFT`, which `cli.py` checks before anything is cloned:
+
+- `until-green`, the default: Wonka manages the state as below.
+- `always`: the pull request opens as a draft, and Wonka never changes it.
+- `never`: it opens ready for review, and Wonka never changes it.
+
+With `until-green`:
+
+1. When a call finds nothing to do and every check on the commit Wonka pushed
+   concluded `success`, `neutral`, or `skipped`, or there are none, a draft is
+   marked ready for review. It never happens in the call that pushed, since
+   CI may not have registered its checks yet. A token that cannot read checks
+   never sees them pass, so the pull request stays a draft.
+2. When a run starts on a pull request that is ready, it is turned back into
+   a draft before anything else, and stays one until a later call finds its
+   new commit green.
+3. Before changing anything, Wonka compares the pull request's state with
+   `draft_state`. When they differ, a person changed it: `draft_state` becomes
+   `manual`, and Wonka never changes the state again.
 
 ## Lessons
 
@@ -834,7 +864,9 @@ resolved commit by commit, retried, or given up with the branch restored, the
 baseline test run, comment triage, failed, running, and stale CI checks,
 credential stripping, the security rules before every prompt, fencing and its
 escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
-security verdict of every review, the guidelines (which files are read, the cut,
+security verdict of every review, drafts (marked ready only when every check
+passed, turned back while a run works, left alone once a person changed them,
+and each `WONKA_DRAFT` mode), the guidelines (which files are read, the cut,
 each agent and call receiving them, their verdict, and commit messages in the
 repository's format with their fallbacks), lessons (when they are learned, their
 de-duplication, cap, and append, which agents receive them, and the lessons

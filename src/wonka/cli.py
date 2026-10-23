@@ -25,7 +25,7 @@ from wonka.config import ROLES
 from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
-from wonka.settings import github_account, model_settings
+from wonka.settings import draft_mode, github_account, model_settings
 from wonka.work import command as work_command
 
 
@@ -71,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
         _configure_logging(args.debug)
         # `plan` uses the plan role only; `implement` and `work` use them all.
         github_account()
+        if args.command != "plan":
+            draft_mode()
         roles = ["plan"] if args.command == "plan" else list(ROLES)
         for settings in model_settings(roles).values():
             api_key = settings.provider.api_key_env

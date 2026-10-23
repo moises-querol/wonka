@@ -144,6 +144,7 @@ class LogFields(TypedDict, total=False):
     ci_reviewed_commit: str
     pull_request: PullRequestDetails
     criteria: list[Criterion]
+    draft_state: Literal["draft", "ready", "manual"]
     addressed_comments: list[AddressedComment]
     planning: Planning
 

@@ -14,6 +14,7 @@ from wonka.environment import check_baseline, install_dependencies
 from wonka.git import Account, Check, Comment, GitHub, IssueReference, Repository
 from wonka.implement.ci_review import mark_reviewed, review_ci
 from wonka.implement.comments import check_comments, mark_checked
+from wonka.implement.draft import hold, release
 from wonka.implement.learn import learn
 from wonka.implement.publish import commit_work, publish
 from wonka.implement.rebase import resolve_conflicts
@@ -147,6 +148,8 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             print(f"Checked {count} new comment(s); none asks for a change.")
         if ci.pending:
             print(f"{len(ci.pending)} CI check(s) are still running.")
+        if release(github, reference.slug, pull_request, log, ci.passed):
+            print("Every check passed; marked the pull request ready for review.")
         print(f"Nothing to do. Pull request: {url}")
         return 0
     if not repository.changed_files():
@@ -168,6 +171,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         models=models,
     )
     try:
+        hold(github, reference.slug, pull_request, log)
         failure = resolve_conflicts(work) if conflicted else None
         if failure is None:
             failure = run_rounds(work, trigger)

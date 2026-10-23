@@ -60,6 +60,7 @@ def test_first_run_publishes_a_pull_request(
             "base": "main",
             "title": "feat: add the feature (#42)",
             "body": "Adds the feature.\n\nCloses #42\n\n— wonka[bot]",
+            "draft": True,
         }
     ]
     assert github.replies == []

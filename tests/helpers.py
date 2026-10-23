@@ -120,6 +120,7 @@ class FakeGitHub:
         self.checks_error: GitError | None = None
         self.labelled: list[IssueReference] = []
         self.listed: list[tuple[str, str]] = []
+        self.drafts: list[bool] = []
 
     def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
         self.listed.append((slug, label))
@@ -130,8 +131,16 @@ class FakeGitHub:
 
     def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
         self.created.append({"slug": slug, **fields})
-        self.pull_request = PullRequest(7, PULL_REQUEST_URL)
+        self.pull_request = PullRequest(
+            7, PULL_REQUEST_URL, draft=bool(fields["draft"]), node_id="PR_7"
+        )
         return self.pull_request
+
+    def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
+        assert pull_request.node_id == "PR_7"
+        self.drafts.append(draft)
+        assert self.pull_request is not None
+        self.pull_request = replace(self.pull_request, draft=draft)
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
         return tuple(self.comments)

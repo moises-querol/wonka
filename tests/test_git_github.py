@@ -165,7 +165,9 @@ def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
 
     found = GitHub(ACCOUNT).find_pull_request("acme/widgets", "42-add-a-feature")
 
-    assert found == github.PullRequest(7, "https://github.com/p/7", "abc123")
+    assert found == github.PullRequest(
+        7, "https://github.com/p/7", "abc123", draft=True
+    )
     assert "head=acme:42-add-a-feature" in gh.calls[0]
     assert "state=open" in gh.calls[0]
 

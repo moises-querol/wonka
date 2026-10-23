@@ -16,6 +16,7 @@ from wonka.implement.comments import REPLY_MARKER, comments_text
 from wonka.implement.commit import commit_message, usable_subject
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
+from wonka.settings import draft_mode
 from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
@@ -153,8 +154,13 @@ def publish(
     slug = work.log.data["repository"]
     repository.push()
     if isinstance(target, PullRequestText):
-        logger.debug("pull request: opening a draft titled %r", target.title)
-        return github.create_pull_request(
+        draft = draft_mode() != "never"
+        logger.debug(
+            "pull request: opening %s titled %r",
+            "a draft" if draft else "one ready for review",
+            target.title,
+        )
+        created = github.create_pull_request(
             slug,
             branch=repository.current_branch(),
             base=repository.default_branch(),
@@ -163,7 +169,10 @@ def publish(
                 f"{target.body}\n\n{REFACTOR_NOTE}" if refactored else target.body,
                 github.account.name(),
             ),
+            draft=draft,
         )
+        work.log.set(draft_state="draft" if draft else "ready")
+        return created
     if work.comments:
         reply, usage = reply_text(
             model=ModelFactory.create(work.models["reply"]),

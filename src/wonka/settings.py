@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, TypeVar, get_args
 
 from wonka import bot
 from wonka.config import ROLES, Config, Role, load_config
@@ -20,6 +20,7 @@ def setting(name: str, default: str) -> str:
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
 T = TypeVar("T")
+DraftMode = Literal["until-green", "always", "never"]
 
 
 def config() -> Config:
@@ -100,6 +101,21 @@ def github_account() -> Account:
 def max_rounds() -> int:
     """Return the implement, test, and review rounds one `implement` call may take."""
     return int(setting("WONKA_MAX_ROUNDS", "5"))
+
+
+def draft_mode() -> DraftMode:
+    """Return when Wonka's pull requests are drafts.
+
+    `until-green` keeps one a draft until its checks pass, `always` leaves it
+    to people to mark ready, and `never` opens it ready for review.
+    """
+    mode = setting("WONKA_DRAFT", "until-green")
+    for choice in get_args(DraftMode):
+        if mode == choice:
+            return choice
+    raise ValueError(
+        f"WONKA_DRAFT is {mode!r}; it must be one of {', '.join(get_args(DraftMode))}."
+    )
 
 
 def command_timeout() -> int:

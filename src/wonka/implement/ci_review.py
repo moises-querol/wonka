@@ -16,10 +16,15 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class CiReview:
-    """The checks of the pull request that failed and those still running."""
+    """The checks of the pull request that failed and those still running.
+
+    `passed` says whether every check on the commit Wonka pushed passed, which
+    is also true of a commit without checks.
+    """
 
     failed: list[Check] = field(default_factory=list)
     pending: list[Check] = field(default_factory=list)
+    passed: bool = False
 
 
 def checks_text(checks: Sequence[Check]) -> str:
@@ -61,14 +66,15 @@ def review_ci(
     commit = pull_request.head_commit if pull_request else ""
     if not commit or commit != log.data.get("head_commit"):
         return CiReview()
-    if commit == log.data.get("ci_reviewed_commit"):
-        logger.debug("checks: those of %s were already worked on", commit[:7])
-        return CiReview()
     try:
         checks = github.checks(slug, commit)
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview()
+    passed = all(check.passed for check in checks)
+    if commit == log.data.get("ci_reviewed_commit"):
+        logger.debug("checks: those of %s were already worked on", commit[:7])
+        return CiReview(passed=passed)
     failed = [check for check in checks if check.failed]
     pending = [check for check in checks if check.pending]
     logger.debug(
@@ -80,7 +86,7 @@ def review_ci(
     for position, check in enumerate(failed[:MAX_LOGGED_CHECKS]):
         if check.actions:
             failed[position] = replace(check, log=_log(github, slug, check))
-    return CiReview(failed, pending)
+    return CiReview(failed, pending, passed)
 
 
 def mark_reviewed(log: IssueLog, pull_request: PullRequest | None) -> None:

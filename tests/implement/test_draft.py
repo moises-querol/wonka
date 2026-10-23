@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from helpers import (
+    FakeAgentRuns,
+    FakeGitHub,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.bot import IDENTITY
+from wonka.git import Check, Comment, GitHub, PullRequest, UserAccount
+from wonka.git import github as github_module
+
+PASSED = Check(1, "tests", "completed", "success", actions=True)
+SKIPPED = Check(2, "docs", "completed", "skipped")
+FAILED = Check(3, "lint", "completed", "failure", actions=True)
+RUNNING = Check(4, "build", "in_progress", None)
+
+
+@pytest.fixture
+def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+    """A plan whose draft pull request is open, with checks on Wonka's commit."""
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    agent_runs.forget()
+    return plan
+
+
+def test_a_draft_is_marked_ready_once_every_check_passed(
+    published: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert github.created[0]["draft"] is True
+    assert read_log(published)["draft_state"] == "draft"
+    github.check_runs = [PASSED, SKIPPED]
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert read_log(published)["draft_state"] == "ready"
+    assert (
+        "Every check passed; marked the pull request ready for review."
+        in capsys.readouterr().out
+    )
+
+    assert cli.main(["implement", str(published)]) == 0
+    assert github.drafts == [False]
+
+
+@pytest.mark.parametrize("checks", [[PASSED, RUNNING], [PASSED, FAILED]])
+def test_a_draft_stays_one_while_a_check_runs_or_failed(
+    published: Path, github: FakeGitHub, checks: list[Check]
+) -> None:
+    github.check_runs = checks
+
+    cli.main(["implement", str(published)])
+
+    assert False not in github.drafts
+    assert read_log(published)["draft_state"] == "draft"
+
+
+def test_a_draft_without_any_check_is_marked_ready_on_the_next_call(
+    published: Path, github: FakeGitHub
+) -> None:
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+
+
+def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    cli.main(["implement", str(published)])
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False, True]
+    assert read_log(published)["draft_state"] == "draft"
+    assert len(github.replies) == 1
+
+
+def test_a_state_a_person_set_is_left_alone(
+    published: Path, github: FakeGitHub
+) -> None:
+    cli.main(["implement", str(published)])
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=True)
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert read_log(published)["draft_state"] == "manual"
+
+
+def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WONKA_DRAFT", "never")
+    publish_first(plan, agent_runs)
+    assert github.created[0]["draft"] is False
+    assert read_log(plan)["draft_state"] == "ready"
+
+    monkeypatch.setenv("WONKA_DRAFT", "always")
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=True)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+
+    assert cli.main(["implement", str(plan)]) == 0
+    assert github.drafts == []
+
+
+def test_an_unknown_draft_setting_stops_the_command(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("WONKA_DRAFT", "sometimes")
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["implement", str(plan)])
+
+    assert stopped.value.code == 2
+
+    assert "WONKA_DRAFT is 'sometimes'" in capsys.readouterr().err
+    assert agent_runs.requests == []
+
+
+def test_set_draft_goes_through_graphql(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **_: object) -> str:
+        calls.append(arguments)
+        return json.dumps({"data": {}})
+
+    monkeypatch.setattr(github_module, "run", run)
+    pull_request = PullRequest(7, "https://github.com/p/7", node_id="PR_kw")
+    github = GitHub(UserAccount(IDENTITY))
+
+    github.set_draft("acme/widgets", pull_request, False)
+    github.set_draft("acme/widgets", pull_request, True)
+
+    ready, draft = calls
+    assert "graphql" in ready
+    assert "id=PR_kw" in ready
+    assert "markPullRequestReadyForReview" in " ".join(ready)
+    assert "convertPullRequestToDraft" in " ".join(draft)
