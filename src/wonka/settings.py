@@ -99,7 +99,7 @@ def github_account() -> Account:
 
 def max_rounds() -> int:
     """Return the implement, test, and review rounds one `implement` call may take."""
-    return int(setting("WONKA_MAX_ROUNDS", "3"))
+    return int(setting("WONKA_MAX_ROUNDS", "5"))
 
 
 def command_timeout() -> int:

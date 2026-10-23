@@ -172,7 +172,7 @@ model = "openai:gpt-5.6-Terra"
 | `WONKA_REVIEW_MODEL` | The review role's model | Overrides the review role's model |
 | `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
 | `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
-| `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
+| `WONKA_MAX_ROUNDS` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
 | `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
