@@ -41,6 +41,7 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "WONKA_MODEL_TIMEOUT_SECONDS",
         "WONKA_MAX_AGENT_STEPS",
         "OLLAMA_BASE_URL",
+        "MOONSHOT_BASE_URL",
         "WONKA_APP_ID",
         "WONKA_APP_KEY_FILE",
     ):

@@ -89,7 +89,7 @@ class Config:
         """Resolve a model name from the environment, guessing its provider last.
 
         Names starting with `claude` go to Anthropic, `mimo-` to Xiaomi MiMo,
-        and everything else to OpenAI.
+        `kimi-` or `moonshot-` to Moonshot AI, and everything else to OpenAI.
         """
         found = self.find(reference)
         if found:
@@ -99,6 +99,8 @@ class Config:
             provider = "anthropic"
         elif lowered.startswith("mimo-"):
             provider = "mimo"
+        elif lowered.startswith(("kimi-", "moonshot-")):
+            provider = "moonshot"
         else:
             provider = "openai"
         return ModelChoice(self.providers[provider], reference)

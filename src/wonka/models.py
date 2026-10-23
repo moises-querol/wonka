@@ -11,6 +11,8 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
+# Keys issued in mainland China work only at https://api.moonshot.cn/v1.
+MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1"
 APIS = ("openai-chat", "openai-responses", "anthropic")
 _ANTHROPIC_EFFORTS = ("max", "xhigh", "high", "medium", "low")
 # Clients of keyless servers still insist on a key.
@@ -39,6 +41,12 @@ def builtin_providers() -> dict[str, Provider]:
             "openai-responses",
             base_url="https://api.xiaomimimo.com/v1",
             api_key_env="MIMO_API_KEY",
+        ),
+        "moonshot": Provider(
+            "moonshot",
+            "openai-chat",
+            base_url=os.getenv("MOONSHOT_BASE_URL") or MOONSHOT_BASE_URL,
+            api_key_env="MOONSHOT_API_KEY",
         ),
         "ollama": Provider(
             "ollama",

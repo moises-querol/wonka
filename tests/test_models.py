@@ -51,6 +51,7 @@ def test_without_a_config_file_names_resolve_as_before(
     monkeypatch.setenv("HOME", "/nonexistent")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
+    monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     openai = {
         "client": "openai",
         "api_key": "test-key",
@@ -78,6 +79,20 @@ def test_without_a_config_file_names_resolve_as_before(
             "api_key": "mimo-key",
             "base_url": "https://api.xiaomimimo.com/v1",
         },
+        "kimi-k2.6": {
+            **openai,
+            "model": "kimi-k2.6",
+            "api_key": "moonshot-key",
+            "base_url": "https://api.moonshot.ai/v1",
+            "use_responses_api": False,
+        },
+        "moonshot-v1-128k": {
+            **openai,
+            "model": "moonshot-v1-128k",
+            "api_key": "moonshot-key",
+            "base_url": "https://api.moonshot.ai/v1",
+            "use_responses_api": False,
+        },
         "ollama:qwen3:8b": {
             **openai,
             "model": "qwen3:8b",
@@ -103,6 +118,14 @@ def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WONKA_MODEL", "ollama:llama3.1")
 
     assert create()["base_url"] == "http://gpu-box:11434/v1"
+
+
+def test_moonshot_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MOONSHOT_BASE_URL", "https://api.moonshot.cn/v1")
+    monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
+    monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
+
+    assert create()["base_url"] == "https://api.moonshot.cn/v1"
 
 
 def test_settings_from_the_environment_apply_to_every_model(

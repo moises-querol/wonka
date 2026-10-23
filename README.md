@@ -60,6 +60,7 @@ Without a config file, the provider follows from the model's name:
 | --- | --- | --- |
 | Starts with `claude` | Anthropic | `ANTHROPIC_API_KEY` |
 | Starts with `mimo-` | Xiaomi MiMo | `MIMO_API_KEY` |
+| Starts with `kimi-` or `moonshot-` | Moonshot AI | `MOONSHOT_API_KEY` |
 | Starts with `ollama:` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
@@ -105,7 +106,7 @@ A provider says where and how to connect:
   goes in the file. It must end in `_KEY`, `_TOKEN`, or `_SECRET`, so the key
   is kept from the code of the repositories Wonka runs. Without it, the
   provider needs no key.
-- `anthropic`, `openai`, `mimo`, and `ollama` are built in, as in the table
+- `anthropic`, `openai`, `mimo`, `moonshot`, and `ollama` are built in, as in the table
   above. A provider of the same name in the file replaces the built-in one.
 
 A named model is a model on a provider. `provider` and `model` are required.
@@ -181,6 +182,7 @@ model = "openai:gpt-5.6-Terra"
 | `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
 | `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
+| `MOONSHOT_BASE_URL` | `https://api.moonshot.ai/v1` | Address of the Moonshot AI API; keys issued in mainland China need `https://api.moonshot.cn/v1` |
 
 ### Prompts
 

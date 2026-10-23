@@ -21,7 +21,8 @@ Wonka does for its user, and how to install, configure, and run it, is in
 - Python and LangChain. A model runs on a provider, which speaks one of three
   APIs: OpenAI chat completions (`openai-chat`), the OpenAI Responses API
   (`openai-responses`), or the Anthropic Messages API (`anthropic`).
-  `anthropic`, `openai`, `mimo` (Xiaomi MiMo), and `ollama` (a local Ollama
+  `anthropic`, `openai`, `mimo` (Xiaomi MiMo), `moonshot` (Moonshot AI's
+  Kimi models), and `ollama` (a local Ollama
   server) are built in; the config file adds others and names models.
 - The config file is TOML, read with the standard library's `tomllib`, from
   `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read from a clone.
@@ -146,8 +147,8 @@ problem. A model name is resolved in this order:
 2. `<provider>:<model>`, when the part before the first `:` is a known
    provider; the rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`.
 3. Only for `WONKA_MODEL` and `WONKA_REVIEW_MODEL`, the guess Wonka always
-   made: `claude*` to `anthropic`, `mimo-*` to `mimo`, anything else to
-   `openai`. Names inside the file are never guessed.
+   made: `claude*` to `anthropic`, `mimo-*` to `mimo`, `kimi-*` and
+   `moonshot-*` to `moonshot`, anything else to `openai`. Names inside the file are never guessed.
 
 `settings.py` reads every setting from the environment and holds its default.
 `model_settings` resolves each role's `ModelSettings`: the role's model is
