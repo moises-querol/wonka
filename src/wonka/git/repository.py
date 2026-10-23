@@ -120,7 +120,7 @@ class Repository:
             return cls.clone(url, path, timeout, identity, credentials)
         if repository._rebase_in_progress():
             logger.debug("rebase: aborting one left behind by an interrupted call")
-            repository._git("rebase", "--abort")
+            repository.abort_rebase()
         return repository
 
     def exists(self) -> bool:
@@ -218,12 +218,8 @@ class Repository:
         dropped, as git would ask a person to do.
         """
         self._git("add", "--all")
-        staged = execute(
-            ["git", "diff", "--cached", "--quiet"],
-            cwd=self.path,
-            timeout=self.timeout,
-        )
-        action = "--continue" if staged.returncode else "--skip"
+        nothing_staged = self._succeeds("diff", "--cached", "--quiet")
+        action = "--skip" if nothing_staged else "--continue"
         return self._stop(
             execute(
                 ["git", "-c", "core.editor=true", "rebase", action],
@@ -275,7 +271,9 @@ class Repository:
         branch = self.current_branch()
         arguments = ["push", "--set-upstream", "origin", branch]
         remote = f"{_REMOTE_REFS}{branch}"
-        if self._has_reference(remote) and not self._is_ancestor(remote, "HEAD"):
+        if self._has_reference(remote) and not self._succeeds(
+            "merge-base", "--is-ancestor", remote, "HEAD"
+        ):
             fetched = self._git("rev-parse", remote).strip()
             arguments.append(f"--force-with-lease={branch}:{fetched}")
         self._git(*arguments, network=True)
@@ -393,21 +391,13 @@ class Repository:
             environment=environment,
         )
 
-    def _has_reference(self, reference: str) -> bool:
-        result = execute(
-            ["git", "show-ref", "--verify", "--quiet", reference],
-            cwd=self.path,
-            timeout=self.timeout,
-        )
+    def _succeeds(self, *arguments: str) -> bool:
+        """Run a git command that answers yes or no through its exit code."""
+        result = execute(["git", *arguments], cwd=self.path, timeout=self.timeout)
         return result.returncode == 0
 
-    def _is_ancestor(self, ancestor: str, descendant: str) -> bool:
-        result = execute(
-            ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-            cwd=self.path,
-            timeout=self.timeout,
-        )
-        return result.returncode == 0
+    def _has_reference(self, reference: str) -> bool:
+        return self._succeeds("show-ref", "--verify", "--quiet", reference)
 
     def _rebase(self, upstream: str) -> None:
         if self._stop(self._rebase_command(upstream)) is None:
