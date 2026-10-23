@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from wonka import prompts
 from wonka.agent import AgentProgress
 from wonka.git import Check, Comment, Repository
+from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelSettings
 from wonka.workspace import AgentEntry, IssueLog, IssueWorkspace, audit_log
@@ -24,6 +25,11 @@ class Work:
     comments: Sequence[Comment]
     checks: Sequence[Check]
     models: Mapping[str, ModelSettings]
+
+    @property
+    def guidelines(self) -> str:
+        """The repository's guidelines, as a section of an agent's request."""
+        return guidelines_section(self.repository)
 
     @property
     def lessons(self) -> Lessons:

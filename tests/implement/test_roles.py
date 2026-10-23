@@ -39,11 +39,15 @@ max_agent_steps = 60
 [roles.triage]
 model = "cheap"
 
+[roles.commit]
+model = "cheap"
+
 [roles.reply]
 model = "openai:gpt-5.6-Terra"
 """
 CODER = "anthropic:claude-opus-5-5"
 LOCAL = "ollama:qwen3-coder"
+CHEAP = "anthropic:claude-haiku-5-5"
 
 
 @pytest.fixture
@@ -99,8 +103,9 @@ def test_each_step_of_implement_uses_its_role(
         CODER,
         CODER,
         LOCAL,
+        CHEAP,
     ]
-    assert [settings.timeout for settings in used] == [120, 600, 120, 120, 600]
+    assert [settings.timeout for settings in used] == [120, 600, 120, 120, 600, 120]
     assert steps(agent_runs) == [20, 60, 20, 60]
     run = read_log(plan)["runs"][0]
     assert run["rounds"][0]["model"] == CODER
@@ -109,7 +114,8 @@ def test_each_step_of_implement_uses_its_role(
     assert run["refactor"]["model"] == CODER
     assert run["refactor"]["review"]["model"] == LOCAL
     assert run["model_calls"] == [
-        {"purpose": "pull_request", "model": CODER, "usage": {}}
+        {"purpose": "pull_request", "model": CODER, "usage": {}},
+        {"purpose": "commit", "model": CHEAP, "usage": {}},
     ]
 
     agent_runs.forget()
@@ -122,14 +128,16 @@ def test_each_step_of_implement_uses_its_role(
     assert cli.main(["implement", str(plan)]) == 0
 
     assert [settings.label for settings in used] == [
-        "anthropic:claude-haiku-5-5",
+        CHEAP,
         CODER,
         LOCAL,
+        CHEAP,
         "openai:gpt-5.6-Terra",
         CODER,
     ]
     assert [call["model"] for call in read_log(plan)["runs"][1]["model_calls"]] == [
-        "anthropic:claude-haiku-5-5",
+        CHEAP,
+        CHEAP,
         "openai:gpt-5.6-Terra",
         CODER,
     ]

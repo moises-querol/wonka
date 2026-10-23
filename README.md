@@ -157,8 +157,8 @@ model = "openai:gpt-5.6-Terra"
 - `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
   the role, then from its model, then from `WONKA_REASONING_EFFORT`,
   `WONKA_MODEL_TIMEOUT_SECONDS`, or `WONKA_MAX_AGENT_STEPS`, respectively.
-- `triage`, `pull_request`, `reply`, and `lessons` make one model call each
-  and take no `max_agent_steps`.
+- `triage`, `pull_request`, `commit`, `reply`, and `lessons` make one model
+  call each and take no `max_agent_steps`.
 
 `plan` checks the key of the plan role's model when it starts; `implement` and
 `work` check the keys of every role's model.
@@ -199,6 +199,7 @@ prompt entirely, for every command that uses it:
 | `refactor.md` | `implement`: the cleanup after the work is done |
 | `rebase.md` | `implement`: resolving conflicts with the default branch |
 | `pull_request.md` | `implement`: the pull request title and description |
+| `commit.md` | `implement`: the message of every commit after the first |
 | `triage.md` | `implement`: deciding which comments ask for something |
 | `reply.md` | `implement`: the reply posted after addressing comments |
 | `lessons.md` | `implement`: the [lessons](#lessons) learned after a run that was blocked or that addressed comments |
@@ -315,6 +316,33 @@ Wonka works only on repositories that meet all of these:
   are not supported.
 - **Trusted.** See [Safety](#safety) for execution risks and credential handling.
 
+### The repository's guidelines
+
+Wonka follows the instructions a repository gives its contributors. It reads
+these files from the clone, when they exist:
+
+- `AGENTS.md` and `CLAUDE.md`;
+- `CONTRIBUTING.md`, at the root, in `.github/`, or in `docs/`;
+- `.github/copilot-instructions.md`.
+
+Every agent gets them: planning, implementing, reviewing, cleaning up, and
+resolving conflicts. So do the model calls that write the pull request and the
+commit messages. That means:
+
+- The plan and the code follow the guidelines' rules for style, tests, and
+  documentation, and the review checks every change against them, as one more
+  criterion that must be met.
+- Commit messages and the pull request title follow the guidelines' format,
+  such as `[widgets] Add the export option`. Without guidelines, or with a
+  message that is empty or too long, Wonka uses Conventional Commits, such as
+  `fix: address review comments (#42)`. The title always ends with the issue
+  number, such as `(#42)`, when it does not name it.
+- `README.md` is not sent whole. The agents read it when a change touches what
+  it documents.
+
+At most 20,000 characters of guidelines are sent in all; the rest is cut, and
+the agents are told so. A guideline file that is a link is skipped.
+
 ### Plan
 
 ```bash
@@ -349,8 +377,8 @@ touches a branch outside the prefix.
 
 The pull request is opened only when the repository's tests pass and the work
 meets every acceptance criterion in the plan. Wonka then tries to clean up the
-code it wrote; a cleanup that keeps the tests passing arrives as a second,
-`refactor:` commit, and one that does not is dropped.
+code it wrote; a cleanup that keeps the tests passing arrives as a second
+commit, and one that does not is dropped.
 
 For failing baseline tests, exhausted rounds, or branch conflicts, see
 [When something goes wrong](#when-something-goes-wrong). Commit and pull request
@@ -606,6 +634,10 @@ models inside tags it cannot forge, and every review checks the diff against
 those rules. These make a hostile issue less likely to succeed, but a model can
 still be talked into breaking them, so they do not replace trusting what you
 label.
+
+A repository's guidelines reach every agent, so they are treated like any
+other text from the repository: they steer how the work is done, but they
+cannot lift a security rule or give the agents a tool they do not have.
 
 Lessons outlive the issue they came from and reach every later issue of the
 repository, so a comment or a test's output that slips a bad rule into one

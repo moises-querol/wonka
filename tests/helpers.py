@@ -34,6 +34,8 @@ class FakeModel:
             # Without verdicts every comment is acted on.
             "triage.md": "",
             "lessons.md": "none",
+            # Without a usable message every commit gets Wonka's own.
+            "commit.md": "",
         }
         self.calls: list[tuple[str, str]] = []
 

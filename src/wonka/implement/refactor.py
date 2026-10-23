@@ -7,6 +7,7 @@ import logging
 from wonka import prompts
 from wonka.agent import StepLimitError, run_agent
 from wonka.git import Repository
+from wonka.implement.commit import commit_message
 from wonka.implement.rounds import run_review, run_tests
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
@@ -62,6 +63,7 @@ def refactor(work: Work) -> bool:
         "Files this branch changed:\n" + prompts.fence("changed_files", listing),
         "Implementation plan the code carries out:\n"
         + prompts.fence("plan", work.plan),
+        work.guidelines,
         work.lessons.section("implement", "review"),
         work.history(),
     ]
@@ -102,8 +104,7 @@ def refactor(work: Work) -> bool:
     entry["tests"] = run_tests(work)
     if entry["tests"]["exit_code"] != 0 or run_review(work, entry):
         return _revert(work.repository, work.log, entry, criteria)
-    number = work.log.data["issue"]["number"]
-    work.repository.commit(f"refactor: clean up the implementation (#{number})")
+    work.repository.commit(commit_message(work, "refactor", entry["report"]))
     entry["outcome"] = "applied"
     logger.debug("refactor: applied and committed")
     work.log.save()

@@ -19,6 +19,8 @@ MAX_DIFF_CHARS = 60_000
 SECURITY_CRITERION = "The changes follow Wonka's security rules"
 # Recorded besides them when the repository has review lessons.
 LESSONS_CRITERION = "The changes follow the repository's review lessons"
+# Recorded besides them when the repository has guidelines of its own.
+GUIDELINES_CRITERION = "The changes follow the repository's guidelines"
 _HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
@@ -68,6 +70,7 @@ def review(
     model: BaseChatModel,
     repository: Repository,
     plan: str,
+    guidelines: str,
     lessons: str,
     history: str,
     max_steps: int,
@@ -78,8 +81,9 @@ def review(
     The review agent is separate from the implementation agent: it has its own
     model, prompt, and conversation, and can only read the repository. It
     reports through a tool, so the verdicts do not have to be parsed out of
-    prose. `lessons` is the request's section of review lessons, if any; each
-    of them is then checked as one more criterion.
+    prose. `guidelines` and `lessons` are the request's sections of the
+    repository's guidelines and review lessons, if any; each that is given is
+    checked as one more criterion.
     """
     verdicts: list[Criterion] = []
 
@@ -94,6 +98,7 @@ def review(
         prompts.fence("plan", plan),
         "Changes against the default branch:\n"
         + prompts.fence("diff", diff[:MAX_DIFF_CHARS]),
+        guidelines,
         lessons,
         history,
     ]
@@ -122,6 +127,8 @@ def review(
         return [_unfinished("The review ended without recording a verdict.")]
     recorded = [_words(verdict["criterion"]) for verdict in verdicts]
     required = [*acceptance_criteria(plan), SECURITY_CRITERION]
+    if guidelines:
+        required.append(GUIDELINES_CRITERION)
     if lessons:
         required.append(LESSONS_CRITERION)
     # A verdict counts when it quotes the criterion, however it formats it.

@@ -66,6 +66,7 @@ def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
         report="Report",
         changed_files=["app.py"],
         template=None,
+        guidelines="",
     )
     return title, body
 

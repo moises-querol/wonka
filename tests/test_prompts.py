@@ -7,7 +7,11 @@ from typing import get_args
 import pytest
 
 from wonka import prompts
-from wonka.implement.review import LESSONS_CRITERION, SECURITY_CRITERION
+from wonka.implement.review import (
+    GUIDELINES_CRITERION,
+    LESSONS_CRITERION,
+    SECURITY_CRITERION,
+)
 from wonka.plan.command import REFUSED
 
 TOOLS = {
@@ -45,6 +49,7 @@ TOOLS = {
     ),
     "triage.md": (),
     "pull_request.md": (),
+    "commit.md": (),
     "reply.md": (),
     "lessons.md": (),
 }
@@ -117,6 +122,7 @@ def test_the_security_rules_explain_every_tag_wonka_fences_text_in() -> None:
 def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{SECURITY_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
+    assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
 
 

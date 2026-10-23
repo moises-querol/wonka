@@ -18,11 +18,12 @@ ROLES = (
     "rebase",
     "triage",
     "pull_request",
+    "commit",
     "reply",
     "lessons",
 )
 # Roles that make one model call, so a step limit means nothing to them.
-_SINGLE_CALL_ROLES = ("triage", "pull_request", "reply", "lessons")
+_SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
 # Endings that keep a variable out of the environment of a clone's code.
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}

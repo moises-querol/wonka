@@ -13,17 +13,14 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.git import Comment, GitHub, PullRequest
 from wonka.implement.comments import REPLY_MARKER, comments_text
+from wonka.implement.commit import commit_message, usable_subject
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
-    "A separate `refactor:` commit cleans up the implementation without "
-    "changing its behavior."
-)
-_CONVENTIONAL_TITLE = re.compile(
-    r"(feat|fix|build|chore|ci|docs|style|refactor|perf|test)(\([\w./-]+\))?!?: \S.*"
+    "A separate commit cleans up the implementation without changing its behavior."
 )
 
 
@@ -40,11 +37,13 @@ def pull_request_text(
     report: str,
     changed_files: Sequence[str],
     template: str | None,
+    guidelines: str,
 ) -> tuple[str, str, dict[str, object]]:
     """Write the pull request's title and body; return them with token usage.
 
-    The title is a Conventional Commits subject and is also used for the
-    commit. The body always links the issue so merging closes it.
+    The title follows the repository's guidelines, or Conventional Commits
+    without them, and is also used for the commit. The body always links the
+    issue so merging closes it.
     """
     number = issue["number"]
     listing = "\n".join(f"- {name}" for name in changed_files)
@@ -60,12 +59,13 @@ def pull_request_text(
                 "Pull request template:\n" + prompts.fence("template", template)
                 if template
                 else "The repository has no pull request template.",
+                guidelines or "The repository has no guidelines of its own.",
             ]
         ),
     )
     title, _, body = text.strip().partition("\n")
     title = title.strip()
-    if not _CONVENTIONAL_TITLE.fullmatch(title):
+    if not usable_subject(title, guidelines):
         title = f"feat: {issue['title']}"
     if f"#{number}" not in title:
         title = f"{title} (#{number})"
@@ -102,10 +102,9 @@ def commit_work(
     """Commit the finished work; return its pull request, or the text of a new one.
 
     Without a pull request, its title is written first and used as the commit
-    message. With one, the message follows from what the run was for.
+    message. With one, the message is written for what the run was for.
     """
     repository = work.repository
-    number = work.log.data["issue"]["number"]
     target: PullRequest | PullRequestText
     if pull_request is None:
         if not repository.has_changes() and not repository.commits_ahead():
@@ -119,25 +118,27 @@ def commit_work(
             report=work.report(),
             changed_files=repository.changed_files(),
             template=repository.pull_request_template(),
+            guidelines=work.guidelines,
         )
         work.record_model_call("pull_request", usage)
         target = PullRequestText(title, body)
-        message = title
     else:
         target = pull_request
-        if work.comments:
-            message = f"fix: address review comments (#{number})"
-        elif trigger == "ci_failures":
-            message = f"fix: make CI pass (#{number})"
-        elif trigger == "conflicts":
-            message = f"fix: resolve conflicts with the default branch (#{number})"
-        else:
-            message = f"feat: update implementation (#{number})"
-    if repository.has_changes():
-        logger.debug("commit: %s", message)
-        repository.commit(message)
-    else:
+    if not repository.has_changes():
         logger.debug("commit: nothing new to commit")
+        return target
+    if isinstance(target, PullRequestText):
+        message = target.title
+    else:
+        if work.comments:
+            kind = "pr_comments"
+        elif trigger in ("ci_failures", "conflicts"):
+            kind = trigger
+        else:
+            kind = "update"
+        message = commit_message(work, kind, work.report())
+    logger.debug("commit: %s", message.partition("\n")[0])
+    repository.commit(message)
     return target
 
 

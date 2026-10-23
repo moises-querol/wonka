@@ -10,6 +10,7 @@ from pathlib import Path
 from wonka import prompts
 from wonka.agent import run_agent
 from wonka.git import Account, GitHub, Issue, IssueReference, Repository
+from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import (
@@ -26,8 +27,8 @@ logger = logging.getLogger(__name__)
 REFUSED = "## Refused"
 
 
-def _issue_text(issue: Issue, lessons: Lessons) -> str:
-    """Render the issue, comments of people with a role in it, and the lessons."""
+def _issue_text(issue: Issue, guidelines: str, lessons: Lessons) -> str:
+    """Render the issue, its trusted comments, the guidelines, and the lessons."""
     pieces = [
         f"Issue: {issue.reference.url}",
         prompts.fence("issue_title", issue.title),
@@ -38,6 +39,7 @@ def _issue_text(issue: Issue, lessons: Lessons) -> str:
         for comment in issue.comments
         if comment.trusted
     )
+    pieces.append(guidelines)
     pieces.append(lessons.section("implement", "review"))
     return "\n\n".join(piece for piece in pieces if piece)
 
@@ -115,7 +117,9 @@ def plan_issue(reference: IssueReference) -> Path:
             model=ModelFactory.create(model),
             system_prompt=prompts.load("plan.md"),
             tools=reading_tools(repository.path),
-            request=_issue_text(issue, Lessons(workspace.lessons)),
+            request=_issue_text(
+                issue, guidelines_section(repository), Lessons(workspace.lessons)
+            ),
             max_steps=model.max_agent_steps,
             on_progress=lambda progress: usage.update(progress.usage),
         )

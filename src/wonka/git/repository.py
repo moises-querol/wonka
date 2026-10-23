@@ -22,6 +22,15 @@ _CREDENTIALS = [
 _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
 _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
+# Files in which a repository tells contributors and agents how to work on it.
+_GUIDELINE_FILES = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    ".github/CONTRIBUTING.md",
+    "docs/CONTRIBUTING.md",
+    ".github/copilot-instructions.md",
+)
 _REMOTE_REFS = "refs/remotes/origin/"
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
@@ -328,6 +337,23 @@ class Repository:
                 if path.is_file() and not path.is_symlink():
                     return path.read_text(encoding="utf-8")
         return None
+
+    def guidelines(self) -> list[tuple[str, str]]:
+        """Return the repository's guideline files that exist, as path and text.
+
+        A link is skipped, so a guideline cannot point outside the clone.
+        """
+        return [
+            (name, path.read_text(encoding="utf-8", errors="replace"))
+            for name in _GUIDELINE_FILES
+            if (path := self.path / name).is_file() and not path.is_symlink()
+        ]
+
+    def uncommitted_files(self) -> list[str]:
+        """Return the paths the next commit would change."""
+        self._git("add", "--all")
+        names = self._git("diff", "--cached", "--name-only", "-z", "HEAD").split("\0")
+        return [name for name in names if name]
 
     def _remote_default(self) -> str:
         return f"origin/{self.default_branch()}"

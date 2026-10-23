@@ -38,13 +38,13 @@ Wonka does for its user, and how to install, configure, and run it, is in
   security rules can be overridden like any prompt. Overrides must never be
   read from a cloned repository.
 - Every piece of text Wonka did not write reaches a model through
-  `prompts.fence(tag, text, **attributes)`, which wraps it in one of a fixed
-  set of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,
-  `audit_log`, `ci_check`, `diff`, `changed_files`, `template`, `lessons`) and
-  escapes the
-  `<` of any of those tags inside it, so the text can neither close its fence
-  nor forge another one, such as a maintainer's comment. Other angle brackets
-  are kept, so code reads as written. Attribute values are escaped.
+  `prompts.fence(tag, text, **attributes)`, which wraps it in one of a fixed set
+  of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,
+  `audit_log`, `ci_check`, `diff`, `changed_files`, `template`, `lessons`,
+  `guidelines`) and escapes the `<` of any of those tags inside it, so the text
+  can neither close its fence nor forge another one, such as a maintainer's
+  comment. Other angle brackets are kept, so code reads as written. Attribute
+  values are escaped.
 
 ## File layout
 
@@ -57,6 +57,7 @@ src/wonka/
   models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
   lessons.py      # the repository's lessons: read, de-duplicate, append, fence
+  guidelines.py   # the repository's own guideline files, fenced for a request
   bot.py          # the name and identity Wonka signs its work with
   agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools and the commands they allow
@@ -72,6 +73,7 @@ src/wonka/
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
     rebase.py     # rebase onto the default branch, resolving its conflicts
+    commit.py     # commit messages in the repository's own format
     publish.py    # commit, push, pull request, and reply
     learn.py      # lessons from a published run that was blocked or reviewed
   work/
@@ -91,6 +93,7 @@ src/wonka/
     rebase.md
     triage.md
     pull_request.md
+    commit.md
     reply.md
     lessons.md
 docs/
@@ -124,6 +127,7 @@ tests/
     test_rebase.py
     test_roles.py
     test_learn.py
+    test_guidelines.py
   test_lessons.py
 ```
 
@@ -168,21 +172,23 @@ classes; agents have no access to it.
 
 - `Repository` wraps one local clone: open or clone, fetch, pull, push, find,
   create, and switch branches, rebase onto the default branch, commit, discard
-  uncommitted changes, list the files git does not ignore, and read the pull
-  request template. Its diff, changed files, and count of commits
-  ahead always compare with the remote default branch, so callers never build
-  a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
-  but keep full history. `rebase_onto_default` aborts a rebase that conflicts
-  and returns `False`; a rebase onto the branch's own remote, when pulling,
-  is aborted and reported as a conflict. To resolve conflicts, `start_rebase`
-  and `continue_rebase` return the `Conflict` the rebase stopped on (the
-  commit it replays, its subject, and the conflicted files) or `None` once it
-  is done; `continue_rebase` stages every change first and drops a commit the
-  resolution left empty. `conflict_markers`, `commit_patch`, and
-  `default_changes` tell the resolution what to look at, and `abort_rebase`
-  undoes it. A rebase that fails before it starts, or stops without conflicted
-  files, is reported with git's own message. Opening an existing clone aborts
-  a rebase left in it by an interrupted call.
+  uncommitted changes, list the files git does not ignore or the next commit
+  would change, and read the pull request template and the guideline files
+  (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` at the root, in `.github/`, or in
+  `docs/`, and `.github/copilot-instructions.md`), skipping links. Its diff,
+  changed files, and count of commits ahead always compare with the remote
+  default branch, so callers never build a git reference. Clones are blobless
+  (`--filter=blob:none`), so they are fast but keep full history.
+  `rebase_onto_default` aborts a rebase that conflicts and returns `False`; a
+  rebase onto the branch's own remote, when pulling, is aborted and reported as
+  a conflict. To resolve conflicts, `start_rebase` and `continue_rebase` return
+  the `Conflict` the rebase stopped on (the commit it replays, its subject, and
+  the conflicted files) or `None` once it is done; `continue_rebase` stages
+  every change first and drops a commit the resolution left empty.
+  `conflict_markers`, `commit_patch`, and `default_changes` tell the resolution
+  what to look at, and `abort_rebase` undoes it. A rebase that fails before it
+  starts, or stops without conflicted files, is reported with git's own message.
+  Opening an existing clone aborts a rebase left in it by an interrupted call.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), read a pull request's
   conversation comments, file comments, and review summaries, and read the
@@ -342,10 +348,9 @@ another `version` is rejected.
   `applied`, `reverted`, or `nothing`. It is absent when the step did not
   run, and its `outcome` is `null` while it runs or after a call died in it.
 - A run's `trigger` is `plan`, `resume`, `plan_updated`, `pr_comments`,
-  `ci_failures`, or `conflicts`. A run that was given failed checks lists their names under
-  `ci_failures`. Its
-  `outcome` is `published`, `failed` (rounds or rebase attempts ran out), or
-  `error` (with an `error` message).
+  `ci_failures`, or `conflicts`. A run that was given failed checks lists
+  their names under `ci_failures`. Its `outcome` is `published`, `failed`
+  (rounds or rebase attempts ran out), or `error` (with an `error` message).
 - A round's `input` is the run's trigger, `test_failures`, or
   `review_failures`.
 - `ci_reviewed_commit` is the commit whose failed checks a run already worked
@@ -354,7 +359,7 @@ another `version` is rejected.
   round's implementation agent, a review, the refactor agent, a rebase
   attempt, or an entry of
   `model_calls` used. `model_calls` holds the plain model calls of a run:
-  `triage`, `pull_request`, `reply`, and `lessons`.
+  `triage`, `pull_request`, `commit`, `reply`, and `lessons`.
 - A run's `lessons` lists the lessons it learned, with their kind. It is
   absent when the run learned none.
 - `tool_calls` summarise each call by tool and arguments, without file
@@ -366,9 +371,9 @@ another `version` is rejected.
 The log is also the agents' memory. Every implementation and review agent
 receives the audit log: the rounds of all runs as JSON, each run's rebase
 attempts listed before its rounds and its refactor step after them, with tool
-calls, reports, test results, and review verdicts, but without token usage. When it
-exceeds 30,000 characters the oldest rounds are dropped; the latest round is
-always kept.
+calls, reports, test results, and review verdicts, but without token usage.
+When it exceeds 30,000 characters the oldest rounds are dropped; the latest
+round is always kept.
 
 `plan` creates the log with status `planned` and an empty `runs` list; on later
 runs it only refreshes the issue details and the planning token usage.
@@ -382,11 +387,11 @@ Input: the URL of a GitHub issue.
    folder. An existing clone is pulled when it is on the default branch and
    left untouched when it is on another branch, because that branch holds work
    in progress.
-3. Run an agent with the planning prompt, the issue and the repository's
-   lessons of both kinds as its request, and only the read-only tools:
-   `list_files`, `read_file`, and `search_files`. The agent
-   explores the clone and reads the files the change touches. No repository
-   text is sent up front.
+3. Run an agent with the planning prompt, the issue, the repository's
+   guidelines, and its lessons of both kinds as its request, and only the
+   read-only tools: `list_files`, `read_file`, and `search_files`. The agent
+   explores the clone and reads the files the change touches. No other
+   repository text is sent up front.
 4. The prompt asks for fixed sections: Summary, Steps, Tests, Acceptance
    criteria, Documentation, and Risks and open questions.
 5. Save the agent's final message directly as `plan.md`. An empty message is an
@@ -468,7 +473,8 @@ the rounds (`implement/rebase.py`):
 1. Start the rebase again. For each commit it stops on, run the rebase agent
    with the repository tools. Its request carries the conflicted files, the
    commit's message and patch, what the default branch changed in those files
-   since the branch left it, the plan, and the lessons of both kinds. Its
+   since the branch left it, the plan, the guidelines, and the lessons of both
+   kinds. Its
    prompt keeps what both sides meant, the default branch's behavior when they
    cannot both hold, and nothing outside the conflicts.
 2. When no conflicted file holds a conflict marker any more, continue the
@@ -489,7 +495,7 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
    output of any failed checks, the files already changed, the repository's
-   lessons of both kinds, and the audit log. Each round is a new conversation;
+   guidelines and lessons of both kinds, and the audit log. Each round is a new conversation;
    the audit log and the clone carry the state, within a call and across
    calls.
 2. Save the agent's final message in the round's log entry and as `report.md`.
@@ -499,17 +505,19 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 4. Run the review agent. It is a separate agent with its own prompt,
    conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
-   against the default branch, the review lessons, and the audit log, and
-   records one verdict per acceptance criterion, and one more on every review:
-   "The changes follow Wonka's security rules". When the repository has review
-   lessons, it records one more: "The changes follow the repository's review
-   lessons". The criteria are the list items under the plan's
+   against the default branch, the guidelines, the review lessons, and the
+   audit log, and records one verdict per acceptance criterion, and one more on
+   every review: "The changes follow Wonka's security rules". When the
+   repository has guidelines, it records one more: "The changes follow the
+   repository's guidelines", judged on code, tests, and documentation, not on
+   commit or pull request rules. When it has review lessons, one more: "The
+   changes follow the repository's review lessons". The criteria are the list items under the plan's
    `Acceptance criteria` heading, an indented line continuing its item. For
    each of them and the security criterion that no verdict quotes, an unmet
    verdict is added; a quote matches when it holds the criterion's words in
    order, whatever its case, punctuation, or Markdown. For a plan without
-   the section, only the security verdict, and the lessons verdict when there
-   are review lessons, is required.
+   the section, only the security verdict is required, with the guidelines
+   and lessons verdicts when those exist.
    Its prompt treats the audit log as a guide to where to look, not as
    evidence. An unmet criterion, no verdict at all, or a review
    cut short by the step limit starts the next round. In the last two cases
@@ -518,16 +526,23 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 
 Commit, once the tests pass and every criterion is met:
 
-- Without a pull request, one model call writes a Conventional Commits title
-  and a description that follows the repository's pull request template when
-  one exists (`.github/`, the root, or `docs/`); an invalid title falls back to
-  `feat: <issue title>`, and `Closes #<number>` is added when missing. The
-  title is the commit message.
-- With an existing pull request, the commit message is
-  `fix: address review comments (#<number>)`,
-  `fix: make CI pass (#<number>)` for a `ci_failures` run,
-  `fix: resolve conflicts with the default branch (#<number>)` for a
-  `conflicts` run, or
+- Without a pull request, one model call writes the title and a description
+  that follows the repository's pull request template when one exists
+  (`.github/`, the root, or `docs/`). The title is the commit message, so it
+  follows the guidelines' format for commit messages or titles, and
+  Conventional Commits without guidelines. `(#<number>)` is added to a title
+  that does not name the issue, and `Closes #<number>` to a description
+  without it.
+- With an existing pull request, one plain model call under the `commit` role
+  writes the message, from what the commit is for (review comments, failed
+  checks, conflicts, or an update of the work), the issue, the guidelines, the
+  files the commit changes, and the implementer's report.
+- `commit.py` accepts a subject line (the title, or a message's first line)
+  only when it is not empty and at most 100 characters, and, without
+  guidelines, only when it follows Conventional Commits. Otherwise the title
+  falls back to `feat: <issue title>`, and a message to Wonka's own:
+  `fix: address review comments (#<number>)`, `fix: make CI pass (#<number>)`,
+  `fix: resolve conflicts with the default branch (#<number>)`, or
   `feat: update implementation (#<number>)`.
 - When there is nothing to commit and no pull request exists, fail: the agent
   changed nothing.
@@ -536,14 +551,15 @@ Refactor, unless the run addresses review comments, failed checks, or
 conflicts:
 
 1. Run the refactor agent with the repository tools. Its request carries
-   the files the branch changed, the plan, the lessons of both kinds, and the
-   audit log. Its prompt
+   the files the branch changed, the plan, the guidelines, the lessons of both
+   kinds, and the audit log. Its prompt
    limits it to those files, forbids changing behavior or what a test asserts,
    allows a design pattern only where it removes duplication or branching
    that exists, and accepts "nothing to change" as a result.
 2. If it changed nothing, the outcome is `nothing`.
 3. Otherwise run the full pytest suite and then the review agent. If the tests
-   pass and every criterion is still met, commit as
+   pass and every criterion is still met, commit with a message from the
+   `commit` call, falling back to
    `refactor: clean up the implementation (#<number>)`; the outcome is
    `applied`.
 4. If the tests fail, a criterion is unmet, or the agent reached its step
@@ -666,6 +682,7 @@ name of its prompt file.
 | Rebase agent | `rebase` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
 | Comment triage | `triage` | None; one plain model call |
 | Pull request text | `pull_request` | None; one plain model call |
+| Commit message | `commit` | None; one plain model call per commit after the first |
 | Reply | `reply` | None; one plain model call |
 | Lessons | `lessons` | None; one plain model call per kind |
 
@@ -715,6 +732,11 @@ the agent instead of raising, so one wrong path does not end the run.
   caller's choosing. Ruff does not execute the code it checks.
 - Issue text, review comments, CI output, plans, reports, the audit log,
   lessons, and repository file contents are untrusted.
+- The repository's guidelines are its own files, so they are untrusted like
+  the rest. They are read only from the fixed list of paths, never through a
+  link, cut at 20,000 characters in all, and fenced. The prompts let them
+  steer how code, tests, documentation, and commit messages are written, and
+  nothing else.
 - Lessons outlive their issue and reach every later issue of the repository.
   They are learned only from trusted comments and Wonka's own log, the
   `lessons.md` prompt refuses lessons about credentials, the environment, the
@@ -806,17 +828,18 @@ The agent runner is also exercised with a real LangChain agent driven by a
 scripted model.
 
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
-wrapper operations, the implement triggers, rounds, publishing, and replies,
-the refactor step, its revert, and the discard of an unfinished one,
-conflicts resolved commit by commit, retried, or given up with the branch
-restored, the
+wrapper operations, the implement triggers, rounds, publishing, and replies, the
+refactor step, its revert, and the discard of an unfinished one, conflicts
+resolved commit by commit, retried, or given up with the branch restored, the
 baseline test run, comment triage, failed, running, and stale CI checks,
 credential stripping, the security rules before every prompt, fencing and its
 escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
-security verdict of every review, lessons (when they are learned, their
+security verdict of every review, the guidelines (which files are read, the cut,
+each agent and call receiving them, their verdict, and commit messages in the
+repository's format with their fallbacks), lessons (when they are learned, their
 de-duplication, cap, and append, which agents receive them, and the lessons
-verdict), tool-scoped file reads and writes, rejected paths, each agent's tool set, pytest command execution, error reporting,
-provider selection, the config file and its errors, each role's model and step
-limit, and CLI behavior. Config tests use files in a temporary folder; the test
-environment points `WONKA_CONFIG` at an empty one and runs from a folder
-without `.env`.
+verdict), tool-scoped file reads and writes, rejected paths, each agent's tool
+set, pytest command execution, error reporting, provider selection, the config
+file and its errors, each role's model and step limit, and CLI behavior. Config
+tests use files in a temporary folder; the test environment points
+`WONKA_CONFIG` at an empty one and runs from a folder without `.env`.

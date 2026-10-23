@@ -21,6 +21,7 @@ Tag = Literal[
     "changed_files",
     "template",
     "lessons",
+    "guidelines",
 ]
 # Any opening or closing tag of ours inside untrusted text, so it can neither
 # end its own fence nor forge another one.

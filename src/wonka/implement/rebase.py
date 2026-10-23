@@ -48,6 +48,7 @@ def _request(
         ),
         "Implementation plan the branch carries out:\n"
         + prompts.fence("plan", work.plan),
+        work.guidelines,
         work.lessons.section("implement", "review"),
     ]
     return "\n\n".join(piece for piece in pieces if piece)
