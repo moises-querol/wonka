@@ -8,6 +8,7 @@ import pytest
 from helpers import (
     FakeAgentRuns,
     FakeGitHub,
+    configure,
     failed,
     fenced,
     read_log,
@@ -105,7 +106,7 @@ def test_a_review_without_verdicts_does_not_pass(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), lambda tools: "Looks fine."]
 
     assert cli.main(["implement", str(plan)]) == 1
@@ -124,7 +125,7 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
         verdict()(tools)
         raise StepLimitError("out of steps")
 
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), records_one_then_runs_out]
 
     assert cli.main(["implement", str(plan)]) == 1
@@ -179,7 +180,7 @@ def test_a_review_without_a_verdict_on_the_security_rules_does_not_pass(
         )
         return "Reviewed."
 
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), judges_only_the_plan]
 
     assert cli.main(["implement", str(plan)]) == 1
@@ -226,7 +227,7 @@ def test_a_review_that_skips_a_criterion_of_the_plan_does_not_pass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plan.write_text(PLAN_WITH_CRITERIA)
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 1

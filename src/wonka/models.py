@@ -45,13 +45,13 @@ def builtin_providers() -> dict[str, Provider]:
         "moonshot": Provider(
             "moonshot",
             "openai-chat",
-            base_url=os.getenv("MOONSHOT_BASE_URL") or MOONSHOT_BASE_URL,
+            base_url=MOONSHOT_BASE_URL,
             api_key_env="MOONSHOT_API_KEY",
         ),
         "ollama": Provider(
             "ollama",
             "openai-chat",
-            base_url=os.getenv("OLLAMA_BASE_URL") or OLLAMA_BASE_URL,
+            base_url=OLLAMA_BASE_URL,
         ),
     }
 

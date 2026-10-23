@@ -25,9 +25,7 @@ _RENEW_BEFORE = 300
 _JWT_DRIFT = 60
 _JWT_LIFETIME = 540
 _TIMEOUT = 30
-_MISMATCH = (
-    "GitHub rejected WONKA_APP_ID and the key in WONKA_APP_KEY_FILE: they do not match."
-)
+_MISMATCH = "GitHub rejected app_id and the key in app_key_file: they do not match."
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, object]]
 
 
@@ -115,7 +113,7 @@ class GitHubApp:
             self._key = key_file.read_text(encoding="utf-8")
         except OSError as error:
             raise AppError(
-                f"WONKA_APP_KEY_FILE {key_file} cannot be read: {error.strerror}."
+                f"app_key_file {key_file} cannot be read: {error.strerror}."
             ) from error
         self._app_id = app_id
         self._key_file = key_file
@@ -189,8 +187,7 @@ class GitHubApp:
             return jwt.encode(claims, self._key, algorithm="RS256")
         except (ValueError, TypeError, jwt.PyJWTError) as error:
             raise AppError(
-                f"WONKA_APP_KEY_FILE {self._key_file} does not hold the App's "
-                "private key."
+                f"app_key_file {self._key_file} does not hold the App's private key."
             ) from error
 
     def _request(

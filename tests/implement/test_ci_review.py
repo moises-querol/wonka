@@ -8,6 +8,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    configure,
     git,
     publish_first,
     read_log,
@@ -168,3 +169,25 @@ def test_checks_text_says_when_github_reports_nothing() -> None:
         "GitHub reports no output for it.\n"
         "</ci_check>"
     )
+
+
+def test_checks_named_in_the_skip_setting_are_ignored(
+    published: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure('[github]\nskip_checks = ["lint", "deploy-*"]\n')
+    github.check_runs = [
+        LINT,
+        TESTS,
+        Check(5, "deploy-preview", "in_progress", None),
+        Check(6, "deploy-docs", "completed", "failure"),
+    ]
+    agent_runs.forget()
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert github.drafts == [False]
+    assert len(read_log(published)["runs"]) == 1

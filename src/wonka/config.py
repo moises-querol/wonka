@@ -1,12 +1,12 @@
-"""The config file: providers, named models, the default model, and roles."""
+"""The config file: providers, models, roles, and the settings of the commands."""
 
 from __future__ import annotations
 
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from wonka.models import APIS, Provider, builtin_providers
 
@@ -26,10 +26,22 @@ ROLES = (
 _SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
 # Endings that keep a variable out of the environment of a clone's code.
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
+_SECTIONS = {"providers", "models", "default", "roles", "github", "implement", "paths"}
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _SETTING_FIELDS = {"reasoning_effort", "timeout_seconds", "max_agent_steps"}
 _MODEL_FIELDS = {"provider", "model", *_SETTING_FIELDS}
 _ROLE_FIELDS = {"model", *_SETTING_FIELDS}
+_GITHUB_FIELDS = {
+    "label",
+    "branch_prefix",
+    "draft",
+    "skip_checks",
+    "app_id",
+    "app_key_file",
+}
+_IMPLEMENT_FIELDS = {"max_rounds", "command_timeout_seconds"}
+_PATH_FIELDS = {"workspace", "prompts"}
+DraftMode = Literal["until-green", "always", "never"]
 
 
 class ConfigError(ValueError):
@@ -38,7 +50,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class Overrides:
-    """Settings that replace the `WONKA_*` defaults; None means not set.
+    """Settings that replace the ones of `[default]`; None means not set.
 
     A `reasoning_effort` of False leaves the field out of requests.
     """
@@ -46,6 +58,9 @@ class Overrides:
     reasoning_effort: str | Literal[False] | None = None
     timeout_seconds: int | None = None
     max_agent_steps: int | None = None
+
+
+DEFAULTS = Overrides(reasoning_effort="medium", timeout_seconds=120, max_agent_steps=20)
 
 
 @dataclass(frozen=True)
@@ -66,11 +81,58 @@ class Role:
 
 
 @dataclass(frozen=True)
+class AppCredentials:
+    """A GitHub App to act as: its ID and the file of its private key."""
+
+    app_id: str
+    key_file: Path
+
+
+@dataclass(frozen=True)
+class GitHubSettings:
+    """Which issues Wonka takes, the branches it owns, and who it acts as.
+
+    `draft` is `until-green` to keep a pull request a draft until its checks
+    pass, `always` to leave it to people to mark ready, or `never`.
+    `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
+    Without `app`, Wonka acts as the owner of the `gh` token.
+    """
+
+    label: str = "wonka"
+    branch_prefix: str = "wonka/"
+    draft: DraftMode = "until-green"
+    skip_checks: tuple[str, ...] = ()
+    app: AppCredentials | None = None
+
+
+@dataclass(frozen=True)
+class ImplementSettings:
+    max_rounds: int = 5
+    command_timeout_seconds: int = 300
+
+
+def _home_path(name: str) -> Path:
+    return Path("~/.wonka", name).expanduser().resolve()
+
+
+@dataclass(frozen=True)
+class Paths:
+    """The folder of one sub-folder per issue, and of prompts that replace ours."""
+
+    workspace: Path = field(default_factory=lambda: _home_path("workspace"))
+    prompts: Path = field(default_factory=lambda: _home_path("prompts"))
+
+
+@dataclass(frozen=True)
 class Config:
     providers: Mapping[str, Provider] = field(default_factory=builtin_providers)
     models: Mapping[str, ModelChoice] = field(default_factory=dict)
     default: ModelChoice | None = None
+    defaults: Overrides = DEFAULTS
     roles: Mapping[str, Role] = field(default_factory=dict)
+    github: GitHubSettings = GitHubSettings()
+    implement: ImplementSettings = ImplementSettings()
+    paths: Paths = field(default_factory=Paths)
 
     def find(self, reference: str) -> ModelChoice | None:
         """Look up a named model, or `<provider>:<model>` with a known provider.
@@ -132,17 +194,18 @@ class _Parser:
         return ConfigError(f"{self.path}: {problem}")
 
     def parse(self, data: dict[str, object]) -> Config:
-        self.fields("the file", data, {"providers", "models", "default", "roles"})
+        self.fields("the file", data, _SECTIONS)
         providers = builtin_providers()
         for name, table in self.tables("providers", data).items():
-            providers[name] = self.provider(name, table)
+            providers[name] = self.provider(providers.get(name), name, table)
         models = {
             name: self.model(providers, name, table)
             for name, table in self.tables("models", data).items()
         }
         config = Config(providers=providers, models=models)
         default = self.table("[default]", data.get("default", {}))
-        self.fields("[default]", default, {"model"})
+        self.fields("[default]", default, {"model", *_SETTING_FIELDS})
+        given = self.overrides("[default]", default)
         roles = {
             name: self.role(config, name, table)
             for name, table in self.tables("roles", data).items()
@@ -151,10 +214,26 @@ class _Parser:
             providers=providers,
             models=models,
             default=self.reference(config, "[default]", default.get("model")),
+            defaults=replace(
+                DEFAULTS,
+                **{
+                    name: value
+                    for name, value in vars(given).items()
+                    if value is not None
+                },
+            ),
             roles=roles,
+            github=self.github(self.table("[github]", data.get("github", {}))),
+            implement=self.implement(
+                self.table("[implement]", data.get("implement", {}))
+            ),
+            paths=self.paths(self.table("[paths]", data.get("paths", {}))),
         )
 
-    def provider(self, name: str, table: dict[str, object]) -> Provider:
+    def provider(
+        self, builtin: Provider | None, name: str, table: dict[str, object]
+    ) -> Provider:
+        """Read a provider; one of a built-in name keeps the fields it leaves out."""
         where = f"[providers.{name}]"
         if "api_key" in table:
             raise self.fail(
@@ -162,6 +241,7 @@ class _Parser:
                 "variable that holds it with `api_key_env`."
             )
         self.fields(where, table, _PROVIDER_FIELDS)
+        table = {**(vars(builtin) if builtin else {}), **table}
         api = self.required(where, "api", table.get("api"))
         if api not in APIS:
             raise self.fail(f"{where} has unknown api {api!r}; use one of {APIS}.")
@@ -203,6 +283,66 @@ class _Parser:
             self.reference(config, where, table.get("model")),
             self.overrides(where, table),
         )
+
+    def github(self, table: dict[str, object]) -> GitHubSettings:
+        self.fields("[github]", table, _GITHUB_FIELDS)
+        defaults = GitHubSettings()
+        given = table.get("draft", defaults.draft)
+        draft = next((mode for mode in get_args(DraftMode) if mode == given), None)
+        if draft is None:
+            raise self.fail(
+                f"[github] has draft {given!r}; use one of "
+                f"{', '.join(get_args(DraftMode))}."
+            )
+        app_id = self.positive("[github]", "app_id", table)
+        key_file = self.local_path("[github]", "app_key_file", table)
+        if (app_id is None) != (key_file is None):
+            missing = "app_key_file" if key_file is None else "app_id"
+            raise self.fail(
+                f"[github] needs `{missing}` too: a GitHub App needs `app_id` "
+                "and `app_key_file`."
+            )
+        return GitHubSettings(
+            label=self.string("[github]", "label", table.get("label"))
+            or defaults.label,
+            branch_prefix=self.string(
+                "[github]", "branch_prefix", table.get("branch_prefix")
+            )
+            or defaults.branch_prefix,
+            draft=draft,
+            skip_checks=self.strings("[github]", "skip_checks", table),
+            app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
+        )
+
+    def implement(self, table: dict[str, object]) -> ImplementSettings:
+        self.fields("[implement]", table, _IMPLEMENT_FIELDS)
+        defaults = ImplementSettings()
+        return ImplementSettings(
+            max_rounds=self.positive("[implement]", "max_rounds", table)
+            or defaults.max_rounds,
+            command_timeout_seconds=self.positive(
+                "[implement]", "command_timeout_seconds", table
+            )
+            or defaults.command_timeout_seconds,
+        )
+
+    def paths(self, table: dict[str, object]) -> Paths:
+        self.fields("[paths]", table, _PATH_FIELDS)
+        defaults = Paths()
+        return Paths(
+            workspace=self.local_path("[paths]", "workspace", table)
+            or defaults.workspace,
+            prompts=self.local_path("[paths]", "prompts", table) or defaults.prompts,
+        )
+
+    def local_path(
+        self, where: str, name: str, table: dict[str, object]
+    ) -> Path | None:
+        """Read a path; a relative one is relative to the config file's folder."""
+        value = self.string(where, name, table.get(name))
+        if value is None:
+            return None
+        return (self.path.parent / Path(value).expanduser()).resolve()
 
     def reference(
         self, config: Config, where: str, value: object
@@ -247,6 +387,14 @@ class _Parser:
 
     def string(self, where: str, name: str, value: object) -> str | None:
         return None if value is None else self.required(where, name, value)
+
+    def strings(
+        self, where: str, name: str, table: dict[str, object]
+    ) -> tuple[str, ...]:
+        values = table.get(name, [])
+        if not isinstance(values, list):
+            raise self.fail(f"{where} needs `{name}` as a list of strings.")
+        return tuple(self.required(where, name, value) for value in values)
 
     def required(self, where: str, name: str, value: object) -> str:
         if not isinstance(value, str) or not value:

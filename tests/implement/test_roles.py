@@ -1,10 +1,17 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, read_log, verdict, writes
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    configure,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli
 from wonka.git import Comment
@@ -55,7 +62,7 @@ def used(
     agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> list[ModelSettings]:
     """Configure the roles and record the settings of every model created."""
-    Path(os.environ["WONKA_CONFIG"]).write_text(CONFIG, encoding="utf-8")
+    configure(CONFIG)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     created: list[ModelSettings] = []
 

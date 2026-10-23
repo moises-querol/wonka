@@ -32,7 +32,9 @@ Python 3.11 or later; uv provides it when the system has none.
 The installer adds `wonka` as a command for your user, using a copy of
 the checkout so later edits do not affect a run in progress. Run
 `wonka --help` to check the installation. It also creates `.env` from
-`.env.example` if none exists, keeping any existing file.
+`.env.example` and `~/.wonka/config.toml` from
+[config.example.toml](config.example.toml) if they do not exist, keeping any
+existing file.
 
 To update later, run `make update` to pull the latest code and update the
 installed command, or `make reinstall` to reinstall the checkout as it is.
@@ -42,19 +44,31 @@ follow [Usage](#usage).
 
 ## Configuration
 
-Wonka reads `.env` from the directory you run it in, or the nearest parent
-directory that has one. An empty value in `.env` counts as unset.
+Settings live in the config file, `~/.wonka/config.toml`.
+[config.example.toml](config.example.toml) lists every setting with its
+default; see [Settings](#settings). The environment holds only secrets, the
+path of the config file, and an optional model override. Wonka reads `.env`
+from the directory you run it in, or the nearest parent directory that has
+one. An empty value in `.env` counts as unset.
 
 ### Model
 
-In `.env`, set `WONKA_MODEL` and the key of its provider, for example:
+Choose the model in the config file and put the key of its provider in
+`.env`, for example:
+
+```toml
+[default]
+model = "anthropic:claude-opus-5-5"
+```
 
 ```bash
-WONKA_MODEL=claude-opus-5-5
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Without a config file, the provider follows from the model's name:
+`WONKA_MODEL` in `.env` or the environment replaces that model for every role
+without a model of its own, which suits a one-off run:
+`WONKA_MODEL=kimi-k2.6 wonka work acme/widgets`. Outside the config file, the
+provider follows from the model's name:
 
 | Model name | Provider | Key |
 | --- | --- | --- |
@@ -69,8 +83,8 @@ Choose a model that is available to that provider account.
 #### Config file
 
 To use any other server, such as OpenRouter, vLLM, LM Studio, LiteLLM, or a
-company gateway, or to give models their own settings, describe them in
-`~/.wonka/config.toml` (`WONKA_CONFIG`).
+company gateway, or to give models their own settings, describe them in the
+config file.
 
 ```toml
 [providers.openrouter]
@@ -106,8 +120,11 @@ A provider says where and how to connect:
   goes in the file. It must end in `_KEY`, `_TOKEN`, or `_SECRET`, so the key
   is kept from the code of the repositories Wonka runs. Without it, the
   provider needs no key.
-- `anthropic`, `openai`, `mimo`, `moonshot`, and `ollama` are built in, as in the table
-  above. A provider of the same name in the file replaces the built-in one.
+- `anthropic`, `openai`, `mimo`, `moonshot`, and `ollama` are built in, as in
+  the table above. A provider of the same name in the file replaces the fields
+  it sets and keeps the others, so
+  `[providers.moonshot]` with `base_url = "https://api.moonshot.cn/v1"` serves
+  keys issued in mainland China.
 
 A named model is a model on a provider. `provider` and `model` are required.
 `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are optional
@@ -116,7 +133,7 @@ settings; their precedence is described under [Roles](#roles). Setting
 that reject it. A named model's name may not
 contain `:`.
 
-`WONKA_MODEL` and `WONKA_REVIEW_MODEL` take a named model (`WONKA_MODEL=local`)
+`WONKA_MODEL` takes a named model (`WONKA_MODEL=local`)
 or `<provider>:<model>` for any provider, such as
 `openrouter:meta-llama/llama-3.3-70b-instruct`. A value is read as a named
 model first, then as `<provider>:<model>`, and only then by the table above.
@@ -153,10 +170,10 @@ model = "cheap"
 model = "openai:gpt-5.6-Terra"
 ```
 
-- Without `model`, the role uses the default from [Settings](#settings).
+- Without `model`, the role uses `WONKA_MODEL`, else the model of
+  `[default]`, else `gpt-5.6-Terra`.
 - `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
-  the role, then from its model, then from `WONKA_REASONING_EFFORT`,
-  `WONKA_MODEL_TIMEOUT_SECONDS`, or `WONKA_MAX_AGENT_STEPS`, respectively.
+  the role, then from its model, then from `[default]`.
 - `triage`, `pull_request`, `commit`, `reply`, and `lessons` make one model
   call each and take no `max_agent_steps`.
 
@@ -165,30 +182,43 @@ model = "openai:gpt-5.6-Terra"
 
 ### Settings
 
+The config file holds these settings, each optional:
+
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `WONKA_CONFIG` | `~/.wonka/config.toml` | Config file of providers, models, and roles; see [Config file](#config-file). A missing file is an error only when this is set |
-| `WONKA_MODEL` | `[default]` of the config file, else `gpt-5.6-Terra` | Model of every role without one of its own |
-| `WONKA_REVIEW_MODEL` | The review role's model | Overrides the review role's model |
-| `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
-| `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
-| `WONKA_MAX_ROUNDS` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
-| `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
-| `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
-| `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
-| `WONKA_APP_KEY_FILE` | Unset | Path of that App's private key file; required with `WONKA_APP_ID` |
-| `WONKA_LABEL` | `wonka` | Label that marks the issues `wonka work` takes on |
-| `WONKA_PREFIX` | `wonka/` | Branch name prefix; see [Implement](#implement) for branch handling |
-| `WONKA_DRAFT` | `until-green` | When pull requests are drafts: `until-green`, `always`, or `never`; see [Implement](#implement) |
-| `WONKA_WORKSPACE` | `~/.wonka/workspace` | Folder that holds the issue folders |
-| `WONKA_PROMPTS` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
-| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Address of the Ollama server |
-| `MOONSHOT_BASE_URL` | `https://api.moonshot.ai/v1` | Address of the Moonshot AI API; keys issued in mainland China need `https://api.moonshot.cn/v1` |
+| `[default]` `model` | `gpt-5.6-Terra` | Model of every role without one of its own, unless `WONKA_MODEL` is set |
+| `[default]` `reasoning_effort` | `medium` | Reasoning effort of models and roles that set none; `false` leaves it out of requests |
+| `[default]` `max_agent_steps` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
+| `[default]` `timeout_seconds` | `120` | Time limit of one model request |
+| `[implement]` `max_rounds` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
+| `[implement]` `command_timeout_seconds` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `[github]` `label` | `wonka` | Label that marks the issues `wonka work` takes on |
+| `[github]` `branch_prefix` | `wonka/` | Branch name prefix; see [Implement](#implement) for branch handling |
+| `[github]` `draft` | `until-green` | When pull requests are drafts: `until-green`, `always`, or `never`; see [Implement](#implement) |
+| `[github]` `skip_checks` | `[]` | Names of CI checks Wonka ignores, each may use `*` wildcards, such as `["deploy-*"]` |
+| `[github]` `app_id` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
+| `[github]` `app_key_file` | Unset | Path of that App's private key file; required with `app_id` |
+| `[paths]` `workspace` | `~/.wonka/workspace` | Folder that holds the issue folders |
+| `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
+
+A relative path is relative to the folder of the config file. The environment
+holds the rest:
+
+| Variable | Meaning |
+| --- | --- |
+| `WONKA_CONFIG` | Path of the config file, `~/.wonka/config.toml` when unset. A missing file is an error only when this is set |
+| `WONKA_MODEL` | Model of every role without one of its own; replaces `[default]` `model` |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MIMO_API_KEY`, `MOONSHOT_API_KEY` | Keys of the built-in providers; a configured provider names its own with `api_key_env` |
+| `GH_TOKEN` | GitHub token; see [Signing in](#signing-in) |
+
+The variables that held these settings before the config file, such as
+`WONKA_MAX_ROUNDS` or `MOONSHOT_BASE_URL`, stop every command with a message
+naming the setting that replaces each.
 
 ### Prompts
 
 Each agent follows a prompt packaged with Wonka. To change one, put a file of
-the same name in the `WONKA_PROMPTS` folder; it replaces the packaged
+the same name in the prompts folder (`[paths]` `prompts`); it replaces the packaged
 prompt entirely, for every command that uses it:
 
 | File | Used by |
@@ -220,23 +250,27 @@ For a local [Ollama](https://ollama.com) instance:
 
 ```bash
 ollama pull qwen3
-# in .env
-WONKA_MODEL=ollama:qwen3
-WONKA_MODEL_TIMEOUT_SECONDS=600
-WONKA_MAX_AGENT_STEPS=60
 ```
 
-Wonka talks to Ollama's OpenAI-compatible endpoint; set `OLLAMA_BASE_URL` to
-use another host. Notes:
+```toml
+[default]
+model = "ollama:qwen3"
+timeout_seconds = 600
+max_agent_steps = 60
+```
+
+Wonka talks to Ollama's OpenAI-compatible endpoint at
+`http://localhost:11434/v1`; set `base_url` in `[providers.ollama]` to use
+another host. Notes:
 
 - Wonka's agents call tools, so choose a model that supports tool calling (for
   example qwen3, llama3.1, or gpt-oss).
 - Ollama's default context window is small and silently truncates long
   prompts. Raise it on the server, for example
   `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
-- Local models are slower and take more steps, so raise
-  `WONKA_MODEL_TIMEOUT_SECONDS` and `WONKA_MAX_AGENT_STEPS` as shown above.
-  Models without reasoning support may ignore `WONKA_REASONING_EFFORT`.
+- Local models are slower and take more steps, so raise `timeout_seconds`
+  and `max_agent_steps` as shown above. Models without reasoning support may
+  ignore `reasoning_effort`.
 
 ## GitHub access
 
@@ -279,11 +313,12 @@ like anyone else.
    generate a key. Store the downloaded `.pem` file outside any repository, for
    example in `~/.wonka/app.pem`, readable only by you (`chmod 600`).
 3. Under **Install App**, install it on the repositories Wonka works on.
-4. Set both variables, in `.env` or the environment:
+4. Set both in the config file:
 
-   ```bash
-   WONKA_APP_ID=123456
-   WONKA_APP_KEY_FILE=~/.wonka/app.pem
+   ```toml
+   [github]
+   app_id = 123456
+   app_key_file = "~/.wonka/app.pem"
    ```
 
 With both set, every GitHub request and every clone, fetch, and push uses a
@@ -372,7 +407,7 @@ wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 
 Wonka implements the plan on a branch named after the issue, such as
 `wonka/42-add-git-support`, and prints the URL of the draft pull request it
-opens. Branches under `wonka/` (`WONKA_PREFIX`) are Wonka's own: it rebases
+opens. Branches under `wonka/` (`[github]` `branch_prefix`) are Wonka's own: it rebases
 them and may force-push them, so do not keep other work there. It never
 touches a branch outside the prefix.
 
@@ -382,11 +417,11 @@ code it wrote; a cleanup that keeps the tests passing arrives as a second
 commit, and one that does not is dropped.
 
 The pull request stays a draft while Wonka still has work to do on it, so
-reviewers are asked only once it is done. With `WONKA_DRAFT=until-green`, the
-default:
+reviewers are asked only once it is done. With `draft = "until-green"` in
+`[github]`, the default:
 
 - It opens as a draft. A later call that finds every check on Wonka's commit
-  passed, or no checks at all, marks it ready for review, which is when GitHub
+  passed, apart from those `skip_checks` names, or no checks at all, marks it ready for review, which is when GitHub
   requests code owners and notifies watchers.
 - While a check runs or fails, it stays a draft, and Wonka fixes failures as
   usual.
@@ -396,7 +431,7 @@ default:
 - Once a person marks it ready or turns it into a draft, Wonka leaves that
   state alone for good.
 
-`WONKA_DRAFT=always` leaves every pull request a draft for you to mark ready,
+`draft = "always"` leaves every pull request a draft for you to mark ready,
 and `never` opens it ready for review.
 
 For failing baseline tests, exhausted rounds, or branch conflicts, see
@@ -501,7 +536,7 @@ Deleting an issue's folder keeps the repository's lessons.
 wonka work <owner>/<repository>
 ```
 
-`work` takes the repository's open issues labelled `wonka` (`WONKA_LABEL`),
+`work` takes the repository's open issues labelled `wonka` (`[github]` `label`),
 oldest first, and gives each one its next step:
 
 - An issue without a plan is planned and then implemented right away, so the
@@ -565,7 +600,7 @@ that issue from scratch.
 ## When something goes wrong
 
 Find the issue's clone and `log.json` in its [workspace folder](#workspace).
-Paths here and in the other examples assume the default `WONKA_WORKSPACE`.
+Paths here and in the other examples assume the default workspace, `[paths]` `workspace`.
 
 **The tests fail before any change, or pytest is missing.** Nothing was
 changed. Fix the repository's default branch, then run `implement` again.
@@ -573,7 +608,7 @@ changed. Fix the repository's default branch, then run `implement` again.
 **The branch conflicts with the default branch.** Wonka resolves it itself:
 it replays the branch onto the default branch one commit at a time, and an
 agent resolves the conflicts of each commit that stops, with up to
-`WONKA_MAX_ROUNDS` attempts per commit. The tests and the review then check the
+`max_rounds` attempts per commit. The tests and the review then check the
 result before it is pushed. When a commit's conflicts are still unresolved
 after the last attempt, the rebase is undone, the run fails with the files that
 conflict, and nothing is pushed. Run `implement` again for another try, or
@@ -599,7 +634,7 @@ yourself or edit `plan.md`.
 **The rounds ran out.** The error says which tests or criteria still fail;
 nothing was pushed and the changes stay in the clone. Then either:
 
-- run `implement` again, which gives the work `WONKA_MAX_ROUNDS` more rounds;
+- run `implement` again, which gives the work `max_rounds` more rounds;
 - edit `plan.md` to clarify the step or criterion that keeps failing, then run
   `implement`;
 - or fix the code in the clone yourself, without committing, and run
@@ -608,8 +643,8 @@ nothing was pushed and the changes stay in the clone. Then either:
 `work` skips such an issue until you do one of these.
 
 **The planning agent ran out of steps.** No plan was written. Raise
-`WONKA_MAX_AGENT_STEPS`, or `max_agent_steps` of the plan role in the config
-file, and run `plan` again.
+`max_agent_steps` in `[default]` or `[roles.plan]` of the config file, and
+run `plan` again.
 
 **The call was interrupted, or the model provider failed or timed out.** Run
 the same command again; it continues from the log. That holds when the work

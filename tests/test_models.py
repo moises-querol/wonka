@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from helpers import configure
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
@@ -114,27 +115,28 @@ def test_without_a_config_file_names_resolve_as_before(
 
 
 def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OLLAMA_BASE_URL", "http://gpu-box:11434/v1")
+    configure('[providers.ollama]\nbase_url = "http://gpu-box:11434/v1"\n')
     monkeypatch.setenv("WONKA_MODEL", "ollama:llama3.1")
 
     assert create()["base_url"] == "http://gpu-box:11434/v1"
 
 
 def test_moonshot_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MOONSHOT_BASE_URL", "https://api.moonshot.cn/v1")
+    configure('[providers.moonshot]\nbase_url = "https://api.moonshot.cn/v1"\n')
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
 
     assert create()["base_url"] == "https://api.moonshot.cn/v1"
 
 
-def test_settings_from_the_environment_apply_to_every_model(
+def test_settings_of_default_apply_to_every_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3")
-    monkeypatch.setenv("WONKA_REASONING_EFFORT", "low")
-    monkeypatch.setenv("WONKA_MODEL_TIMEOUT_SECONDS", "600")
-    monkeypatch.setenv("WONKA_MAX_AGENT_STEPS", "60")
+    configure(
+        '[default]\nreasoning_effort = "low"\ntimeout_seconds = 600\n'
+        "max_agent_steps = 60\n"
+    )
 
     found = settings.model_settings(["implement"])["implement"]
 

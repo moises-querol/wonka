@@ -7,7 +7,16 @@ import pytest
 from helpers import ISSUE_URL
 
 from wonka import cli, settings
-from wonka.config import ROLES, ConfigError
+from wonka.config import (
+    ROLES,
+    AppCredentials,
+    Config,
+    ConfigError,
+    GitHubSettings,
+    ImplementSettings,
+    Paths,
+    load_config,
+)
 from wonka.models import ModelSettings, Provider
 
 PROVIDERS_EXAMPLE = """
@@ -123,19 +132,6 @@ def test_a_prefix_that_is_no_provider_is_guessed_as_before(
     assert (resolve().provider, resolve().model) == (OPENAI, "ft:gpt-4o:acme::abc")
 
 
-def test_review_model_accepts_the_same_forms_and_falls_back(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
-
-    assert resolve("review").model == "claude-opus-5-5"
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "local")
-    assert resolve("review").provider == GPU_BOX
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "openrouter:some/model")
-    assert resolve("review").provider.name == "openrouter"
-    assert resolve("plan").model == "claude-opus-5-5"
-
-
 def test_a_provider_in_the_file_replaces_the_builtin_one(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,16 +147,30 @@ def test_a_provider_in_the_file_replaces_the_builtin_one(
     )
 
 
-def test_a_named_model_without_settings_uses_the_environment(
+def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(
-        '[models.plain]\nprovider = "openai"\nmodel = "gpt-5"\n', encoding="utf-8"
+        '[providers.moonshot]\nbase_url = "https://api.moonshot.cn/v1"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
+
+    assert resolve().provider == Provider(
+        "moonshot", "openai-chat", "https://api.moonshot.cn/v1", "MOONSHOT_API_KEY"
+    )
+
+
+def test_a_named_model_without_settings_uses_those_of_default(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_file.write_text(
+        '[models.plain]\nprovider = "openai"\nmodel = "gpt-5"\n'
+        '[default]\nreasoning_effort = "low"\ntimeout_seconds = 300\n'
+        "max_agent_steps = 40\n",
+        encoding="utf-8",
     )
     monkeypatch.setenv("WONKA_MODEL", "plain")
-    monkeypatch.setenv("WONKA_REASONING_EFFORT", "low")
-    monkeypatch.setenv("WONKA_MODEL_TIMEOUT_SECONDS", "300")
-    monkeypatch.setenv("WONKA_MAX_AGENT_STEPS", "40")
 
     assert resolve() == ModelSettings(OPENAI, "gpt-5", "low", 300, 40)
 
@@ -185,20 +195,18 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     }
 
 
-def test_settings_come_from_role_then_model_then_environment(
+def test_settings_come_from_role_then_model_then_default(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(
         '[models.slow]\nprovider = "ollama"\nmodel = "big"\n'
         'max_agent_steps = 50\ntimeout_seconds = 500\nreasoning_effort = "low"\n'
-        '[default]\nmodel = "slow"\n'
+        '[default]\nmodel = "slow"\nmax_agent_steps = 30\ntimeout_seconds = 100\n'
+        'reasoning_effort = "high"\n'
         "[roles.implement]\nmax_agent_steps = 80\ntimeout_seconds = 900\n"
         "reasoning_effort = false\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("WONKA_MAX_AGENT_STEPS", "30")
-    monkeypatch.setenv("WONKA_MODEL_TIMEOUT_SECONDS", "100")
-    monkeypatch.setenv("WONKA_REASONING_EFFORT", "high")
 
     implement, plan = resolve("implement"), resolve("plan")
     assert (implement.max_agent_steps, implement.timeout) == (80, 900)
@@ -234,16 +242,40 @@ def test_wonka_model_replaces_only_roles_without_their_own_model(
     }
 
 
-def test_wonka_review_model_replaces_a_configured_review_role(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_settings_of_the_commands_come_from_the_file(
+    config_file: Path, tmp_path: Path
 ) -> None:
-    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "claude-sonnet-4-5")
+    (tmp_path / "settings" / "app.pem").write_text("key", encoding="utf-8")
+    config_file.write_text(
+        '[github]\nlabel = "ready"\nbranch_prefix = "bot/"\ndraft = "never"\n'
+        'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
+        "[implement]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
+        '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
+        encoding="utf-8",
+    )
 
-    review = resolve("review")
+    loaded = settings.config()
 
-    assert review.label == "anthropic:claude-sonnet-4-5"
-    assert review.max_agent_steps == 60
+    assert loaded.github == GitHubSettings(
+        label="ready",
+        branch_prefix="bot/",
+        draft="never",
+        skip_checks=("lint", "deploy-*"),
+        app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
+    )
+    assert loaded.implement == ImplementSettings(2, 60)
+    assert loaded.paths == Paths(
+        Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
+    )
+
+
+def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
+    config_file.write_text("", encoding="utf-8")
+
+    loaded = settings.config()
+
+    assert (loaded.github, loaded.implement) == (GitHubSettings(), ImplementSettings())
+    assert loaded.paths.workspace == Path("~/.wonka/workspace").expanduser()
 
 
 def test_the_default_config_file_may_be_missing(
@@ -309,6 +341,13 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[roles.reply]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
         ("[roles.plan]\nmax_agent_steps = 0\n", "positive integer"),
         ("[roles.plan]\nreasoning_effort = true\n", "reasoning_effort"),
+        ("[default]\ntimeout_seconds = 0\n", "positive integer"),
+        ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
+        ('[github]\nskip_checks = "lint"\n', "list of strings"),
+        ("[github]\nother = 1\n", "unknown field(s): other"),
+        ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
+        ("[implement]\nmax_rounds = 0\n", "positive integer"),
+        ("[paths]\nworkspace = 3\n", "non-empty string"),
     ],
 )
 def test_a_broken_config_file_stops_the_cli_before_any_work(
@@ -369,3 +408,9 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "not-a-url"])
     assert "Not a GitHub issue URL" in capsys.readouterr().err
+
+
+def test_the_example_config_file_states_the_defaults() -> None:
+    example = Path(__file__).parents[1] / "config.example.toml"
+
+    assert load_config(example, required=True) == Config()

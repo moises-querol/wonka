@@ -1,79 +1,85 @@
-"""Environment-backed settings shared by the commands."""
+"""Settings shared by the commands, read from the config file.
+
+Only the config file's path, the model override `WONKA_MODEL`, and secrets
+come from the environment.
+"""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal, TypeVar, get_args
 
 from wonka import bot
-from wonka.config import ROLES, Config, Role, load_config
-from wonka.git import Account, AppError, GitHubApp, UserAccount
+from wonka.config import ROLES, Config, DraftMode, Role, load_config
+from wonka.git import Account, GitHubApp, UserAccount
 from wonka.models import ModelSettings
 
-
-def setting(name: str, default: str) -> str:
-    """Read a setting, treating an empty value (as in .env.example) as unset."""
-    return os.getenv(name) or default
-
-
 DEFAULT_MODEL = "gpt-5.6-Terra"
-T = TypeVar("T")
-DraftMode = Literal["until-green", "always", "never"]
+# Variables that the config file replaced, and where their values go now.
+RETIRED = {
+    "WONKA_REVIEW_MODEL": "model in [roles.review]",
+    "WONKA_REASONING_EFFORT": "reasoning_effort in [default]",
+    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [default]",
+    "WONKA_MAX_AGENT_STEPS": "max_agent_steps in [default]",
+    "WONKA_MAX_ROUNDS": "max_rounds in [implement]",
+    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [implement]",
+    "WONKA_LABEL": "label in [github]",
+    "WONKA_PREFIX": "branch_prefix in [github]",
+    "WONKA_DRAFT": "draft in [github]",
+    "WONKA_APP_ID": "app_id in [github]",
+    "WONKA_APP_KEY_FILE": "app_key_file in [github]",
+    "WONKA_WORKSPACE": "workspace in [paths]",
+    "WONKA_PROMPTS": "prompts in [paths]",
+    "MOONSHOT_BASE_URL": "base_url in [providers.moonshot]",
+    "OLLAMA_BASE_URL": "base_url in [providers.ollama]",
+}
+
+
+def config_path() -> Path:
+    return Path(os.getenv("WONKA_CONFIG") or "~/.wonka/config.toml").expanduser()
 
 
 def config() -> Config:
     """Read the config file named by `WONKA_CONFIG`, or the default one if any."""
-    explicit = os.getenv("WONKA_CONFIG")
-    path = Path(explicit or "~/.wonka/config.toml").expanduser()
-    return load_config(path, required=bool(explicit))
+    return load_config(config_path(), required=bool(os.getenv("WONKA_CONFIG")))
 
 
-def _first_set(*values: T | None) -> T:
-    return next(value for value in values if value is not None)
+def check_retired_variables() -> None:
+    """Refuse settings still given as variables, naming where they go now."""
+    found = [name for name in RETIRED if os.getenv(name)]
+    if found:
+        moves = "; ".join(f"{name} is now {RETIRED[name]}" for name in found)
+        raise ValueError(
+            f"Settings moved to the config file {config_path()}: {moves}. "
+            "Remove the variables from the environment and .env."
+        )
 
 
 def _role_settings(config: Config, role: str) -> ModelSettings:
-    """Resolve a role's model, then each setting from role, model, environment.
+    """Resolve a role's model, then each setting from role, model, `[default]`.
 
-    `WONKA_REVIEW_MODEL` replaces the review role's model. Every other role
-    without a model of its own uses `WONKA_MODEL`, else `[default]`.
+    A role without a model of its own uses `WONKA_MODEL`, else `[default]`.
     """
     entry = config.roles.get(role, Role())
-    review_model = os.getenv("WONKA_REVIEW_MODEL") if role == "review" else None
-    if review_model:
-        choice = config.choose(review_model)
-    elif entry.model:
+    if entry.model:
         choice = entry.model
     elif main_model := os.getenv("WONKA_MODEL"):
         choice = config.choose(main_model)
     else:
         choice = config.default or config.choose(DEFAULT_MODEL)
-    role_values, model_values = entry.overrides, choice.overrides
-    effort = _first_set(
-        role_values.reasoning_effort,
-        model_values.reasoning_effort,
-        setting("WONKA_REASONING_EFFORT", "medium"),
+    layers = (entry.overrides, choice.overrides, config.defaults)
+    effort = next(
+        layer.reasoning_effort for layer in layers if layer.reasoning_effort is not None
     )
+    timeout = next(layer.timeout_seconds for layer in layers if layer.timeout_seconds)
+    steps = next(layer.max_agent_steps for layer in layers if layer.max_agent_steps)
     return ModelSettings(
         provider=choice.provider,
         model=choice.model,
         reasoning_effort=effort if isinstance(effort, str) else None,
-        timeout=int(
-            _first_set(
-                role_values.timeout_seconds,
-                model_values.timeout_seconds,
-                setting("WONKA_MODEL_TIMEOUT_SECONDS", "120"),
-            )
-        ),
-        max_agent_steps=int(
-            _first_set(
-                role_values.max_agent_steps,
-                model_values.max_agent_steps,
-                setting("WONKA_MAX_AGENT_STEPS", "20"),
-            )
-        ),
+        timeout=timeout,
+        max_agent_steps=steps,
     )
 
 
@@ -84,42 +90,25 @@ def model_settings(roles: Sequence[str] = ROLES) -> dict[str, ModelSettings]:
 
 
 def github_account() -> Account:
-    """Return the GitHub App when both of its settings are set, else the user."""
-    app_id = setting("WONKA_APP_ID", "")
-    key_file = setting("WONKA_APP_KEY_FILE", "")
-    if not app_id and not key_file:
+    """Return the GitHub App of `[github]` when it names one, else the user."""
+    app = config().github.app
+    if app is None:
         return UserAccount(bot.IDENTITY)
-    if not app_id or not key_file:
-        missing = "WONKA_APP_KEY_FILE" if app_id else "WONKA_APP_ID"
-        raise AppError(
-            f"{missing} is required too: a GitHub App needs WONKA_APP_ID and "
-            "WONKA_APP_KEY_FILE."
-        )
-    return GitHubApp(app_id, Path(key_file).expanduser())
+    return GitHubApp(app.app_id, app.key_file)
 
 
 def max_rounds() -> int:
     """Return the implement, test, and review rounds one `implement` call may take."""
-    return int(setting("WONKA_MAX_ROUNDS", "5"))
+    return config().implement.max_rounds
 
 
 def draft_mode() -> DraftMode:
-    """Return when Wonka's pull requests are drafts.
-
-    `until-green` keeps one a draft until its checks pass, `always` leaves it
-    to people to mark ready, and `never` opens it ready for review.
-    """
-    mode = setting("WONKA_DRAFT", "until-green")
-    for choice in get_args(DraftMode):
-        if mode == choice:
-            return choice
-    raise ValueError(
-        f"WONKA_DRAFT is {mode!r}; it must be one of {', '.join(get_args(DraftMode))}."
-    )
+    """Return when Wonka's pull requests are drafts."""
+    return config().github.draft
 
 
 def command_timeout() -> int:
-    return int(setting("WONKA_COMMAND_TIMEOUT_SECONDS", "300"))
+    return config().implement.command_timeout_seconds
 
 
 def prefix() -> str:
@@ -128,19 +117,24 @@ def prefix() -> str:
     Wonka rebases and force-pushes the branches under it, so it only reuses a
     branch that carries it.
     """
-    return setting("WONKA_PREFIX", "wonka/")
+    return config().github.branch_prefix
+
+
+def skipped_checks() -> tuple[str, ...]:
+    """Return the names of CI checks Wonka ignores; each may use `*` wildcards."""
+    return config().github.skip_checks
 
 
 def label() -> str:
     """Return the label that marks the issues `work` takes on."""
-    return setting("WONKA_LABEL", "wonka")
+    return config().github.label
 
 
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
-    return Path(setting("WONKA_WORKSPACE", "~/.wonka/workspace")).expanduser().resolve()
+    return config().paths.workspace
 
 
 def prompts_root() -> Path:
     """Return the folder whose files replace the packaged prompts of the same name."""
-    return Path(setting("WONKA_PROMPTS", "~/.wonka/prompts")).expanduser().resolve()
+    return config().paths.prompts

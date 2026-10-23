@@ -10,6 +10,7 @@ import pytest
 from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, commit_file, git
 
 from wonka import agent, environment
+from wonka import settings as settings_module
 from wonka.git import Comment, Issue, IssueReference
 from wonka.implement import command as implement_command
 from wonka.implement import rounds
@@ -34,23 +35,16 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     settings = tmp_path / "settings"
     settings.mkdir()
     monkeypatch.chdir(settings)
-    for name in (
-        "WONKA_MODEL",
-        "WONKA_REVIEW_MODEL",
-        "WONKA_REASONING_EFFORT",
-        "WONKA_MODEL_TIMEOUT_SECONDS",
-        "WONKA_MAX_AGENT_STEPS",
-        "OLLAMA_BASE_URL",
-        "MOONSHOT_BASE_URL",
-        "WONKA_APP_ID",
-        "WONKA_APP_KEY_FILE",
-    ):
+    for name in ("WONKA_MODEL", *settings_module.RETIRED):
         monkeypatch.delenv(name, raising=False)
     config = settings / "config.toml"
-    config.write_text("", encoding="utf-8")
+    config.write_text(
+        f'[paths]\nworkspace = "{tmp_path / "workspace"}"\n'
+        f'prompts = "{tmp_path / "prompts"}"\n',
+        encoding="utf-8",
+    )
     monkeypatch.setenv("WONKA_CONFIG", str(config))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("WONKA_PROMPTS", str(tmp_path / "prompts"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
     for role in ("AUTHOR", "COMMITTER"):
@@ -127,7 +121,6 @@ def planned_issue(
 
     monkeypatch.setattr(plan_command, "GitHub", FakeGitHub)
     monkeypatch.setattr(IssueReference, "clone_url", property(lambda self: str(origin)))
-    monkeypatch.setenv("WONKA_WORKSPACE", str(tmp_path / "workspace"))
     return ISSUE_URL
 
 

@@ -10,6 +10,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     Step,
+    configure,
     fenced,
     publish_first,
     read_log,
@@ -115,7 +116,7 @@ def test_every_agent_receives_the_guidelines_and_the_review_checks_them(
 def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
     plan: Path, agent_runs: FakeAgentRuns, guided: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 1

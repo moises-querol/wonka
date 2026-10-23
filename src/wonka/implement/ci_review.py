@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 
 from wonka import prompts
 from wonka.git import Check, GitError, GitHub, PullRequest
+from wonka.settings import skipped_checks
 from wonka.workspace import IssueLog
 
 MAX_LOGGED_CHECKS = 5
@@ -61,7 +63,7 @@ def review_ci(
 
     Checks of any other commit describe code Wonka did not push, and checks
     already worked on once are not taken up again, so both are ignored. So are
-    checks the token may not read.
+    checks the token may not read, and those `skip_checks` of `[github]` names.
     """
     commit = pull_request.head_commit if pull_request else ""
     if not commit or commit != log.data.get("head_commit"):
@@ -71,6 +73,12 @@ def review_ci(
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview()
+    skipped = skipped_checks()
+    checks = tuple(
+        check
+        for check in checks
+        if not any(fnmatchcase(check.name, name) for name in skipped)
+    )
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])

@@ -24,8 +24,12 @@ Wonka does for its user, and how to install, configure, and run it, is in
   `anthropic`, `openai`, `mimo` (Xiaomi MiMo), `moonshot` (Moonshot AI's
   Kimi models), and `ollama` (a local Ollama
   server) are built in; the config file adds others and names models.
-- The config file is TOML, read with the standard library's `tomllib`, from
-  `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read from a clone.
+- Settings live in the config file, TOML read with the standard library's
+  `tomllib`, from `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read
+  from a clone, since a clone's code is untrusted and the file decides which
+  branches Wonka force-pushes. The environment holds only secrets,
+  `WONKA_CONFIG`, and the `WONKA_MODEL` override. `config.example.toml` states
+  every default, and a test keeps it equal to the code's.
 - uv for package management; pytest for tests; Ruff for lint and format;
   pyright, in standard mode, for the types of `src` and `tests`. The log's shape is
   described with `TypedDict`s in `workspace.py`, so a misspelt key or a
@@ -34,7 +38,7 @@ Wonka does for its user, and how to install, configure, and run it, is in
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
   Commands read them only through `prompts.load(name)`, which returns
   `security.md` followed by the named prompt. Each file is taken from the
-  user's prompts folder (`WONKA_PROMPTS`) when it has one of that name, so the
+  user's prompts folder (`[paths]` `prompts`) when it has one of that name, so the
   security rules can be overridden like any prompt. Overrides must never be
   read from a cloned repository.
 - Every piece of text Wonka did not write reaches a model through
@@ -52,8 +56,8 @@ Wonka does for its user, and how to install, configure, and run it, is in
 src/wonka/
   __init__.py
   cli.py          # argument parsing, debug output, and error reporting
-  settings.py     # environment-backed settings and each role's model settings
-  config.py       # config file: providers, named models, default, and roles
+  settings.py     # accessors of the settings and each role's model settings
+  config.py       # config file: providers, models, roles, and command settings
   models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
   lessons.py      # the repository's lessons: read, de-duplicate, append, fence
@@ -100,6 +104,7 @@ src/wonka/
 docs/
   DESIGN.md       # this document
 install.sh        # checks and installs dependencies, then the wonka command
+config.example.toml # every setting of the config file, with its default
 terraform/        # one EC2 instance, ready for Wonka; no secrets, no IAM role
   main.tf         # the whole deployment; Wonka is cloned by hand over ssh -A
 tests/
@@ -152,17 +157,25 @@ problem. A model name is resolved in this order:
 1. A named model from the file.
 2. `<provider>:<model>`, when the part before the first `:` is a known
    provider; the rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`.
-3. Only for `WONKA_MODEL` and `WONKA_REVIEW_MODEL`, the guess Wonka always
+3. Only for `WONKA_MODEL`, the guess Wonka always
    made: `claude*` to `anthropic`, `mimo-*` to `mimo`, `kimi-*` and
    `moonshot-*` to `moonshot`, anything else to `openai`. Names inside the file are never guessed.
 
-`settings.py` reads every setting from the environment and holds its default.
+`config.py` parses the file into a frozen `Config`: providers, models, roles,
+`[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
+branch prefix, draft mode, skipped checks, and the App as one
+`AppCredentials` or none), `[implement]` (`ImplementSettings`), and `[paths]`
+(`Paths`). Every value is checked there, so the rest of Wonka trusts the
+types. A provider of a built-in name keeps the fields it leaves out, and a
+relative path is relative to the file's folder. `settings.py` reads the file
+for each accessor (`max_rounds()`, `prefix()`, and so on) and refuses the
+variables that held these settings before, naming where each one went.
 `model_settings` resolves each role's `ModelSettings`: the role's model is
-`WONKA_REVIEW_MODEL` for the review role when set, else the role's own
-`model`, else `WONKA_MODEL`, else `[default]`, else `gpt-5.6-Terra`. Each of
-`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` is taken from the
-role, then the model, then its `WONKA_*` variable. `cli.py` loads `.env`,
-reads the config file, checks that the keys of the models a command's roles
+the role's own `model`, else `WONKA_MODEL`, else `[default]`, else
+`gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`, and
+`max_agent_steps` is taken from the role, then the model, then `[default]`,
+whose built-in values are `medium`, 120, and 20. `cli.py` loads `.env`,
+refuses retired variables, reads the config file, checks that the keys of the models a command's roles
 use are set and not empty (the plan role for `plan`, every role for
 `implement` and `work`), and turns known failures into CLI errors. All of this
 happens before anything is cloned or any model is called.
@@ -227,8 +240,8 @@ name that signs posts. `settings.github_account()` chooses it once per command:
   for pushes, pull requests, and comments. Commits are made as
   `wonka[bot] <wonka-bot@noreply.invalid>`, an address that belongs to no
   GitHub account, and posts are signed `— wonka[bot]`.
-- `GitHubApp`, when `WONKA_APP_ID` and `WONKA_APP_KEY_FILE` are both set; one
-  of them alone is an error. GitHub then shows `<app-slug>[bot]` for
+- `GitHubApp`, when `[github]` sets both `app_id` and `app_key_file`; one
+  of them alone is an error in the file. GitHub then shows `<app-slug>[bot]` for
   everything, and commits are made as `<app-slug>[bot]` with the email
   `<id>+<app-slug>[bot]@users.noreply.github.com`, which links them to the
   App's bot account (`<id>` from
@@ -426,8 +439,8 @@ Setup, on every call:
    restore the criteria verdicts of the run's last round.
 2. Choose the branch: the one recorded in the log, else an existing local or
    remote branch starting with `<prefix><number>-`, else
-   `<prefix><number>-<slug of the title>`. The prefix is `WONKA_PREFIX`,
-   `wonka/` by default; it marks the branches Wonka may rebase and force-push,
+   `<prefix><number>-<slug of the title>`. The prefix is `[github]`
+   `branch_prefix`, `wonka/` by default; it marks the branches Wonka may rebase and force-push,
    so a branch someone else made for the issue outside it is never adopted. An
    existing branch is checked out and pulled; a new one is created from the
    up-to-date default branch.
@@ -449,7 +462,9 @@ Setup, on every call:
    the `head_commit` in the log, so they describe what Wonka pushed, and not
    the `ci_reviewed_commit`. Keep the checks that concluded `failure` or
    `timed_out`, with the log of up to five GitHub Actions jobs, and note those
-   still running. Checks the token may not read are skipped.
+   still running. Checks the token may not read are skipped, and so are those
+   whose names match a `[github]` `skip_checks` pattern (`fnmatch`, so `*` is
+   a wildcard).
 
 Then decide the run's trigger:
 
@@ -485,7 +500,7 @@ the rounds (`implement/rebase.py`):
    cannot both hold, and nothing outside the conflicts.
 2. When no conflicted file holds a conflict marker any more, continue the
    rebase. Otherwise give the same commit another attempt, telling the agent
-   which files still hold markers, up to `WONKA_MAX_ROUNDS` attempts. Wonka
+   which files still hold markers, up to `max_rounds` attempts. Wonka
    runs every git command; the agent only edits files.
 3. When a commit still holds markers after the last attempt, abort the rebase,
    which restores the branch, and fail the run as when the rounds run out,
@@ -496,7 +511,7 @@ the rounds (`implement/rebase.py`):
    trigger, round 1 asks the implementer to fix what the merge broke and
    change nothing else.
 
-Rounds, up to `WONKA_MAX_ROUNDS`:
+Rounds, up to `[implement]` `max_rounds`:
 
 1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
@@ -582,7 +597,7 @@ Publish:
   is a plain one. When the rebase rewrote its history, the push is forced with
   `--force-with-lease=<branch>:<commit>`, naming the remote commit last
   fetched, so it is refused if anyone pushed since. Without a pull request,
-  open one, as a draft unless `WONKA_DRAFT` is `never`, and record its
+  open one, as a draft unless `draft` is `never`, and record its
   `draft_state`. A sentence about the refactor commit is added to its
   description when one was applied.
 - After addressing comments, one model call writes a short reply that is
@@ -604,7 +619,7 @@ When a run does not get that far:
 ## Drafts
 
 `implement/draft.py` decides whether the pull request is a draft, following
-`WONKA_DRAFT`, which `cli.py` checks before anything is cloned:
+`[github]` `draft`, which the config parser checks before anything is cloned:
 
 - `until-green`, the default: Wonka manages the state as below.
 - `always`: the pull request opens as a draft, and Wonka never changes it.
@@ -613,7 +628,8 @@ When a run does not get that far:
 With `until-green`:
 
 1. When a call finds nothing to do and every check on the commit Wonka pushed
-   concluded `success`, `neutral`, or `skipped`, or there are none, a draft is
+   concluded `success`, `neutral`, or `skipped`, except those `skip_checks`
+   names, which never count, or there are none, a draft is
    marked ready for review. It never happens in the call that pushed, since
    CI may not have registered its checks yet. A token that cannot read checks
    never sees them pass, so the pull request stays a draft.
@@ -659,7 +675,7 @@ no call.
 
 Input: a repository as `<owner>/<repository>`.
 
-1. List the repository's open issues that carry `WONKA_LABEL`, oldest first.
+1. List the repository's open issues that carry the `[github]` `label`, oldest first.
    Pull requests, which GitHub lists as issues too, are left out. The label is
    the only filter, so only people who can label issues decide what Wonka
    works on.
@@ -805,11 +821,12 @@ the agent instead of raising, so one wrong path does not end the run.
   the model.
 - If the config file is invalid, or `WONKA_CONFIG` names a missing file, exit
   with a CLI error that names the file and the problem.
+- If a variable the config file replaced is set, such as `WONKA_MAX_ROUNDS`,
+  exit with a CLI error that names the setting replacing each one.
 - If the key a model's provider requires is missing, exit with a clear CLI
   error before creating a model client.
 - If a configured model is unavailable to the API key, exit with a clear CLI
-  error that directs the user to `WONKA_MODEL`, `WONKA_REVIEW_MODEL`, or the
-  config file.
+  error that directs the user to `WONKA_MODEL` or the config file.
 - If a provider reports a rate limit or exhausted quota, exit with a clear CLI
   error that directs the user to retry later or check API billing.
 - If a provider rejects the API key, a model request times out, or the
@@ -866,7 +883,7 @@ credential stripping, the security rules before every prompt, fencing and its
 escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
 security verdict of every review, drafts (marked ready only when every check
 passed, turned back while a run works, left alone once a person changed them,
-and each `WONKA_DRAFT` mode), the guidelines (which files are read, the cut,
+and each `draft` mode), the guidelines (which files are read, the cut,
 each agent and call receiving them, their verdict, and commit messages in the
 repository's format with their fallbacks), lessons (when they are learned, their
 de-duplication, cap, and append, which agents receive them, and the lessons
@@ -874,4 +891,5 @@ verdict), tool-scoped file reads and writes, rejected paths, each agent's tool
 set, pytest command execution, error reporting, provider selection, the config
 file and its errors, each role's model and step limit, and CLI behavior. Config
 tests use files in a temporary folder; the test environment points
-`WONKA_CONFIG` at an empty one and runs from a folder without `.env`.
+`WONKA_CONFIG` at one that sets only `[paths]` inside the test's folder, and
+runs from a folder without `.env`. `helpers.configure` adds tables to it.

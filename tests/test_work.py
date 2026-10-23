@@ -9,6 +9,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    configure,
     failed,
     publish_first,
     read_log,
@@ -84,7 +85,7 @@ def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("still broken"))
     agent_runs.script = [lambda tools: "# Plan\n", writes("feature.py")]
     assert cli.main(["work", "acme/widgets"]) == 1
@@ -142,7 +143,7 @@ def test_work_without_labelled_issues_does_nothing(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_LABEL", "ready")
+    configure('[github]\nlabel = "ready"\n')
 
     assert cli.main(["work", "acme/widgets"]) == 0
 

@@ -9,6 +9,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     Step,
+    configure,
     failed,
     fenced,
     publish_first,
@@ -105,7 +106,7 @@ def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("first failure"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["implement", str(plan)]) == 1

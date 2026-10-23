@@ -8,6 +8,8 @@ import pytest
 from helpers import (
     FakeAgentRuns,
     FakeGitHub,
+    config_file,
+    configure,
     publish_first,
     read_log,
     verdict,
@@ -110,12 +112,13 @@ def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("WONKA_DRAFT", "never")
+    configure('[github]\ndraft = "never"\n')
     publish_first(plan, agent_runs)
     assert github.created[0]["draft"] is False
     assert read_log(plan)["draft_state"] == "ready"
 
-    monkeypatch.setenv("WONKA_DRAFT", "always")
+    path = config_file()
+    path.write_text(path.read_text("utf-8").replace('"never"', '"always"'), "utf-8")
     assert github.pull_request is not None
     github.pull_request = replace(github.pull_request, draft=True)
     github.checks_ran_on(read_log(plan)["head_commit"])
@@ -130,14 +133,14 @@ def test_an_unknown_draft_setting_stops_the_command(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_DRAFT", "sometimes")
+    configure('[github]\ndraft = "sometimes"\n')
 
     with pytest.raises(SystemExit) as stopped:
         cli.main(["implement", str(plan)])
 
     assert stopped.value.code == 2
 
-    assert "WONKA_DRAFT is 'sometimes'" in capsys.readouterr().err
+    assert "[github] has draft 'sometimes'" in capsys.readouterr().err
     assert agent_runs.requests == []
 
 

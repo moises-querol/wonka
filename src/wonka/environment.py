@@ -111,7 +111,8 @@ def check_baseline(repository: Path, timeout: int) -> None:
     except subprocess.TimeoutExpired as error:
         raise ValueError(
             f"The repository's tests did not finish within {timeout} seconds "
-            "before any change. Raise WONKA_COMMAND_TIMEOUT_SECONDS."
+            "before any change. Raise command_timeout_seconds in [implement] of "
+            "the config file."
         ) from error
     if result.returncode in (0, _NO_TESTS_COLLECTED):
         return

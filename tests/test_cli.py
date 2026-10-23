@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns
+from helpers import ISSUE_URL, FakeAgentRuns, configure
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -75,7 +75,7 @@ def test_cli_reports_rate_limit(
     ("error", "message"),
     [
         (ModelAuthenticationError("bad key"), "rejected the API key"),
-        (ModelTimeoutError("timed out"), "WONKA_MODEL_TIMEOUT_SECONDS"),
+        (ModelTimeoutError("timed out"), "raise timeout_seconds"),
         (ModelConnectionError("no route"), "unavailable: no route. Run the command"),
         (ModelAPIError("overloaded"), "unavailable: overloaded. Run the command"),
         (ModelError("odd"), "The model request failed: odd"),
@@ -185,8 +185,6 @@ def test_empty_settings_fall_back_to_defaults(
         return object()
 
     monkeypatch.setenv("WONKA_MODEL", "")
-    monkeypatch.setenv("WONKA_REASONING_EFFORT", "")
-    monkeypatch.setenv("WONKA_MODEL_TIMEOUT_SECONDS", "")
     monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
     monkeypatch.setattr(models.ModelFactory, "create", fake_create)
 
@@ -228,13 +226,13 @@ def test_cli_reports_the_step_limit(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
-    assert "WONKA_MAX_AGENT_STEPS" in capsys.readouterr().err
+    assert "Raise max_agent_steps" in capsys.readouterr().err
 
 
 def test_implement_requires_the_key_of_the_review_model(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "claude-sonnet-4-5")
+    configure('[roles.review]\nmodel = "anthropic:claude-sonnet-4-5"\n')
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
 
@@ -250,8 +248,29 @@ def test_review_model_defaults_to_the_main_model(
     monkeypatch.setenv("WONKA_MODEL", "main-model")
 
     assert settings.model_settings(["review"])["review"].model == "main-model"
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "review-model")
-    assert settings.model_settings(["review"])["review"].model == "review-model"
+
+
+def test_variables_the_config_file_replaced_stop_the_cli(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "3")
+    monkeypatch.setenv("WONKA_REVIEW_MODEL", "claude-sonnet-4-5")
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", ISSUE_URL])
+
+    error = " ".join(capsys.readouterr().err.split())
+    assert "WONKA_REVIEW_MODEL is now model in [roles.review]" in error
+    assert "WONKA_MAX_ROUNDS is now max_rounds in [implement]" in error
+
+
+def test_an_empty_retired_variable_is_ignored(
+    planned_issue: str, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "")
+
+    assert cli.main(["plan", planned_issue]) == 0
 
 
 def test_commands_are_silent_on_stderr_without_debug(

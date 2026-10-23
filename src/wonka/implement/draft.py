@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 def _managed(log: IssueLog, pull_request: PullRequest) -> bool:
     """Whether Wonka still decides if the pull request is a draft.
 
-    It does with `WONKA_DRAFT=until-green`, until a person changes the state
+    It does with `draft = "until-green"`, until a person changes the state
     Wonka last set; from then on the state is theirs.
     """
     if draft_mode() != "until-green":

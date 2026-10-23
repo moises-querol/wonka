@@ -68,6 +68,11 @@ if [ ! -f .env ]; then
     cp .env.example .env
     echo "Created .env from .env.example; add your keys to it."
 fi
+if [ ! -f "$HOME/.wonka/config.toml" ]; then
+    mkdir -p "$HOME/.wonka"
+    cp config.example.toml "$HOME/.wonka/config.toml"
+    echo "Created ~/.wonka/config.toml from config.example.toml."
+fi
 
 if ! have wonka; then
     uv tool update-shell || true
@@ -77,4 +82,4 @@ if ! have wonka; then
 fi
 
 echo
-echo "Done. Next: edit .env (model, provider key, GH_TOKEN), then run: wonka --help"
+echo "Done. Next: add keys and GH_TOKEN to .env, choose a model in ~/.wonka/config.toml, then run: wonka --help"

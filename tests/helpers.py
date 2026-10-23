@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -22,6 +23,17 @@ ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
 Step = Callable[[dict[str, BaseTool]], str | None]
+
+
+def config_file() -> Path:
+    """Return the config file of the test, which starts with its `[paths]`."""
+    return Path(os.environ["WONKA_CONFIG"])
+
+
+def configure(text: str) -> None:
+    """Add TOML tables to the config file of the test."""
+    with config_file().open("a", encoding="utf-8") as file:
+        file.write(f"\n{text}")
 
 
 class FakeModel:

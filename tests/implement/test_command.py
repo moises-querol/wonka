@@ -13,6 +13,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    configure,
     failed,
     fenced,
     git,
@@ -117,7 +118,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "2")
+    configure("[implement]\nmax_rounds = 2\n")
     suite_results.extend([failed("first failure"), failed("second failure")])
     agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
 
@@ -213,7 +214,7 @@ def test_the_prefix_of_new_branches_can_be_configured(
     origin: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("WONKA_PREFIX", "bot/")
+    configure('[github]\nbranch_prefix = "bot/"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 0
@@ -306,7 +307,7 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("not yet"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["implement", str(plan)]) == 1

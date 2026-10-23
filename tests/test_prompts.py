@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from helpers import config_file
 
 from wonka import prompts
 from wonka.implement.review import (
@@ -94,7 +95,7 @@ def test_the_prompts_folder_follows_its_setting(
     folder = tmp_path / "elsewhere"
     folder.mkdir()
     (folder / "reply.md").write_text("Reply briefly.", encoding="utf-8")
-    monkeypatch.setenv("WONKA_PROMPTS", str(folder))
+    config_file().write_text(f'[paths]\nprompts = "{folder}"\n', "utf-8")
 
     assert prompts.load("reply.md").endswith("\n\nReply briefly.")
 

@@ -10,7 +10,16 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, git, read_log, verdict, writes
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    configure,
+    git,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli, settings
 from wonka.environment import subprocess_environment
@@ -108,8 +117,7 @@ def app_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Set both App settings, with GitHub's answers canned."""
-    monkeypatch.setenv("WONKA_APP_ID", "123")
-    monkeypatch.setenv("WONKA_APP_KEY_FILE", str(key_file))
+    configure(f'[github]\napp_id = 123\napp_key_file = "{key_file}"\n')
     monkeypatch.setattr(
         settings, "GitHubApp", partial(GitHubApp, transport=api, clock=clock)
     )
@@ -179,7 +187,7 @@ def test_an_id_and_key_that_do_not_match_are_reported(
 def test_a_key_file_that_cannot_be_read_is_named(tmp_path: Path) -> None:
     missing = tmp_path / "missing.pem"
 
-    with pytest.raises(AppError, match=f"WONKA_APP_KEY_FILE {missing} cannot be read"):
+    with pytest.raises(AppError, match=f"app_key_file {missing} cannot be read"):
         GitHubApp("123", missing)
 
 
@@ -187,7 +195,7 @@ def test_a_key_file_without_a_private_key_is_named(tmp_path: Path) -> None:
     path = tmp_path / "app.pem"
     path.write_text("not a key", encoding="utf-8")
 
-    with pytest.raises(AppError, match=f"WONKA_APP_KEY_FILE {path} does not hold"):
+    with pytest.raises(AppError, match=f"app_key_file {path} does not hold"):
         GitHubApp("123", path).environment("acme/widgets")
 
 
@@ -201,20 +209,19 @@ def test_without_app_settings_wonka_acts_as_the_user() -> None:
 
 @pytest.mark.parametrize(
     ("present", "missing"),
-    [("WONKA_APP_ID", "WONKA_APP_KEY_FILE"), ("WONKA_APP_KEY_FILE", "WONKA_APP_ID")],
+    [("app_id = 123", "app_key_file"), ('app_key_file = "app.pem"', "app_id")],
 )
 def test_one_app_setting_alone_stops_the_cli(
     present: str,
     missing: str,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv(present, "123")
+    configure(f"[github]\n{present}\n")
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
 
-    assert f"{missing} is required too" in capsys.readouterr().err
+    assert f"needs `{missing}` too" in capsys.readouterr().err
 
 
 def test_a_missing_key_file_stops_the_cli(
@@ -222,13 +229,12 @@ def test_a_missing_key_file_stops_the_cli(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_APP_ID", "123")
-    monkeypatch.setenv("WONKA_APP_KEY_FILE", str(tmp_path / "gone.pem"))
+    configure(f'[github]\napp_id = 123\napp_key_file = "{tmp_path / "gone.pem"}"\n')
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
 
-    assert f"WONKA_APP_KEY_FILE {tmp_path / 'gone.pem'}" in capsys.readouterr().err
+    assert f"app_key_file {tmp_path / 'gone.pem'}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -250,7 +256,6 @@ def test_github_refusing_the_app_stops_plan_before_cloning(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_WORKSPACE", str(tmp_path / "workspace"))
     key, value = answer
     api.answers[key] = value
 

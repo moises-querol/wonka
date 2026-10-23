@@ -1,0 +1,59 @@
+# Wonka's config file, read from ~/.wonka/config.toml or the path in
+# WONKA_CONFIG. Every setting is optional; the values below are the defaults.
+# Keys never go here: name the variable that holds one with `api_key_env`.
+
+[default]
+# A named model from [models], <provider>:<model>, or unset for gpt-5.6-Terra.
+# WONKA_MODEL replaces it for roles without a model of their own.
+model = "kimi"
+reasoning_effort = "medium"      # false leaves the field out of requests
+timeout_seconds = 120            # time limit of one model request
+max_agent_steps = 20             # step limit of one agent
+
+[github]
+label = "wonka"                  # label of the issues `wonka work` takes on
+branch_prefix = "wonka/"         # branches Wonka creates and may force-push
+draft = "until-green"            # until-green, always, or never
+skip_checks = []                 # CI checks to ignore; `*` is a wildcard
+# A GitHub App to act as instead of the owner of the gh token:
+# app_id = 123456
+# app_key_file = "~/.wonka/app.pem"
+
+[implement]
+max_rounds = 5                   # implement, test, and review rounds per call
+command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
+
+[paths]
+# Relative paths are relative to the folder of this file.
+workspace = "~/.wonka/workspace" # one sub-folder per issue
+prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
+
+# Built-in providers keep the fields a table leaves out:
+# [providers.moonshot]
+# base_url = "https://api.moonshot.cn/v1"   # keys issued in mainland China
+# [providers.ollama]
+# base_url = "http://gpu-box:11434/v1"
+
+# Any other server:
+# [providers.openrouter]
+# api = "openai-chat"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+
+# Kimi K3.1 Pro on Moonshot AI's built-in provider, with MOONSHOT_API_KEY in
+# .env. The K3 models always think; reasoning_effort sets how hard, and takes
+# low, high, or max, not medium.
+[models.kimi]
+provider = "moonshot"
+model = "kimi-k3.1-pro"
+reasoning_effort = "low"
+timeout_seconds = 300            # thinking makes requests slower
+
+# [models.coder]
+# provider = "anthropic"
+# model = "claude-opus-5-5"
+# reasoning_effort = "high"
+
+# [roles.review]
+# model = "coder"
+# max_agent_steps = 60

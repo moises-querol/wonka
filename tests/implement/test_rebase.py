@@ -9,6 +9,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     FakeGitHub,
+    configure,
     fenced,
     git,
     publish_first,
@@ -103,7 +104,7 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "2")
+    configure("[implement]\nmax_rounds = 2\n")
     pushed = git(origin, "rev-parse", BRANCH)
     agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
 
