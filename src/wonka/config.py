@@ -15,6 +15,7 @@ ROLES = (
     "implement",
     "review",
     "refactor",
+    "rebase",
     "triage",
     "pull_request",
     "reply",

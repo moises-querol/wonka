@@ -182,7 +182,7 @@ def test_rebase_onto_default_leaves_an_up_to_date_branch_unchanged(
     assert repository.head_commit() == before
 
 
-def test_rebase_conflict_is_aborted_and_reported(
+def test_a_rebase_onto_default_that_conflicts_is_aborted(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -190,11 +190,102 @@ def test_rebase_conflict_is_aborted_and_reported(
     before = repository.head_commit()
     push_to_origin("app.py", "answer = 2\n")
 
-    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature"):
-        repository.rebase_onto_default()
+    assert repository.rebase_onto_default() is False
 
     assert repository.head_commit() == before
     assert repository.current_branch() == "42-add-a-feature"
+    assert not repository.has_changes()
+
+
+def test_a_conflict_when_pulling_the_branch_s_remote_is_reported(
+    repository: Repository, origin: Path, tmp_path: Path
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 1\n")
+    repository.push()
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "--branch", "42-add-a-feature", str(origin), str(other))
+    commit_file(other, "app.py", "answer = 2\n")
+    git(other, "push", "origin", "42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 3\n")
+
+    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature"):
+        repository.pull()
+
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 3\n"
+
+
+def conflicting_branch(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> list[str]:
+    """Commit two changes to app.py on a branch that conflict with main's."""
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 1\n")
+    commit_file(repository.path, "app.py", "answer = 1\nextra = True\n")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    push_to_origin("app.py", "answer = 2\n")
+    repository.fetch()
+    return git(repository.path, "log", "--format=%H", "-3", "--reverse").split()
+
+
+def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    first, second, _ = conflicting_branch(repository, push_to_origin)
+    app = repository.path / "app.py"
+
+    conflict = repository.start_rebase()
+
+    assert conflict is not None
+    assert (conflict.commit, conflict.subject, conflict.files) == (
+        first,
+        "Add app.py",
+        ("app.py",),
+    )
+    assert repository.conflict_markers(["app.py", "missing.py"]) == ["app.py"]
+    assert "+answer = 1" in repository.commit_patch(first)
+    assert "+answer = 2" in repository.default_changes(conflict.files)
+    app.write_text("answer = 3\n", encoding="utf-8")
+    assert repository.conflict_markers(["app.py"]) == []
+
+    conflict = repository.continue_rebase()
+
+    assert conflict is not None
+    assert conflict.commit == second
+    assert "+answer = 2" in repository.default_changes(conflict.files)
+    app.write_text("answer = 3\nextra = True\n", encoding="utf-8")
+
+    assert repository.continue_rebase() is None
+    assert app.read_text(encoding="utf-8") == "answer = 3\nextra = True\n"
+    assert (repository.path / "feature.py").is_file()
+    assert repository.commits_ahead() == 3
+
+
+def test_a_commit_the_resolution_empties_is_dropped(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    conflicting_branch(repository, push_to_origin)
+    repository.start_rebase()
+    (repository.path / "app.py").write_text("answer = 2\n", encoding="utf-8")
+    repository.continue_rebase()
+    (repository.path / "app.py").write_text("answer = 2\n", encoding="utf-8")
+
+    assert repository.continue_rebase() is None
+
+    assert repository.commits_ahead() == 1
+    assert (repository.path / "feature.py").is_file()
+
+
+def test_aborting_a_rebase_returns_the_branch_to_where_it_was(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    conflicting_branch(repository, push_to_origin)
+    before = repository.head_commit()
+    repository.start_rebase()
+
+    repository.abort_rebase()
+
+    assert repository.head_commit() == before
     assert not repository.has_changes()
 
 

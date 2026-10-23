@@ -16,6 +16,7 @@ from wonka.implement.ci_review import mark_reviewed, review_ci
 from wonka.implement.comments import check_comments, mark_checked
 from wonka.implement.learn import learn
 from wonka.implement.publish import commit_work, publish
+from wonka.implement.rebase import resolve_conflicts
 from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
@@ -39,12 +40,13 @@ def plan_hash(plan: str) -> str:
     return hashlib.sha256(plan.encode("utf-8")).hexdigest()
 
 
-def _prepare_branch(repository: Repository, log: IssueLog) -> str:
-    """Switch to the issue's up-to-date branch, rebased onto the default branch.
+def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
+    """Switch to the issue's up-to-date branch and rebase it onto the default one.
 
-    A branch that already exists for the issue under Wonka's prefix is reused,
-    even when the issue was renamed since. Branches outside the prefix belong
-    to someone else and are never touched.
+    Returns whether the rebase applied; one that conflicts is left for the run
+    to resolve. A branch that already exists for the issue under Wonka's prefix
+    is reused, even when the issue was renamed since. Branches outside the
+    prefix belong to someone else and are never touched.
     """
     issue = log.data["issue"]
     repository.fetch()
@@ -55,8 +57,8 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> str:
     )
     logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch)
-    repository.rebase_onto_default()
-    return branch
+    log.set(branch=branch)
+    return repository.rebase_onto_default()
 
 
 def _prepare_repository(
@@ -64,8 +66,11 @@ def _prepare_repository(
     reference: IssueReference,
     log: IssueLog,
     account: Account,
-) -> Repository:
-    """Return the issue's clone on its branch, with dependencies installed."""
+) -> tuple[Repository, bool]:
+    """Return the issue's clone on its branch, with dependencies installed.
+
+    Also returns whether the branch conflicts with the default branch.
+    """
     repository = Repository.open_or_clone(
         reference.clone_url,
         workspace.repository,
@@ -74,9 +79,9 @@ def _prepare_repository(
         lambda: account.environment(reference.slug),
     )
     discard_unfinished(repository, log)
-    log.set(branch=_prepare_branch(repository, log))
+    conflicted = not _prepare_branch(repository, log)
     install_dependencies(repository.path, command_timeout())
-    return repository
+    return repository, conflicted
 
 
 def _trigger(
@@ -85,6 +90,7 @@ def _trigger(
     comments: Sequence[Comment],
     checks: Sequence[Check],
     has_changes: bool,
+    conflicted: bool,
 ) -> str | None:
     """Decide why this call has work to do, or return None when it has none."""
     if not log.data.get("runs"):
@@ -95,13 +101,15 @@ def _trigger(
         return "resume"
     if comments:
         return "pr_comments"
-    return "ci_failures" if checks else None
+    if checks:
+        return "ci_failures"
+    return "conflicts" if conflicted else None
 
 
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
     account = github_account()
-    repository = _prepare_repository(workspace, reference, log, account)
+    repository, conflicted = _prepare_repository(workspace, reference, log, account)
     github = GitHub(account)
     models = model_settings()
     pull_request = github.find_pull_request(reference.slug, repository.current_branch())
@@ -120,7 +128,12 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     )
     plan_sha256 = plan_hash(plan)
     trigger = _trigger(
-        log, plan_sha256, comments.actionable, ci.failed, repository.has_changes()
+        log,
+        plan_sha256,
+        comments.actionable,
+        ci.failed,
+        repository.has_changes(),
+        conflicted,
     )
     if trigger is None:
         # A pull request that is no longer open is still the one in the log.
@@ -155,15 +168,19 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         models=models,
     )
     try:
-        failure = run_rounds(work, trigger)
+        failure = resolve_conflicts(work) if conflicted else None
+        if failure is None:
+            failure = run_rounds(work, trigger)
         if failure:
             log.finish_run("failed", status="failed")
             print(failure, file=sys.stderr)
             return 1
         target = commit_work(work, pull_request, trigger)
-        # A run that addresses review comments or CI failures must change
-        # nothing else.
-        refactored = not (comments.actionable or ci.failed) and refactor(work)
+        # A run that addresses review comments, CI failures, or conflicts must
+        # change nothing else.
+        refactored = not (
+            comments.actionable or ci.failed or trigger == "conflicts"
+        ) and refactor(work)
         log.set(status="publishing")
         pull_request = publish(work, github, target, refactored)
     except BaseException as error:

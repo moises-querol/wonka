@@ -129,6 +129,8 @@ def commit_work(
             message = f"fix: address review comments (#{number})"
         elif trigger == "ci_failures":
             message = f"fix: make CI pass (#{number})"
+        elif trigger == "conflicts":
+            message = f"fix: resolve conflicts with the default branch (#{number})"
         else:
             message = f"feat: update implementation (#{number})"
     if repository.has_changes():

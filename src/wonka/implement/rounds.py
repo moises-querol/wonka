@@ -40,6 +40,12 @@ _REASONS = {
         "cannot be fixed in the repository's code, such as a broken workflow, "
         "leave it and say so in your report."
     ),
+    "conflicts": (
+        "The plan is implemented and its pull request is open. The branch was "
+        "just rebased onto the default branch and its conflicts resolved; the "
+        "audit log shows how. Fix what the merge broke, so the work still does "
+        "what the plan says, and change nothing else."
+    ),
     "test_failures": (
         "The full test suite fails after the previous round. Fix the failures; "
         "their output is in the last round of the audit log."

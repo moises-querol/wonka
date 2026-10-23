@@ -17,6 +17,15 @@ from wonka.git import IssueReference
 LOG_VERSION = 1
 MAX_AUDIT_LOG_CHARS = 30_000
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
+_REBASE_FIELDS = (
+    "commit",
+    "subject",
+    "files",
+    "attempt",
+    "tool_calls",
+    "report",
+    "resolved",
+)
 logger = logging.getLogger(__name__)
 Usage = dict[str, object]
 ToolCall = dict[str, object]
@@ -63,6 +72,18 @@ class Refactor(Round):
     outcome: Literal["applied", "reverted", "nothing"] | None
 
 
+class RebaseStep(AgentEntry):
+    """One attempt of the rebase agent at the conflicts of one commit."""
+
+    commit: str
+    subject: str
+    files: list[str]
+    attempt: int
+    model: str
+    report: str
+    resolved: bool
+
+
 class ModelCall(TypedDict):
     purpose: str
     model: str
@@ -83,6 +104,7 @@ class Run(TypedDict):
     rounds: list[Round]
     model_calls: list[ModelCall]
     refactor: NotRequired[Refactor]
+    rebase: NotRequired[list[RebaseStep]]
     ci_failures: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
     error: NotRequired[str]
@@ -164,18 +186,30 @@ def _audit_round(entry: Round) -> dict[str, object]:
     return kept
 
 
+def _audit_rebase(step: RebaseStep) -> dict[str, object]:
+    """Keep what a rebase attempt resolved and how; drop token usage."""
+    return {
+        "round": "rebase",
+        **{name: step[name] for name in _REBASE_FIELDS},
+    }
+
+
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
     """Render the issue's history of runs and rounds as JSON for an agent.
 
-    A run's refactor step is listed after its rounds, as round `refactor`.
+    A run's rebase attempts are listed before its rounds, as round `rebase`,
+    and its refactor step after them, as round `refactor`.
 
     The oldest rounds are dropped first when the history is too long; the most
     recent round is always kept.
     """
     rounds = [
-        {"run": run["run"], "trigger": run["trigger"], **_audit_round(entry)}
+        {"run": run["run"], "trigger": run["trigger"], **entry}
         for run in log["runs"]
-        for entry in [*run["rounds"], *filter(None, [run.get("refactor")])]
+        for entry in [
+            *map(_audit_rebase, run.get("rebase", [])),
+            *map(_audit_round, [*run["rounds"], *filter(None, [run.get("refactor")])]),
+        ]
     ]
     if not rounds:
         return ""

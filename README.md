@@ -6,8 +6,9 @@
 
 Wonka works through the GitHub issues you label `wonka`. For each one it writes
 an implementation plan, implements it on a branch, and opens a draft pull
-request. On later runs it addresses your review comments and fixes failed CI
-checks.
+request. On later runs it addresses your review comments, fixes failed CI
+checks, and resolves conflicts with the default branch. It learns from what
+went wrong, so later issues of the same repository avoid it.
 
 See [repository requirements](#repositories-wonka-works-on) before starting. Wonka
 works best on an issue that asks for one focused change, small enough for a
@@ -170,7 +171,7 @@ model = "openai:gpt-5.6-Terra"
 | `WONKA_REVIEW_MODEL` | The review role's model | Overrides the review role's model |
 | `WONKA_REASONING_EFFORT` | `medium` | Reasoning effort passed to models the config file sets none for |
 | `WONKA_MAX_AGENT_STEPS` | `20` | Step limit of one agent, unless the config file sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
-| `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call |
+| `WONKA_MAX_ROUNDS` | `3` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
 | `WONKA_MODEL_TIMEOUT_SECONDS` | `120` | Time limit of one model request, unless the config file sets one |
 | `WONKA_COMMAND_TIMEOUT_SECONDS` | `300` | Time limit of one pytest, git, or `uv sync` command |
 | `WONKA_APP_ID` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
@@ -194,6 +195,7 @@ prompt entirely, for every command that uses it:
 | `implement.md` | `implement`: the agent that writes the code |
 | `review.md` | `implement`: the agent that checks the acceptance criteria |
 | `refactor.md` | `implement`: the cleanup after the work is done |
+| `rebase.md` | `implement`: resolving conflicts with the default branch |
 | `pull_request.md` | `implement`: the pull request title and description |
 | `triage.md` | `implement`: deciding which comments ask for something |
 | `reply.md` | `implement`: the reply posted after addressing comments |
@@ -354,9 +356,21 @@ identity is described under [GitHub access](#github-access).
 
 ### Watching a run
 
-`plan` and `implement` are silent until they finish. Add `--debug` after the
-subcommand (`plan`, `implement`, or `work`) to see every step on the terminal
-as it happens:
+`plan` and `implement` are silent until they finish. Their progress is in the
+issue's `log.json`, rewritten after every agent step and phase change, so read
+it from another terminal to see what a run is doing:
+
+```bash
+jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
+```
+
+`status` names the current phase, such as `rebasing`, `implementing`,
+`testing`, or `reviewing`, and `runs` holds each run's rebase attempts,
+rounds, test results, review verdicts, refactor outcome, and the lessons it
+learned; the format is in [DESIGN.md](docs/DESIGN.md#log).
+
+Add `--debug` after the subcommand (`plan`, `implement`, or `work`) to see
+every step on the terminal as it happens:
 
 ```text
 10:02:11 branch: wonka/42-add-git-support
@@ -381,6 +395,7 @@ where the issue stands:
 | The pull request has new or edited comments | Addresses the comments that ask for something, pushes, and posts one short reply |
 | CI checks failed on the commit Wonka pushed | Fixes the failures from the checks' output and pushes, once per commit |
 | CI checks are still running | Says so and does nothing; call again when they finished |
+| The default branch moved and now conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 
 For failed or interrupted calls and closed pull requests, see
@@ -400,7 +415,8 @@ repository does not repeat them. Each lesson is one line that starts
   review.md     # what people caught in review that Wonka's review missed
 ```
 
-After `implement` publishes, it learns when something went wrong first:
+After `implement` publishes, it learns from what went wrong on the way, if
+anything did:
 
 - **Implement lessons** come from rounds whose tests failed or whose review
   found a criterion unmet, and from CI checks that failed on the pull
@@ -419,7 +435,7 @@ Learned a lesson (implement): - Always run `ruff format` on changed files. (#42)
 ```
 
 Every command uses the lessons. `plan` plans around both kinds, and the agents
-that write and clean up the code follow both. The review agent checks every
+that write, clean up, and rebase the code follow both. The review agent checks every
 change against the review lessons, as one more criterion that must be met.
 `work` does all of this through `plan` and `implement`, so a lesson learned on
 one issue applies to the next one it takes.
@@ -442,8 +458,9 @@ oldest first, and gives each one its next step:
   plan is not reviewed first. Label an issue only when it is ready for that.
 - An issue with a plan goes through [Implement](#implement), including its
   [follow-up behavior](#calling-implement-again), except for the cases below.
-- An issue whose last run used up `WONKA_MAX_ROUNDS` is skipped; see
-  [recovery instructions](#when-something-goes-wrong).
+- An issue whose last run failed, because its rounds or its attempts at a
+  conflict ran out, is skipped until you edit its plan or run `implement`
+  yourself; see [recovery instructions](#when-something-goes-wrong).
 - An issue whose plan refuses it is skipped, with the reason, until you replace
   its `plan.md`.
 
@@ -503,8 +520,15 @@ Paths here and in the other examples assume the default `WONKA_WORKSPACE`.
 **The tests fail before any change, or pytest is missing.** Nothing was
 changed. Fix the repository's default branch, then run `implement` again.
 
-**The branch conflicts with the default branch.** Resolve the conflict in the
-clone, where Wonka has already fetched the default branch, and push the result:
+**The branch conflicts with the default branch.** Wonka resolves it itself:
+it replays the branch onto the default branch one commit at a time, and an
+agent resolves the conflicts of each commit that stops, with up to
+`WONKA_MAX_ROUNDS` attempts per commit. The tests and the review then check the
+result before it is pushed. When a commit's conflicts are still unresolved
+after the last attempt, the rebase is undone, the run fails with the files that
+conflict, and nothing is pushed. Run `implement` again for another try, or
+resolve them yourself in the clone, where Wonka has already fetched the
+default branch, and push the result:
 
 ```bash
 cd ~/.wonka/workspace/<owner>/<repository>/<number>/repo
@@ -519,6 +543,8 @@ Pushing needs git credentials for github.com, for example after
 `gh auth setup-git`. Push before running `implement` again: Wonka first brings
 the branch up to date with its remote copy, which would replay the conflict.
 It also aborts a rebase it finds in progress, so finish the rebase first.
+As when the rounds run out, `work` skips the issue until you run `implement`
+yourself or edit `plan.md`.
 
 **The rounds ran out.** The error says which tests or criteria still fail;
 nothing was pushed and the changes stay in the clone. Then either:
@@ -539,7 +565,8 @@ file, and run `plan` again.
 the same command again; it continues from the log. That holds when the work
 was committed but not yet pushed or its pull request not opened: the next
 call runs one more round on it, then pushes and opens the pull request. A
-cleanup that was cut short is dropped.
+cleanup that was cut short is dropped, and a rebase that was cut short is
+undone and resolved again from the start.
 
 **The pull request was closed without merging.** `implement` prints `Nothing to
 do` with the closed pull request's URL. To go on with it, reopen it on GitHub

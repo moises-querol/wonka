@@ -70,6 +70,7 @@ src/wonka/
     ci_review.py  # failed and running CI checks of the pushed commit
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
+    rebase.py     # rebase onto the default branch, resolving its conflicts
     publish.py    # commit, push, pull request, and reply
     learn.py      # lessons from a published run that was blocked or reviewed
   work/
@@ -86,6 +87,7 @@ src/wonka/
     implement.md
     review.md
     refactor.md
+    rebase.md
     triage.md
     pull_request.md
     reply.md
@@ -118,6 +120,7 @@ tests/
     test_ci_review.py
     test_publish.py
     test_refactor.py
+    test_rebase.py
     test_roles.py
     test_learn.py
   test_lessons.py
@@ -168,10 +171,17 @@ classes; agents have no access to it.
   request template. Its diff, changed files, and count of commits
   ahead always compare with the remote default branch, so callers never build
   a git reference. Clones are blobless (`--filter=blob:none`), so they are fast
-  but keep full history. A rebase that conflicts is aborted and reported as a
-  conflict; one that fails before it starts is reported with git's own
-  message. Opening an existing clone aborts a rebase left in it by an
-  interrupted call.
+  but keep full history. `rebase_onto_default` aborts a rebase that conflicts
+  and returns `False`; a rebase onto the branch's own remote, when pulling,
+  is aborted and reported as a conflict. To resolve conflicts, `start_rebase`
+  and `continue_rebase` return the `Conflict` the rebase stopped on (the
+  commit it replays, its subject, and the conflicted files) or `None` once it
+  is done; `continue_rebase` stages every change first and drops a commit the
+  resolution left empty. `conflict_markers`, `commit_patch`, and
+  `default_changes` tell the resolution what to look at, and `abort_rebase`
+  undoes it. A rebase that fails before it starts, or stops without conflicted
+  files, is reported with git's own message. Opening an existing clone aborts
+  a rebase left in it by an interrupted call.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
   or create a pull request (a draft by default), read a pull request's
   conversation comments, file comments, and review summaries, and read the
@@ -321,22 +331,27 @@ another `version` is rejected.
 }
 ```
 
-- `status` is `planned`, `implementing`, `testing`, `reviewing`,
+- `status` is `planned`, `rebasing`, `implementing`, `testing`, `reviewing`,
   `refactoring`, `publishing`, `failed`, or `pr_open`.
+- A run's `rebase` lists one entry per attempt of the rebase agent: the
+  commit, its subject, the conflicted files, the attempt number, the model,
+  tool calls, usage, report, and whether no conflict marker was left. It is
+  absent when the branch rebased cleanly.
 - A run's `refactor` entry has the fields of a round plus an `outcome`:
   `applied`, `reverted`, or `nothing`. It is absent when the step did not
   run, and its `outcome` is `null` while it runs or after a call died in it.
-- A run's `trigger` is `plan`, `resume`, `plan_updated`, `pr_comments`, or
-  `ci_failures`. A run that was given failed checks lists their names under
+- A run's `trigger` is `plan`, `resume`, `plan_updated`, `pr_comments`,
+  `ci_failures`, or `conflicts`. A run that was given failed checks lists their names under
   `ci_failures`. Its
-  `outcome` is `published`, `failed` (rounds ran out), or `error` (with an
-  `error` message).
+  `outcome` is `published`, `failed` (rounds or rebase attempts ran out), or
+  `error` (with an `error` message).
 - A round's `input` is the run's trigger, `test_failures`, or
   `review_failures`.
 - `ci_reviewed_commit` is the commit whose failed checks a run already worked
   on, so a failure that could not be fixed does not start a run on every call.
 - `model` is `<provider>:<model>` of the model the planning agent, a
-  round's implementation agent, a review, the refactor agent, or an entry of
+  round's implementation agent, a review, the refactor agent, a rebase
+  attempt, or an entry of
   `model_calls` used. `model_calls` holds the plain model calls of a run:
   `triage`, `pull_request`, `reply`, and `lessons`.
 - A run's `lessons` lists the lessons it learned, with their kind. It is
@@ -348,9 +363,9 @@ another `version` is rejected.
   `skipped`; `criteria` and the last round's `tests` say what is still open.
 
 The log is also the agents' memory. Every implementation and review agent
-receives the audit log: the rounds of all runs as JSON, each run's refactor
-step listed after its rounds, with tool calls, reports, test results, and
-review verdicts, but without token usage. When it
+receives the audit log: the rounds of all runs as JSON, each run's rebase
+attempts listed before its rounds and its refactor step after them, with tool
+calls, reports, test results, and review verdicts, but without token usage. When it
 exceeds 30,000 characters the oldest rounds are dropped; the latest round is
 always kept.
 
@@ -404,8 +419,9 @@ Setup, on every call:
    so a branch someone else made for the issue outside it is never adopted. An
    existing branch is checked out and pulled; a new one is created from the
    up-to-date default branch.
-3. Rebase the branch onto the default branch. Conflicts abort the rebase and
-   stop the command.
+3. Rebase the branch onto the default branch. A rebase that conflicts is
+   aborted, which leaves the branch as it was, and the run resolves it (see
+   Rebase below).
 4. Run `uv sync --frozen` when the clone has a `uv.lock`. It runs on every
    call, because the rebase may have brought new dependencies. `--frozen`
    installs the lock file as committed and never rewrites it, so installing
@@ -432,6 +448,7 @@ Then decide the run's trigger:
 | Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
 | New or edited comments that ask for something | `pr_comments` |
 | Failed checks on the pushed commit | `ci_failures` |
+| The branch conflicts with the default branch | `conflicts` |
 | None of the above | No run: print the pull request URL and exit 0, saying so when checks are still running |
 
 Wonka never waits for checks. Failed checks are part of the request of any
@@ -443,6 +460,28 @@ default branch: run the full pytest suite before anything changes. A failure,
 a timeout, or a missing pytest stops the command with an error and starts no
 run, so rounds are never spent on failures the work did not cause. Exit code
 5, a suite with no tests yet, is accepted.
+
+Rebase, in any run whose branch conflicts with the default branch, before
+the rounds (`implement/rebase.py`):
+
+1. Start the rebase again. For each commit it stops on, run the rebase agent
+   with the repository tools. Its request carries the conflicted files, the
+   commit's message and patch, what the default branch changed in those files
+   since the branch left it, the plan, and the lessons of both kinds. Its
+   prompt keeps what both sides meant, the default branch's behavior when they
+   cannot both hold, and nothing outside the conflicts.
+2. When no conflicted file holds a conflict marker any more, continue the
+   rebase. Otherwise give the same commit another attempt, telling the agent
+   which files still hold markers, up to `WONKA_MAX_ROUNDS` attempts. Wonka
+   runs every git command; the agent only edits files.
+3. When a commit still holds markers after the last attempt, abort the rebase,
+   which restores the branch, and fail the run as when the rounds run out,
+   naming the commit and its files.
+4. Once every commit is replayed, run `uv sync --frozen` again, since the
+   default branch may have brought new dependencies, and go on to the rounds.
+   Their tests and review check the merged result; for the `conflicts`
+   trigger, round 1 asks the implementer to fix what the merge broke and
+   change nothing else.
 
 Rounds, up to `WONKA_MAX_ROUNDS`:
 
@@ -485,12 +524,15 @@ Commit, once the tests pass and every criterion is met:
   title is the commit message.
 - With an existing pull request, the commit message is
   `fix: address review comments (#<number>)`,
-  `fix: make CI pass (#<number>)` for a `ci_failures` run, or
+  `fix: make CI pass (#<number>)` for a `ci_failures` run,
+  `fix: resolve conflicts with the default branch (#<number>)` for a
+  `conflicts` run, or
   `feat: update implementation (#<number>)`.
 - When there is nothing to commit and no pull request exists, fail: the agent
   changed nothing.
 
-Refactor, unless the run addresses review comments or failed checks:
+Refactor, unless the run addresses review comments, failed checks, or
+conflicts:
 
 1. Run the refactor agent with the repository tools. Its request carries
    the files the branch changed, the plan, the lessons of both kinds, and the
@@ -620,6 +662,7 @@ name of its prompt file.
 | Implementation agent | `implement` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
 | Review agent, also after a refactor | `review` | `list_files`, `read_file`, `search_files`, `record_criterion` |
 | Refactor agent | `refactor` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
+| Rebase agent | `rebase` | `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, `move_file`, `delete_file`, `run_command` |
 | Comment triage | `triage` | None; one plain model call |
 | Pull request text | `pull_request` | None; one plain model call |
 | Reply | `reply` | None; one plain model call |
@@ -763,7 +806,9 @@ scripted model.
 
 Cover plan persistence, the issue workspace, log, and lock, git and GitHub
 wrapper operations, the implement triggers, rounds, publishing, and replies,
-the refactor step, its revert, and the discard of an unfinished one, the
+the refactor step, its revert, and the discard of an unfinished one,
+conflicts resolved commit by commit, retried, or given up with the branch
+restored, the
 baseline test run, comment triage, failed, running, and stale CI checks,
 credential stripping, the security rules before every prompt, fencing and its
 escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the

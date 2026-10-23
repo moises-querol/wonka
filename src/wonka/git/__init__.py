@@ -13,13 +13,14 @@ from wonka.git.github import (
     PullRequest,
 )
 from wonka.git.process import GitError
-from wonka.git.repository import Identity, Repository
+from wonka.git.repository import Conflict, Identity, Repository
 
 __all__ = [
     "Account",
     "AppError",
     "Check",
     "Comment",
+    "Conflict",
     "GitError",
     "GitHub",
     "GitHubApp",

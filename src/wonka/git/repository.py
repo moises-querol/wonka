@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+import re
+import subprocess
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +25,8 @@ _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
 _REMOTE_REFS = "refs/remotes/origin/"
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
+# The lines git puts around each side of a conflict.
+_CONFLICT_MARKER = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.MULTILINE)
 Credentials = Callable[[], dict[str, str]]
 logger = logging.getLogger(__name__)
 
@@ -33,6 +37,15 @@ class Identity:
 
     name: str
     email: str
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """Where a rebase stopped: the commit it replays and the files that conflict."""
+
+    commit: str
+    subject: str
+    files: tuple[str, ...]
 
 
 class Repository:
@@ -170,13 +183,78 @@ class Repository:
         self.fetch()
         self._update()
 
-    def rebase_onto_default(self) -> None:
+    def rebase_onto_default(self) -> bool:
         """Rebase the current branch onto the remote default branch.
 
-        Conflicts abort the rebase.
+        Returns whether it applied. A rebase that conflicts is aborted, which
+        leaves the branch as it was.
         """
         self.fetch()
-        self._rebase(self._remote_default())
+        if self.start_rebase() is None:
+            return True
+        self.abort_rebase()
+        return False
+
+    def start_rebase(self) -> Conflict | None:
+        """Start rebasing onto the fetched default branch; return where it stops.
+
+        Returns None when every commit applied.
+        """
+        return self._stop(self._rebase_command(self._remote_default()))
+
+    def continue_rebase(self) -> Conflict | None:
+        """Stage the resolved files and replay the rest; return where it stops.
+
+        A commit that the resolution left with no changes of its own is
+        dropped, as git would ask a person to do.
+        """
+        self._git("add", "--all")
+        staged = execute(
+            ["git", "diff", "--cached", "--quiet"],
+            cwd=self.path,
+            timeout=self.timeout,
+        )
+        action = "--continue" if staged.returncode else "--skip"
+        return self._stop(
+            execute(
+                ["git", "-c", "core.editor=true", "rebase", action],
+                cwd=self.path,
+                timeout=self.timeout,
+                environment=self._environment(),
+            )
+        )
+
+    def abort_rebase(self) -> None:
+        """Stop a rebase in progress and return the branch to where it was."""
+        self._git("rebase", "--abort")
+
+    def conflict_markers(self, files: Sequence[str]) -> list[str]:
+        """Return the files that still hold conflict markers.
+
+        A file that no longer exists holds none.
+        """
+        return [
+            name
+            for name in files
+            if (self.path / name).is_file()
+            and _CONFLICT_MARKER.search(
+                (self.path / name).read_text(encoding="utf-8", errors="replace")
+            )
+        ]
+
+    def commit_patch(self, commit: str) -> str:
+        """Return a commit's message and changes."""
+        return self._git("show", "--format=%B", "--patch", commit)
+
+    def default_changes(self, files: Sequence[str]) -> str:
+        """Return what the default branch changed in files since the branch left it.
+
+        Meant for a rebase in progress, which records the commit the branch was
+        at before it started.
+        """
+        return self._git(
+            "diff", f"{self._rebase_origin()}...{self._remote_default()}", "--", *files
+        )
 
     def push(self) -> None:
         """Push the current branch and track it on the remote.
@@ -306,23 +384,49 @@ class Repository:
         return result.returncode == 0
 
     def _rebase(self, upstream: str) -> None:
-        result = execute(
+        if self._stop(self._rebase_command(upstream)) is None:
+            return
+        self.abort_rebase()
+        raise GitError(
+            f"Could not rebase {self.current_branch()} onto {upstream}. "
+            "Resolve the conflicts in the clone and run the command again."
+        )
+
+    def _rebase_command(self, upstream: str) -> subprocess.CompletedProcess[str]:
+        return execute(
             ["git", "rebase", "--autostash", upstream],
             cwd=self.path,
             timeout=self.timeout,
             environment=self._environment(),
         )
+
+    def _stop(self, result: subprocess.CompletedProcess[str]) -> Conflict | None:
+        """Return the conflict a rebase command stopped on, or None if it finished.
+
+        A rebase that failed to start, or stopped for any other reason, raises.
+        """
         if not result.returncode:
-            return
+            return None
+        detail = result.stderr.strip() or result.stdout.strip()
         if not self._rebase_in_progress():
-            # The rebase did not start, so there is no conflict to report.
-            detail = result.stderr.strip() or result.stdout.strip()
             raise GitError(f"git failed: {detail}")
-        self._git("rebase", "--abort")
-        raise GitError(
-            f"Could not rebase {self.current_branch()} onto {upstream}. "
-            "Resolve the conflicts in the clone and run the command again."
-        )
+        names = self._git("diff", "--name-only", "--diff-filter=U", "-z").split("\0")
+        files = tuple(name for name in names if name)
+        if not files:
+            self.abort_rebase()
+            raise GitError(f"git failed: {detail}")
+        commit = self._git("rev-parse", "REBASE_HEAD").strip()
+        subject = self._git("log", "-1", "--format=%s", commit).strip()
+        logger.debug("rebase: %s conflicts in %s", commit[:12], ", ".join(files))
+        return Conflict(commit, subject, files)
+
+    def _rebase_origin(self) -> str:
+        """The commit the branch was at when the rebase in progress started."""
+        for name in _REBASE_STATE:
+            path = self.path / ".git" / name / "orig-head"
+            if path.is_file():
+                return path.read_text(encoding="utf-8").strip()
+        raise GitError("No rebase is in progress.")
 
     def _rebase_in_progress(self) -> bool:
         return any((self.path / ".git" / name).exists() for name in _REBASE_STATE)
