@@ -20,6 +20,8 @@ _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 logger = logging.getLogger(__name__)
 Usage = dict[str, object]
 ToolCall = dict[str, object]
+# Lessons for the agents that write the code, or for the review agent.
+LessonKind = Literal["implement", "review"]
 
 
 class Criterion(TypedDict):
@@ -67,6 +69,11 @@ class ModelCall(TypedDict):
     usage: Usage
 
 
+class LearnedLesson(TypedDict):
+    kind: LessonKind
+    lesson: str
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -77,6 +84,7 @@ class Run(TypedDict):
     model_calls: list[ModelCall]
     refactor: NotRequired[Refactor]
     ci_failures: NotRequired[list[str]]
+    lessons: NotRequired[list[LearnedLesson]]
     error: NotRequired[str]
 
 
@@ -213,6 +221,11 @@ class IssueWorkspace:
     @property
     def report(self) -> Path:
         return self.root / "report.md"
+
+    @property
+    def lessons(self) -> Path:
+        """The folder of lessons shared by every issue of the repository."""
+        return self.root.parent / "lessons"
 
     @contextmanager
     def lock(self) -> Iterator[None]:

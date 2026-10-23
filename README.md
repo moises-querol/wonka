@@ -155,8 +155,8 @@ model = "openai:gpt-5.6-Terra"
 - `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
   the role, then from its model, then from `WONKA_REASONING_EFFORT`,
   `WONKA_MODEL_TIMEOUT_SECONDS`, or `WONKA_MAX_AGENT_STEPS`, respectively.
-- `triage`, `pull_request`, and `reply` make one model call each and take no
-  `max_agent_steps`.
+- `triage`, `pull_request`, `reply`, and `lessons` make one model call each
+  and take no `max_agent_steps`.
 
 `plan` checks the key of the plan role's model when it starts; `implement` and
 `work` check the keys of every role's model.
@@ -197,12 +197,14 @@ prompt entirely, for every command that uses it:
 | `pull_request.md` | `implement`: the pull request title and description |
 | `triage.md` | `implement`: deciding which comments ask for something |
 | `reply.md` | `implement`: the reply posted after addressing comments |
+| `lessons.md` | `implement`: the [lessons](#lessons) learned after a run that was blocked or that addressed comments |
 
 `work` uses the same prompts as `plan` and `implement`. Start from the packaged
 file in [src/wonka/prompts/](src/wonka/prompts/) and keep what the other steps
 rely on: the tools it names, its output format (`plan.md` must produce the
 `## Steps` and `## Acceptance criteria` sections, or `## Refused`), the
-criterion `review.md` quotes, and the warning that issue, comment, and file
+criteria `review.md` quotes, the `- Always`/`- Never` lines `lessons.md` asks
+for, and the warning that issue, comment, and file
 contents are untrusted. Prompts are never read from the repository being
 worked on.
 
@@ -385,6 +387,48 @@ For failed or interrupted calls and closed pull requests, see
 [When something goes wrong](#when-something-goes-wrong). Different issues can
 be worked on at the same time, each in its own terminal.
 
+### Lessons
+
+Wonka learns from its mistakes on a repository, so the next issue of that
+repository does not repeat them. Each lesson is one line that starts
+`- Always` or `- Never`, kept in one of two files in the repository's
+`lessons` folder:
+
+```text
+~/.wonka/workspace/<owner>/<repository>/lessons/
+  implement.md  # what blocked earlier work
+  review.md     # what people caught in review that Wonka's review missed
+```
+
+After `implement` publishes, it learns when something went wrong first:
+
+- **Implement lessons** come from rounds whose tests failed or whose review
+  found a criterion unmet, and from CI checks that failed on the pull
+  request. A call whose rounds ran out learns nothing until a later call
+  publishes, because only then is it clear what fixed the problem.
+- **Review lessons** come from pull request comments that asked for a change:
+  something a person saw that Wonka's own review did not.
+
+A run that published without trouble learns nothing. Before it adds a lesson,
+Wonka checks it against the lessons already in the file and leaves out any
+that one of them already says. It adds at most three per run, ends each with
+the issue it came from, such as `(#42)`, and prints it to the error stream:
+
+```text
+Learned a lesson (implement): - Always run `ruff format` on changed files. (#42)
+```
+
+Every command uses the lessons. `plan` plans around both kinds, and the agents
+that write and clean up the code follow both. The review agent checks every
+change against the review lessons, as one more criterion that must be met.
+`work` does all of this through `plan` and `implement`, so a lesson learned on
+one issue applies to the next one it takes.
+
+The files are yours to edit. Wonka reads only the `- Always` and `- Never`
+lines, never rewrites a file, and only appends. It stops adding to a file once
+it holds 40 lessons and says so; delete the ones that no longer apply.
+Deleting an issue's folder keeps the repository's lessons.
+
 ### Work on every labelled issue
 
 ```bash
@@ -434,14 +478,17 @@ agent lets you clone without leaving a credential on the instance.
 
 ### Workspace
 
-Every issue gets its own folder:
+Every issue gets its own folder, next to its repository's
+[lessons](#lessons):
 
 ```text
-~/.wonka/workspace/<owner>/<repository>/<number>/
-  repo/       # this issue's own clone, on this issue's branch
-  plan.md     # the issue's plan
-  log.json    # progress, state, and the model used for each agent and call
-  report.md   # the latest report of the agent that writes the code
+~/.wonka/workspace/<owner>/<repository>/
+  lessons/      # lessons shared by every issue of the repository
+  <number>/
+    repo/       # this issue's own clone, on this issue's branch
+    plan.md     # the issue's plan
+    log.json    # progress, state, and the model used for each agent and call
+    report.md   # the latest report of the agent that writes the code
 ```
 
 Open `log.json` to follow a run in progress; its format is in
@@ -530,6 +577,12 @@ models inside tags it cannot forge, and every review checks the diff against
 those rules. These make a hostile issue less likely to succeed, but a model can
 still be talked into breaking them, so they do not replace trusting what you
 label.
+
+Lessons outlive the issue they came from and reach every later issue of the
+repository, so a comment or a test's output that slips a bad rule into one
+would spread it. Lessons are learned only from trusted comments and Wonka's
+own log, reach the models as untrusted text, and cannot lift a security rule.
+Read the lessons Wonka prints, and delete any you do not want.
 
 Environment variables that look like credentials are withheld from that code,
 so tests that need one will not find it. Files in your home folder are not

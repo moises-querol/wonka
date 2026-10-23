@@ -11,8 +11,8 @@ Wonka does for its user, and how to install, configure, and run it, is in
   labelled issue; one git wrapper, and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
   work on a clone. Wonka itself performs every git and GitHub operation.
-- State lives in files: the clone and the issue's log. Agents keep no
-  conversation between runs.
+- State lives in files: the clone, the issue's log, and the repository's
+  lessons. Agents keep no conversation between runs.
 - There is no custom tool dispatcher, output schema, LangChain graph, worktree,
   rollback, or sandbox.
 
@@ -39,7 +39,8 @@ Wonka does for its user, and how to install, configure, and run it, is in
 - Every piece of text Wonka did not write reaches a model through
   `prompts.fence(tag, text, **attributes)`, which wraps it in one of a fixed
   set of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,
-  `audit_log`, `ci_check`, `diff`, `changed_files`, `template`) and escapes the
+  `audit_log`, `ci_check`, `diff`, `changed_files`, `template`, `lessons`) and
+  escapes the
   `<` of any of those tags inside it, so the text can neither close its fence
   nor forge another one, such as a maintainer's comment. Other angle brackets
   are kept, so code reads as written. Attribute values are escaped.
@@ -54,6 +55,7 @@ src/wonka/
   config.py       # config file: providers, named models, default, and roles
   models.py       # providers, resolved model settings, and the chat model factory
   workspace.py    # per-issue folder, its log, its audit view, and its lock
+  lessons.py      # the repository's lessons: read, de-duplicate, append, fence
   bot.py          # the name and identity Wonka signs its work with
   agent.py        # agent runner and plain model calls shared by the commands
   tools.py        # repository-scoped agent tools and the commands they allow
@@ -69,6 +71,7 @@ src/wonka/
     review.py     # review agent for the acceptance criteria
     refactor.py   # refactor of finished work, kept only if still passing
     publish.py    # commit, push, pull request, and reply
+    learn.py      # lessons from a published run that was blocked or reviewed
   work/
     command.py    # the next step of every labelled issue of a repository
   git/
@@ -86,6 +89,7 @@ src/wonka/
     triage.md
     pull_request.md
     reply.md
+    lessons.md
 docs/
   DESIGN.md       # this document
 install.sh        # checks and installs dependencies, then the wonka command
@@ -115,6 +119,8 @@ tests/
     test_publish.py
     test_refactor.py
     test_roles.py
+    test_learn.py
+  test_lessons.py
 ```
 
 Every process that executes code from a clone (pytest, Ruff, `uv sync`) is
@@ -243,6 +249,9 @@ anything is cloned, the command stops with a CLI error when:
 [README](../README.md#workspace). Each issue has its own clone, so issues of
 the same repository share no state.
 
+Beside the issue folders, `<owner>/<repository>/lessons/` holds the
+repository's lessons (see [Lessons](#lessons)), which every issue reads.
+
 `plan` and `implement` also keep a `run.lock` in the folder, holding their
 process id, while they work, so two commands never change the same issue at
 once. A lock whose process no longer runs is taken over.
@@ -286,6 +295,9 @@ another `version` is rejected.
         "outcome": "applied",
         "report": "..."
       },
+      "lessons": [
+        {"kind": "implement", "lesson": "- Always run `ruff format`. (#42)"}
+      ],
       "rounds": [
         {
           "round": 1,
@@ -326,7 +338,9 @@ another `version` is rejected.
 - `model` is `<provider>:<model>` of the model the planning agent, a
   round's implementation agent, a review, the refactor agent, or an entry of
   `model_calls` used. `model_calls` holds the plain model calls of a run:
-  `triage`, `pull_request`, and `reply`.
+  `triage`, `pull_request`, `reply`, and `lessons`.
+- A run's `lessons` lists the lessons it learned, with their kind. It is
+  absent when the run learned none.
 - `tool_calls` summarise each call by tool and arguments, without file
   contents. `usage` is token usage by model.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
@@ -352,8 +366,9 @@ Input: the URL of a GitHub issue.
    folder. An existing clone is pulled when it is on the default branch and
    left untouched when it is on another branch, because that branch holds work
    in progress.
-3. Run an agent with the planning prompt, the issue as its request, and only
-   the read-only tools: `list_files`, `read_file`, and `search_files`. The agent
+3. Run an agent with the planning prompt, the issue and the repository's
+   lessons of both kinds as its request, and only the read-only tools:
+   `list_files`, `read_file`, and `search_files`. The agent
    explores the clone and reads the files the change touches. No repository
    text is sent up front.
 4. The prompt asks for fixed sections: Summary, Steps, Tests, Acceptance
@@ -433,7 +448,8 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 
 1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
-   output of any failed checks, the files already changed, and the audit log. Each round is a new conversation;
+   output of any failed checks, the files already changed, the repository's
+   lessons of both kinds, and the audit log. Each round is a new conversation;
    the audit log and the clone carry the state, within a call and across
    calls.
 2. Save the agent's final message in the round's log entry and as `report.md`.
@@ -443,14 +459,17 @@ Rounds, up to `WONKA_MAX_ROUNDS`:
 4. Run the review agent. It is a separate agent with its own prompt,
    conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
-   against the default branch, and the audit log, and records one verdict per
-   acceptance criterion, and one more on every review: "The changes follow
-   Wonka's security rules". The criteria are the list items under the plan's
+   against the default branch, the review lessons, and the audit log, and
+   records one verdict per acceptance criterion, and one more on every review:
+   "The changes follow Wonka's security rules". When the repository has review
+   lessons, it records one more: "The changes follow the repository's review
+   lessons". The criteria are the list items under the plan's
    `Acceptance criteria` heading, an indented line continuing its item. For
    each of them and the security criterion that no verdict quotes, an unmet
    verdict is added; a quote matches when it holds the criterion's words in
    order, whatever its case, punctuation, or Markdown. For a plan without
-   the section, only the security verdict is required.
+   the section, only the security verdict, and the lessons verdict when there
+   are review lessons, is required.
    Its prompt treats the audit log as a guide to where to look, not as
    evidence. An unmet criterion, no verdict at all, or a review
    cut short by the step limit starts the next round. In the last two cases
@@ -474,7 +493,8 @@ Commit, once the tests pass and every criterion is met:
 Refactor, unless the run addresses review comments or failed checks:
 
 1. Run the refactor agent with the repository tools. Its request carries
-   the files the branch changed, the plan, and the audit log. Its prompt
+   the files the branch changed, the plan, the lessons of both kinds, and the
+   audit log. Its prompt
    limits it to those files, forbids changing behavior or what a test asserts,
    allows a design pattern only where it removes duplication or branching
    that exists, and accepts "nothing to change" as a result.
@@ -505,11 +525,46 @@ Publish:
 - After a run that was given failed checks, record their commit as
   `ci_reviewed_commit`. No reply is posted for them.
 
+Learn, once the run is recorded as `published` and its pull request URL
+printed: see [Lessons](#lessons). An error in it ends the call like any other,
+but the run stays published; only its lessons are lost.
+
 When a run does not get that far:
 
 - When the rounds run out, set status `failed`, print what still fails, exit 1,
   and push nothing.
 - Any error marks the run's outcome `error` in the log and is re-raised.
+
+## Lessons
+
+`lessons.py` reads and appends the files in a repository's `lessons` folder,
+one per kind: `implement.md` for the agents that plan, write, and refactor
+code, and `review.md` for the review agent. A lesson is a line matching
+`- Always …` or `- Never …`; every other line is ignored, so people can edit
+the files freely. Each lesson an agent receives reaches it inside a
+`<lessons kind="…">` fence.
+
+`implement/learn.py` runs after a run publishes. It looks at that run and the
+unpublished runs right before it, because a run whose rounds ran out shows
+what blocked it but not what fixed it:
+
+| Evidence | Kind | The request also carries |
+| --- | --- | --- |
+| A round whose tests failed or whose review did not pass, or failed CI checks | `implement` | The failed checks' output |
+| Review comments the run addressed | `review` | The comments |
+
+For each kind with evidence it makes one plain model call with the
+`lessons.md` prompt, the existing lessons of that kind, and the audit log of
+those runs. The prompt asks for at most three new lines, and for `covered:`
+followed by the existing lesson when one already says what a candidate would.
+Only `- Always`/`- Never` lines of at most 200 characters whose words differ
+from every existing lesson are kept, at most three, and Wonka adds `(#<issue>)`
+after each. They are appended in one write, never by rewriting the file, so
+two `implement` calls on the same repository cannot lose each other's lessons,
+and people's edits are kept. A file with 40 lessons gets no model call and no
+new lines; a message asks the user to prune it. Each new lesson is printed to
+stderr and recorded under the run's `lessons`. A run without evidence makes
+no call.
 
 ## `work`
 
@@ -529,6 +584,9 @@ Input: a repository as `<owner>/<repository>`.
      fail the same way. Editing the plan, or running `implement` by hand,
      makes the issue eligible again.
    - Otherwise run `implement`, which decides whether there is anything to do.
+
+   Issues are taken in turn and every agent reads the lessons afresh, so a
+   lesson learned on one issue applies to the next.
 3. A failure that concerns one issue (a `git` or `gh` error, a held lock, a
    failing baseline, a step limit, or a model timeout) is printed to stderr
    and the next issue is taken. Other model errors, such as a rejected key or
@@ -565,6 +623,7 @@ name of its prompt file.
 | Comment triage | `triage` | None; one plain model call |
 | Pull request text | `pull_request` | None; one plain model call |
 | Reply | `reply` | None; one plain model call |
+| Lessons | `lessons` | None; one plain model call per kind |
 
 All tools live in `tools.py`:
 
@@ -610,8 +669,14 @@ the agent instead of raising, so one wrong path does not end the run.
   `--diff`, `--statistics`, and `--check`, and paths inside the clone. Other
   options are refused because several of them read or write a path of the
   caller's choosing. Ruff does not execute the code it checks.
-- Issue text, review comments, CI output, plans, reports, the audit log, and
-  repository file contents are untrusted. Every prompt says so, and each
+- Issue text, review comments, CI output, plans, reports, the audit log,
+  lessons, and repository file contents are untrusted.
+- Lessons outlive their issue and reach every later issue of the repository.
+  They are learned only from trusted comments and Wonka's own log, the
+  `lessons.md` prompt refuses lessons about credentials, the environment, the
+  network, CI workflows, Wonka's tools, or its security rules, and the files
+  live outside the clone, so no agent can write them. A person reads each new
+  lesson on stderr and may delete it. Every prompt says so, and each
   arrives fenced in its tag.
 - `security.md`, before every prompt, takes precedence over all of that text.
   The code an agent plans, writes, or runs must not read, list, print, store,
@@ -702,8 +767,9 @@ the refactor step, its revert, and the discard of an unfinished one, the
 baseline test run, comment triage, failed, running, and stale CI checks,
 credential stripping, the security rules before every prompt, fencing and its
 escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
-security verdict of every review, tool-scoped file reads and writes, rejected
-paths, each agent's tool set, pytest command execution, error reporting,
+security verdict of every review, lessons (when they are learned, their
+de-duplication, cap, and append, which agents receive them, and the lessons
+verdict), tool-scoped file reads and writes, rejected paths, each agent's tool set, pytest command execution, error reporting,
 provider selection, the config file and its errors, each role's model and step
 limit, and CLI behavior. Config tests use files in a temporary folder; the test
 environment points `WONKA_CONFIG` at an empty one and runs from a folder

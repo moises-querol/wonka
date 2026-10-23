@@ -70,8 +70,9 @@ def test_new_review_comments_are_addressed_and_answered_once(
         "pull_request.md",
         "triage.md",
         "reply.md",
+        "lessons.md",
     ]
-    _, reply_request = agent_runs.model.calls[-1]
+    _, reply_request = agent_runs.model.calls[-2]
     assert "Please rename it." in reply_request
     assert "Renamed it." in reply_request
     assert len(github.created) == 1
@@ -83,6 +84,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
     assert [call["purpose"] for call in log["runs"][1]["model_calls"]] == [
         "triage",
         "reply",
+        "lessons",
     ]
     history = json.loads(fenced(request, "audit_log"))
     assert [(item["round"], item["report"]) for item in history["rounds"]] == [

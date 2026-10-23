@@ -62,6 +62,7 @@ def refactor(work: Work) -> bool:
         "Files this branch changed:\n" + prompts.fence("changed_files", listing),
         "Implementation plan the code carries out:\n"
         + prompts.fence("plan", work.plan),
+        work.lessons.section("implement", "review"),
         work.history(),
     ]
     request = "\n\n".join(section for section in sections if section)

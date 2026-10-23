@@ -68,6 +68,7 @@ def _request(work: Work, reason: str) -> str:
             "Files already changed against the default branch:\n"
             + prompts.fence("changed_files", listing)
         )
+    pieces.append(work.lessons.section("implement", "review"))
     pieces.append(work.history())
     return "\n\n".join(piece for piece in pieces if piece)
 
@@ -137,6 +138,7 @@ def run_review(work: Work, entry: Round) -> list[Criterion]:
         model=ModelFactory.create(model),
         repository=work.repository,
         plan=work.plan,
+        lessons=work.lessons.section("review"),
         history=work.history(),
         max_steps=model.max_agent_steps,
         on_progress=lambda progress: work.record(outcome, progress),

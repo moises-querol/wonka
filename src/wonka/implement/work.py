@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from wonka import prompts
 from wonka.agent import AgentProgress
 from wonka.git import Check, Comment, Repository
+from wonka.lessons import Lessons
 from wonka.models import ModelSettings
 from wonka.workspace import AgentEntry, IssueLog, IssueWorkspace, audit_log
 
@@ -23,6 +24,10 @@ class Work:
     comments: Sequence[Comment]
     checks: Sequence[Check]
     models: Mapping[str, ModelSettings]
+
+    @property
+    def lessons(self) -> Lessons:
+        return Lessons(self.workspace.lessons)
 
     def history(self) -> str:
         """Return the audit log as a section of an agent's request, if any."""

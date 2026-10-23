@@ -17,6 +17,8 @@ from wonka.workspace import Criterion
 MAX_DIFF_CHARS = 60_000
 # Recorded on every review besides the plan's own criteria; review.md quotes it.
 SECURITY_CRITERION = "The changes follow Wonka's security rules"
+# Recorded besides them when the repository has review lessons.
+LESSONS_CRITERION = "The changes follow the repository's review lessons"
 _HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
@@ -66,6 +68,7 @@ def review(
     model: BaseChatModel,
     repository: Repository,
     plan: str,
+    lessons: str,
     history: str,
     max_steps: int,
     on_progress: Callable[[AgentProgress], None],
@@ -75,7 +78,8 @@ def review(
     The review agent is separate from the implementation agent: it has its own
     model, prompt, and conversation, and can only read the repository. It
     reports through a tool, so the verdicts do not have to be parsed out of
-    prose.
+    prose. `lessons` is the request's section of review lessons, if any; each
+    of them is then checked as one more criterion.
     """
     verdicts: list[Criterion] = []
 
@@ -90,6 +94,7 @@ def review(
         prompts.fence("plan", plan),
         "Changes against the default branch:\n"
         + prompts.fence("diff", diff[:MAX_DIFF_CHARS]),
+        lessons,
         history,
     ]
     request = "\n\n".join(section for section in sections if section)
@@ -116,6 +121,9 @@ def review(
     if not verdicts:
         return [_unfinished("The review ended without recording a verdict.")]
     recorded = [_words(verdict["criterion"]) for verdict in verdicts]
+    required = [*acceptance_criteria(plan), SECURITY_CRITERION]
+    if lessons:
+        required.append(LESSONS_CRITERION)
     # A verdict counts when it quotes the criterion, however it formats it.
     verdicts.extend(
         {
@@ -123,7 +131,7 @@ def review(
             "met": False,
             "evidence": "The review recorded no verdict on this criterion.",
         }
-        for criterion in [*acceptance_criteria(plan), SECURITY_CRITERION]
+        for criterion in required
         if not any(_words(criterion) in quoted for quoted in recorded)
     )
     return verdicts

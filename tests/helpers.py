@@ -33,6 +33,7 @@ class FakeModel:
             "reply.md": "Renamed it as asked.",
             # Without verdicts every comment is acted on.
             "triage.md": "",
+            "lessons.md": "none",
         }
         self.calls: list[tuple[str, str]] = []
 

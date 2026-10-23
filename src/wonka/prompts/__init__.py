@@ -20,6 +20,7 @@ Tag = Literal[
     "diff",
     "changed_files",
     "template",
+    "lessons",
 ]
 # Any opening or closing tag of ours inside untrusted text, so it can neither
 # end its own fence nor forge another one.

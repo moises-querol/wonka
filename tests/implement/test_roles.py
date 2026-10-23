@@ -126,8 +126,10 @@ def test_each_step_of_implement_uses_its_role(
         CODER,
         LOCAL,
         "openai:gpt-5.6-Terra",
+        CODER,
     ]
     assert [call["model"] for call in read_log(plan)["runs"][1]["model_calls"]] == [
         "anthropic:claude-haiku-5-5",
         "openai:gpt-5.6-Terra",
+        CODER,
     ]

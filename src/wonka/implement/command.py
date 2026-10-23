@@ -14,6 +14,7 @@ from wonka.environment import check_baseline, install_dependencies
 from wonka.git import Account, Check, Comment, GitHub, IssueReference, Repository
 from wonka.implement.ci_review import mark_reviewed, review_ci
 from wonka.implement.comments import check_comments, mark_checked
+from wonka.implement.learn import learn
 from wonka.implement.publish import commit_work, publish
 from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import run_rounds
@@ -179,6 +180,9 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         pull_request={"number": pull_request.number, "url": pull_request.url},
     )
     print(pull_request.url)
+    # The run is recorded as published first, so an error here loses only
+    # its lessons.
+    learn(work)
     return 0
 
 

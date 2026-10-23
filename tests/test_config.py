@@ -179,6 +179,7 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
         "triage": ModelSettings(ANTHROPIC, "claude-haiku-5-5", "medium", 120, 20),
         "pull_request": coder,
         "reply": ModelSettings(OPENAI, "gpt-5.6-Terra", "medium", 120, 20),
+        "lessons": coder,
     }
 
 
@@ -225,6 +226,7 @@ def test_wonka_model_replaces_only_roles_without_their_own_model(
         "triage": "anthropic:claude-haiku-5-5",
         "pull_request": "ollama:qwen3:8b",
         "reply": "openai:gpt-5.6-Terra",
+        "lessons": "ollama:qwen3:8b",
     }
 
 

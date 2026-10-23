@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+from helpers import (
+    FakeAgentRuns,
+    FakeGitHub,
+    Step,
+    failed,
+    fenced,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
+from langchain_core.tools import BaseTool
+
+from wonka import cli
+from wonka.git import Check, Comment
+from wonka.implement.review import LESSONS_CRITERION, SECURITY_CRITERION
+from wonka.lessons import MAX_LESSONS
+
+FORMAT = "- Always run `ruff format` before finishing."
+CHANGELOG = "- Always update CHANGELOG.md for a user-facing change."
+
+
+def lessons_file(plan: Path, kind: str) -> Path:
+    return plan.parent.parent / "lessons" / f"{kind}.md"
+
+
+def fenced_lessons(request: str, kind: str) -> str:
+    opening = f'<lessons kind="{kind}">\n'
+    start = request.index(opening) + len(opening)
+    return request[start : request.index("\n</lessons>", start)]
+
+
+def lesson_requests(agent_runs: FakeAgentRuns) -> list[str]:
+    return [request for name, request in agent_runs.model.calls if name == "lessons.md"]
+
+
+def lessons_verdict(met: bool = True) -> Step:
+    def step(tools: dict[str, BaseTool]) -> str:
+        verdict()(tools)
+        tools["record_criterion"].invoke(
+            {"criterion": LESSONS_CRITERION, "met": met, "evidence": "checked"}
+        )
+        return "Reviewed."
+
+    return step
+
+
+def test_a_run_without_trouble_learns_nothing(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    publish_first(plan, agent_runs)
+
+    assert lesson_requests(agent_runs) == []
+    assert not lessons_file(plan, "implement").exists()
+    assert "lessons" not in read_log(plan)["runs"][0]
+
+
+def test_a_blocked_round_teaches_an_implement_lesson(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    suite_results.append(failed("E   would reformat feature.py"))
+    agent_runs.model.answers["lessons.md"] = f"{FORMAT}\ncovered: - Never x."
+    agent_runs.script = [
+        writes("feature.py", report="First attempt."),
+        writes("feature.py", "VALUE = 2\n", "Formatted."),
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (request,) = lesson_requests(agent_runs)
+    assert request.startswith("Write implement lessons.")
+    assert "No lessons of this kind were learned yet." in request
+    history = json.loads(fenced(request, "audit_log"))
+    assert [item["input"] for item in history["rounds"]] == [
+        "plan",
+        "test_failures",
+        "refactor",
+    ]
+    learned = f"{FORMAT} (#42)"
+    assert lessons_file(plan, "implement").read_text() == f"{learned}\n"
+    assert not lessons_file(plan, "review").exists()
+    assert f"Learned a lesson (implement): {learned}" in capsys.readouterr().err
+    run = read_log(plan)["runs"][0]
+    assert run["lessons"] == [{"kind": "implement", "lesson": learned}]
+    assert [call["purpose"] for call in run["model_calls"]] == [
+        "pull_request",
+        "lessons",
+    ]
+
+
+def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "1")
+    suite_results.append(failed("first failure"))
+    agent_runs.script = [writes("feature.py")]
+    assert cli.main(["implement", str(plan)]) == 1
+    assert lesson_requests(agent_runs) == []
+
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (request,) = lesson_requests(agent_runs)
+    history = json.loads(fenced(request, "audit_log"))
+    assert [(item["run"], item["input"]) for item in history["rounds"]] == [
+        (1, "plan"),
+        (2, "resume"),
+        (2, "refactor"),
+    ]
+
+
+def test_review_comments_teach_a_review_lesson_the_review_then_checks(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(
+            1, "conversation", "maintainer", "OWNER", "Add a changelog entry.", "t1"
+        )
+    ]
+    agent_runs.model.answers["lessons.md"] = CHANGELOG
+    agent_runs.script = [writes("CHANGELOG.md", "- Feature\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (request,) = lesson_requests(agent_runs)
+    assert request.startswith("Write review lessons.")
+    assert "Add a changelog entry." in fenced(request, "comment")
+    learned = f"{CHANGELOG} (#42)"
+    assert lessons_file(plan, "review").read_text() == f"{learned}\n"
+    assert read_log(plan)["runs"][1]["lessons"] == [
+        {"kind": "review", "lesson": learned}
+    ]
+
+    agent_runs.forget()
+    plan.write_text(plan.read_text() + "\nOne more step.\n")
+    agent_runs.script = [writes("feature.py", "VALUE = 3\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    review_request = agent_runs.requests[1]
+    assert fenced_lessons(review_request, "review") == learned
+    unmet = read_log(plan)["runs"][2]["rounds"][0]["review"]["criteria"][-1]
+    assert unmet == {
+        "criterion": LESSONS_CRITERION,
+        "met": False,
+        "evidence": "The review recorded no verdict on this criterion.",
+    }
+
+
+def test_lessons_reach_the_planning_implementation_and_refactor_agents(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    lessons_file(plan, "implement").parent.mkdir()
+    lessons_file(plan, "implement").write_text(f"{FORMAT}\n")
+    lessons_file(plan, "review").write_text(f"{CHANGELOG}\n")
+
+    assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
+    agent_runs.script = [
+        writes("feature.py"),
+        lessons_verdict(),
+        lambda tools: "Clean.",
+    ]
+    assert cli.main(["implement", str(plan)]) == 0
+
+    planning, implementation, review, refactor = agent_runs.requests
+    for request in (planning, implementation, refactor):
+        assert fenced_lessons(request, "implement") == FORMAT
+        assert fenced_lessons(request, "review") == CHANGELOG
+    assert 'kind="implement"' not in review
+    assert fenced_lessons(review, "review") == CHANGELOG
+    criteria = read_log(plan)["runs"][0]["rounds"][0]["review"]["criteria"]
+    assert [item["criterion"] for item in criteria] == [
+        "The feature works",
+        SECURITY_CRITERION,
+        LESSONS_CRITERION,
+    ]
+
+
+def test_a_full_lessons_file_is_not_added_to(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = lessons_file(plan, "implement")
+    path.parent.mkdir()
+    path.write_text("".join(f"- Never break rule {n}.\n" for n in range(MAX_LESSONS)))
+    suite_results.append(failed("broken"))
+    agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert lesson_requests(agent_runs) == []
+    assert f"{path} holds {MAX_LESSONS} lessons" in capsys.readouterr().err
+
+
+def test_failed_ci_checks_teach_an_implement_lesson(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.check_runs = [Check(1, "lint", "completed", "failure", actions=True)]
+    github.logs = {1: "feature.py:1:1: E501 line too long"}
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (request,) = lesson_requests(agent_runs)
+    assert request.startswith("Write implement lessons.")
+    assert "E501 line too long" in fenced(request, "ci_check")
+    assert lessons_file(plan, "implement").read_text() == f"{FORMAT} (#42)\n"
