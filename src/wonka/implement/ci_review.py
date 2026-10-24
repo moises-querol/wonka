@@ -21,12 +21,14 @@ class CiReview:
     """The checks of the pull request that failed and those still running.
 
     `passed` says whether every check on the commit Wonka pushed passed, which
-    is also true of a commit without checks.
+    is also true of a commit without checks. `unreadable` is why the checks
+    could not be read, if they could not.
     """
 
     failed: list[Check] = field(default_factory=list)
     pending: list[Check] = field(default_factory=list)
     passed: bool = False
+    unreadable: str = ""
 
 
 def checks_text(checks: Sequence[Check]) -> str:
@@ -72,7 +74,7 @@ def review_ci(
         checks = github.checks(slug, commit)
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
-        return CiReview()
+        return CiReview(unreadable=str(error))
     skipped = skipped_checks()
     checks = tuple(
         check

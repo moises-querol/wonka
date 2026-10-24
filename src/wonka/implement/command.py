@@ -141,6 +141,13 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     ci = review_ci(
         github=github, slug=reference.slug, pull_request=pull_request, log=log
     )
+    if ci.unreadable:
+        print(
+            f"Could not read the pull request's CI checks: {ci.unreadable}. "
+            "Failed checks are not fixed and the pull request is not marked "
+            "ready until the token may read checks and Actions.",
+            file=sys.stderr,
+        )
     logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )

@@ -110,14 +110,21 @@ def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
     assert len(read_log(published)["runs"]) == 2
 
 
-def test_checks_the_token_may_not_read_are_skipped(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+def test_checks_the_token_may_not_read_are_skipped_and_said_so(
+    published: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     github.checks_error = GitError("gh failed: HTTP 403: Resource not accessible")
 
     assert cli.main(["implement", str(published)]) == 0
 
     assert agent_runs.requests == []
+    assert (
+        "Could not read the pull request's CI checks: gh failed: HTTP 403: "
+        "Resource not accessible." in capsys.readouterr().err
+    )
 
 
 def test_review_comments_and_failed_checks_are_handled_in_one_run(

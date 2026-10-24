@@ -2,15 +2,16 @@
 uv sync
 
 # Commands
-uv run pytest -n auto
-uv run pytest tests/test_cli.py
-uv run ruff check src/
+make test
+make lint    # what CI runs: ruff check, ruff format --check, and pyright
 
 # Code style
 - Python: PEP 8 with type hints.
 - Place all imports at the top of their module; do not import inside functions
   or other runtime scopes.
-- Format with Ruff.
+- Format with Ruff, and run `make lint` before you finish; CI fails on any
+  file `ruff format --check src/ tests/` would change. Where `make` cannot
+  run, run `ruff check src/ tests/` and `ruff format --check src/ tests/`.
 - Add meaningful tests for new features.
 
 # Commits

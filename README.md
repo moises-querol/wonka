@@ -283,7 +283,8 @@ Wonka reads issues, clones, pushes, and opens pull requests through `gh`. Set
 fine-grained token needs read access to issues and read and write access to
 contents and pull requests on the repositories you work on. To let Wonka fix
 failed CI checks, it also needs read access to checks and Actions; without it
-that step is skipped.
+that step is skipped, `implement` says so, and the pull request stays a draft
+under `draft = "until-green"`.
 
 Commits are authored and committed as `wonka[bot]`, and pull requests and
 replies end with `— wonka[bot]`. GitHub still shows the token or login owner
