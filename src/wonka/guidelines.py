@@ -2,10 +2,35 @@
 
 from __future__ import annotations
 
+import re
+
 from wonka import prompts
 from wonka.git import Repository
 
 MAX_GUIDELINES_CHARS = 20_000
+_FENCED_BLOCK = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def normalized_command(text: str) -> str:
+    """Drop a trailing `# comment` and collapse whitespace."""
+    return " ".join(text.split(" #", 1)[0].split())
+
+
+def guideline_commands(repository: Repository) -> frozenset[str]:
+    """Return what the guidelines write as code: each code span and block line.
+
+    Most are commands, such as `make lint`; the rest fail to run.
+    """
+    commands: set[str] = set()
+    for _, text in repository.guidelines():
+        lines = [
+            line for block in _FENCED_BLOCK.findall(text) for line in block.splitlines()
+        ]
+        spans = _CODE_SPAN.findall(_FENCED_BLOCK.sub("", text))
+        commands.update(normalized_command(item) for item in [*lines, *spans])
+    commands.discard("")
+    return frozenset(commands)
 
 
 def guidelines_section(repository: Repository) -> str:

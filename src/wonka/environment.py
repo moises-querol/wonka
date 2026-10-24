@@ -101,6 +101,33 @@ def run_module(
     )
 
 
+def run_program(
+    repository: Path, arguments: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a command the clone's guidelines name, such as `make lint`, inside it.
+
+    The clone's virtual environment comes first on PATH, so its tools are
+    found, and uv installs its lock file as committed without rewriting it.
+    """
+    variables = subprocess_environment()
+    environment = _clone_environment(repository)
+    if environment:
+        variables["PATH"] = os.pathsep.join(
+            [str(environment / "bin"), variables.get("PATH", "")]
+        )
+    variables["UV_FROZEN"] = "1"
+    # The arguments come from `tools._guideline_command`, a guideline's own command.
+    return subprocess.run(  # noqa: S603
+        arguments,
+        cwd=repository,
+        env=variables,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def has_xdist(repository: Path) -> bool:
     """Whether the environment that runs the clone's tests has pytest-xdist."""
     environment = _clone_environment(repository)

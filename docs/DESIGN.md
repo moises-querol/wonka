@@ -148,8 +148,8 @@ tests/
   test_lessons.py
 ```
 
-Every process that executes code from a clone (pytest, Ruff, `uv sync`) is
-started in `environment.py`. `tools.py` decides which commands an agent may ask
+Every process that executes code from a clone (pytest, Ruff, `uv sync`, and
+the commands its guidelines name) is started in `environment.py`. `tools.py` decides which commands an agent may ask
 for; `environment.py` runs them. A sandbox would replace only the latter.
 
 `models.py` defines a `Provider` (name, API, optional `base_url`, and the
@@ -827,7 +827,8 @@ All tools live in `tools.py`:
 - `move_file(source, destination)` moves or renames a file; it never
   overwrites one.
 - `delete_file(path)` deletes a file.
-- `run_command(command)` runs a pytest or Ruff command.
+- `run_command(command)` runs a pytest or Ruff command, or a command the
+  repository's guidelines name, such as `make lint`.
 
 What one call returns is limited, so a large file, a long listing, or a
 verbose test run cannot fill an agent's context. `read_file` cuts at a line
@@ -857,6 +858,14 @@ the agent instead of raising, so one wrong path does not end the run.
   `--diff`, `--statistics`, and `--check`, and paths inside the clone. Other
   options are refused because several of them read or write a path of the
   caller's choosing. Ruff does not execute the code it checks.
+- `run_command` also runs a command the repository's guidelines write as
+  code, in a code span or a line of a fenced block, matched after dropping a
+  trailing `# comment` and collapsing whitespace. The list is read when the
+  tools are built, so an agent cannot permit a command by editing the
+  guidelines in the same round. `git` and `gh` are refused, since Wonka runs
+  every Git and GitHub operation. The command runs as written, in the clone,
+  with the clone's `.venv/bin` first on `PATH` and `UV_FROZEN=1`, so `uv`
+  never rewrites the lock file.
 - Issue text, review comments, CI output, plans, reports, the audit log,
   lessons, and repository file contents are untrusted.
 - The repository's guidelines are its own files, so they are untrusted like
@@ -881,10 +890,11 @@ the agent instead of raising, so one wrong path does not end the run.
   the reviewer's security verdict fails the round. Reports, pull request text,
   and replies never quote environment values, secrets, or raw output. These
   rules steer the models; they are not enforced by the tools.
-- These boundaries limit the tool interface, not the code under test. Pytest
-  and `uv sync` execute the cloned repository's code with the user's
+- These boundaries limit the tool interface, not the code under test. Pytest,
+  `uv sync`, and the guidelines' commands execute the cloned repository's code with the user's
   permissions, including network and filesystem access.
-- `environment.py` builds the environment for pytest and `uv sync`. It drops
+- `environment.py` builds the environment for pytest, `uv sync`, and the
+  guidelines' commands. It drops
   every variable whose name ends in `_TOKEN`, `_KEY`, `_KEY_ID`, `_SECRET`,
   or `_PASSWORD`, so the GitHub token, provider keys, and cloud keys such as
   `AWS_SECRET_ACCESS_KEY` are not inherited. It also drops `SSH_AUTH_SOCK`, so

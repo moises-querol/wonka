@@ -11,8 +11,9 @@ from pathlib import Path
 
 from langchain.tools import BaseTool, tool
 
-from wonka.environment import run_module
+from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
+from wonka.guidelines import guideline_commands, normalized_command
 
 EXCLUDED_PARTS = {
     ".git",
@@ -30,6 +31,9 @@ RUFF_FLAGS = {
     "check": {"--fix", "--diff", "--statistics"},
     "format": {"--check", "--diff"},
 }
+# Programs a guideline command may not start: Wonka runs every Git and GitHub
+# operation itself.
+RESERVED_PROGRAMS = {"git", "gh"}
 # Limits on what one tool call returns, so a large file, a long listing, or a
 # verbose test run cannot fill the agent's context.
 MAX_OUTPUT_CHARS = 20_000
@@ -91,7 +95,20 @@ def _command(command: str, repository: Path) -> list[str]:
         return arguments
     if arguments[:1] == ["ruff"]:
         return ["ruff", *_ruff_arguments(arguments[1:], repository)]
-    raise ValueError("Only pytest and ruff commands are permitted.")
+    raise ValueError(
+        "Only pytest, ruff, and commands written in the repository's guidelines "
+        "are permitted."
+    )
+
+
+def _guideline_command(command: str, commands: frozenset[str]) -> list[str] | None:
+    """Return the arguments of a command the guidelines name, or None for another."""
+    if normalized_command(command) not in commands:
+        return None
+    arguments = shlex.split(command)
+    if arguments[0] in RESERVED_PROGRAMS:
+        raise ValueError("Git and GitHub commands are run by Wonka, not by agents.")
+    return arguments
 
 
 def _files(repository: Path, target: Path) -> list[Path]:
@@ -212,7 +229,12 @@ def reading_tools(repository: Path) -> list[BaseTool]:
 
 
 def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
-    """Return the tools that inspect, change, and check a repository."""
+    """Return the tools that inspect, change, and check a repository.
+
+    The guidelines' commands are read now, so an edit to the guidelines cannot
+    permit a command for the agent that made it.
+    """
+    commands = guideline_commands(Repository(repository))
 
     @_agent_tool
     def write_file(path: str, content: str) -> str:
@@ -265,14 +287,19 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
 
     @_agent_tool
     def run_command(command: str) -> str:
-        """Run a pytest or ruff command in the repository and return its output.
+        """Run pytest, ruff, or a command the repository's guidelines name.
 
-        Long output is cut to its end.
+        A guideline command must be written as the guidelines write it. Returns
+        its output; long output is cut to its end.
         """
+        arguments = _guideline_command(command, commands)
         try:
-            result = run_module(
-                repository, _command(command, repository), command_timeout
-            )
+            if arguments is None:
+                result = run_module(
+                    repository, _command(command, repository), command_timeout
+                )
+            else:
+                result = run_program(repository, arguments, command_timeout)
         except subprocess.TimeoutExpired:
             return f"The command did not finish within {command_timeout} seconds."
         return (

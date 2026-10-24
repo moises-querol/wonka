@@ -516,7 +516,7 @@ The config file holds these settings, each optional:
 | `[default]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[default]` `max_retries` | `0` | Retries of a model request the provider refuses as busy (HTTP 429 or 5xx). Each waits for the provider's `Retry-After`, else 5, 10, 20, 40, then 60 seconds; `--debug` logs every retry. Timeouts are not retried |
 | `[implement]` `max_rounds` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
-| `[implement]` `command_timeout_seconds` | `300` | Time limit of one pytest, git, or `uv sync` command |
+| `[implement]` `command_timeout_seconds` | `300` | Time limit of one pytest, git, `uv sync`, or agent command |
 | `[github]` `label` | `wonka` | Label that marks the issues `wonka work` takes on |
 | `[github]` `branch_prefix` | `wonka/` | Branch name prefix; see [Implement](#implement) for branch handling |
 | `[github]` `draft` | `until-green` | When pull requests are drafts: `until-green`, `always`, or `never`; see [Implement](#implement) |
@@ -681,13 +681,16 @@ repository's code. Read it before pointing Wonka at a repository.
 
 ### What the agents can do
 
-Wonka's agents can read, write, move, and delete files and run pytest and
-Ruff, and nothing else, so they cannot:
+Wonka's agents can read, write, move, and delete files and run pytest, Ruff,
+and the commands the repository's guidelines write as code, such as
+`make lint` in its `AGENTS.md`. They run those checks before they finish.
+Nothing else is permitted, so they cannot:
 
 - install or upgrade dependencies;
 - read or change `.env` files or other environment configuration;
 - edit GitHub Actions workflows under `.github/workflows`;
-- run other tools, such as a type checker or a build, or reach the network.
+- run Git or GitHub commands, or tools the guidelines do not name;
+- reach the network, unless a command the guidelines name does.
 
 Plans leave such steps out. When a plan asks for one anyway, the agent does
 the rest of the work and names what it left in its report, `report.md`.
@@ -696,9 +699,9 @@ collaborators.
 
 ### Execution risks
 
-Wonka runs the cloned repository's tests and installs its dependencies on your
-machine, with your permissions and no sandbox. Only use it on repositories and
-issues you trust.
+Wonka runs the cloned repository's tests and the commands its guidelines name,
+and installs its dependencies, on your machine, with your permissions and no
+sandbox. Only use it on repositories and issues you trust.
 
 Every prompt starts with Wonka's security rules (`security.md`): no reading or
 leaking credentials, no paths outside the repository, no network in tests, no

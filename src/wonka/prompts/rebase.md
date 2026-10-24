@@ -17,8 +17,10 @@ Work only through these tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run a pytest or ruff command, such as `pytest -q
-  tests/test_app.py` or `ruff check src/`. Nothing else is permitted.
+- `run_command(command)`: run pytest, ruff, or a command the repository's
+  guidelines write as code, such as `pytest -q tests/test_app.py`,
+  `ruff check src/`, or the guidelines' `make lint`. Write a guideline command
+  exactly as the guidelines do. Nothing else is permitted.
 
 You receive the conflicted files, the commit being replayed with its message and
 changes, what the default branch changed in those files since the branch left

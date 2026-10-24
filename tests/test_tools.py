@@ -8,6 +8,8 @@ import pytest
 from helpers import git
 
 from wonka import environment, tools
+from wonka.git import Repository
+from wonka.guidelines import guideline_commands
 from wonka.tools import _command, reading_tools, repository_tools
 
 
@@ -325,12 +327,70 @@ def test_run_command_runs_ruff_check_and_format(tmp_path: Path) -> None:
     "command",
     ["git status", "uv sync", "uv run --with requests pytest", "python script.py"],
 )
-def test_run_command_refuses_everything_but_pytest_and_ruff(
+def test_run_command_refuses_everything_but_pytest_ruff_and_guideline_commands(
     tmp_path: Path, command: str
 ) -> None:
     assert _tools(tmp_path)["run_command"].invoke({"command": command}) == (
-        "Error: Only pytest and ruff commands are permitted."
+        "Error: Only pytest, ruff, and commands written in the repository's "
+        "guidelines are permitted."
     )
+
+
+def test_guideline_commands_are_code_spans_and_code_block_lines(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "AGENTS.md").write_text(
+        "# Commands\n```sh\nmake test\nmake lint    # what CI runs\n```\n"
+        "Run `uv run  pyright` before you finish.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CONTRIBUTING.md").write_text("Use `tox -e lint`.\n", "utf-8")
+
+    assert guideline_commands(Repository(tmp_path)) == {
+        "make test",
+        "make lint",
+        "uv run pyright",
+        "tox -e lint",
+    }
+
+
+def test_run_command_runs_a_guideline_command_without_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    (tmp_path / "AGENTS.md").write_text(
+        "Run `sh check.sh` before you finish.\n", encoding="utf-8"
+    )
+    (tmp_path / "check.sh").write_text(
+        'echo "token=${GH_TOKEN:-none} frozen=$UV_FROZEN"\nexit 3\n',
+        encoding="utf-8",
+    )
+
+    result = _tools(tmp_path)["run_command"].invoke({"command": "sh  check.sh"})
+
+    assert "exit code: 3" in result
+    assert "token=none frozen=1" in result
+
+
+def test_a_guideline_added_during_a_round_permits_nothing(tmp_path: Path) -> None:
+    run_command = _tools(tmp_path)["run_command"]
+    (tmp_path / "AGENTS.md").write_text("Run `sh check.sh`.\n", encoding="utf-8")
+
+    assert run_command.invoke({"command": "sh check.sh"}).startswith(
+        "Error: Only pytest, ruff, and commands written"
+    )
+
+
+def test_a_guideline_cannot_permit_git_or_github_commands(tmp_path: Path) -> None:
+    (tmp_path / "AGENTS.md").write_text(
+        "Run `git push` and `gh pr create`.\n", encoding="utf-8"
+    )
+    run_command = _tools(tmp_path)["run_command"]
+
+    for command in ("git push", "gh pr create"):
+        assert run_command.invoke({"command": command}) == (
+            "Error: Git and GitHub commands are run by Wonka, not by agents."
+        )
 
 
 @pytest.mark.parametrize(

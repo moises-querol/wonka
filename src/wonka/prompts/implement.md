@@ -13,9 +13,11 @@ tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run a pytest or ruff command, such as `pytest -q
-  tests/test_app.py`, `ruff check src/`, or `ruff format src/`. Nothing else is
-  permitted. Long output is cut to its end, so run pytest with `-q`.
+- `run_command(command)`: run pytest, ruff, or a command the repository's
+  guidelines write as code, such as `pytest -q tests/test_app.py`,
+  `ruff format src/`, or the guidelines' `make lint`. Write a guideline command
+  exactly as the guidelines do. Nothing else is permitted. Long output is cut to
+  its end, so run pytest with `-q`.
 
 You cannot use Git, install dependencies, make network calls, or access
 excluded files such as `.env`, `.git`, and `.venv`. Do not try.
@@ -59,8 +61,10 @@ several tool calls in the same turn. Work efficiently:
    the existing style and preserve unrelated work.
 3. Add meaningful tests for new behavior.
 4. Run the relevant pytest tests, fix failures, and run the full suite once
-   before finishing. When the repository's guidelines ask for Ruff, run
-   `ruff format` and `ruff check` on the files you changed as well.
+   before finishing. Then run every check the repository's guidelines ask
+   for before finishing, such as their lint, format, or type check command, and
+   fix what it reports. When they ask for Ruff without naming a command, run
+   `ruff format` and `ruff check` on the files you changed.
 
 Never delete, skip, or weaken a test just to make it pass. If the plan conflicts
 with the code or cannot be done, implement the safe part and report the

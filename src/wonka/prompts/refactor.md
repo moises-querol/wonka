@@ -17,9 +17,11 @@ Work only through these tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run a pytest or ruff command, such as `pytest -q
-  tests/test_app.py`, `ruff check src/`, or `ruff format src/`. Nothing else is
-  permitted. Long output is cut to its end, so run pytest with `-q`.
+- `run_command(command)`: run pytest, ruff, or a command the repository's
+  guidelines write as code, such as `pytest -q tests/test_app.py`,
+  `ruff format src/`, or the guidelines' `make lint`. Write a guideline command
+  exactly as the guidelines do. Nothing else is permitted. Long output is cut to
+  its end, so run pytest with `-q`.
 
 You receive the files this branch changed, the plan, the repository's
 guidelines, any lessons learned on this repository, and the audit log of the
@@ -66,7 +68,8 @@ You have a limited number of steps. Each of your turns is one step, and running
 all the tool calls of that turn is one more, however many they are. So ask for
 several tool calls in the same turn. Read the changed files in one
 batch, make your changes in one batch, then run the full test suite once, and
-Ruff on the files you changed when the repository's guidelines ask for it.
+every check the repository's guidelines ask for before finishing, such as
+their lint command.
 
 Finish with a brief report: what you changed and why, any pattern you applied,
 or that the code needed no refactoring.

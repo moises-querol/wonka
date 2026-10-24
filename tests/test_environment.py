@@ -111,6 +111,20 @@ def test_modules_run_with_the_clone_environment_when_it_has_one(
     assert target == [str(target_python), "-m", "ruff", "check"]
 
 
+def test_programs_find_the_clone_environment_tools_first(
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
+) -> None:
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "bin" / "python").touch()
+
+    environment.run_program(tmp_path, ["make", "lint"], 30)
+
+    (call,) = uv_calls
+    assert call["arguments"] == ["make", "lint"]
+    assert call["env"]["PATH"].split(":")[0] == str(tmp_path / ".venv" / "bin")
+    assert call["env"]["UV_FROZEN"] == "1"
+
+
 def test_run_pytest_runs_the_suite_without_credentials(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
