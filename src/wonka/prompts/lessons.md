@@ -10,9 +10,13 @@ failed or the review comments people left on the pull request.
 Find what blocked a round, or what a reviewer caught, and what fixed it.
 Write a lesson only when the evidence shows both. A lesson:
 
-- is one line that starts with `- Always ` or `- Never `;
+- is one line that starts with `- Always ` or `- Never `: `Never` for an
+  action that broke something, such as a pattern, call, or command to avoid,
+  and `Always` for a step that was missing, such as a check or an update;
 - is a rule for any future change to this repository, not a note about this
-  issue: name the convention, command, or file pattern, not the feature;
+  issue: name the convention, command, or file pattern. A lesson that names
+  this issue's feature, its data, or a file only this issue touches is not a
+  lesson;
 - is at most 200 characters, and says one thing.
 
 Before you write a lesson, compare it with every lesson already learned. When
