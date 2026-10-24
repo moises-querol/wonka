@@ -89,6 +89,19 @@ def test_first_run_publishes_a_pull_request(
     assert entry["review"]["passed"] is True
 
 
+def test_commits_use_the_configured_email_domain(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    configure('[github]\ncommit_email_domain = "acme.com"\n')
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert git(origin, "log", "-1", "--format=%an <%ae> / %cn <%ce>", BRANCH) == (
+        "wonka[bot] <wonka-bot@acme.com> / wonka[bot] <wonka-bot@acme.com>"
+    )
+
+
 def test_calling_again_without_news_does_nothing(
     plan: Path,
     agent_runs: FakeAgentRuns,

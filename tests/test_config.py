@@ -269,6 +269,14 @@ def test_the_settings_of_the_commands_come_from_the_file(
     )
 
 
+def test_the_commit_email_domain_comes_from_the_file(config_file: Path) -> None:
+    config_file.write_text(
+        '[github]\ncommit_email_domain = "acme.com"\n', encoding="utf-8"
+    )
+
+    assert settings.config().github.commit_email_domain == "acme.com"
+
+
 def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
     config_file.write_text("", encoding="utf-8")
 
@@ -346,6 +354,13 @@ def test_a_missing_wonka_config_file_is_an_error(
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         ("[github]\nother = 1\n", "unknown field(s): other"),
         ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
+        ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),
+        ('[github]\ncommit_email_domain = "acme.com>"\n', "use a domain"),
+        (
+            '[github]\napp_id = 1\napp_key_file = "app.pem"\n'
+            'commit_email_domain = "acme.com"\n',
+            "commit_email_domain with a GitHub App",
+        ),
         ("[implement]\nmax_rounds = 0\n", "positive integer"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
     ],

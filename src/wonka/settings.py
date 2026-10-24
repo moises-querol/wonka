@@ -91,9 +91,10 @@ def model_settings(roles: Sequence[str] = ROLES) -> dict[str, ModelSettings]:
 
 def github_account() -> Account:
     """Return the GitHub App of `[github]` when it names one, else the user."""
-    app = config().github.app
+    github = config().github
+    app = github.app
     if app is None:
-        return UserAccount(bot.IDENTITY)
+        return UserAccount(bot.identity(github.commit_email_domain))
     return GitHubApp(app.app_id, app.key_file)
 
 

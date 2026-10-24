@@ -163,8 +163,9 @@ problem. A model name is resolved in this order:
 
 `config.py` parses the file into a frozen `Config`: providers, models, roles,
 `[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
-branch prefix, draft mode, skipped checks, and the App as one
-`AppCredentials` or none), `[implement]` (`ImplementSettings`), and `[paths]`
+branch prefix, draft mode, skipped checks, the App as one
+`AppCredentials` or none, and the commit email domain, which the file may not
+set with an App), `[implement]` (`ImplementSettings`), and `[paths]`
 (`Paths`). Every value is checked there, so the rest of Wonka trusts the
 types. A provider of a built-in name keeps the fields it leaves out, and a
 relative path is relative to the file's folder. `settings.py` reads the file
@@ -239,7 +240,9 @@ name that signs posts. `settings.github_account()` chooses it once per command:
   `GH_TOKEN` or the `gh auth login` session, so GitHub shows the token's owner
   for pushes, pull requests, and comments. Commits are made as
   `wonka[bot] <wonka-bot@noreply.invalid>`, an address that belongs to no
-  GitHub account, and posts are signed `— wonka[bot]`.
+  GitHub account, or as `wonka-bot@<domain>` when `[github]` sets
+  `commit_email_domain`, for rulesets that restrict commit authors to the
+  organization's domain. Posts are signed `— wonka[bot]`.
 - `GitHubApp`, when `[github]` sets both `app_id` and `app_key_file`; one
   of them alone is an error in the file. GitHub then shows `<app-slug>[bot]` for
   everything, and commits are made as `<app-slug>[bot]` with the email

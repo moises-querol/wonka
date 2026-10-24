@@ -9,6 +9,11 @@ NAME = "wonka[bot]"
 IDENTITY = Identity(NAME, "wonka-bot@noreply.invalid")
 
 
+def identity(domain: str | None) -> Identity:
+    """Name Wonka's commits, with an address at the domain when one is given."""
+    return Identity(NAME, f"wonka-bot@{domain}") if domain else IDENTITY
+
+
 def sign(text: str, name: str) -> str:
     """End text Wonka posts on GitHub with the name it acts under."""
     return f"{text.rstrip()}\n\n— {name}"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -38,7 +39,9 @@ _GITHUB_FIELDS = {
     "skip_checks",
     "app_id",
     "app_key_file",
+    "commit_email_domain",
 }
+_DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _IMPLEMENT_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
@@ -95,7 +98,8 @@ class GitHubSettings:
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
-    Without `app`, Wonka acts as the owner of the `gh` token.
+    Without `app`, Wonka acts as the owner of the `gh` token, and its commits
+    use an address at `commit_email_domain` when one is set.
     """
 
     label: str = "wonka"
@@ -103,6 +107,7 @@ class GitHubSettings:
     draft: DraftMode = "until-green"
     skip_checks: tuple[str, ...] = ()
     app: AppCredentials | None = None
+    commit_email_domain: str | None = None
 
 
 @dataclass(frozen=True)
@@ -302,6 +307,19 @@ class _Parser:
                 f"[github] needs `{missing}` too: a GitHub App needs `app_id` "
                 "and `app_key_file`."
             )
+        domain = self.string(
+            "[github]", "commit_email_domain", table.get("commit_email_domain")
+        )
+        if domain is not None and not _DOMAIN.fullmatch(domain):
+            raise self.fail(
+                f"[github] has commit_email_domain {domain!r}; use a domain such "
+                "as acme.com."
+            )
+        if domain is not None and app_id is not None:
+            raise self.fail(
+                "[github] sets commit_email_domain with a GitHub App, whose "
+                "commits use the App's own address; remove one of them."
+            )
         return GitHubSettings(
             label=self.string("[github]", "label", table.get("label"))
             or defaults.label,
@@ -312,6 +330,7 @@ class _Parser:
             draft=draft,
             skip_checks=self.strings("[github]", "skip_checks", table),
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
+            commit_email_domain=domain,
         )
 
     def implement(self, table: dict[str, object]) -> ImplementSettings:

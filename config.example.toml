@@ -18,6 +18,8 @@ skip_checks = []                 # CI checks to ignore; `*` is a wildcard
 # A GitHub App to act as instead of the owner of the gh token:
 # app_id = 123456
 # app_key_file = "~/.wonka/app.pem"
+# Without an App, commit as wonka-bot@<domain> instead of wonka-bot@noreply.invalid:
+# commit_email_domain = "acme.com"
 
 [implement]
 max_rounds = 5                   # implement, test, and review rounds per call

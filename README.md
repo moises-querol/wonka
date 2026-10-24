@@ -198,6 +198,7 @@ The config file holds these settings, each optional:
 | `[github]` `skip_checks` | `[]` | Names of CI checks Wonka ignores, each may use `*` wildcards, such as `["deploy-*"]` |
 | `[github]` `app_id` | Unset | ID of the GitHub App Wonka acts as; see [Give Wonka its own identity](#give-wonka-its-own-identity) |
 | `[github]` `app_key_file` | Unset | Path of that App's private key file; required with `app_id` |
+| `[github]` `commit_email_domain` | Unset | Domain of the address Wonka commits with when it acts as the token's user, such as `acme.com` for `wonka-bot@acme.com`; not allowed with `app_id` |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder that holds the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt files that replace Wonka's own; see [Prompts](#prompts) |
 
@@ -287,6 +288,16 @@ Commits are authored and committed as `wonka[bot]`, and pull requests and
 replies end with `— wonka[bot]`. GitHub still shows the token or login owner
 as the one who pushed, opened the pull request, and commented. GitHub will
 not let you approve your own pull requests and does not notify you of them.
+
+The commits' address is `wonka-bot@noreply.invalid`, which belongs to no
+GitHub account. When a ruleset only accepts commit authors at your
+organization's domain, set it in the config file to commit as
+`wonka-bot@acme.com`:
+
+```toml
+[github]
+commit_email_domain = "acme.com"
+```
 
 ### Give Wonka its own identity
 
