@@ -134,6 +134,8 @@ class FakeGitHub:
         self.labelled: list[IssueReference] = []
         self.listed: list[tuple[str, str]] = []
         self.drafts: list[bool] = []
+        self.pull_request_states: dict[int, str] = {}
+        self.state_lookups: list[tuple[str, int]] = []
 
     def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
         self.listed.append((slug, label))
@@ -154,6 +156,10 @@ class FakeGitHub:
         self.drafts.append(draft)
         assert self.pull_request is not None
         self.pull_request = replace(self.pull_request, draft=draft)
+
+    def pull_request_state(self, slug: str, number: int) -> str:
+        self.state_lookups.append((slug, number))
+        return self.pull_request_states.get(number, "open")
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
         return tuple(self.comments)

@@ -29,6 +29,21 @@ def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
     assert first.repository != second.repository
 
 
+def test_all_finds_only_numeric_issue_folders_in_path_order(tmp_path: Path) -> None:
+    expected = [tmp_path / "acme" / "widgets" / str(number) for number in (2, 10)]
+    for path in reversed(expected):
+        path.mkdir(parents=True)
+    (tmp_path / "acme" / "widgets" / "lessons").mkdir()
+    (tmp_path / "acme" / "widgets" / "notes").mkdir()
+    (tmp_path / "acme" / "other").mkdir()
+    (tmp_path / "acme" / "widgets" / "12").write_text("file", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "acme" / "widgets" / "13").symlink_to(outside)
+
+    assert [workspace.root for workspace in IssueWorkspace.all(tmp_path)] == expected
+
+
 def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path / "issue")
     workspace.root.mkdir()
@@ -49,6 +64,15 @@ def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
     workspace.log.write_text('{"version": 99}', encoding="utf-8")
 
     with pytest.raises(ValueError, match="log version 99"):
+        workspace.read_log()
+
+
+@pytest.mark.parametrize("contents", ["[]", '"text"', "null", "42"])
+def test_log_that_is_not_an_object_is_rejected(tmp_path: Path, contents: str) -> None:
+    workspace = IssueWorkspace(tmp_path)
+    workspace.log.write_text(contents, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="JSON object"):
         workspace.read_log()
 
 

@@ -241,6 +241,35 @@ class IssueWorkspace:
             base / reference.owner / reference.repository / str(reference.number)
         )
 
+    @classmethod
+    def all(cls, base: Path) -> Iterator[IssueWorkspace]:
+        """Yield the direct issue folders below the workspace, in path order.
+
+        Symbolic links are not followed, so an entry cannot lead a caller out
+        of the workspace. Repository lessons and unrelated folders are not
+        issue workspaces.
+        """
+        if not base.is_dir() or base.is_symlink():
+            return
+        folders = [
+            path
+            for owner in base.iterdir()
+            if owner.is_dir() and not owner.is_symlink()
+            for repository in owner.iterdir()
+            if repository.is_dir()
+            and not repository.is_symlink()
+            and repository.name != "lessons"
+            for path in repository.iterdir()
+            if path.name.isdigit() and path.is_dir() and not path.is_symlink()
+        ]
+        folders.sort(key=lambda path: (*path.parts[:-1], int(path.name)))
+        yield from (cls(path) for path in folders)
+
+    @property
+    def slug(self) -> str:
+        """The `<owner>/<repository>` identity encoded in the folder path."""
+        return f"{self.root.parent.parent.name}/{self.root.parent.name}"
+
     @property
     def repository(self) -> Path:
         return self.root / "repo"
@@ -301,6 +330,8 @@ class IssueWorkspace:
         if not self.log.is_file():
             return None
         log: Log = json.loads(self.log.read_text(encoding="utf-8"))
+        if not isinstance(log, dict):
+            raise ValueError(f"{self.log} does not contain a JSON object.")
         if log.get("version") != LOG_VERSION:
             raise ValueError(
                 f"{self.log} has log version {log.get('version')}; "

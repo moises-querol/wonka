@@ -6,7 +6,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, cast
 
 from wonka.git.account import Account
 from wonka.git.process import run
@@ -26,6 +26,7 @@ _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
 # A JSON object from GitHub's API, read field by field where it is parsed.
 JsonObject = dict[str, Any]
+PullRequestState = Literal["merged", "closed", "open"]
 
 
 @dataclass(frozen=True)
@@ -276,6 +277,15 @@ class GitHub:
             )
         )
         return _pull_request(found[0]) if found else None
+
+    def pull_request_state(self, slug: str, number: int) -> PullRequestState:
+        """Return whether a pull request is open, closed, or merged."""
+        payload = json.loads(
+            self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
+        )
+        if payload.get("merged_at") is not None:
+            return "merged"
+        return cast(PullRequestState, payload["state"])
 
     def create_pull_request(
         self,

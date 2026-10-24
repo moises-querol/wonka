@@ -50,6 +50,21 @@ def test_cli_prints_usage_only_for_wrong_arguments(
     assert "the following arguments are required: issue" in err
 
 
+@pytest.mark.parametrize("command", ["status", "clean"])
+def test_local_commands_require_no_provider_key(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
+
+    def unexpected(*args: object) -> None:
+        raise AssertionError("model settings must not be resolved")
+
+    monkeypatch.setattr(cli, "model_settings", unexpected)
+
+    assert cli.main([command]) == 0
+
+
 def test_cli_reports_unavailable_model(
     planned_issue: str,
     monkeypatch: pytest.MonkeyPatch,

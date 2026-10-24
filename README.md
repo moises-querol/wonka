@@ -205,7 +205,8 @@ model = "openai:gpt-5.6-Terra"
   call each and take no `max_agent_steps`.
 
 `plan` checks the key of the plan role's model when it starts; `implement` and
-`work` check the keys of every role's model.
+`work` check the keys of every role's model. `status` and `clean` need no model
+provider key.
 
 ### Settings
 
@@ -638,6 +639,33 @@ Open `log.json` to follow a run in progress; its format is in
 [DESIGN.md](docs/DESIGN.md#log). Deleting an issue's folder makes Wonka start
 that issue from scratch. Deleting `baseline` makes the next `implement` run
 the tests before any change again.
+
+### Inspecting and cleaning workspaces
+
+```bash
+wonka status
+wonka clean
+```
+
+`status` lists every numeric issue folder as `<owner>/<repository>#<number>`,
+with the status recorded in its `log.json` and the pull request URL when there
+is one. A folder without a log is marked `log.json missing`; malformed,
+unsupported, or incomplete logs are marked `log.json unreadable`. It works
+entirely offline: it does not contact GitHub, run `gh`, or resolve a model.
+
+`clean` removes an issue folder only when its readable log records a pull
+request and GitHub reports that pull request as merged or closed. It prints
+each deleted path, or `Nothing to delete.` when nothing qualifies. Open pull
+requests, logs without a pull request, and missing or unreadable logs are all
+retained. Cleaning never deletes a GitHub branch and does not use the issue's
+open/closed state. `clean` needs GitHub access for its pull-request lookups,
+but no model provider key.
+
+Before looking up a pull request, `clean` takes the issue's `run.lock` and
+holds it through deletion. A folder used by a running Wonka process is
+reported and kept; a stale lock is taken over as usual. Only direct numeric
+issue folders are considered, never repository `lessons/`, unrelated entries,
+or symbolic links.
 
 ## When something goes wrong
 

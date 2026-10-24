@@ -7,8 +7,9 @@ Wonka does for its user, and how to install, configure, and run it, is in
 
 ## Principles
 
-- Two commands, each in its own folder, and `work`, which runs them for every
-  labelled issue; one git wrapper, and packaged prompts.
+- Five commands: `plan` and `implement`, `work`, which runs them for every
+  labelled issue, and local `status` and GitHub-backed `clean`; one git wrapper,
+  and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
   work on a clone. Wonka itself performs every git and GitHub operation.
 - State lives in files: the clone, the issue's log, and the repository's
@@ -84,6 +85,10 @@ src/wonka/
     learn.py      # lessons from a published run that was blocked or reviewed
   work/
     command.py    # the next step of every labelled issue of a repository
+  status/
+    command.py    # offline inspection of every issue workspace
+  clean/
+    command.py    # deletion of idle workspaces with finished pull requests
   git/
     process.py    # subprocess runner for git and gh
     account.py    # who Wonka acts as: the user of gh, or a GitHub App
@@ -123,6 +128,8 @@ tests/
   test_git_github.py
   test_git_account.py
   test_workspace.py
+  test_status.py
+  test_clean.py
   implement/      # one test file per module of the implement command
     conftest.py
     test_command.py
@@ -189,7 +196,8 @@ as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times;
 the SDKs' own retries stay off, so every retry is Wonka's and is logged. `cli.py` loads `.env`,
 refuses retired variables, reads the config file, checks that the keys of the models a command's roles
 use are set and not empty (the plan role for `plan`, every role for
-`implement` and `work`), and turns known failures into CLI errors. All of this
+`implement` and `work`, and none for `status` and `clean`), and turns known
+failures into CLI errors. All of this
 happens before anything is cloned or any model is called.
 
 ## Git wrapper
@@ -221,7 +229,9 @@ classes; agents have no access to it.
   it ready for review (through GraphQL, which the REST API lacks), read a pull
   request's
   conversation comments, file comments, and review summaries, and read the
-  check runs of a commit. For a failed GitHub Actions job it also reads the
+  check runs of a commit. It reads a single pull request's state with one GET;
+  a non-null `merged_at` means merged, otherwise the API's open or closed state
+  is used. For a failed GitHub Actions job it also reads the
   job's log, with timestamps removed and cut to the 4,000 characters that lead
   up to its last `##[error]` line, since the steps that run after a failure
   say nothing about it.
@@ -302,15 +312,29 @@ repository's lessons (see [Lessons](#lessons)), which every issue reads, and
 `<owner>/<repository>/baseline` names the default-branch tree whose tests last
 passed (see [Implement](#implement)).
 
-`plan` and `implement` also keep a `run.lock` in the folder, holding their
+`IssueWorkspace.all` discovers only direct numeric issue folders in sorted path
+order. It skips repository `lessons/`, non-numeric entries, and symbolic links,
+so callers never follow a link out of the workspace.
+
+`plan`, `implement`, and `clean` keep a `run.lock` in the folder, holding their
 process id, while they work, so two commands never change the same issue at
 once. A lock whose process no longer runs is taken over.
+
+`status` reads each folder's log without GitHub or model operations. It prints
+the folder-derived identity and recorded status and pull request URL; missing
+logs and unreadable or incomplete logs are reported on that folder's line and
+do not stop the others. `clean` retains every folder with a missing, unreadable,
+or pull-request-less log. For the rest it takes the lock before the state
+lookup and holds it through deletion. A live lock is reported and retained.
+Only a merged or closed recorded pull request makes the folder eligible for
+`shutil.rmtree`; open pull requests and lookup failures preserve it. Deleted
+paths are printed, and an empty result prints `Nothing to delete.`
 
 ### Log
 
 `log.json` is the issue's status and the state `implement` resumes from. It is
 replaced atomically after every agent step and every phase change. A log with
-another `version` is rejected.
+another `version`, or JSON that is not an object, is rejected.
 
 ```json
 {
@@ -732,6 +756,23 @@ Input: a repository as `<owner>/<repository>`.
 `work` prints `Issue <url>` before each issue, followed by what `plan` and
 `implement` print for it. It keeps no state of its own: what each issue needs
 comes from its folder.
+
+## `status` and `clean`
+
+`status` takes no input. It lists every discovered issue workspace in path order,
+using only its local `log.json`; it never creates a GitHub client or model. Each
+line contains `<owner>/<repository>#<number>`, the recorded status, and the pull
+request URL when present. A missing or unusable log is named on that folder's
+line and does not prevent the remaining folders from being listed.
+
+`clean` also takes no input. It retains folders without a readable log containing
+a pull request number. For every other folder it holds `run.lock` while reading
+the recorded pull request's state through `GitHub`, creating the client only for
+the first lookup. A live lock is reported and its folder retained; a stale lock
+is taken over. Only `merged` and `closed` states cause deletion, with each deleted
+path printed. Open pull requests and lookup failures never cause deletion. When
+nothing is removed, the command prints `Nothing to delete.` It neither considers
+issue state nor deletes branches.
 
 ## Agents
 
