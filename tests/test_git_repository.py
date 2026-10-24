@@ -445,6 +445,48 @@ def test_switch_to_branch_pulls_a_branch_that_exists_on_the_remote(
     assert (repository.path / "feature.py").is_file()
 
 
+def _push_feature(repository: Repository) -> str:
+    """Commit a feature on its own branch, push it, and return the pushed commit."""
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    git(repository.path, "push", "origin", "42-add-a-feature")
+    return repository.head_commit()
+
+
+def test_switch_to_branch_keeps_its_own_push_rebased_onto_a_newer_default(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _push_feature(repository)
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    assert repository.rebase_onto_default()
+    rebased = repository.head_commit()
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == rebased
+    assert (repository.path / "remote.py").is_file()
+
+
+def test_switch_to_branch_pulls_what_others_pushed_after_wonka(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _push_feature(repository)
+    push_to_origin("review.py", "FIX = 1\n", branch="42-add-a-feature")
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert (repository.path / "review.py").is_file()
+
+
+def test_switch_to_branch_catches_up_with_its_own_push(repository: Repository) -> None:
+    pushed = _push_feature(repository)
+    git(repository.path, "reset", "--hard", "HEAD~1")
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == pushed
+
+
 def test_files_lists_tracked_and_new_files_but_not_ignored_or_deleted_ones(
     repository: Repository,
 ) -> None:

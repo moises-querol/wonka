@@ -160,15 +160,25 @@ class Repository:
         """Return a local or fetched remote branch whose name starts with a prefix."""
         return next((name for name in self.branches() if name.startswith(prefix)), None)
 
-    def switch_to_branch(self, name: str) -> None:
+    def switch_to_branch(self, name: str, pushed: str | None = None) -> None:
         """Switch to a branch and bring it up to date.
 
-        A branch that exists, here or on the remote, is pulled. A new one is
-        created from the up-to-date default branch.
+        A branch that exists, here or on the remote, is pulled, unless the
+        remote one is still at `pushed`, the commit Wonka last pushed, and the
+        local one is not merely behind it. Then the remote holds nothing new,
+        and the local branch may be that work rebased onto the default branch
+        since, which replaying onto the old commits would set in conflict
+        with itself. A new branch is created from the up-to-date default one.
         """
         self.fetch()
         if self.branch_exists(name):
-            self._update(name)
+            if name != self.current_branch():
+                self.checkout(name)
+            remote = f"origin/{name}"
+            if pushed and self._is_unchanged_remote(remote, pushed):
+                logger.debug("branch: %s still at %s; not pulled", remote, pushed[:7])
+                return
+            self._update()
             return
         default = self.default_branch()
         if self.current_branch() != default:
@@ -359,6 +369,14 @@ class Repository:
 
     def _remote_default(self) -> str:
         return f"origin/{self.default_branch()}"
+
+    def _is_unchanged_remote(self, remote: str, pushed: str) -> bool:
+        """Whether a fetched remote branch is still at `pushed`, not ahead of HEAD."""
+        if not self._has_reference(f"refs/remotes/{remote}"):
+            return False
+        if self._git("rev-parse", remote).strip() != pushed:
+            return False
+        return not self._succeeds("merge-base", "--is-ancestor", "HEAD", remote)
 
     def _update(self, branch: str | None = None) -> None:
         """Switch to a branch when given, then replay it on its fetched remote."""

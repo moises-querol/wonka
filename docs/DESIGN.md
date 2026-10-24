@@ -452,7 +452,11 @@ Setup, on every call:
    `branch_prefix`, `wonka/` by default; it marks the branches Wonka may rebase and force-push,
    so a branch someone else made for the issue outside it is never adopted. An
    existing branch is checked out and pulled; a new one is created from the
-   up-to-date default branch.
+   up-to-date default branch. A remote branch still at the log's `head_commit`
+   is not pulled unless the local one is behind it: it holds nothing new, and
+   the local branch may be that work rebased onto the default branch by a
+   call that pushed nothing, which replaying onto the old commits would set in
+   conflict with itself.
 3. Rebase the branch onto the default branch. A rebase that conflicts is
    aborted, which leaves the branch as it was, and the run resolves it (see
    Rebase below).

@@ -74,7 +74,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
         or branch_name(issue["number"], issue["title"])
     )
     logger.debug("branch: %s", branch)
-    repository.switch_to_branch(branch)
+    repository.switch_to_branch(branch, log.data.get("head_commit"))
     log.set(branch=branch)
     return repository.rebase_onto_default()
 
