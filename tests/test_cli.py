@@ -34,7 +34,20 @@ def test_cli_names_the_missing_provider_key(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
 
-    assert "ANTHROPIC_API_KEY is required" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "wonka: error: ANTHROPIC_API_KEY is required. Add it to .env or export it.\n"
+    )
+
+
+def test_cli_prints_usage_only_for_wrong_arguments(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan"])
+
+    err = capsys.readouterr().err
+    assert err.startswith("usage: wonka plan")
+    assert "the following arguments are required: issue" in err
 
 
 def test_cli_reports_unavailable_model(

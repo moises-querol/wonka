@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import sys
+from typing import NoReturn
 
 from dotenv import find_dotenv, load_dotenv
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
@@ -48,6 +49,11 @@ def _configure_logging(debug: bool) -> None:
         logger.addHandler(handler)
 
 
+def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
+    """Stop with an error that is not about the arguments, so without usage."""
+    parser.exit(2, f"{parser.prog}: error: {message}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the Wonka CLI."""
     load_dotenv(find_dotenv(usecwd=True))
@@ -80,51 +86,58 @@ def main(argv: list[str] | None = None) -> int:
         for settings in model_settings(roles).values():
             api_key = settings.provider.api_key_env
             if api_key and not os.getenv(api_key):
-                parser.error(f"{api_key} is required. Add it to .env or export it.")
+                _fail(parser, f"{api_key} is required. Add it to .env or export it.")
         return args.handler(args)
     except ModelNotFoundError as error:
-        parser.error(
+        _fail(
+            parser,
             f"A model is unavailable: {error}. Set WONKA_MODEL or the models "
-            "of the config file to models available to the provider accounts."
+            "of the config file to models available to the provider accounts.",
         )
     except ModelRateLimitError:
-        parser.error(
+        _fail(
+            parser,
             "Model provider rejected the request. Check rate limits, available "
             "credits, billing settings, and model configuration. Purchase credits "
-            "if needed."
+            "if needed.",
         )
     except AnthropicInvalidRequestError as error:
         if "credit balance" in str(error):
-            parser.error(
+            _fail(
+                parser,
                 "Anthropic credit balance is too low. Purchase credits or "
-                "upgrade your Anthropic plan."
+                "upgrade your Anthropic plan.",
             )
-        parser.error(f"Anthropic rejected the request: {error}")
+        _fail(parser, f"Anthropic rejected the request: {error}")
     except (ModelAuthenticationError, ModelPermissionDeniedError):
-        parser.error(
+        _fail(
+            parser,
             "The model provider rejected the API key. Check the key of the "
-            "configured model in .env."
+            "configured model in .env.",
         )
     except ModelTimeoutError:
-        parser.error(
+        _fail(
+            parser,
             "The model did not answer within its time limit. Run the command "
             "again, or raise timeout_seconds in the config file if it keeps "
-            "happening."
+            "happening.",
         )
     except (ModelConnectionError, ModelAPIError) as error:
-        parser.error(
+        _fail(
+            parser,
             f"The model provider is unavailable: {error}. Run the command "
-            "again; `implement` continues from where it stopped."
+            "again; `implement` continues from where it stopped.",
         )
     except ModelError as error:
-        parser.error(f"The model request failed: {error}")
+        _fail(parser, f"The model request failed: {error}")
     except StepLimitError:
-        parser.error(
+        _fail(
+            parser,
             "The agent used all of its steps before finishing. Raise "
-            "max_agent_steps in the config file to allow more."
+            "max_agent_steps in the config file to allow more.",
         )
     except (AppError, GitError, OSError, ValueError) as error:
-        parser.error(str(error))
+        _fail(parser, str(error))
 
 
 if __name__ == "__main__":
