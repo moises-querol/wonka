@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from langchain.agents import create_agent
@@ -81,10 +81,13 @@ def run_agent(
     request: str,
     max_steps: int,
     on_progress: Callable[[AgentProgress], None],
+    unlogged_tools: Collection[str] = (),
 ) -> str:
     """Run a tool-calling agent on one request and return its final message.
 
-    `name` says which agent this is in the debug log.
+    `name` says which agent this is in the debug log, and `unlogged_tools`
+    names tools whose calls it leaves out, for a caller that reports them
+    itself.
 
     `max_steps` is passed unchanged as the agent graph's step limit. A
     model decision is one step and running the tool calls it asked for is
@@ -112,7 +115,8 @@ def run_agent(
                 spinner.stop()
                 calls = _tool_calls(state)
                 for call in calls[logged:]:
-                    logger.debug("%s agent: %s", name, _describe(call))
+                    if call["tool"] not in unlogged_tools:
+                        logger.debug("%s agent: %s", name, _describe(call))
                 logged = len(calls)
                 on_progress(AgentProgress(calls, dict(usage.usage_metadata)))
                 if _awaits_model(state):

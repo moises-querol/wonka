@@ -169,15 +169,16 @@ def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterio
         max_steps=model.max_agent_steps,
         on_progress=progress,
     )
-    for verdict in verdicts:
+    unmet = [verdict for verdict in verdicts if not verdict["met"]]
+    logger.debug(
+        "review: %d of %d criteria met", len(verdicts) - len(unmet), len(verdicts)
+    )
+    for verdict in unmet:
         logger.debug(
-            "review: %s: %s (%s)",
-            "met" if verdict["met"] else "UNMET",
-            verdict["criterion"],
-            verdict["evidence"],
+            "review: UNMET: %s (%s)", verdict["criterion"], verdict["evidence"]
         )
     outcome["criteria"] = verdicts
-    outcome["passed"] = all(verdict["met"] for verdict in verdicts)
+    outcome["passed"] = not unmet
     return verdicts
 
 

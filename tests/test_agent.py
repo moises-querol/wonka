@@ -254,3 +254,35 @@ def test_agent_spins_on_a_terminal_while_it_waits_for_the_model(
     assert output.count("\r\x1b[K") == 2
     assert "⠋ planning agent: thinking 0s" in output
     assert output.endswith("\r\x1b[K")
+
+
+def test_agent_leaves_out_the_calls_of_unlogged_tools(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[
+                    {"name": "list_files", "args": {"path": "."}, "id": "1"},
+                    {"name": "read_file", "args": {"path": "app.py"}, "id": "2"},
+                ],
+            ),
+            AIMessage("Done."),
+        ]
+    )
+    caplog.set_level(logging.DEBUG, logger="wonka")
+
+    agent.run_agent(
+        name="test",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="Look.",
+        max_steps=10,
+        on_progress=lambda progress: None,
+        unlogged_tools={"read_file"},
+    )
+
+    calls = [message for message in caplog.messages if "(path=" in message]
+    assert calls == ["test agent: list_files(path='.')"]

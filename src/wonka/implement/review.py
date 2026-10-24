@@ -112,6 +112,8 @@ def review(
             request=request,
             max_steps=max_steps,
             on_progress=on_progress,
+            # `rounds` logs the verdicts once the review ends.
+            unlogged_tools={"record_criterion"},
         )
     except StepLimitError:
         # Verdicts recorded so far may not cover every criterion, so the review

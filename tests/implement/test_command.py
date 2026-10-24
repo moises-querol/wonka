@@ -444,7 +444,7 @@ def test_debug_shows_the_steps_of_an_implementation(
         "implementation agent: started, limit of 20 steps",
         "status: testing",
         "status: reviewing",
-        "review: met: The feature works (tests cover it)",
+        "review: 2 of 2 criteria met",
         "commit: feat: add the feature (#42)",
         "status: refactoring",
         "refactor: nothing to change",
@@ -455,6 +455,27 @@ def test_debug_shows_the_steps_of_an_implementation(
     ]
     assert [step for step in steps if step in expected] == expected
     assert any(step.startswith("$ git ") and " push " in step for step in steps)
+
+
+def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
+    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(met=False, criterion="Docs are updated", evidence="README unchanged"),
+        writes("README.md", "Docs.\n"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["implement", str(plan), "--debug"]) == 0
+
+    steps = [line.split(" ", 1)[1] for line in capsys.readouterr().err.splitlines()]
+    assert [step for step in steps if step.startswith("review: ")] == [
+        "review: 1 of 2 criteria met",
+        "review: UNMET: Docs are updated (README unchanged)",
+        "review: 2 of 2 criteria met",
+    ]
 
 
 def test_implement_does_not_carry_out_a_plan_that_refuses_its_issue(
