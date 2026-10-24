@@ -441,7 +441,7 @@ def test_debug_shows_the_steps_of_an_implementation(
         "run 1: started because of plan",
         "round 1: started because of plan",
         "status: implementing",
-        "implementation agent: started, limit of 20 steps",
+        "implementation agent: started, limit of 60 steps",
         "status: testing",
         "status: reviewing",
         "review: 2 of 2 criteria met",

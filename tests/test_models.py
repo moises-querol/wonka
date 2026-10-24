@@ -149,13 +149,27 @@ def test_settings_of_default_apply_to_every_model(
         "max_agent_steps = 60\n"
     )
 
-    found = settings.model_settings(["implement"])["implement"]
+    found = settings.model_settings(["review"])["review"]
 
     assert (found.reasoning_effort, found.timeout, found.max_agent_steps) == (
         "low",
         600,
         60,
     )
+
+
+def test_implement_takes_60_steps_unless_its_own_table_says_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3")
+    configure("[default]\nmax_agent_steps = 20\n")
+    built_in = settings.model_settings(["implement", "review"])
+    configure("[roles.implement]\nmax_agent_steps = 30\n")
+    own = settings.model_settings(["implement"])
+
+    assert built_in["implement"].max_agent_steps == 60
+    assert built_in["review"].max_agent_steps == 20
+    assert own["implement"].max_agent_steps == 30
 
 
 def test_factory_leaves_out_a_reasoning_effort_of_none(
