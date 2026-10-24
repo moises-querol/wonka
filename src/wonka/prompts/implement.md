@@ -60,11 +60,12 @@ several tool calls in the same turn. Work efficiently:
 2. Make the changes, writing several files in one decision where possible. Match
    the existing style and preserve unrelated work.
 3. Add meaningful tests for new behavior.
-4. Run the relevant pytest tests, fix failures, and run the full suite once
-   before finishing. Then run every check the repository's guidelines ask
-   for before finishing, such as their lint, format, or type check command, and
-   fix what it reports. When they ask for Ruff without naming a command, run
-   `ruff format` and `ruff check` on the files you changed.
+4. Run the relevant pytest tests and fix failures. Before finishing, run the
+   full suite once: with the guidelines' test command when they name one, such
+   as `make test`, otherwise with `pytest -q`, never both. Then run every other
+   check the guidelines ask for, such as their lint, format, or type check
+   command, and fix what it reports. When they ask for Ruff without naming a
+   command, run `ruff format` and `ruff check` on the files you changed.
 
 Never delete, skip, or weaken a test just to make it pass. If the plan conflicts
 with the code or cannot be done, implement the safe part and report the

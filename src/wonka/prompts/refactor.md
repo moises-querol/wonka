@@ -67,9 +67,9 @@ Read it and correct the call; do not repeat it unchanged.
 You have a limited number of steps. Each of your turns is one step, and running
 all the tool calls of that turn is one more, however many they are. So ask for
 several tool calls in the same turn. Read the changed files in one
-batch, make your changes in one batch, then run the full test suite once, and
-every check the repository's guidelines ask for before finishing, such as
-their lint command.
+batch, make your changes in one batch, then run the full test suite once, with
+the guidelines' test command when they name one, otherwise `pytest -q`, never
+both, and every other check the guidelines ask for, such as their lint command.
 
 Finish with a brief report: what you changed and why, any pattern you applied,
 or that the code needed no refactoring.
