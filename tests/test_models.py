@@ -94,6 +94,7 @@ def test_without_a_config_file_names_resolve_as_before(
             "model": "kimi-k2.6",
             "api_key": "moonshot-key",
             "base_url": "https://api.moonshot.ai/v1",
+            "reasoning_effort": "high",
             "use_responses_api": False,
         },
         "moonshot-v1-128k": {
@@ -101,6 +102,7 @@ def test_without_a_config_file_names_resolve_as_before(
             "model": "moonshot-v1-128k",
             "api_key": "moonshot-key",
             "base_url": "https://api.moonshot.ai/v1",
+            "reasoning_effort": "high",
             "use_responses_api": False,
         },
         "ollama:qwen3:8b": {
@@ -176,16 +178,6 @@ def test_factory_leaves_out_a_reasoning_effort_of_none(
     }
     assert isinstance(model, ChatOpenAI)
     assert "reasoning_effort" not in model._default_params
-
-
-def test_anthropic_rejects_an_effort_it_does_not_know(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
-    provider = models.builtin_providers()["anthropic"]
-
-    with pytest.raises(ValueError, match="does not accept reasoning effort 'turbo'"):
-        models.ModelFactory.create(ModelSettings(provider, "claude-x", "turbo", 60, 20))
 
 
 MOONSHOT = models.builtin_providers()["moonshot"]

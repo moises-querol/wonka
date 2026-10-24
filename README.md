@@ -128,9 +128,36 @@ A provider says where and how to connect:
 
 A named model is a model on a provider. `provider` and `model` are required.
 `reasoning_effort`, `timeout_seconds`, `max_agent_steps`, and `max_retries`
-are optional settings; their precedence is described under [Roles](#roles). Setting
-`reasoning_effort = false` leaves the field out of requests, for servers
-that reject it. A named model's name may not
+are optional settings; their precedence is described under [Roles](#roles).
+`reasoning_effort` takes the levels of the OpenAI-compatible APIs for every
+provider: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+OpenAI-compatible servers get the level unchanged; other providers get their
+own name for it, a level they lack becoming the nearest one they have,
+rounding up:
+
+| Level | OpenAI-compatible | Anthropic | Moonshot (Kimi K3) |
+| --- | --- | --- | --- |
+| `none` | `none` | `low` | `low` |
+| `minimal` | `minimal` | `low` | `low` |
+| `low` | `low` | `low` | `low` |
+| `medium` | `medium` | `medium` | `high` |
+| `high` | `high` | `high` | `high` |
+| `xhigh` | `xhigh` | `xhigh` | `max` |
+| `max` | `max` | `max` | `max` |
+
+Which levels a model accepts can differ between models of one provider, so
+a named model's `efforts` table sends some levels under other names, for
+that model only:
+
+```toml
+[models.gpt]
+provider = "openai"
+model = "gpt-5.6-Terra"
+efforts = { xhigh = "high", max = "high" }   # this model stops at high
+```
+
+Setting `reasoning_effort = false` leaves the field out of requests, for
+servers that reject it. A named model's name may not
 contain `:`.
 
 `WONKA_MODEL` takes a named model (`WONKA_MODEL=local`)
@@ -187,7 +214,7 @@ The config file holds these settings, each optional:
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `[default]` `model` | `gpt-5.6-Terra` | Model of every role without one of its own, unless `WONKA_MODEL` is set |
-| `[default]` `reasoning_effort` | `medium` | Reasoning effort of models and roles that set none; `false` leaves it out of requests |
+| `[default]` `reasoning_effort` | `medium` | Reasoning effort of models and roles that set none: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, as described under [Model](#model); `false` leaves it out of requests |
 | `[default]` `max_agent_steps` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
 | `[default]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[default]` `max_retries` | `0` | Retries of a model request the provider refuses as busy (HTTP 429 or 5xx). Each waits for the provider's `Retry-After`, else 5, 10, 20, 40, then 60 seconds; `--debug` logs every retry. Timeouts are not retried |

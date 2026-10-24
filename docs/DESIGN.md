@@ -177,6 +177,13 @@ the role's own `model`, else `WONKA_MODEL`, else `[default]`, else
 `gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`,
 `max_agent_steps`, and `max_retries` is taken from the role, then the model,
 then `[default]`, whose built-in values are `medium`, 120, 20, and 0.
+`reasoning_effort` takes the OpenAI-compatible levels, `models.EFFORTS`
+(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), for every
+provider. `model_settings` sends the model its own name for the level:
+`ModelChoice.effort` takes the named model's `efforts` first, then
+`Provider.effort`, which renames the levels the provider's own `efforts` (the
+built-in Moonshot one) or its API (Anthropic) lack, each to the nearest one
+they have, rounding up. `ModelSettings.reasoning_effort` holds the result.
 `ModelFactory` builds chat models that retry a request the provider refuses
 as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times;
 the SDKs' own retries stay off, so every retry is Wonka's and is logged. `cli.py` loads `.env`,
@@ -839,9 +846,9 @@ the agent instead of raising, so one wrong path does not end the run.
 
 ## Failure behavior
 
-- If an Anthropic model's reasoning effort is not one Anthropic accepts
-  (`max`, `xhigh`, `high`, `medium`, `low`), exit with a CLI error that names
-  the model.
+- If a reasoning effort is not one of the levels of `models.EFFORTS` or
+  `false`, or a model's `efforts` renames a level that is not one, exit with a
+  config error that names the table.
 - If the config file is invalid, or `WONKA_CONFIG` names a missing file, exit
   with a CLI error that names the file and the problem.
 - If a variable the config file replaced is set, such as `WONKA_MAX_ROUNDS`,

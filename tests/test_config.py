@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from wonka.config import (
     Paths,
     load_config,
 )
-from wonka.models import ModelSettings, Provider
+from wonka.models import ModelSettings, Provider, builtin_providers
 
 PROVIDERS_EXAMPLE = """
 [providers.openrouter]
@@ -156,9 +157,8 @@ def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
     )
     monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
 
-    assert resolve().provider == Provider(
-        "moonshot", "openai-chat", "https://api.moonshot.cn/v1", "MOONSHOT_API_KEY"
-    )
+    builtin = builtin_providers()["moonshot"]
+    assert resolve().provider == replace(builtin, base_url="https://api.moonshot.cn/v1")
 
 
 def test_a_named_model_without_settings_uses_those_of_default(
@@ -193,6 +193,47 @@ def test_models_make_no_retries_by_default(config_file: Path) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
 
     assert resolve().max_retries == 0
+
+
+@pytest.mark.parametrize(
+    ("provider", "sent"),
+    [
+        ("openai", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+        ("ollama", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+        ("anthropic", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
+        ("moonshot", ["low", "low", "low", "high", "high", "max", "max"]),
+    ],
+)
+def test_each_provider_is_sent_its_own_name_for_every_level(
+    config_file: Path, provider: str, sent: list[str]
+) -> None:
+    levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    resolved = []
+    for level in levels:
+        config_file.write_text(
+            f'[models.m]\nprovider = "{provider}"\nmodel = "x"\n'
+            f'reasoning_effort = "{level}"\n[default]\nmodel = "m"\n',
+            encoding="utf-8",
+        )
+        resolved.append(resolve().reasoning_effort)
+
+    assert resolved == sent
+
+
+def test_a_model_renames_levels_for_itself_only(config_file: Path) -> None:
+    config_file.write_text(
+        '[models.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'efforts = { xhigh = "high", none = "off" }\n'
+        '[models.other]\nprovider = "moonshot"\nmodel = "kimi-k3"\n'
+        '[default]\nmodel = "kimi"\nreasoning_effort = "xhigh"\n'
+        '[roles.review]\nreasoning_effort = "none"\n'
+        '[roles.commit]\nmodel = "other"\n',
+        encoding="utf-8",
+    )
+
+    assert resolve("plan").reasoning_effort == "high"
+    assert resolve("review").reasoning_effort == "off"
+    assert resolve("commit").reasoning_effort == "max"
 
 
 def test_roles_use_their_configured_models(config_file: Path) -> None:
@@ -371,6 +412,18 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[roles.plan]\nmax_retries = -1\n", "0 or more"),
         ("[roles.plan]\nmax_retries = true\n", "0 or more"),
         ("[roles.plan]\nreasoning_effort = true\n", "reasoning_effort"),
+        (
+            '[roles.plan]\nreasoning_effort = "turbo"\n',
+            "use one of none, minimal, low, medium, high, xhigh, max, or false",
+        ),
+        (
+            '[models.m]\nprovider = "openai"\nmodel = "x"\nefforts = { ultra = "y" }\n',
+            "renames unknown level(s) ultra",
+        ),
+        (
+            '[models.m]\nprovider = "openai"\nmodel = "x"\nefforts = { max = 1 }\n',
+            "needs `max` as a non-empty string",
+        ),
         ("[default]\ntimeout_seconds = 0\n", "positive integer"),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),

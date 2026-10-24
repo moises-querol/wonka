@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, get_args
 
-from wonka.models import APIS, Provider, builtin_providers
+from wonka.models import APIS, EFFORTS, Provider, builtin_providers
 
 ROLES = (
     "plan",
@@ -35,7 +35,7 @@ _SETTING_FIELDS = {
     "max_agent_steps",
     "max_retries",
 }
-_MODEL_FIELDS = {"provider", "model", *_SETTING_FIELDS}
+_MODEL_FIELDS = {"provider", "model", "efforts", *_SETTING_FIELDS}
 _ROLE_FIELDS = {"model", *_SETTING_FIELDS}
 _GITHUB_FIELDS = {
     "label",
@@ -81,6 +81,12 @@ class ModelChoice:
     provider: Provider
     model: str
     overrides: Overrides = Overrides()
+    efforts: Mapping[str, str] = field(default_factory=dict)
+    """The model's own names for levels of EFFORTS, over its provider's."""
+
+    def effort(self, effort: str) -> str:
+        """Translate one of EFFORTS into what this model is sent."""
+        return self.efforts.get(effort) or self.provider.effort(effort)
 
 
 @dataclass(frozen=True)
@@ -268,7 +274,9 @@ class _Parser:
                 "_KEY, _TOKEN, or _SECRET so the key is kept from the code of "
                 "the repositories Wonka works on."
             )
-        return Provider(name, api, base_url, api_key_env)
+        return Provider(
+            name, api, base_url, api_key_env, builtin.efforts if builtin else None
+        )
 
     def model(
         self, providers: Mapping[str, Provider], name: str, table: dict[str, object]
@@ -281,7 +289,26 @@ class _Parser:
         model = self.required(where, "model", table.get("model"))
         if provider not in providers:
             raise self.fail(f"{where} uses unknown provider {provider!r}.")
-        return ModelChoice(providers[provider], model, self.overrides(where, table))
+        return ModelChoice(
+            providers[provider],
+            model,
+            self.overrides(where, table),
+            self.efforts(where, table.get("efforts", {})),
+        )
+
+    def efforts(self, where: str, value: object) -> dict[str, str]:
+        """Read a model's names for levels of EFFORTS."""
+        efforts = self.table(f"{where} efforts", value)
+        unknown = sorted(set(efforts) - set(EFFORTS))
+        if unknown:
+            raise self.fail(
+                f"{where} efforts renames unknown level(s) {', '.join(unknown)}; "
+                f"levels are {', '.join(EFFORTS)}."
+            )
+        return {
+            level: self.required(f"{where} efforts", level, name)
+            for level, name in efforts.items()
+        }
 
     def role(self, config: Config, name: str, table: dict[str, object]) -> Role:
         where = f"[roles.{name}]"
@@ -388,8 +415,11 @@ class _Parser:
 
     def overrides(self, where: str, table: dict[str, object]) -> Overrides:
         effort = table.get("reasoning_effort")
-        if effort is not None and effort is not False:
-            effort = self.string(where, "reasoning_effort", effort)
+        if effort is not None and effort is not False and effort not in EFFORTS:
+            raise self.fail(
+                f"{where} has reasoning_effort {effort!r}; use one of "
+                f"{', '.join(EFFORTS)}, or false to leave it out of requests."
+            )
         return Overrides(
             reasoning_effort=effort,
             timeout_seconds=self.positive(where, "timeout_seconds", table),

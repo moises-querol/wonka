@@ -80,7 +80,7 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
     return ModelSettings(
         provider=choice.provider,
         model=choice.model,
-        reasoning_effort=effort if isinstance(effort, str) else None,
+        reasoning_effort=choice.effort(effort) if isinstance(effort, str) else None,
         timeout=timeout,
         max_agent_steps=steps,
         max_retries=retries,

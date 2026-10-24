@@ -6,9 +6,9 @@ import functools
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, cast
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
@@ -22,7 +22,15 @@ OLLAMA_BASE_URL = "http://localhost:11434/v1"
 # Keys issued in mainland China work only at https://api.moonshot.cn/v1.
 MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1"
 APIS = ("openai-chat", "openai-responses", "anthropic")
-_ANTHROPIC_EFFORTS = ("max", "xhigh", "high", "medium", "low")
+# How hard a model reasons, in the only names the config uses: those of the
+# OpenAI-compatible APIs, which their servers get unchanged.
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+# The levels other APIs and providers name differently. One they lack becomes
+# the nearest they have, rounding up.
+_API_EFFORTS = {"anthropic": {"none": "low", "minimal": "low"}}
+AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
+# Kimi K3 takes low, high, or max.
+_MOONSHOT_EFFORTS = {"none": "low", "minimal": "low", "medium": "high", "xhigh": "max"}
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
 # A busy provider answers 429 or 5xx. Timeouts are not retried: each one already
@@ -41,6 +49,13 @@ class Provider:
     api: str
     base_url: str | None = None
     api_key_env: str | None = None
+    efforts: Mapping[str, str] | None = None
+    """The levels of EFFORTS the provider names differently from its API."""
+
+    def effort(self, effort: str) -> str:
+        """Translate one of EFFORTS into the provider's own name for it."""
+        renamed = {**_API_EFFORTS.get(self.api, {}), **(self.efforts or {})}
+        return renamed.get(effort, effort)
 
 
 def builtin_providers() -> dict[str, Provider]:
@@ -61,6 +76,7 @@ def builtin_providers() -> dict[str, Provider]:
             "openai-chat",
             base_url=MOONSHOT_BASE_URL,
             api_key_env="MOONSHOT_API_KEY",
+            efforts=_MOONSHOT_EFFORTS,
         ),
         "ollama": Provider(
             "ollama",
@@ -74,7 +90,8 @@ def builtin_providers() -> dict[str, Provider]:
 class ModelSettings:
     """Everything one agent or model call needs to know about its model.
 
-    A `reasoning_effort` of None leaves the field out of requests.
+    `reasoning_effort` is the provider's own name for the level, or None to
+    leave the field out of requests.
     """
 
     provider: Provider
@@ -143,20 +160,17 @@ class ModelFactory:
     def create(settings: ModelSettings) -> BaseChatModel:
         provider = settings.provider
         api_key = os.environ[provider.api_key_env] if provider.api_key_env else _NO_KEY
+        effort = settings.reasoning_effort
         match provider.api:
             case "anthropic":
-                effort = settings.reasoning_effort
-                if effort is not None and effort not in _ANTHROPIC_EFFORTS:
-                    raise ValueError(
-                        f"Anthropic does not accept reasoning effort {effort!r} "
-                        f"for {settings.label}; use one of {_ANTHROPIC_EFFORTS}."
-                    )
                 return _RetryingChatAnthropic(
                     retries=settings.max_retries,
                     model_name=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
-                    effort=effort,
+                    # Translated for Anthropic, unless a model's own names say
+                    # otherwise; Anthropic rejects a name it does not know.
+                    effort=cast(AnthropicEffort | None, effort),
                     timeout=settings.timeout,
                     stop=None,
                     max_retries=0,
@@ -167,7 +181,7 @@ class ModelFactory:
                     model=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
-                    reasoning_effort=settings.reasoning_effort,
+                    reasoning_effort=effort,
                     timeout=settings.timeout,
                     max_retries=0,
                     use_responses_api=provider.api == "openai-responses",
