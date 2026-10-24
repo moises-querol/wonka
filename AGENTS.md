@@ -38,8 +38,10 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   paragraphs.
 
 # Documentation
-- Update `README.md` when a user-facing command, setup step, configuration
-  option, or workflow changes.
+- Update `docs/GUIDE.md` when a user-facing command, setup step, configuration
+  option, or workflow changes. Change `README.md` only when the first-time
+  setup, the first-issue walkthrough, or the command list changes; keep it
+  short.
 - Update `docs/DESIGN.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
 - Keep command examples accurate and runnable.

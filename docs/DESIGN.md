@@ -3,7 +3,8 @@
 This document describes how Wonka is built: its modules, the steps each command
 takes, the limits placed on the agents, and how failures are handled. What
 Wonka does for its user, and how to install, configure, and run it, is in
-[README.md](../README.md) and is not repeated here.
+[README.md](../README.md) and the [user guide](GUIDE.md), and is not repeated
+here.
 
 ## Principles
 
@@ -108,6 +109,7 @@ src/wonka/
     reply.md
     lessons.md
 docs/
+  GUIDE.md        # user guide: commands, configuration, GitHub access, safety
   DESIGN.md       # this document
 install.sh        # checks and installs dependencies, then the wonka command
 config.example.toml # every setting of the config file, with its default
@@ -304,7 +306,7 @@ anything is cloned, the command stops with a CLI error when:
 ## Workspace
 
 `workspace.py` maps an issue to its folder, whose layout is shown in the
-[README](../README.md#workspace). Each issue has its own clone, so issues of
+[user guide](GUIDE.md#workspace). Each issue has its own clone, so issues of
 the same repository share no state.
 
 Beside the issue folders, `<owner>/<repository>/lessons/` holds the
