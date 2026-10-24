@@ -244,7 +244,7 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     coder = ModelSettings(ANTHROPIC, "claude-opus-5-5", "medium", 120, 20)
     assert found == {
         "plan": ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 20),
-        "implement": ModelSettings(ANTHROPIC, "claude-opus-5-5", "medium", 120, 60),
+        "implement": coder,
         "review": ModelSettings(OLLAMA, "qwen3-coder", "medium", 600, 60),
         "refactor": coder,
         "rebase": coder,

@@ -11,15 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from wonka import bot
-from wonka.config import (
-    ROLE_DEFAULTS,
-    ROLES,
-    Config,
-    DraftMode,
-    Overrides,
-    Role,
-    load_config,
-)
+from wonka.config import ROLES, Config, DraftMode, Role, load_config
 from wonka.git import Account, GitHubApp, UserAccount
 from wonka.models import ModelSettings
 
@@ -67,8 +59,6 @@ def check_retired_variables() -> None:
 def _role_settings(config: Config, role: str) -> ModelSettings:
     """Resolve a role's model, then each setting from role, model, `[default]`.
 
-    A role's own table comes before Wonka's built-in settings for that role.
-
     A role without a model of its own uses `WONKA_MODEL`, else `[default]`.
     """
     entry = config.roles.get(role, Role())
@@ -78,12 +68,7 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
         choice = config.choose(main_model)
     else:
         choice = config.default or config.choose(DEFAULT_MODEL)
-    layers = (
-        entry.overrides,
-        ROLE_DEFAULTS.get(role, Overrides()),
-        choice.overrides,
-        config.defaults,
-    )
+    layers = (entry.overrides, choice.overrides, config.defaults)
     effort = next(
         layer.reasoning_effort for layer in layers if layer.reasoning_effort is not None
     )

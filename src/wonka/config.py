@@ -72,9 +72,6 @@ class Overrides:
 DEFAULTS = Overrides(
     reasoning_effort="medium", timeout_seconds=120, max_agent_steps=20, max_retries=0
 )
-# Built-in settings of a role, below its own table: implementing a plan takes
-# far more steps than any other agent.
-ROLE_DEFAULTS = {"implement": Overrides(max_agent_steps=60)}
 
 
 @dataclass(frozen=True)

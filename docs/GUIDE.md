@@ -482,6 +482,12 @@ model = "claude-haiku-5-5"
 [roles.plan]
 reasoning_effort = "high"       # effort for the planning role
 
+[roles.implement]
+max_agent_steps = 60
+
+[roles.refactor]
+max_agent_steps = 60
+
 [roles.review]
 model = "local"
 max_agent_steps = 60
@@ -496,9 +502,7 @@ model = "openai:gpt-5.6-Terra"
 - Without `model`, the role uses `WONKA_MODEL`, else the model of
   `[default]`, else `gpt-5.6-Terra`.
 - `reasoning_effort`, `timeout_seconds`, `max_agent_steps`, and `max_retries`
-  are taken from the role, then from its model, then from `[default]`. The
-  `implement` role has a built-in `max_agent_steps` of 60, which only
-  `[roles.implement]` replaces.
+  are taken from the role, then from its model, then from `[default]`.
 - `triage`, `pull_request`, `commit`, `reply`, and `lessons` make one model
   call each and take no `max_agent_steps`.
 
@@ -514,7 +518,7 @@ The config file holds these settings, each optional:
 | --- | --- | --- |
 | `[default]` `model` | `gpt-5.6-Terra` | Model of every role without one of its own, unless `WONKA_MODEL` is set |
 | `[default]` `reasoning_effort` | `medium` | Reasoning effort of models and roles that set none: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`, as described under [Model](#model); `false` leaves it out of requests |
-| `[default]` `max_agent_steps` | `20` | Step limit of one agent, except the implementation agent, whose limit is 60 unless `[roles.implement]` sets one. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
+| `[default]` `max_agent_steps` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
 | `[default]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[default]` `max_retries` | `0` | Retries of a model request the provider refuses as busy (HTTP 429 or 5xx). Each waits for the provider's `Retry-After`, else 5, 10, 20, 40, then 60 seconds; `--debug` logs every retry. Timeouts are not retried |
 | `[implement]` `max_rounds` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |

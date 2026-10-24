@@ -185,10 +185,7 @@ variables that held these settings before, naming where each one went.
 the role's own `model`, else `WONKA_MODEL`, else `[default]`, else
 `gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`,
 `max_agent_steps`, and `max_retries` is taken from the role, then the model,
-then `[default]`, whose built-in values are `medium`, 120, 20, and 0. Between
-the role and the model sit `config.ROLE_DEFAULTS`, Wonka's built-in settings of
-a role: `max_agent_steps` of 60 for `implement`, since implementing a plan
-takes far more steps than any other agent.
+then `[default]`, whose built-in values are `medium`, 120, 20, and 0.
 `reasoning_effort` takes the OpenAI-compatible levels, `models.EFFORTS`
 (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), for every
 provider. `model_settings` sends the model its own name for the level:
