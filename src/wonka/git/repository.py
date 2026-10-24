@@ -9,16 +9,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from wonka.git.process import GitError, execute, run
+from wonka.git.process import CREDENTIALS, GitError, execute, run
 
-# Authenticate network operations through the GitHub CLI for this process only,
-# so no token is written to the clone's configuration or the command line.
-_CREDENTIALS = [
-    "-c",
-    "credential.helper=",
-    "-c",
-    "credential.helper=!gh auth git-credential",
-]
 _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
 _TEMPLATE_NAMES = ("pull_request_template.md", "PULL_REQUEST_TEMPLATE.md")
@@ -95,7 +87,7 @@ class Repository:
         repository = cls(path, timeout, identity, credentials)
         path.parent.mkdir(parents=True, exist_ok=True)
         run(
-            ["git", *_CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
+            ["git", *CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
             timeout=timeout,
             environment=repository.credentials(),
         )
@@ -402,7 +394,7 @@ class Repository:
         return environment
 
     def _git(self, *arguments: str, network: bool = False, author: bool = False) -> str:
-        options = _CREDENTIALS if network else []
+        options = CREDENTIALS if network else []
         environment = self._environment(author)
         if network:
             environment.update(self.credentials())

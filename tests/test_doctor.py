@@ -1,0 +1,416 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, config_file, configure
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelNotFoundError,
+    ModelTimeoutError,
+)
+
+from wonka import cli
+from wonka.config import ROLES, load_config
+from wonka.doctor import command as doctor
+from wonka.git import AppError, GitError, GitHubApp
+from wonka.models import ModelFactory
+
+
+@pytest.fixture(autouse=True)
+def local_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        doctor.process,
+        "run",
+        lambda arguments, **kwargs: f"{arguments[0]} version 1.2.3\n",
+    )
+
+
+@pytest.fixture
+def diagnostics(github: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    monkeypatch.setattr(doctor, "default_branch", lambda *args, **kwargs: "main")
+    github.repository_contents[("acme/widgets", "uv.lock", "main")] = (
+        b'[[package]]\nname = "pytest"\nversion = "8.0.0"\n'
+    )
+    return github
+
+
+def lines(output: str, name: str) -> list[str]:
+    return [line for line in output.splitlines() if f"] {name}:" in line]
+
+
+def test_local_checks_pass_without_provider_keys_or_model_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert "none found" in output
+    assert "OPENAI_API_KEY is not set" in output
+    assert agent_runs.model.probe_requests == []
+    for role in ROLES:
+        assert lines(output, f"model role {role}") == [
+            f"[PASS] model role {role}: openai:gpt-5.6-Terra; OPENAI_API_KEY is not set"
+        ]
+
+
+@pytest.mark.parametrize("executable", ["git", "gh", "uv"])
+def test_one_missing_tool_does_not_stop_later_checks(
+    executable: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def run(arguments: list[str], **kwargs: object) -> str:
+        if arguments[0] == executable:
+            raise GitError(f"{executable} is not installed or not on PATH.")
+        return f"{arguments[0]} version 2.0\n"
+
+    monkeypatch.setattr(doctor.process, "run", run)
+
+    assert cli.main(["doctor"]) == 1
+
+    output = capsys.readouterr().out
+    assert f"[FAIL] {executable} installation" in output
+    assert f"Install {executable}" in output
+    for other in {"git", "gh", "uv"} - {executable}:
+        assert f"[PASS] {other} installation: {other} version 2.0" in output
+    assert "model role lessons" in output
+
+
+@pytest.mark.parametrize(
+    ("token", "source"), [("gh-secret", "GH_TOKEN"), (None, "gh auth login")]
+)
+def test_user_identity_names_its_authentication_source(
+    token: str | None,
+    source: str,
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    if token is None:
+        monkeypatch.delenv("GH_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("GH_TOKEN", token)
+
+    assert cli.main(["doctor"]) == 0
+    assert f"octocat ({source})" in capsys.readouterr().out
+
+
+def test_identity_and_debug_output_redact_every_known_secret(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GH_TOKEN", "gh-secret-value")
+    monkeypatch.setenv("OPENAI_API_KEY", "provider-secret-value")
+    diagnostics.read_failures["identity"] = GitError(
+        "rejected gh-secret-value and provider-secret-value"
+    )
+
+    assert cli.main(["doctor", "--debug"]) == 1
+
+    output = capsys.readouterr()
+    combined = output.out + output.err
+    assert "gh-secret-value" not in combined
+    assert "provider-secret-value" not in combined
+    assert "<redacted>" in output.out
+    assert "<redacted>" in output.err
+    assert "doctor: starting read-only diagnostics" in output.err
+
+
+def test_config_errors_keep_the_normal_filename_and_text(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[implement]\nmax_rounds = 0\n")
+
+    with pytest.raises(ValueError, match="positive integer") as caught:
+        load_config(config_file(), required=True)
+
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert f"[FAIL] config file: {caught.value}. Correct" in output
+    assert "[NOT VERIFIED] workspace" in output
+    assert "model role lessons" in output
+
+
+def test_missing_explicit_config_is_a_checklist_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    missing = tmp_path / "missing.toml"
+    monkeypatch.setenv("WONKA_CONFIG", str(missing))
+
+    assert cli.main(["doctor"]) == 1
+    assert str(missing) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "WONKA_MAX_ROUNDS",
+        "WONKA_MAX_AGENT_STEPS",
+        "WONKA_MODEL_TIMEOUT_SECONDS",
+        "WONKA_COMMAND_TIMEOUT_SECONDS",
+    ],
+)
+@pytest.mark.parametrize("value", ["0", "-2", "1.5", "many"])
+def test_each_malformed_retired_limit_has_its_own_failure(
+    name: str,
+    value: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    assert cli.main(["doctor"]) == 1
+    result = lines(capsys.readouterr().out, name)[0]
+    assert result.startswith(f"[FAIL] {name}:")
+    assert "not a positive whole number" in result
+    assert "remove it and set" in result
+
+
+def test_valid_retired_limit_still_requires_migration(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WONKA_MAX_ROUNDS", "3")
+
+    assert cli.main(["doctor"]) == 1
+    result = lines(capsys.readouterr().out, "WONKA_MAX_ROUNDS")[0]
+    assert "retired variable is set" in result
+    assert "max_rounds in [implement]" in result
+
+
+def test_workspace_write_failure_is_actionable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unwritable(*args: object, **kwargs: object) -> None:
+        raise OSError("disk is read-only")
+
+    monkeypatch.setattr(doctor.tempfile, "NamedTemporaryFile", unwritable)
+
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "disk is read-only" in output
+    assert "workspace creatable and writable" in output
+
+
+def test_prompt_overrides_list_matches_and_reject_every_other_filename(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    (prompts / "plan.md").write_text("plan", encoding="utf-8")
+    (prompts / "review.md").write_text("review", encoding="utf-8")
+    (prompts / "plna.md").write_text("typo", encoding="utf-8")
+
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "[PASS] prompt override plan.md" in output
+    assert "[PASS] prompt override review.md" in output
+    assert "[FAIL] prompt override plna.md" in output
+    assert "rename it to one of:" in output
+
+
+def test_absent_prompt_directory_is_not_a_failure(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["doctor"]) == 0
+    assert "prompt overrides: none; directory" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("outcome", "diagnostic"),
+    [
+        ("tool_call", "returned the required doctor_probe tool call"),
+        ("text_only", "did not contain the required doctor_probe"),
+        (ModelAuthenticationError("bad key"), "was rejected"),
+        (ModelNotFoundError("missing"), "unknown model"),
+        (ModelTimeoutError("slow"), "request timed out"),
+        (ModelAPIError("unavailable"), "provider request failed"),
+    ],
+)
+def test_model_probe_outcomes_and_role_deduplication(
+    outcome: str | Exception,
+    diagnostic: str,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.model.probe_outcome = outcome
+
+    expected = int(outcome != "tool_call")
+    assert cli.main(["doctor", "--models"]) == expected
+
+    output = capsys.readouterr().out
+    assert diagnostic in output
+    assert len(agent_runs.model.probe_requests) == 1
+    assert agent_runs.model.bound_tools == [(["doctor_probe"], "doctor_probe")]
+    assert len(lines(output, "model probe openai:gpt-5.6-Terra")) == 1
+
+
+def test_missing_probe_key_skips_client_construction(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+
+    def unexpected(*args: object) -> None:
+        raise AssertionError("a model client was constructed")
+
+    monkeypatch.setattr(ModelFactory, "create", unexpected)
+
+    assert cli.main(["doctor", "--models"]) == 1
+    output = capsys.readouterr().out
+    assert "OPENAI_API_KEY is not set; add it to .env" in output
+    assert "model role lessons" in output
+
+
+def test_issue_repository_checks_are_read_only_and_aggregate_results(
+    diagnostics: FakeGitHub,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] issue read: read issue #42: Add a feature" in output
+    assert "[PASS] issue comments read" in output
+    assert "[PASS] repository clone access" in output
+    assert "[PASS] pull requests read" in output
+    assert "[PASS] check runs read" in output
+    assert "[PASS] uv.lock present" in output
+    assert "[PASS] uv.lock includes pytest" in output
+    assert "[NOT VERIFIED] push permission" in output
+    assert "[NOT VERIFIED] pull request creation" in output
+    assert "[PASS] push permission" not in output
+    assert "[PASS] pull request creation" not in output
+    assert diagnostics.content_reads == [("acme/widgets", "uv.lock", "main")]
+    assert agent_runs.model.probe_requests == []
+    assert list((tmp_path / "workspace").iterdir()) == []
+
+
+def test_repository_url_skips_issue_only_checks(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["doctor", "https://github.com/acme/widgets.git/"]) == 0
+    output = capsys.readouterr().out
+    assert "issue read" not in output
+    assert "issue comments read" not in output
+
+
+@pytest.mark.parametrize(
+    ("failure", "name", "remediation"),
+    [
+        ("issue", "issue read", "issues on this repository"),
+        ("comments", "issue comments read", "issues and their comments"),
+        ("pull_requests", "pull requests read", "pull requests read access"),
+        ("checks", "check runs read", "checks read access"),
+        ("contents", "uv.lock present", "Commit uv.lock"),
+    ],
+)
+def test_repository_permission_failures_do_not_hide_later_checks(
+    failure: str,
+    name: str,
+    remediation: str,
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    diagnostics.read_failures[failure] = GitError("HTTP 403: forbidden")
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+    output = capsys.readouterr().out
+    assert lines(output, name)[0].startswith(f"[FAIL] {name}:")
+    assert remediation in output
+    assert "push permission" in output
+    assert "model role lessons" in output
+
+
+def test_failed_remote_leaves_branch_dependent_checks_not_verified(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def denied(*args: object, **kwargs: object) -> str:
+        raise GitError("git failed: permission denied")
+
+    monkeypatch.setattr(doctor, "default_branch", denied)
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+    output = capsys.readouterr().out
+    assert "Grant repository contents read access" in output
+    for name in ("check runs read", "uv.lock present", "uv.lock includes pytest"):
+        assert lines(output, name)[0].startswith(f"[NOT VERIFIED] {name}:")
+
+
+def test_uninstalled_app_prints_link_and_never_passes_dependent_checks(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = object.__new__(GitHubApp)
+    monkeypatch.setattr(app, "name", lambda: "wonka[bot]")
+
+    def uninstalled(slug: str) -> dict[str, str]:
+        raise AppError(
+            "The GitHub App is not installed. Install it at "
+            "https://github.com/apps/wonka/installations/new"
+        )
+
+    monkeypatch.setattr(app, "environment", uninstalled)
+    monkeypatch.setattr(doctor.settings, "github_account", lambda: app)
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+    output = capsys.readouterr().out
+    assert "GitHub App wonka[bot]" in output
+    assert "https://github.com/apps/wonka/installations/new" in output
+    for name in doctor._repository_check_names(doctor._parse_reference(ISSUE_URL)):
+        assert lines(output, name)[0].startswith(f"[NOT VERIFIED] {name}:")
+
+
+@pytest.mark.parametrize(
+    ("lock", "detail"),
+    [
+        (b"not = [valid", "not readable TOML"),
+        (b"\xff", "not readable TOML"),
+        (b'[[package]]\nname = "ruff"\n', "no package named pytest"),
+    ],
+)
+def test_lock_parse_and_pytest_failures(
+    lock: bytes,
+    detail: str,
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")] = lock
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+    output = capsys.readouterr().out
+    assert "[PASS] uv.lock present" in output
+    assert "[FAIL] uv.lock includes pytest" in output
+    assert detail in output
+
+
+def test_checklist_runs_after_a_failure_and_uses_exit_codes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    checklist = doctor.Checklist()
+    checklist.run(
+        "broken", lambda: (_ for _ in ()).throw(OSError("no access")), "Fix access."
+    )
+    checklist.run("working", lambda: "yes", "unused")
+    checklist.add(doctor.State.NOT_VERIFIED, "write", "read-only")
+
+    assert checklist.failed
+    assert [result.name for result in checklist.results] == [
+        "broken",
+        "working",
+        "write",
+    ]
+    output = capsys.readouterr().out
+    assert "[FAIL] broken" in output
+    assert "[PASS] working: yes" in output

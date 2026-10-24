@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from wonka.git.account import Account
-from wonka.git.process import run
+from wonka.git.process import GitError, run
 
 _ISSUE_URL = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
@@ -27,6 +29,36 @@ MAX_LOG_CHARS = 4000
 # A JSON object from GitHub's API, read field by field where it is parsed.
 JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
+
+
+@dataclass(frozen=True)
+class RepositoryReference:
+    """A repository on github.com, accepted with or without .git."""
+
+    owner: str
+    repository: str
+
+    @classmethod
+    def parse(cls, url: str) -> RepositoryReference:
+        match = re.fullmatch(
+            r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)"
+            r"(?:\.git)?/?",
+            url.strip(),
+        )
+        if not match or {match["owner"], match["repository"]} & {".", ".."}:
+            raise ValueError(
+                f"Not a GitHub repository URL: {url}. Expected "
+                "https://github.com/<owner>/<repository> or an issue URL."
+            )
+        return cls(match["owner"], match["repository"])
+
+    @property
+    def slug(self) -> str:
+        return f"{self.owner}/{self.repository}"
+
+    @property
+    def clone_url(self) -> str:
+        return f"https://github.com/{self.slug}.git"
 
 
 @dataclass(frozen=True)
@@ -212,16 +244,63 @@ class GitHub:
         self.account = account
         self.timeout = timeout
 
-    def issue(self, reference: IssueReference) -> Issue:
-        """Read an issue with all of its comments."""
+    def current_user(self) -> str:
+        """Return the login authenticated by GH_TOKEN or the stored gh login."""
+        payload = json.loads(self._api("user", "user"))
+        return str(payload["login"])
+
+    def issue_details(self, reference: IssueReference) -> Issue:
+        """Read only an issue's description, leaving comments to another check."""
         path = f"repos/{reference.slug}/issues/{reference.number}"
         payload = json.loads(self._api(reference.slug, path))
         return Issue(
-            reference=reference,
-            title=str(payload["title"]),
-            body=str(payload.get("body") or ""),
-            comments=self._comments(reference.slug, f"{path}/comments", "conversation"),
+            reference, str(payload["title"]), str(payload.get("body") or ""), ()
         )
+
+    def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
+        """Read an issue's conversation comments for diagnostics."""
+        path = f"repos/{reference.slug}/issues/{reference.number}/comments"
+        return self._comments(reference.slug, path, "conversation")
+
+    def issue(self, reference: IssueReference) -> Issue:
+        """Read an issue with all of its comments."""
+        issue = self.issue_details(reference)
+        return Issue(
+            reference=reference,
+            title=issue.title,
+            body=issue.body,
+            comments=self.issue_comments(reference),
+        )
+
+    def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
+        """List open pull requests to verify the repository read permission."""
+        payloads = _pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/pulls?state=open&per_page=100",
+            )
+        )
+        return tuple(_pull_request(payload) for payload in payloads)
+
+    def contents(self, slug: str, path: str, branch: str) -> bytes:
+        """Read and base64-decode one file from the default branch."""
+        payload = json.loads(
+            self._api(
+                slug,
+                f"repos/{slug}/contents/{path}?ref={branch}",
+            )
+        )
+        if payload.get("encoding") != "base64" or not isinstance(
+            payload.get("content"), str
+        ):
+            raise GitError(f"GitHub returned no base64 contents for {path}.")
+        try:
+            return base64.b64decode(payload["content"], validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise GitError(
+                f"GitHub returned invalid base64 contents for {path}."
+            ) from error
 
     def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
         """Return the open issues that carry a label, oldest first.

@@ -8,9 +8,9 @@ here.
 
 ## Principles
 
-- Five commands: `plan` and `implement`, `work`, which runs them for every
-  labelled issue, and local `status` and GitHub-backed `clean`; one git wrapper,
-  and packaged prompts.
+- Six commands: `plan` and `implement`, `work`, which runs them for every
+  labelled issue, local `status`, GitHub-backed `clean`, and read-only `doctor`
+  diagnostics; one git wrapper, and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
   work on a clone. Wonka itself performs every git and GitHub operation.
 - State lives in files: the clone, the issue's log, and the repository's
@@ -90,6 +90,9 @@ src/wonka/
     command.py    # offline inspection of every issue workspace
   clean/
     command.py    # deletion of idle workspaces with finished pull requests
+  doctor/
+    __init__.py   # doctor command registration
+    command.py    # read-only local, model, and repository diagnostics
   git/
     process.py    # subprocess runner for git and gh
     account.py    # who Wonka acts as: the user of gh, or a GitHub App
@@ -132,6 +135,7 @@ tests/
   test_workspace.py
   test_status.py
   test_clean.py
+  test_doctor.py
   implement/      # one test file per module of the implement command
     conftest.py
     test_command.py
@@ -173,8 +177,8 @@ problem. A model name is resolved in this order:
 
 `config.py` parses the file into a frozen `Config`: providers, models, roles,
 `[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
-branch prefix, draft mode, skipped checks, the App as one
-`AppCredentials` or none, and the commit email domain, which the file may not
+branch prefix, draft mode, skipped checks, `AppCredentials` or none, and the
+commit email domain, which the file may not
 set with an App), `[implement]` (`ImplementSettings`), and `[paths]`
 (`Paths`). Every value is checked there, so the rest of Wonka trusts the
 types. A provider of a built-in name keeps the fields it leaves out, and a
@@ -212,7 +216,9 @@ classes; agents have no access to it.
   uncommitted changes, list the files git does not ignore or the next commit
   would change, and read the pull request template and the guideline files
   (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` at the root, in `.github/`, or in
-  `docs/`, and `.github/copilot-instructions.md`), skipping links. Its diff,
+  `docs/`, and `.github/copilot-instructions.md`), skipping links. The shared
+  process wrapper also exposes `git ls-remote --symref ... HEAD` for read-only
+  default-branch discovery without a clone. Its diff,
   changed files, and count of commits ahead always compare with the remote
   default branch, so callers never build a git reference. Clones are blobless
   (`--filter=blob:none`), so they are fast but keep full history.
@@ -241,8 +247,9 @@ classes; agents have no access to it.
   looked up and opened there. Forks are out of scope by decision: Wonka is for
   repositories its user can push to.
 - `IssueReference` parses `https://github.com/<owner>/<repository>/issues/<n>`.
-  Only github.com is supported, and `.` or `..` are rejected as owner or
-  repository because both become folder names.
+  `RepositoryReference` accepts the repository URL with an optional trailing
+  slash or `.git`. Only github.com is supported, and `.` or `..` are rejected
+  as owner or repository because both become folder names.
 - `GitHub` and `Repository` take the account Wonka acts as. Every `gh api`
   call and every network git command adds the account's variables for that
   repository to its environment; for the user's account there are none.
@@ -905,6 +912,31 @@ the agent instead of raising, so one wrong path does not end the run.
 - A GitHub App's installation tokens never enter Wonka's own environment, so
   they are withheld from that code as `GH_TOKEN` is.
 
+## Doctor diagnostics
+
+`doctor/command.py` runs independent local, optional live-model, and optional
+repository checks. It reports each as pass, fail, or not verified and
+aggregates failures instead of stopping at the first one. Any failed line makes
+the command exit 1; passes and not-verified lines alone exit 0. Known GitHub
+and configured provider credentials are redacted from checklist and debug
+messages. Doctor is exempt from provider-key preflight and handles config and
+retired-setting errors as checklist lines, unlike the repository commands.
+
+With `--models`, resolved role models are deduplicated by provider/model label.
+Each gets one minimal request through `ModelFactory`, with one no-op diagnostic
+tool bound and explicitly required; only a response containing that tool call
+passes. Missing keys, rejected credentials, unknown models, timeouts, missing
+tool calls, and other provider failures are separate diagnostics. Without the
+flag no model client is built.
+
+Repository diagnostics read issue details and comments where applicable, list
+pull requests and check runs, discover the default branch with `ls-remote`,
+and retrieve and base64-decode `uv.lock` through the contents API. They never
+clone or execute repository code and never create or mutate an issue folder.
+An App installation failure supplies its installation link and leaves dependent
+checks not verified. Push and pull-request creation always remain not verified
+because the dry run is read-only.
+
 ## Failure behavior
 
 - If a reasoning effort is not one of the levels of `models.EFFORTS` or
@@ -954,6 +986,7 @@ only, so libraries stay quiet. Each module logs through its own
   rounds, so the debug output follows `log.json`.
 - The commands log their decisions: branch, pull request, comment triage,
   test results, review verdicts, commits, the refactor outcome, and the reply.
+  Doctor logs its redacted checklist details while results stay on stdout.
 
 Without the flag nothing is logged and nothing is formatted.
 
