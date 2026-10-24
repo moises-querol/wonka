@@ -61,9 +61,11 @@ class FakeModel:
         self.calls: list[tuple[str, str]] = []
         self.probe_outcome: str | Exception = "tool_call"
         self.probe_requests: list[str] = []
-        self.bound_tools: list[tuple[list[str], str]] = []
+        self.bound_tools: list[tuple[list[str], str | None]] = []
 
-    def bind_tools(self, tools: list[BaseTool], tool_choice: str) -> FakeModel:
+    def bind_tools(
+        self, tools: list[BaseTool], tool_choice: str | None = None
+    ) -> FakeModel:
         self.bound_tools.append(([item.name for item in tools], tool_choice))
         return self
 

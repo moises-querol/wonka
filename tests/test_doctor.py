@@ -12,7 +12,7 @@ from langchain_core.exceptions import (
 )
 
 from wonka import cli
-from wonka.config import ROLES, load_config
+from wonka.config import load_config
 from wonka.doctor import command as doctor
 from wonka.git import AppError, GitError, GitHubApp
 from wonka.models import ModelFactory
@@ -59,10 +59,75 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
     assert "none found" in output
     assert "OPENAI_API_KEY is not set" in output
     assert agent_runs.model.probe_requests == []
-    for role in ROLES:
-        assert lines(output, f"model role {role}") == [
-            f"[PASS] model role {role}: openai:gpt-5.6-Terra; OPENAI_API_KEY is not set"
-        ]
+    assert lines(output, "model roles plan, implement, review, refactor, rebase") == [
+        "[PASS] model roles plan, implement, review, refactor, rebase: "
+        "openai:gpt-5.6-Terra, effort medium, 20 steps; OPENAI_API_KEY is not set"
+    ]
+    assert lines(
+        output, "model roles triage, pull_request, commit, reply, lessons"
+    ) == [
+        "[PASS] model roles triage, pull_request, commit, reply, lessons: "
+        "openai:gpt-5.6-Terra, effort medium; OPENAI_API_KEY is not set"
+    ]
+
+
+def test_roles_with_their_own_settings_get_their_own_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[roles.implement]\nmax_agent_steps = 60\nreasoning_effort = "high"\n')
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert lines(output, "model role implement") == [
+        "[PASS] model role implement: openai:gpt-5.6-Terra, effort high, 60 steps; "
+        "OPENAI_API_KEY is set"
+    ]
+    assert lines(output, "model roles plan, review, refactor, rebase")
+
+
+def test_a_clean_run_prints_only_checks_a_summary_and_the_url_hint(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["doctor"]) == 0
+
+    *checks, summary, hint = capsys.readouterr().out.splitlines()
+    assert all(line.startswith("[PASS] ") for line in checks)
+    assert not any("WONKA_" in line for line in checks)
+    assert summary == f"{len(checks)} passed, 0 failed, 0 not verified"
+    assert hint == "Add an issue or repository URL to check repository access too."
+
+
+def test_only_the_first_line_of_a_version_is_shown(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        doctor.process,
+        "run",
+        lambda arguments, **kwargs: (
+            f"{arguments[0]} version 2.46.0\nhttps://example/\n"
+        ),
+    )
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert lines(output, "gh installation") == [
+        "[PASS] gh installation: gh version 2.46.0"
+    ]
+    assert "https://example/" not in output
+
+
+def test_an_existing_workspace_is_writable_not_created(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["doctor"]) == 0
+    assert "workspace: created and writable" in capsys.readouterr().out
+
+    assert cli.main(["doctor"]) == 0
+    assert lines(capsys.readouterr().out, "workspace")[0].startswith(
+        "[PASS] workspace: writable: "
+    )
 
 
 @pytest.mark.parametrize("executable", ["git", "gh", "uv"])
@@ -85,7 +150,7 @@ def test_one_missing_tool_does_not_stop_later_checks(
     assert f"Install {executable}" in output
     for other in {"git", "gh", "uv"} - {executable}:
         assert f"[PASS] {other} installation: {other} version 2.0" in output
-    assert "model role lessons" in output
+    assert ", lessons: " in output
 
 
 @pytest.mark.parametrize(
@@ -141,7 +206,7 @@ def test_config_errors_keep_the_normal_filename_and_text(
     output = capsys.readouterr().out
     assert f"[FAIL] config file: {caught.value}. Correct" in output
     assert "[NOT VERIFIED] workspace" in output
-    assert "model role lessons" in output
+    assert "[NOT VERIFIED] model roles: " in output
 
 
 def test_missing_explicit_config_is_a_checklist_failure(
@@ -233,7 +298,7 @@ def test_absent_prompt_directory_is_not_a_failure(
 @pytest.mark.parametrize(
     ("outcome", "diagnostic"),
     [
-        ("tool_call", "returned the required doctor_probe tool call"),
+        ("tool_call", "returned the requested doctor_probe tool call"),
         ("text_only", "did not contain the required doctor_probe"),
         (ModelAuthenticationError("bad key"), "was rejected"),
         (ModelNotFoundError("missing"), "unknown model"),
@@ -255,7 +320,7 @@ def test_model_probe_outcomes_and_role_deduplication(
     output = capsys.readouterr().out
     assert diagnostic in output
     assert len(agent_runs.model.probe_requests) == 1
-    assert agent_runs.model.bound_tools == [(["doctor_probe"], "doctor_probe")]
+    assert agent_runs.model.bound_tools == [(["doctor_probe"], None)]
     assert len(lines(output, "model probe openai:gpt-5.6-Terra")) == 1
 
 
@@ -272,7 +337,7 @@ def test_missing_probe_key_skips_client_construction(
     assert cli.main(["doctor", "--models"]) == 1
     output = capsys.readouterr().out
     assert "OPENAI_API_KEY is not set; add it to .env" in output
-    assert "model role lessons" in output
+    assert ", lessons: " in output
 
 
 def test_issue_repository_checks_are_read_only_and_aggregate_results(
@@ -333,7 +398,7 @@ def test_repository_permission_failures_do_not_hide_later_checks(
     assert lines(output, name)[0].startswith(f"[FAIL] {name}:")
     assert remediation in output
     assert "push permission" in output
-    assert "model role lessons" in output
+    assert ", lessons: " in output
 
 
 def test_failed_remote_leaves_branch_dependent_checks_not_verified(

@@ -24,7 +24,7 @@ ROLES = (
     "lessons",
 )
 # Roles that make one model call, so a step limit means nothing to them.
-_SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
+SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
 # Endings that keep a variable out of the environment of a clone's code.
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
 _SECTIONS = {"providers", "models", "default", "roles", "github", "implement", "paths"}
@@ -315,7 +315,7 @@ class _Parser:
         if name not in ROLES:
             raise self.fail(f"Unknown role {where}; roles are {', '.join(ROLES)}.")
         self.fields(where, table, _ROLE_FIELDS)
-        if name in _SINGLE_CALL_ROLES and "max_agent_steps" in table:
+        if name in SINGLE_CALL_ROLES and "max_agent_steps" in table:
             raise self.fail(
                 f"{where} makes a single model call and takes no max_agent_steps."
             )

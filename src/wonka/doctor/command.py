@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import tomllib
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -22,7 +23,7 @@ from langchain_core.exceptions import (
 from langchain_core.tools import tool
 
 from wonka import settings
-from wonka.config import ROLES, Config
+from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
 from wonka.git import (
     Account,
     AppError,
@@ -36,11 +37,12 @@ from wonka.git import (
 from wonka.models import ModelFactory, ModelSettings, builtin_providers
 
 logger = logging.getLogger(__name__)
+# Retired variables that held a number, whose malformed values are named apart.
 _LIMIT_VARIABLES = {
-    "WONKA_MAX_ROUNDS": "max_rounds in [implement]",
-    "WONKA_MAX_AGENT_STEPS": "max_agent_steps in [default]",
-    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [default]",
-    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [implement]",
+    "WONKA_MAX_ROUNDS",
+    "WONKA_MAX_AGENT_STEPS",
+    "WONKA_MODEL_TIMEOUT_SECONDS",
+    "WONKA_COMMAND_TIMEOUT_SECONDS",
 }
 
 
@@ -90,6 +92,13 @@ class Checklist:
     def failed(self) -> bool:
         return any(result.state is State.FAIL for result in self.results)
 
+    def summary(self) -> str:
+        counts = Counter(result.state for result in self.results)
+        return (
+            f"{counts[State.PASS]} passed, {counts[State.FAIL]} failed, "
+            f"{counts[State.NOT_VERIFIED]} not verified"
+        )
+
 
 @tool
 def doctor_probe() -> str:
@@ -107,7 +116,10 @@ def _version(checklist: Checklist, executable: str) -> None:
     def version() -> str:
         # Imported lazily by the module, not inside a runtime scope: process is
         # patched here in tests just like the other git wrappers.
-        return process.run([executable, "--version"], timeout=10).strip()
+        # gh adds its release URL on a second line.
+        return (
+            process.run([executable, "--version"], timeout=10).strip().splitlines()[0]
+        )
 
     checklist.run(
         f"{executable} installation",
@@ -170,12 +182,12 @@ def _configuration(checklist: Checklist) -> Config | None:
 
 
 def _retired_settings(checklist: Checklist) -> None:
-    for name, replacement in _LIMIT_VARIABLES.items():
+    """Fail on each retired variable that is set; unset ones print nothing."""
+    for name, replacement in settings.RETIRED.items():
         value = os.getenv(name)
-        if value is None:
-            checklist.add(State.PASS, name, f"not set; configure {replacement}")
+        if not value:
             continue
-        if not re.fullmatch(r"[1-9][0-9]*", value.strip()):
+        if name in _LIMIT_VARIABLES and not re.fullmatch(r"[1-9][0-9]*", value.strip()):
             checklist.add(
                 State.FAIL,
                 name,
@@ -187,13 +199,6 @@ def _retired_settings(checklist: Checklist) -> None:
                 State.FAIL,
                 name,
                 f"retired variable is set; remove it and set {replacement} instead",
-            )
-    for name in set(settings.RETIRED) - set(_LIMIT_VARIABLES):
-        if os.getenv(name):
-            checklist.add(
-                State.FAIL,
-                name,
-                f"retired variable is set; remove it and use {settings.RETIRED[name]}",
             )
 
 
@@ -208,13 +213,14 @@ def _workspace(checklist: Checklist, loaded: Config | None) -> None:
     root = loaded.paths.workspace
 
     def probe() -> str:
+        existed = root.is_dir()
         root.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             dir=root, prefix=".doctor-", delete=True
         ) as file:
             file.write(b"probe")
             file.flush()
-        return f"created and writable: {root}"
+        return f"{'writable' if existed else 'created and writable'}: {root}"
 
     checklist.run(
         "workspace",
@@ -271,22 +277,32 @@ def _models(checklist: Checklist) -> dict[str, ModelSettings]:
     try:
         resolved = settings.model_settings()
     except (OSError, ValueError) as error:
-        for role in ROLES:
-            checklist.add(
-                State.NOT_VERIFIED,
-                f"model role {role}",
-                f"{error}. Correct the config file before resolving role models.",
-            )
+        checklist.add(
+            State.NOT_VERIFIED,
+            "model roles",
+            f"{error}. Correct the config file before resolving role models.",
+        )
         return resolved
+    roles: dict[str, list[str]] = {}
     for role in ROLES:
-        model = resolved[role]
-        variable = model.provider.api_key_env
-        if variable is None:
-            status = "no provider key required"
-        else:
-            status = f"{variable} is {'set' if os.getenv(variable) else 'not set'}"
-        checklist.add(State.PASS, f"model role {role}", f"{model.label}; {status}")
+        roles.setdefault(_role_detail(role, resolved[role]), []).append(role)
+    for detail, names in roles.items():
+        noun = "model role" if len(names) == 1 else "model roles"
+        checklist.add(State.PASS, f"{noun} {', '.join(names)}", detail)
     return resolved
+
+
+def _role_detail(role: str, model: ModelSettings) -> str:
+    """Describe a role's model and settings; roles with the same text share a line."""
+    parts = [model.label, f"effort {model.reasoning_effort or 'not sent'}"]
+    if role not in SINGLE_CALL_ROLES:
+        parts.append(f"{model.max_agent_steps} steps")
+    variable = model.provider.api_key_env
+    if variable is None:
+        status = "no provider key required"
+    else:
+        status = f"{variable} is {'set' if os.getenv(variable) else 'not set'}"
+    return f"{', '.join(parts)}; {status}"
 
 
 def _model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
@@ -304,7 +320,9 @@ def _model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> Non
         def probe(model: ModelSettings = model) -> str:
             response = (
                 ModelFactory.create(model)
-                .bind_tools([doctor_probe], tool_choice="doctor_probe")
+                # Not forced: Wonka's agents never force a tool, and providers
+                # such as Moonshot refuse a forced tool while thinking.
+                .bind_tools([doctor_probe])
                 .invoke("Call the doctor_probe tool once and return no other text.")
             )
             calls = getattr(response, "tool_calls", None) or []
@@ -313,7 +331,7 @@ def _model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> Non
                     "response did not contain the required doctor_probe tool call; "
                     "choose a model that supports tool calling"
                 )
-            return "returned the required doctor_probe tool call"
+            return "returned the requested doctor_probe tool call"
 
         try:
             checklist.add(State.PASS, f"model probe {model.label}", probe())
@@ -512,4 +530,7 @@ def run(args: argparse.Namespace) -> int:
     if reference is not None:
         _repository(checklist, reference, account)
     logger.debug("doctor: finished with %d checks", len(checklist.results))
+    print(checklist.summary())
+    if reference is None:
+        print("Add an issue or repository URL to check repository access too.")
     return int(checklist.failed)

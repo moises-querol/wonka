@@ -360,22 +360,24 @@ Local checks report:
   validity with its normal filename-bearing error;
 - the GitHub App slug, or the user authenticated by `GH_TOKEN` or
   `gh auth login`;
-- retired limit variables and their replacement settings, including malformed
-  values;
+- each retired variable that is still set, with the setting that replaces it;
 - whether the configured workspace can be created and a temporary probe file
   written and removed there;
 - packaged prompts, valid overrides, and unmatched override filenames that
   need renaming;
-- every role's resolved `<provider>:<model>` and whether its named provider
-  key variable is set. Doctor itself does not require a provider key.
+- every role's resolved `<provider>:<model>`, reasoning effort, and step
+  limit, and whether its named provider key variable is set. Roles that share
+  all of these share one line. Doctor itself does not require a provider key.
+
+A last line counts passed, failed, and not-verified checks.
 
 Credential values are redacted from checklist and debug output; doctor prints
 variable names, not their values. Add `--debug` after `doctor` for diagnostic
 logs on stderr while keeping checklist output on stdout.
 
 `--models` opts into live provider requests, which use the network and may
-incur cost. It sends one minimal request per distinct role model, explicitly
-requiring a harmless diagnostic tool call. Results distinguish a rejected key,
+incur cost. It sends one minimal request per distinct role model, asking for
+a harmless diagnostic tool call. Results distinguish a rejected key,
 unknown model, timeout, response without that tool call, and other provider
 failures. Roles sharing a model are probed once. Without `--models`, doctor
 constructs no model client and makes no model request.

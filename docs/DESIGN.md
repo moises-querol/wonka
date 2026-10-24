@@ -921,11 +921,14 @@ the command exit 1; passes and not-verified lines alone exit 0. Known GitHub
 and configured provider credentials are redacted from checklist and debug
 messages. Doctor is exempt from provider-key preflight and handles config and
 retired-setting errors as checklist lines, unlike the repository commands.
+A retired variable gets a line only when it is set, roles whose model and
+settings print the same share one line, and a closing line counts the results.
 
 With `--models`, resolved role models are deduplicated by provider/model label.
 Each gets one minimal request through `ModelFactory`, with one no-op diagnostic
-tool bound and explicitly required; only a response containing that tool call
-passes. Missing keys, rejected credentials, unknown models, timeouts, missing
+tool bound and asked for but not forced, as Wonka's agents never force a tool
+and Moonshot refuses a forced tool while thinking; only a response containing
+that tool call passes. Missing keys, rejected credentials, unknown models, timeouts, missing
 tool calls, and other provider failures are separate diagnostics. Without the
 flag no model client is built.
 
