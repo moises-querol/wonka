@@ -16,7 +16,10 @@ def _pull_request_number(workspace: IssueWorkspace) -> int | None:
         log = workspace.read_log()
         if log is None:
             return None
-        return log["pull_request"]["number"]
+        pull_request = log.get("pull_request")
+        if pull_request is None:
+            return None
+        return pull_request["number"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

@@ -14,7 +14,7 @@ def _status(workspace: IssueWorkspace) -> str:
         log = workspace.read_log()
         if log is None:
             return "log.json missing"
-        status = log["status"]
+        status = log.get("status")
         pull_request = log.get("pull_request")
         url = pull_request["url"] if pull_request is not None else ""
         if not isinstance(status, str) or not isinstance(url, str):
