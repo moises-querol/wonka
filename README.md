@@ -1,7 +1,7 @@
 # Wonka
 
 <p align="center">
-  <img src="assets/wonka-hat.png" alt="Wonka hat" width="300">
+  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
 </p>
 
 Wonka works through the GitHub issues you label `wonka`. For each one it writes
@@ -504,10 +504,12 @@ every step on the terminal as it happens:
 10:02:15 implementation agent: read_file(path='src/app.py')
 10:02:31 implementation agent: edit_file(path='src/app.py')
 10:03:02 tests: exit code 0; 12 passed in 1.42s
-10:03:40 review: met: The command accepts an issue URL (tests/test_cli.py covers it)
+10:03:40 review: 4 of 4 criteria met
 ```
 
-The steps go to the error stream, leaving standard output unchanged.
+A review shows how many criteria it found met, then each unmet one with its
+evidence; every verdict is in `log.json`. The steps go to the error stream,
+leaving standard output unchanged.
 
 ### Calling `implement` again
 
