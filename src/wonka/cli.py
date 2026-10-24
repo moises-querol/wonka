@@ -40,7 +40,11 @@ def _configure_logging(debug: bool) -> None:
     logger.setLevel(logging.DEBUG if debug else logging.NOTSET)
     if debug:
         handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
+        # On a terminal, a step first clears the spinner's line.
+        clear = "\r\x1b[K" if sys.stderr.isatty() else ""
+        handler.setFormatter(
+            logging.Formatter(f"{clear}%(asctime)s %(message)s", "%H:%M:%S")
+        )
         logger.addHandler(handler)
 
 

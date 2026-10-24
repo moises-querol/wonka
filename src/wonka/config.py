@@ -29,7 +29,12 @@ _SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
 _SECTIONS = {"providers", "models", "default", "roles", "github", "implement", "paths"}
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
-_SETTING_FIELDS = {"reasoning_effort", "timeout_seconds", "max_agent_steps"}
+_SETTING_FIELDS = {
+    "reasoning_effort",
+    "timeout_seconds",
+    "max_agent_steps",
+    "max_retries",
+}
 _MODEL_FIELDS = {"provider", "model", *_SETTING_FIELDS}
 _ROLE_FIELDS = {"model", *_SETTING_FIELDS}
 _GITHUB_FIELDS = {
@@ -61,9 +66,12 @@ class Overrides:
     reasoning_effort: str | Literal[False] | None = None
     timeout_seconds: int | None = None
     max_agent_steps: int | None = None
+    max_retries: int | None = None
 
 
-DEFAULTS = Overrides(reasoning_effort="medium", timeout_seconds=120, max_agent_steps=20)
+DEFAULTS = Overrides(
+    reasoning_effort="medium", timeout_seconds=120, max_agent_steps=20, max_retries=0
+)
 
 
 @dataclass(frozen=True)
@@ -386,6 +394,7 @@ class _Parser:
             reasoning_effort=effort,
             timeout_seconds=self.positive(where, "timeout_seconds", table),
             max_agent_steps=self.positive(where, "max_agent_steps", table),
+            max_retries=self.count(where, "max_retries", table),
         )
 
     def tables(self, name: str, data: dict[str, object]) -> dict[str, dict]:
@@ -418,6 +427,14 @@ class _Parser:
     def required(self, where: str, name: str, value: object) -> str:
         if not isinstance(value, str) or not value:
             raise self.fail(f"{where} needs `{name}` as a non-empty string.")
+        return value
+
+    def count(self, where: str, name: str, table: dict[str, object]) -> int | None:
+        value = table.get(name)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise self.fail(f"{where} needs `{name}` as a whole number, 0 or more.")
         return value
 
     def positive(self, where: str, name: str, table: dict[str, object]) -> int | None:

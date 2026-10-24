@@ -9,9 +9,11 @@ from dataclasses import dataclass
 from langchain.agents import create_agent
 from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
+
+from wonka.spinner import Spinner
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,12 @@ def _tool_calls(state: object) -> list[dict[str, object]]:
                 summary[name] = value
             calls.append(summary)
     return calls
+
+
+def _awaits_model(state: object) -> bool:
+    """Whether the agent's next step is a model request rather than its tools."""
+    messages = _messages(state)
+    return bool(messages) and not isinstance(messages[-1], AIMessage)
 
 
 def _final_message(state: object) -> str:
@@ -91,18 +99,24 @@ def run_agent(
     logger.debug("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
-    with get_usage_metadata_callback() as usage:
+    with (
+        get_usage_metadata_callback() as usage,
+        Spinner(f"{name} agent: thinking") as spinner,
+    ):
         try:
             for state in agent.stream(
                 {"messages": [{"role": "user", "content": request}]},
                 {"recursion_limit": max_steps},
                 stream_mode="values",
             ):
+                spinner.stop()
                 calls = _tool_calls(state)
                 for call in calls[logged:]:
                     logger.debug("%s agent: %s", name, _describe(call))
                 logged = len(calls)
                 on_progress(AgentProgress(calls, dict(usage.usage_metadata)))
+                if _awaits_model(state):
+                    spinner.start()
         except GraphRecursionError as error:
             logger.debug("%s agent: reached its step limit", name)
             raise StepLimitError(
@@ -123,6 +137,7 @@ def complete(
     *, model: BaseChatModel, system_prompt: str, request: str
 ) -> tuple[str, dict[str, object]]:
     """Make one model call without tools; return its text and token usage."""
-    with get_usage_metadata_callback() as usage:
+    with get_usage_metadata_callback() as usage, Spinner("thinking") as spinner:
+        spinner.start()
         response = model.invoke([("system", system_prompt), ("user", request)])
     return str(response.text), dict(usage.usage_metadata)

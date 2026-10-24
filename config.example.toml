@@ -9,6 +9,7 @@
 reasoning_effort = "medium"      # false leaves the field out of requests
 timeout_seconds = 120            # time limit of one model request
 max_agent_steps = 20             # step limit of one agent
+max_retries = 0                  # retries of a request refused as busy (429, 5xx)
 
 [github]
 label = "wonka"                  # label of the issues `wonka work` takes on

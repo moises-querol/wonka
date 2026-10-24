@@ -74,12 +74,16 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
     )
     timeout = next(layer.timeout_seconds for layer in layers if layer.timeout_seconds)
     steps = next(layer.max_agent_steps for layer in layers if layer.max_agent_steps)
+    retries = next(
+        layer.max_retries for layer in layers if layer.max_retries is not None
+    )
     return ModelSettings(
         provider=choice.provider,
         model=choice.model,
         reasoning_effort=effort if isinstance(effort, str) else None,
         timeout=timeout,
         max_agent_steps=steps,
+        max_retries=retries,
     )
 
 

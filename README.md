@@ -127,8 +127,8 @@ A provider says where and how to connect:
   keys issued in mainland China.
 
 A named model is a model on a provider. `provider` and `model` are required.
-`reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are optional
-settings; their precedence is described under [Roles](#roles). Setting
+`reasoning_effort`, `timeout_seconds`, `max_agent_steps`, and `max_retries`
+are optional settings; their precedence is described under [Roles](#roles). Setting
 `reasoning_effort = false` leaves the field out of requests, for servers
 that reject it. A named model's name may not
 contain `:`.
@@ -172,8 +172,8 @@ model = "openai:gpt-5.6-Terra"
 
 - Without `model`, the role uses `WONKA_MODEL`, else the model of
   `[default]`, else `gpt-5.6-Terra`.
-- `reasoning_effort`, `timeout_seconds`, and `max_agent_steps` are taken from
-  the role, then from its model, then from `[default]`.
+- `reasoning_effort`, `timeout_seconds`, `max_agent_steps`, and `max_retries`
+  are taken from the role, then from its model, then from `[default]`.
 - `triage`, `pull_request`, `commit`, `reply`, and `lessons` make one model
   call each and take no `max_agent_steps`.
 
@@ -190,6 +190,7 @@ The config file holds these settings, each optional:
 | `[default]` `reasoning_effort` | `medium` | Reasoning effort of models and roles that set none; `false` leaves it out of requests |
 | `[default]` `max_agent_steps` | `20` | Step limit of one agent. A model decision is one step and running the tool calls it asked for is one more; the agent must finish before reaching the limit |
 | `[default]` `timeout_seconds` | `120` | Time limit of one model request |
+| `[default]` `max_retries` | `0` | Retries of a model request the provider refuses as busy (HTTP 429 or 5xx). Each waits for the provider's `Retry-After`, else 5, 10, 20, 40, then 60 seconds; `--debug` logs every retry. Timeouts are not retried |
 | `[implement]` `max_rounds` | `5` | Rounds of implementing, testing, and reviewing in one `implement` call, and attempts at the conflicts of each commit when rebasing |
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one pytest, git, or `uv sync` command |
 | `[github]` `label` | `wonka` | Label that marks the issues `wonka work` takes on |

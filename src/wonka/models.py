@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import os
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from langchain_anthropic import ChatAnthropic
+from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
+from langchain_core.outputs import ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -17,6 +25,12 @@ APIS = ("openai-chat", "openai-responses", "anthropic")
 _ANTHROPIC_EFFORTS = ("max", "xhigh", "high", "medium", "low")
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
+# A busy provider answers 429 or 5xx. Timeouts are not retried: each one already
+# waited for the whole of the request's time limit.
+_RETRYABLE = (ModelRateLimitError, ModelAPIError)
+FIRST_RETRY_DELAY = 5
+MAX_RETRY_DELAY = 60
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -68,11 +82,58 @@ class ModelSettings:
     reasoning_effort: str | None
     timeout: int
     max_agent_steps: int
+    max_retries: int = 0
 
     @property
     def label(self) -> str:
         """Name the model and its provider, as the log records them."""
         return f"{self.provider.name}:{self.model}"
+
+
+def retry_delay(retry: int, error: Exception) -> int:
+    """Seconds to wait before a retry, the first being 1.
+
+    The provider's Retry-After header decides when it sends one; otherwise the
+    wait doubles from FIRST_RETRY_DELAY, up to MAX_RETRY_DELAY.
+    """
+    response = getattr(error, "response", None)
+    header = response.headers.get("retry-after", "") if response is not None else ""
+    if header.isdigit():
+        return min(int(header), MAX_RETRY_DELAY)
+    return min(FIRST_RETRY_DELAY * 2 ** (retry - 1), MAX_RETRY_DELAY)
+
+
+def _with_retries(request: Callable[[], ChatResult], retries: int) -> ChatResult:
+    for retry in range(1, retries + 1):
+        try:
+            return request()
+        except _RETRYABLE as error:
+            delay = retry_delay(retry, error)
+            logger.debug(
+                "model: %s; retry %d of %d in %ds", error, retry, retries, delay
+            )
+            time.sleep(delay)
+    return request()
+
+
+class _RetryingChatOpenAI(ChatOpenAI):
+    retries: int = 0
+
+    def _generate(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> ChatResult:
+        request = functools.partial(super()._generate, messages, *args, **kwargs)
+        return _with_retries(request, self.retries)
+
+
+class _RetryingChatAnthropic(ChatAnthropic):
+    retries: int = 0
+
+    def _generate(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> ChatResult:
+        request = functools.partial(super()._generate, messages, *args, **kwargs)
+        return _with_retries(request, self.retries)
 
 
 class ModelFactory:
@@ -90,7 +151,8 @@ class ModelFactory:
                         f"Anthropic does not accept reasoning effort {effort!r} "
                         f"for {settings.label}; use one of {_ANTHROPIC_EFFORTS}."
                     )
-                return ChatAnthropic(
+                return _RetryingChatAnthropic(
+                    retries=settings.max_retries,
                     model_name=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
@@ -100,7 +162,8 @@ class ModelFactory:
                     max_retries=0,
                 )
             case "openai-responses" | "openai-chat":
-                return ChatOpenAI(
+                return _RetryingChatOpenAI(
+                    retries=settings.max_retries,
                     model=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,

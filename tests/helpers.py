@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -228,3 +229,10 @@ def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
 def subjects(origin: Path) -> list[str]:
     """Commit subjects of the issue's branch on the remote, newest first."""
     return git(origin, "log", "--format=%s", f"main..{BRANCH}").splitlines()
+
+
+class Terminal(io.StringIO):
+    """Output that claims to be a terminal, so a spinner draws into it."""
+
+    def isatty(self) -> bool:
+        return True

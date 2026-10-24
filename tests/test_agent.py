@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
 import pytest
-from helpers import FakeAgentRuns
+from helpers import FakeAgentRuns, Terminal
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
@@ -222,3 +223,34 @@ def test_complete_returns_the_text_of_one_model_call() -> None:
 
     assert text == "feat: add it\n\nBody."
     assert usage == {}
+
+
+def test_agent_spins_on_a_terminal_while_it_waits_for_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    terminal = Terminal()
+    monkeypatch.setattr(sys, "stdout", terminal)
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[{"name": "list_files", "args": {"path": "."}, "id": "1"}],
+            ),
+            AIMessage("Done."),
+        ]
+    )
+
+    agent.run_agent(
+        name="planning",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="List.",
+        max_steps=10,
+        on_progress=lambda progress: None,
+    )
+
+    output = terminal.getvalue()
+    assert output.count("\r\x1b[K") == 2
+    assert "⠋ planning agent: thinking 0s" in output
+    assert output.endswith("\r\x1b[K")

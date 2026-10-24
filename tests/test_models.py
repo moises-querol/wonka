@@ -1,15 +1,24 @@
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from helpers import configure
 from langchain_anthropic import ChatAnthropic
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from wonka import models, settings
+from wonka import agent, models, settings
 from wonka.models import ModelSettings, Provider
 
 
@@ -177,3 +186,134 @@ def test_anthropic_rejects_an_effort_it_does_not_know(
 
     with pytest.raises(ValueError, match="does not accept reasoning effort 'turbo'"):
         models.ModelFactory.create(ModelSettings(provider, "claude-x", "turbo", 60, 20))
+
+
+MOONSHOT = models.builtin_providers()["moonshot"]
+ANTHROPIC = models.builtin_providers()["anthropic"]
+
+
+class RetryAfterError(ModelRateLimitError):
+    response = SimpleNamespace(headers={"retry-after": "7"})
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record the waits between retries instead of waiting."""
+    waited: list[float] = []
+    monkeypatch.setattr(models.time, "sleep", waited.append)
+    monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    return waited
+
+
+def fail_then_answer(
+    monkeypatch: pytest.MonkeyPatch, client: type, errors: list[Exception]
+) -> list[int]:
+    """Make the client's requests raise `errors` in turn, then answer "Done."."""
+    calls: list[int] = []
+
+    def generate(self: object, messages: object, *args: object, **kwargs: object):
+        calls.append(1)
+        if len(calls) <= len(errors):
+            raise errors[len(calls) - 1]
+        return ChatResult(generations=[ChatGeneration(message=AIMessage("Done."))])
+
+    monkeypatch.setattr(client, "_generate", generate)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
+)
+def test_a_busy_provider_is_retried_with_a_growing_wait(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    provider: Provider,
+    client: type,
+) -> None:
+    calls = fail_then_answer(
+        monkeypatch,
+        client,
+        [ModelRateLimitError("engine overloaded"), ModelAPIError("bad gateway")],
+    )
+    caplog.set_level(logging.DEBUG, logger="wonka")
+    model = models.ModelFactory.create(ModelSettings(provider, "m", None, 60, 20, 3))
+
+    assert model.invoke("hi").text == "Done."
+    assert len(calls) == 3
+    assert sleeps == [5, 10]
+    assert caplog.messages == [
+        "model: engine overloaded; retry 1 of 3 in 5s",
+        "model: bad gateway; retry 2 of 3 in 10s",
+    ]
+
+
+def test_the_last_failure_is_raised_once_the_retries_are_spent(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = fail_then_answer(
+        monkeypatch, ChatOpenAI, [ModelRateLimitError("engine overloaded")] * 3
+    )
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 2))
+
+    with pytest.raises(ModelRateLimitError, match="engine overloaded"):
+        model.invoke("hi")
+
+    assert len(calls) == 3
+    assert sleeps == [5, 10]
+
+
+@pytest.mark.parametrize(
+    ("retries", "error"),
+    [(0, ModelRateLimitError("engine overloaded")), (3, ModelTimeoutError("slow"))],
+)
+def test_no_retry_without_retries_or_after_a_timeout(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    retries: int,
+    error: Exception,
+) -> None:
+    calls = fail_then_answer(monkeypatch, ChatOpenAI, [error])
+    model = models.ModelFactory.create(
+        ModelSettings(MOONSHOT, "m", None, 60, 20, retries)
+    )
+
+    with pytest.raises(type(error)):
+        model.invoke("hi")
+
+    assert len(calls) == 1
+    assert sleeps == []
+
+
+def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one() -> None:
+    busy = ModelRateLimitError("engine overloaded")
+
+    assert [models.retry_delay(retry, busy) for retry in range(1, 7)] == [
+        5,
+        10,
+        20,
+        40,
+        60,
+        60,
+    ]
+    assert models.retry_delay(3, RetryAfterError("busy")) == 7
+
+
+def test_an_agent_step_is_retried_too(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_then_answer(monkeypatch, ChatOpenAI, [ModelRateLimitError("overloaded")])
+
+    report = agent.run_agent(
+        name="test",
+        model=models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 1)),
+        system_prompt="Do the work.",
+        tools=[],
+        request="Finish.",
+        max_steps=5,
+        on_progress=lambda progress: None,
+    )
+
+    assert report == "Done."
+    assert sleeps == [5]

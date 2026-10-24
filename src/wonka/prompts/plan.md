@@ -52,6 +52,11 @@ several tool calls in the same turn. Work efficiently:
    them, in one batch. Do not re-read files you have already seen.
 3. Write the plan. Name only files you have seen or that the plan creates.
 
+A file the plan creates follows the repository's layout: place and name it
+after its closest existing counterpart, such as a new command beside the
+existing commands or a new test beside the tests of its module, even when one
+file would be a smaller change. Read that counterpart before you plan the file.
+
 Plan the smallest change that satisfies the issue. Do not propose unrelated
 refactoring, preserve unrelated work, and do not propose installing
 dependencies or changing environment configuration. Follow the repository's
@@ -67,7 +72,8 @@ One short paragraph describing the change.
 
 ## Steps
 An ordered list of implementation steps. For each step name the file to change
-and the behavior change.
+and the behavior change; for a file the plan creates, also name the existing
+file it is modelled on.
 
 ## Tests
 Each test to add or update, the file it belongs in, and the behavior it

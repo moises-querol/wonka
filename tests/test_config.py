@@ -175,6 +175,26 @@ def test_a_named_model_without_settings_uses_those_of_default(
     assert resolve() == ModelSettings(OPENAI, "gpt-5", "low", 300, 40)
 
 
+def test_a_model_retries_unless_its_role_turns_retries_off(
+    config_file: Path,
+) -> None:
+    config_file.write_text(
+        '[models.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'max_retries = 5\n[default]\nmodel = "kimi"\n'
+        "[roles.commit]\nmax_retries = 0\n",
+        encoding="utf-8",
+    )
+
+    assert resolve("plan").max_retries == 5
+    assert resolve("commit").max_retries == 0
+
+
+def test_models_make_no_retries_by_default(config_file: Path) -> None:
+    config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+
+    assert resolve().max_retries == 0
+
+
 def test_roles_use_their_configured_models(config_file: Path) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
 
@@ -348,6 +368,8 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[roles.pull_request]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
         ("[roles.reply]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
         ("[roles.plan]\nmax_agent_steps = 0\n", "positive integer"),
+        ("[roles.plan]\nmax_retries = -1\n", "0 or more"),
+        ("[roles.plan]\nmax_retries = true\n", "0 or more"),
         ("[roles.plan]\nreasoning_effort = true\n", "reasoning_effort"),
         ("[default]\ntimeout_seconds = 0\n", "positive integer"),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),

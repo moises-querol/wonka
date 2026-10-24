@@ -64,6 +64,7 @@ src/wonka/
   guidelines.py   # the repository's own guideline files, fenced for a request
   bot.py          # the name and identity Wonka signs its work with
   agent.py        # agent runner and plain model calls shared by the commands
+  spinner.py      # terminal spinner while a model request runs
   tools.py        # repository-scoped agent tools and the commands they allow
   environment.py  # runs the clone's own code: tests, linter, install, baseline
   plan/
@@ -173,9 +174,12 @@ for each accessor (`max_rounds()`, `prefix()`, and so on) and refuses the
 variables that held these settings before, naming where each one went.
 `model_settings` resolves each role's `ModelSettings`: the role's model is
 the role's own `model`, else `WONKA_MODEL`, else `[default]`, else
-`gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`, and
-`max_agent_steps` is taken from the role, then the model, then `[default]`,
-whose built-in values are `medium`, 120, and 20. `cli.py` loads `.env`,
+`gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`,
+`max_agent_steps`, and `max_retries` is taken from the role, then the model,
+then `[default]`, whose built-in values are `medium`, 120, 20, and 0.
+`ModelFactory` builds chat models that retry a request the provider refuses
+as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times;
+the SDKs' own retries stay off, so every retry is Wonka's and is logged. `cli.py` loads `.env`,
 refuses retired variables, reads the config file, checks that the keys of the models a command's roles
 use are set and not empty (the plan role for `plan`, every role for
 `implement` and `work`), and turns known failures into CLI errors. All of this
