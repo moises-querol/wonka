@@ -136,6 +136,10 @@ class Repository:
     def head_commit(self) -> str:
         return self._git("rev-parse", "HEAD").strip()
 
+    def default_tree(self) -> str:
+        """Return the hash of the remote default branch's files, its tree."""
+        return self._git("rev-parse", f"{self._remote_default()}^{{tree}}").strip()
+
     def branches(self) -> list[str]:
         """Return local and fetched remote branch names, without duplicates."""
         references = self._git(

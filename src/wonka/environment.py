@@ -6,6 +6,7 @@ environment that carries no credentials.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import subprocess
@@ -72,6 +73,12 @@ def install_dependencies(repository: Path, timeout: int) -> None:
         raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
 
 
+def _clone_environment(repository: Path) -> Path | None:
+    """Return the clone's own virtual environment, if it has one."""
+    environment = repository / ".venv"
+    return environment if (environment / "bin" / "python").is_file() else None
+
+
 def run_module(
     repository: Path, arguments: list[str], timeout: int
 ) -> subprocess.CompletedProcess[str]:
@@ -80,8 +87,8 @@ def run_module(
     The clone's own virtual environment is used when it has one, otherwise the
     interpreter Wonka runs on.
     """
-    target_python = repository / ".venv" / "bin" / "python"
-    python = target_python if target_python.is_file() else Path(sys.executable)
+    environment = _clone_environment(repository)
+    python = environment / "bin" / "python" if environment else Path(sys.executable)
     # The arguments come from `tools._command`, which allows pytest and Ruff only.
     return subprocess.run(  # noqa: S603
         [str(python), "-m", *arguments],
@@ -94,10 +101,19 @@ def run_module(
     )
 
 
+def has_xdist(repository: Path) -> bool:
+    """Whether the environment that runs the clone's tests has pytest-xdist."""
+    environment = _clone_environment(repository)
+    if environment is None:
+        return importlib.util.find_spec("xdist") is not None
+    return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
+
+
 def run_pytest(repository: Path, timeout: int) -> subprocess.CompletedProcess[str]:
-    """Run the clone's full pytest suite."""
-    logger.debug("tests: running pytest in %s", repository)
-    return run_module(repository, ["pytest"], timeout)
+    """Run the clone's full pytest suite, on every CPU when pytest-xdist is there."""
+    arguments = ["pytest", "-n", "auto"] if has_xdist(repository) else ["pytest"]
+    logger.debug("tests: running %s in %s", " ".join(arguments), repository)
+    return run_module(repository, arguments, timeout)
 
 
 def check_baseline(repository: Path, timeout: int) -> None:

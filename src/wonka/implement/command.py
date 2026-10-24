@@ -36,6 +36,23 @@ def branch_name(number: int, title: str) -> str:
     return f"{prefix()}{number}-{slug or 'issue'}"
 
 
+def _check_baseline(workspace: IssueWorkspace, repository: Repository) -> None:
+    """Run the tests before any change, unless they passed on the same files.
+
+    The clone does not differ from the default branch here, so the outcome
+    depends only on that branch's files, its lock file among them; a pass is
+    remembered by their tree for every issue of the repository.
+    """
+    tree = repository.default_tree()
+    record = workspace.baseline
+    if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
+        logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
+        return
+    logger.debug("baseline: running the tests before any change")
+    check_baseline(repository.path, command_timeout())
+    record.write_text(f"{tree}\n", encoding="utf-8")
+
+
 def plan_hash(plan: str) -> str:
     """Fingerprint a plan, so a later call can tell that it was edited."""
     return hashlib.sha256(plan.encode("utf-8")).hexdigest()
@@ -153,8 +170,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         print(f"Nothing to do. Pull request: {url}")
         return 0
     if not repository.changed_files():
-        logger.debug("baseline: running the tests before any change")
-        check_baseline(repository.path, command_timeout())
+        _check_baseline(workspace, repository)
 
     run = log.begin_run(trigger)
     run["model_calls"] = comments.model_calls

@@ -291,7 +291,9 @@ anything is cloned, the command stops with a CLI error when:
 the same repository share no state.
 
 Beside the issue folders, `<owner>/<repository>/lessons/` holds the
-repository's lessons (see [Lessons](#lessons)), which every issue reads.
+repository's lessons (see [Lessons](#lessons)), which every issue reads, and
+`<owner>/<repository>/baseline` names the default-branch tree whose tests last
+passed (see [Implement](#implement)).
 
 `plan` and `implement` also keep a `run.lock` in the folder, holding their
 process id, while they work, so two commands never change the same issue at
@@ -493,7 +495,12 @@ Baseline, when there is a trigger and the clone does not differ from the
 default branch: run the full pytest suite before anything changes. A failure,
 a timeout, or a missing pytest stops the command with an error and starts no
 run, so rounds are never spent on failures the work did not cause. Exit code
-5, a suite with no tests yet, is accepted.
+5, a suite with no tests yet, is accepted. A pass writes the tree of the
+default branch, the hash of its files with its lock file among them, to the
+repository's `baseline` file; a later call of any of its issues whose default
+branch has the same tree skips the baseline. Every full suite run, here and
+in the rounds, adds `-n auto` when the environment that runs the clone's
+tests has pytest-xdist.
 
 Rebase, in any run whose branch conflicts with the default branch, before
 the rounds (`implement/rebase.py`):
@@ -529,7 +536,11 @@ Rounds, up to `[implement]` `max_rounds`:
 2. Save the agent's final message in the round's log entry and as `report.md`.
    A round that reaches the step limit keeps its changes and
    continues to step 3.
-3. Run the full pytest suite. A failure or timeout starts the next round.
+3. Run the full pytest suite, with the review agent of step 4 beside it in
+   another thread: the review reads the code, not the test results. A failure
+   or timeout starts the next round. It also stops the review at its next
+   step; the round keeps no review and no criteria verdicts, and the review's
+   token usage goes to the run's `model_calls` with purpose `review`.
 4. Run the review agent. It is a separate agent with its own prompt,
    conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
@@ -585,7 +596,8 @@ conflicts:
    allows a design pattern only where it removes duplication or branching
    that exists, and accepts "nothing to change" as a result.
 2. If it changed nothing, the outcome is `nothing`.
-3. Otherwise run the full pytest suite and then the review agent. If the tests
+3. Otherwise run the full pytest suite and the review agent at once, as in
+   the rounds. If the tests
    pass and every criterion is still met, commit with a message from the
    `commit` call, falling back to
    `refactor: clean up the implementation (#<number>)`; the outcome is

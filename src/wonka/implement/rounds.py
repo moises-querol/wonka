@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from wonka import prompts
-from wonka.agent import StepLimitError, run_agent
+from wonka.agent import AgentProgress, StepLimitError, run_agent
 from wonka.environment import run_pytest
 from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
@@ -104,9 +107,15 @@ def _implement(work: Work, reason: str) -> Round:
     return entry
 
 
-def run_tests(work: Work) -> Tests:
-    """Run the full test suite; keep the end of the output when it fails."""
-    work.log.set(status="testing")
+class _TestsFailedError(Exception):
+    """The suite failed while the review ran, so its verdicts would be dropped."""
+
+
+def _run_tests(work: Work) -> Tests:
+    """Run the full test suite; keep the end of the output when it fails.
+
+    It runs beside the review, so it leaves the log to the review's thread.
+    """
     try:
         result = run_pytest(work.repository.path, command_timeout())
     except subprocess.TimeoutExpired:
@@ -129,9 +138,12 @@ def run_tests(work: Work) -> Tests:
     }
 
 
-def run_review(work: Work, entry: Round) -> list[Criterion]:
-    """Run the review agent, log its verdicts in an entry, return the unmet ones."""
-    work.log.set(status="reviewing")
+def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterion]:
+    """Run the review agent, keep its verdicts in an entry, return them.
+
+    `stop` is asked after every step of the agent; when it says yes, the
+    review ends with `_TestsFailedError`.
+    """
     model = work.models["review"]
     outcome: Review = {
         "model": model.label,
@@ -141,6 +153,12 @@ def run_review(work: Work, entry: Round) -> list[Criterion]:
         "usage": {},
     }
     entry["review"] = outcome
+
+    def progress(update: AgentProgress) -> None:
+        work.record(outcome, update)
+        if stop():
+            raise _TestsFailedError
+
     verdicts = review(
         model=ModelFactory.create(model),
         repository=work.repository,
@@ -149,9 +167,8 @@ def run_review(work: Work, entry: Round) -> list[Criterion]:
         lessons=work.lessons.section("review"),
         history=work.history(),
         max_steps=model.max_agent_steps,
-        on_progress=lambda progress: work.record(outcome, progress),
+        on_progress=progress,
     )
-    unmet = [verdict for verdict in verdicts if not verdict["met"]]
     for verdict in verdicts:
         logger.debug(
             "review: %s: %s (%s)",
@@ -160,9 +177,44 @@ def run_review(work: Work, entry: Round) -> list[Criterion]:
             verdict["evidence"],
         )
     outcome["criteria"] = verdicts
-    outcome["passed"] = not unmet
+    outcome["passed"] = all(verdict["met"] for verdict in verdicts)
+    return verdicts
+
+
+def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
+    """Run the full test suite and the review at once; return the unmet criteria.
+
+    The review reads the code, not the test results, so it does not wait for
+    them. A failing suite stops the review at its next step; the round then
+    keeps no review, as if it had never started, the review's token usage is
+    kept among the run's model calls, and no criterion is returned.
+    """
+    work.log.set(status="testing")
+    failed = threading.Event()
+
+    def tests() -> Tests:
+        result = _run_tests(work)
+        if result["exit_code"] != 0:
+            failed.set()
+        return result
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        suite = pool.submit(tests)
+        work.log.set(status="reviewing")
+        try:
+            verdicts = _review(work, entry, failed.is_set)
+        except _TestsFailedError:
+            verdicts = []
+        result = suite.result()
+    entry["tests"] = result
+    if result["exit_code"] != 0:
+        dropped = entry["review"]
+        entry["review"] = None
+        if dropped:
+            work.record_model_call("review", dropped["usage"])
+        return result, []
     work.log.set(criteria=verdicts)
-    return unmet
+    return result, [verdict for verdict in verdicts if not verdict["met"]]
 
 
 def run_rounds(work: Work, trigger: str) -> str | None:
@@ -176,12 +228,11 @@ def run_rounds(work: Work, trigger: str) -> str | None:
     failure = ""
     for _ in range(max_rounds()):
         entry = _implement(work, reason)
-        entry["tests"] = run_tests(work)
-        if entry["tests"]["exit_code"] != 0:
+        tests, unmet = test_and_review(work, entry)
+        if tests["exit_code"] != 0:
             reason = "test_failures"
-            failure = f"The tests still fail:\n{entry['tests']['output_tail']}"
+            failure = f"The tests still fail:\n{tests['output_tail']}"
             continue
-        unmet = run_review(work, entry)
         if not unmet:
             return None
         reason = "review_failures"

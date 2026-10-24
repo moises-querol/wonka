@@ -8,7 +8,7 @@ from wonka import prompts
 from wonka.agent import StepLimitError, run_agent
 from wonka.git import Repository
 from wonka.implement.commit import commit_message
-from wonka.implement.rounds import run_review, run_tests
+from wonka.implement.rounds import test_and_review
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout
@@ -101,8 +101,8 @@ def refactor(work: Work) -> bool:
         logger.debug("refactor: nothing to change")
         work.log.save()
         return False
-    entry["tests"] = run_tests(work)
-    if entry["tests"]["exit_code"] != 0 or run_review(work, entry):
+    tests, unmet = test_and_review(work, entry)
+    if tests["exit_code"] != 0 or unmet:
         return _revert(work.repository, work.log, entry, criteria)
     work.repository.commit(commit_message(work, "refactor", entry["report"]))
     entry["outcome"] = "applied"

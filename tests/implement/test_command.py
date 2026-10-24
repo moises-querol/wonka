@@ -133,7 +133,12 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
 ) -> None:
     configure("[implement]\nmax_rounds = 2\n")
     suite_results.extend([failed("first failure"), failed("second failure")])
-    agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        writes("feature.py", "VALUE = 2\n"),
+        verdict(),
+    ]
 
     assert cli.main(["implement", str(plan)]) == 1
 
@@ -312,6 +317,43 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
     assert "fail before any change" in capsys.readouterr().err
     assert agent_runs.requests == []
     assert read_log(plan)["runs"] == []
+
+
+def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(
+    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    record = plan.parent.parent / "baseline"
+    assert record.read_text() == git(origin, "rev-parse", "main^{tree}") + "\n"
+
+
+@pytest.mark.parametrize("same_tree", [True, False])
+def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    origin: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    same_tree: bool,
+) -> None:
+    tree = git(origin, "rev-parse", "main^{tree}")
+    passed = tree if same_tree else "0" * len(tree)
+    (plan.parent.parent / "baseline").write_text(f"{passed}\n")
+    monkeypatch.setattr(
+        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    if same_tree:
+        assert cli.main(["implement", str(plan)]) == 0
+    else:
+        with pytest.raises(SystemExit, match="2"):
+            cli.main(["implement", str(plan)])
+        assert "fail before any change" in capsys.readouterr().err
+        assert agent_runs.requests == []
 
 
 def test_work_in_progress_is_not_tested_as_a_baseline(

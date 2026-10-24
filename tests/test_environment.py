@@ -127,6 +127,36 @@ def test_run_pytest_runs_the_suite_without_credentials(
     assert "1 passed" in result.stdout
 
 
+def _clone_python(repository: Path, *packages: str) -> Path:
+    """Give a clone a virtual environment with the given packages installed."""
+    python = repository / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    for package in packages:
+        site = repository / ".venv" / "lib" / "python3.13" / "site-packages" / package
+        site.mkdir(parents=True)
+        (site / "__init__.py").touch()
+    return python
+
+
+@pytest.mark.parametrize(
+    ("packages", "arguments"),
+    [(("xdist",), ["pytest", "-n", "auto"]), ((), ["pytest"])],
+)
+def test_run_pytest_uses_every_cpu_when_the_clone_has_xdist(
+    tmp_path: Path,
+    uv_calls: list[dict[str, Any]],
+    packages: tuple[str, ...],
+    arguments: list[str],
+) -> None:
+    python = _clone_python(tmp_path, *packages)
+
+    environment.run_pytest(tmp_path, 60)
+
+    (call,) = uv_calls
+    assert call["arguments"] == [str(python), "-m", *arguments]
+
+
 def _suite_result(
     monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str = "", stderr: str = ""
 ) -> None:

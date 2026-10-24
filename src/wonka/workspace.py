@@ -262,6 +262,14 @@ class IssueWorkspace:
         """The folder of lessons shared by every issue of the repository."""
         return self.root.parent / "lessons"
 
+    @property
+    def baseline(self) -> Path:
+        """The file naming the default-branch tree whose tests last passed.
+
+        It is shared by every issue of the repository, like the lessons.
+        """
+        return self.root.parent / "baseline"
+
     @contextmanager
     def lock(self) -> Iterator[None]:
         """Hold the issue for this process; refuse when another one holds it.

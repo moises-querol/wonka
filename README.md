@@ -598,6 +598,7 @@ Every issue gets its own folder, next to its repository's
 ```text
 ~/.wonka/workspace/<owner>/<repository>/
   lessons/      # lessons shared by every issue of the repository
+  baseline      # tree of the default branch whose tests last passed
   <number>/
     repo/       # this issue's own clone, on this issue's branch
     plan.md     # the issue's plan
@@ -607,7 +608,8 @@ Every issue gets its own folder, next to its repository's
 
 Open `log.json` to follow a run in progress; its format is in
 [DESIGN.md](docs/DESIGN.md#log). Deleting an issue's folder makes Wonka start
-that issue from scratch.
+that issue from scratch. Deleting `baseline` makes the next `implement` run
+the tests before any change again.
 
 ## When something goes wrong
 
