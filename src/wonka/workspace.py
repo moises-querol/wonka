@@ -266,6 +266,11 @@ class IssueWorkspace:
         yield from (cls(path) for path in folders)
 
     @property
+    def slug(self) -> str:
+        """The `<owner>/<repository>` identity encoded in the folder path."""
+        return f"{self.root.parent.parent.name}/{self.root.parent.name}"
+
+    @property
     def repository(self) -> Path:
         return self.root / "repo"
 
