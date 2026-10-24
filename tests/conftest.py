@@ -13,7 +13,7 @@ from wonka import agent, environment
 from wonka import settings as settings_module
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
-from wonka.git import Comment, Issue, IssueReference
+from wonka.git import Comment, Issue, IssueReference, process
 from wonka.implement import command as implement_command
 from wonka.implement import rounds
 from wonka.models import ModelFactory
@@ -29,6 +29,19 @@ def quiet_logging() -> Iterator[None]:
     logger.handlers.clear()
     logger.propagate = True
     logger.setLevel(logging.NOTSET)
+
+
+@pytest.fixture(autouse=True)
+def no_real_gh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that runs the real gh, which uses the developer's login."""
+    real_run = process.subprocess.run
+
+    def guarded(arguments: list[str], *args: object, **kwargs: object) -> object:
+        if arguments[0] == "gh":
+            raise AssertionError(f"Tests must fake gh; it ran as {arguments}.")
+        return real_run(arguments, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(process.subprocess, "run", guarded)
 
 
 @pytest.fixture(autouse=True)

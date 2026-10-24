@@ -998,6 +998,8 @@ Without the flag nothing is logged and nothing is formatted.
 Use pytest with mocked LangChain model and agent responses. Git operations run
 against temporary local remotes, and `gh` is replaced by canned responses, so
 tests need neither network, a GitHub token, API credentials, nor paid requests.
+An autouse fixture in `conftest.py` fails any test that would run the real
+`gh`, which would otherwise use the developer's login.
 The agent runner is also exercised with a real LangChain agent driven by a
 scripted model.
 

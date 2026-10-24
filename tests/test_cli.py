@@ -17,6 +17,7 @@ from langchain_core.exceptions import (
 
 from wonka import cli, git, models, settings
 from wonka.agent import StepLimitError
+from wonka.git import process
 from wonka.plan import command as plan_command
 
 
@@ -352,6 +353,9 @@ def test_doctor_does_not_run_provider_key_preflight(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(
+        process, "run", lambda arguments, **kwargs: f"{arguments[0]} 1.0\n"
+    )
 
     assert cli.main(["doctor"]) == 0
 
