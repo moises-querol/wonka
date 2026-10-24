@@ -178,6 +178,27 @@ def test_find_pull_request_returns_none_without_a_match(gh: FakeGh) -> None:
     assert GitHub(ACCOUNT).find_pull_request("acme/widgets", "42-add-a-feature") is None
 
 
+@pytest.mark.parametrize(
+    ("response", "state"),
+    [
+        ({"state": "open", "merged_at": None}, "open"),
+        ({"state": "closed", "merged_at": None}, "closed"),
+        ({"state": "closed", "merged_at": "2026-10-14T10:00:00Z"}, "merged"),
+    ],
+)
+def test_pull_request_state_reads_the_single_pull(
+    gh: FakeGh, response: dict[str, Any], state: str
+) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7": json.dumps(response)}
+
+    assert GitHub(ACCOUNT).pull_request_state("acme/widgets", 7) == state
+
+    assert len(gh.calls) == 1
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "GET"
+    assert "repos/acme/widgets/pulls/7" in call
+
+
 def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls": json.dumps(

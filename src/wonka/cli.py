@@ -22,11 +22,13 @@ from langchain_core.exceptions import (
 )
 
 from wonka.agent import StepLimitError
+from wonka.clean import command as clean_command
 from wonka.config import ROLES
 from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
 from wonka.settings import check_retired_variables, config, model_settings
+from wonka.status import command as status_command
 from wonka.work import command as work_command
 
 
@@ -76,17 +78,26 @@ def main(argv: list[str] | None = None) -> int:
         "repository", help="<owner>/<repository> whose labelled issues to work on"
     )
     work.set_defaults(handler=work_command.run)
+    status = commands.add_parser("status", parents=[debug])
+    status.set_defaults(handler=status_command.run)
+    clean = commands.add_parser("clean", parents=[debug])
+    clean.set_defaults(handler=clean_command.run)
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         check_retired_variables()
         config()
-        # `plan` uses the plan role only; `implement` and `work` use them all.
-        roles = ["plan"] if args.command == "plan" else list(ROLES)
-        for settings in model_settings(roles).values():
-            api_key = settings.provider.api_key_env
-            if api_key and not os.getenv(api_key):
-                _fail(parser, f"{api_key} is required. Add it to .env or export it.")
+        # Local inspection and cleaning need no model. `plan` uses the plan
+        # role only; `implement` and `work` use them all.
+        if args.command not in ("status", "clean"):
+            roles = ["plan"] if args.command == "plan" else list(ROLES)
+            for settings in model_settings(roles).values():
+                api_key = settings.provider.api_key_env
+                if api_key and not os.getenv(api_key):
+                    _fail(
+                        parser,
+                        f"{api_key} is required. Add it to .env or export it.",
+                    )
         return args.handler(args)
     except ModelNotFoundError as error:
         _fail(

@@ -11,6 +11,7 @@ from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, commit_file, git
 
 from wonka import agent, environment
 from wonka import settings as settings_module
+from wonka.clean import command as clean_command
 from wonka.git import Comment, Issue, IssueReference
 from wonka.implement import command as implement_command
 from wonka.implement import rounds
@@ -129,6 +130,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub()
     monkeypatch.setattr(implement_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
+    monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
     return fake
 
 
