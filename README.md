@@ -29,13 +29,13 @@ it comes back and fixes them.
 
 - A **repository on github.com** that uses **Python, uv, and pytest**: it has a
   committed `uv.lock` that includes pytest, and its tests pass. You need push
-  access to it.
+  access to it; forks and GitHub Enterprise are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
   or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
 - Linux or macOS. The installer sets up git, the GitHub CLI, and uv for you.
 
 Wonka runs the repository's tests on your machine, so use it only on
-repositories and issues you trust. See [Safety](docs/GUIDE.md#safety).
+repositories and issues you trust.
 
 ## Install
 
@@ -78,9 +78,7 @@ nearest parent folder, so run it from the Wonka checkout to start with.
 gh auth login
 ```
 
-Or set `GH_TOKEN` in `.env` to a classic token with the `repo` scope. To give
-Wonka an account of its own, set it up as a
-[GitHub App](docs/GUIDE.md#give-wonka-its-own-identity).
+Or set `GH_TOKEN` in `.env` to a classic token with the `repo` scope.
 
 ## Your first issue
 
@@ -119,46 +117,6 @@ and let it take them all:
 wonka work <owner>/<repository>
 ```
 
-## Spend tokens where they count
-
-Each step of the work has its own role: `plan`, `implement`, `review`,
-`commit`, and more. Give each role the model and reasoning effort it needs:
-think hard where a mistake is expensive, and keep the busy or simple steps
-cheap.
-
-```toml
-[roles.plan]
-reasoning_effort = "high"    # a mistake in the plan repeats in every round
-
-[roles.review]
-reasoning_effort = "high"    # the gate before every pull request
-
-[models.fast]
-provider = "anthropic"
-model = "claude-haiku-5-5"
-
-[roles.commit]
-model = "fast"               # a commit message needs no big model
-```
-
-Effort levels are the same for every provider, from `none` to `max`, and
-Wonka translates them for each. See every role and setting in the
-[user guide](docs/GUIDE.md#roles).
-
-## See what an issue used
-
-Wonka records the tokens of every agent step and model call in the issue's
-`log.json`, by model. Add them up with:
-
-```bash
-jq '[.. | objects | select(has("input_tokens"))]
-    | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}' \
-  ~/.wonka/workspace/<owner>/<repository>/<number>/log.json
-```
-
-`wonka clean` keeps the logs, so this works after a pull request is merged.
-What the numbers include is in [Token usage](docs/GUIDE.md#token-usage).
-
 ## Commands
 
 | Command | What it does |
@@ -170,20 +128,14 @@ What the numbers include is in [Token usage](docs/GUIDE.md#token-usage).
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
 | `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
 
-Run `wonka doctor` on an affected issue or repository first when something
-goes wrong. It reports `PASS`, `FAIL`, or `NOT VERIFIED` for each independent
-check and exits 1 if any check fails. `--models` opts into live model requests,
-which may incur cost. See [Doctor diagnostics](docs/GUIDE.md#diagnosing-setup-and-repository-access)
-for the full checklist and flags.
-
 Add `--debug` to `plan`, `implement`, `work`, or `doctor` to see every step as
 it happens.
 
 ## Learn more
 
-- [User guide](docs/GUIDE.md): every command and setting, lessons, running
-  unattended, other model providers, GitHub access, safety, and
-  [what to do when something goes wrong](docs/GUIDE.md#when-something-goes-wrong).
+- [User guide](docs/GUIDE.md): roles and settings, lessons, running
+  unattended, other providers, a GitHub App, safety, and what to do when
+  something goes wrong.
 - [Design](docs/DESIGN.md): how Wonka works inside, for contributors.
 
 ## Development

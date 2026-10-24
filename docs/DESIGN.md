@@ -313,7 +313,7 @@ anything is cloned, the command stops with a CLI error when:
 ## Workspace
 
 `workspace.py` maps an issue to its folder, whose layout is shown in the
-[user guide](GUIDE.md#workspace). Each issue has its own clone, so issues of
+user guide. Each issue has its own clone, so issues of
 the same repository share no state.
 
 Beside the issue folders, `<owner>/<repository>/lessons/` holds the
