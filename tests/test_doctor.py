@@ -27,6 +27,12 @@ def local_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def fake_github(github: FakeGitHub) -> FakeGitHub:
+    """Keep every local doctor check independent of the host's gh login."""
+    return github
+
+
 @pytest.fixture
 def diagnostics(github: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     monkeypatch.setattr(doctor, "default_branch", lambda *args, **kwargs: "main")

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, configure
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, configure
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -347,7 +347,9 @@ def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(
 
 
 def test_doctor_does_not_run_provider_key_preflight(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
 
