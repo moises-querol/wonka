@@ -433,7 +433,9 @@ another `version`, or JSON that is not an object, is rejected.
 - A run's `lessons` lists the lessons it learned, with their kind. It is
   absent when the run learned none.
 - `tool_calls` summarise each call by tool and arguments, without file
-  contents. `usage` is token usage by model.
+  contents. A review's `record_criterion` calls are one entry with their
+  number in `calls`, since its `criteria` hold the verdicts. `usage` is token
+  usage by model.
 - `draft_state` is the state Wonka last gave the pull request, `draft` or
   `ready`, or `manual` once a person changed it.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or

@@ -286,3 +286,39 @@ def test_agent_leaves_out_the_calls_of_unlogged_tools(
 
     calls = [message for message in caplog.messages if "(path=" in message]
     assert calls == ["test agent: list_files(path='.')"]
+
+
+def test_agent_counts_the_calls_of_unlogged_tools_in_one_entry(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text("print('hi')\n")
+    model = ScriptedModel(
+        responses=[
+            AIMessage(
+                "",
+                tool_calls=[
+                    {"name": "read_file", "args": {"path": "app.py"}, "id": "1"},
+                    {"name": "list_files", "args": {"path": "."}, "id": "2"},
+                    {"name": "read_file", "args": {"path": "app.py"}, "id": "3"},
+                ],
+            ),
+            AIMessage("Done."),
+        ]
+    )
+    progress: list[AgentProgress] = []
+
+    agent.run_agent(
+        name="test",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(tmp_path, 10),
+        request="Look.",
+        max_steps=10,
+        on_progress=progress.append,
+        unlogged_tools={"read_file"},
+    )
+
+    assert progress[-1].tool_calls == [
+        {"tool": "read_file", "calls": 2},
+        {"tool": "list_files", "path": "."},
+    ]

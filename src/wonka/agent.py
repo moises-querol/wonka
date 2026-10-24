@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
@@ -38,11 +39,25 @@ def _messages(state: object) -> list[BaseMessage]:
     return state.get("messages", []) if isinstance(state, dict) else []
 
 
-def _tool_calls(state: object) -> list[dict[str, object]]:
-    """Summarise the tool calls made so far, without the content they carried."""
+def _tool_calls(
+    state: object, counted: Collection[str] = ()
+) -> list[dict[str, object]]:
+    """Summarise the tool calls made so far, without the content they carried.
+
+    The calls of a `counted` tool are summed up in one entry, in the place of
+    its first call, since the caller records what they carried itself.
+    """
     calls: list[dict[str, object]] = []
+    totals: dict[str, dict[str, object]] = {}
+    counts: Counter[str] = Counter()
     for message in _messages(state):
         for call in getattr(message, "tool_calls", None) or []:
+            if call["name"] in counted:
+                if call["name"] not in totals:
+                    totals[call["name"]] = {"tool": call["name"]}
+                    calls.append(totals[call["name"]])
+                counts[call["name"]] += 1
+                continue
             summary: dict[str, object] = {"tool": call["name"]}
             for name, value in call.get("args", {}).items():
                 if name in _OMITTED_ARGUMENTS:
@@ -51,6 +66,8 @@ def _tool_calls(state: object) -> list[dict[str, object]]:
                     value = value[:_MAX_ARGUMENT_CHARS]
                 summary[name] = value
             calls.append(summary)
+    for name, total in totals.items():
+        total["calls"] = counts[name]
     return calls
 
 
@@ -87,7 +104,7 @@ def run_agent(
 
     `name` says which agent this is in the debug log, and `unlogged_tools`
     names tools whose calls it leaves out, for a caller that reports them
-    itself.
+    itself; the reported tool calls only count them.
 
     `max_steps` is passed unchanged as the agent graph's step limit. A
     model decision is one step and running the tool calls it asked for is
@@ -113,7 +130,7 @@ def run_agent(
                 stream_mode="values",
             ):
                 spinner.stop()
-                calls = _tool_calls(state)
+                calls = _tool_calls(state, unlogged_tools)
                 for call in calls[logged:]:
                     if call["tool"] not in unlogged_tools:
                         logger.debug("%s agent: %s", name, _describe(call))
@@ -127,7 +144,11 @@ def run_agent(
                 f"The agent reached its limit of {max_steps} steps."
             ) from error
         finally:
-            on_progress(AgentProgress(_tool_calls(state), dict(usage.usage_metadata)))
+            on_progress(
+                AgentProgress(
+                    _tool_calls(state, unlogged_tools), dict(usage.usage_metadata)
+                )
+            )
     logger.debug(
         "%s agent: finished after %d tool calls; token usage %s",
         name,
