@@ -13,7 +13,8 @@ end it with `(#<issue number>)`.
 
 The first line is the subject, at most 72 characters. Add a blank line and a
 short body only when the guidelines ask for one or the subject cannot say why
-the change was made.
+the change was made. Unless the guidelines say otherwise, write the body as a
+few short `- ` bullet points, one change or reason each, not paragraphs.
 
 Describe only what the report and the files support, in your own words. Never
 copy test output, logs, environment values, or file contents.

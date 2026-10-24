@@ -31,6 +31,10 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
 - Mark a breaking change with `!` before the colon, or with a
   `BREAKING CHANGE: <description>` footer. It can go with any type.
 - Footers follow the git trailer format, for example `Refs: #42`.
+- Keep the message short. The subject says what changed, in at most 72
+  characters. Add a body only when the subject cannot say why, and write it
+  as a few short `- ` bullet points, one change or reason each, not
+  paragraphs.
 
 # Documentation
 - Update `README.md` when a user-facing command, setup step, configuration
