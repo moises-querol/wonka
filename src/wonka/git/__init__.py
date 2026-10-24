@@ -11,8 +11,9 @@ from wonka.git.github import (
     Issue,
     IssueReference,
     PullRequest,
+    RepositoryReference,
 )
-from wonka.git.process import GitError
+from wonka.git.process import GitError, default_branch
 from wonka.git.repository import Conflict, Identity, Repository
 
 __all__ = [
@@ -29,5 +30,7 @@ __all__ = [
     "IssueReference",
     "PullRequest",
     "Repository",
+    "RepositoryReference",
     "UserAccount",
+    "default_branch",
 ]

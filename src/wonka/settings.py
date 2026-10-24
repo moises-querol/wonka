@@ -40,6 +40,12 @@ def config_path() -> Path:
     return Path(os.getenv("WONKA_CONFIG") or "~/.wonka/config.toml").expanduser()
 
 
+def validate_command_settings() -> None:
+    """Validate settings eagerly for commands that will do repository work."""
+    check_retired_variables()
+    config()
+
+
 def config() -> Config:
     """Read the config file named by `WONKA_CONFIG`, or the default one if any."""
     return load_config(config_path(), required=bool(os.getenv("WONKA_CONFIG")))

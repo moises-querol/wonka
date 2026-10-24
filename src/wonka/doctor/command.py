@@ -1,0 +1,515 @@
+"""Read-only diagnostics for local setup, models, and one repository."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import tempfile
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import Enum
+from importlib.resources import files
+
+from langchain_core.exceptions import (
+    ModelAuthenticationError,
+    ModelNotFoundError,
+    ModelPermissionDeniedError,
+    ModelTimeoutError,
+)
+from langchain_core.tools import tool
+
+from wonka import settings
+from wonka.config import ROLES, Config
+from wonka.git import (
+    Account,
+    AppError,
+    GitHub,
+    GitHubApp,
+    IssueReference,
+    RepositoryReference,
+    default_branch,
+    process,
+)
+from wonka.models import ModelFactory, ModelSettings, builtin_providers
+
+logger = logging.getLogger(__name__)
+_LIMIT_VARIABLES = {
+    "WONKA_MAX_ROUNDS": "max_rounds in [implement]",
+    "WONKA_MAX_AGENT_STEPS": "max_agent_steps in [default]",
+    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [default]",
+    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [implement]",
+}
+
+
+class State(Enum):
+    PASS = "PASS"  # noqa: S105 - checklist status, not a credential
+    FAIL = "FAIL"
+    NOT_VERIFIED = "NOT VERIFIED"
+
+
+@dataclass(frozen=True)
+class Result:
+    state: State
+    name: str
+    detail: str
+
+
+class Checklist:
+    """Collect every result instead of stopping at the first failed check."""
+
+    def __init__(self) -> None:
+        self.results: list[Result] = []
+        self.secrets: list[str] = []
+
+    def add(self, state: State, name: str, detail: str) -> None:
+        result = Result(state, name, self.redact(detail))
+        self.results.append(result)
+        print(f"[{result.state.value}] {result.name}: {result.detail}")
+        logger.debug("%s: %s", result.name, result.detail)
+
+    def redact(self, text: str) -> str:
+        """Remove known credentials from local and remote error messages."""
+        for value in sorted(
+            {value for value in self.secrets if value}, key=len, reverse=True
+        ):
+            text = text.replace(value, "<redacted>")
+        return text
+
+    def run(self, name: str, check: Callable[[], str], permission: str) -> None:
+        try:
+            self.add(State.PASS, name, check())
+        except Exception as error:  # one broken check must not hide later ones
+            # Tracebacks can repeat a remote credential; only log redacted text.
+            logger.debug("%s failed: %s", name, self.redact(str(error)))
+            self.add(State.FAIL, name, f"{error}. {permission}")
+
+    @property
+    def failed(self) -> bool:
+        return any(result.state is State.FAIL for result in self.results)
+
+
+@tool
+def doctor_probe() -> str:
+    """Confirm that the model can make the explicitly requested tool call."""
+    return "ok"
+
+
+def _parse_reference(url: str) -> IssueReference | RepositoryReference:
+    if "/issues/" in url:
+        return IssueReference.parse(url)
+    return RepositoryReference.parse(url)
+
+
+def _version(checklist: Checklist, executable: str) -> None:
+    def version() -> str:
+        # Imported lazily by the module, not inside a runtime scope: process is
+        # patched here in tests just like the other git wrappers.
+        return process.run([executable, "--version"], timeout=10).strip()
+
+    checklist.run(
+        f"{executable} installation",
+        version,
+        f"Install {executable} and make sure it is on PATH.",
+    )
+
+
+def _remember_provider_secrets(
+    checklist: Checklist, loaded: Config | None = None
+) -> None:
+    providers = dict(builtin_providers())
+    if loaded is not None:
+        providers.update(loaded.providers)
+    names = {"GH_TOKEN", *(p.api_key_env for p in providers.values() if p.api_key_env)}
+    checklist.secrets.extend(value for name in names if (value := os.getenv(name)))
+
+
+def _identity(checklist: Checklist) -> Account | None:
+    account: Account | None = None
+
+    def identify() -> str:
+        nonlocal account
+        account = settings.github_account()
+        if isinstance(account, GitHubApp):
+            return f"GitHub App {account.name()}"
+        login = GitHub(account).current_user()
+        source = "GH_TOKEN" if os.getenv("GH_TOKEN") else "gh auth login"
+        return f"{login} ({source})"
+
+    checklist.run(
+        "GitHub identity",
+        identify,
+        "Check GH_TOKEN or run `gh auth login`; for an App, check app_id "
+        "and app_key_file.",
+    )
+    return account
+
+
+def _environment(checklist: Checklist, path: str) -> None:
+    checklist.add(
+        State.PASS,
+        ".env",
+        f"loaded from {path}"
+        if path
+        else "none found in the current directory or its parents",
+    )
+
+
+def _configuration(checklist: Checklist) -> Config | None:
+    loaded: Config | None = None
+
+    def load() -> str:
+        nonlocal loaded
+        loaded = settings.config()
+        return f"valid: {settings.config_path()}"
+
+    checklist.run("config file", load, "Correct the named setting in this file.")
+    return loaded
+
+
+def _retired_settings(checklist: Checklist) -> None:
+    for name, replacement in _LIMIT_VARIABLES.items():
+        value = os.getenv(name)
+        if value is None:
+            checklist.add(State.PASS, name, f"not set; configure {replacement}")
+            continue
+        if not re.fullmatch(r"[1-9][0-9]*", value.strip()):
+            checklist.add(
+                State.FAIL,
+                name,
+                "retired variable has a value that is not a positive whole number; "
+                f"remove it and set {replacement} instead",
+            )
+        else:
+            checklist.add(
+                State.FAIL,
+                name,
+                f"retired variable is set; remove it and set {replacement} instead",
+            )
+    for name in set(settings.RETIRED) - set(_LIMIT_VARIABLES):
+        if os.getenv(name):
+            checklist.add(
+                State.FAIL,
+                name,
+                f"retired variable is set; remove it and use {settings.RETIRED[name]}",
+            )
+
+
+def _workspace(checklist: Checklist, loaded: Config | None) -> None:
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            "workspace",
+            "the config file is invalid, so its workspace cannot be checked",
+        )
+        return
+    root = loaded.paths.workspace
+
+    def probe() -> str:
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            dir=root, prefix=".doctor-", delete=True
+        ) as file:
+            file.write(b"probe")
+            file.flush()
+        return f"created and writable: {root}"
+
+    checklist.run(
+        "workspace",
+        probe,
+        "Make [paths] workspace creatable and writable by this user.",
+    )
+
+
+def _prompts(checklist: Checklist, loaded: Config | None) -> None:
+    packaged = sorted(
+        item.name
+        for item in files("wonka.prompts").iterdir()
+        if item.name.endswith(".md")
+    )
+    checklist.add(State.PASS, "packaged prompts", ", ".join(packaged))
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            "prompt overrides",
+            "the config file is invalid, so its prompt directory cannot be checked",
+        )
+        return
+    root = loaded.paths.prompts
+    if not root.is_dir():
+        checklist.add(
+            State.PASS, "prompt overrides", f"none; directory {root} does not exist"
+        )
+        return
+    try:
+        names = sorted(item.name for item in root.iterdir() if item.is_file())
+    except OSError as error:
+        checklist.add(
+            State.FAIL, "prompt overrides", f"{root}: {error}; make it readable"
+        )
+        return
+    matched = False
+    for name in names:
+        if name in packaged:
+            matched = True
+            checklist.add(State.PASS, f"prompt override {name}", str(root / name))
+        else:
+            checklist.add(
+                State.FAIL,
+                f"prompt override {name}",
+                f"unmatched filename in {root}; rename it to one of: "
+                f"{', '.join(packaged)}",
+            )
+    if not matched and not names:
+        checklist.add(State.PASS, "prompt overrides", f"none in {root}")
+
+
+def _models(checklist: Checklist) -> dict[str, ModelSettings]:
+    resolved: dict[str, ModelSettings] = {}
+    try:
+        resolved = settings.model_settings()
+    except (OSError, ValueError) as error:
+        for role in ROLES:
+            checklist.add(
+                State.NOT_VERIFIED,
+                f"model role {role}",
+                f"{error}. Correct the config file before resolving role models.",
+            )
+        return resolved
+    for role in ROLES:
+        model = resolved[role]
+        variable = model.provider.api_key_env
+        if variable is None:
+            status = "no provider key required"
+        else:
+            status = f"{variable} is {'set' if os.getenv(variable) else 'not set'}"
+        checklist.add(State.PASS, f"model role {role}", f"{model.label}; {status}")
+    return resolved
+
+
+def _model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
+    distinct = {model.label: model for model in models.values()}
+    for model in distinct.values():
+        variable = model.provider.api_key_env
+        if variable and not os.getenv(variable):
+            checklist.add(
+                State.FAIL,
+                f"model probe {model.label}",
+                f"{variable} is not set; add it to .env or export it before probing",
+            )
+            continue
+
+        def probe(model: ModelSettings = model) -> str:
+            response = (
+                ModelFactory.create(model)
+                .bind_tools([doctor_probe], tool_choice="doctor_probe")
+                .invoke("Call the doctor_probe tool once and return no other text.")
+            )
+            calls = getattr(response, "tool_calls", None) or []
+            if not any(call.get("name") == doctor_probe.name for call in calls):
+                raise ValueError(
+                    "response did not contain the required doctor_probe tool call; "
+                    "choose a model that supports tool calling"
+                )
+            return "returned the required doctor_probe tool call"
+
+        try:
+            checklist.add(State.PASS, f"model probe {model.label}", probe())
+        except (ModelAuthenticationError, ModelPermissionDeniedError) as error:
+            checklist.add(
+                State.FAIL,
+                f"model probe {model.label}",
+                f"{variable or 'provider key'} was rejected: {error}; "
+                "check its value and access",
+            )
+        except ModelNotFoundError as error:
+            checklist.add(
+                State.FAIL,
+                f"model probe {model.label}",
+                f"unknown model: {error}; choose a model available to "
+                "this provider account",
+            )
+        except ModelTimeoutError as error:
+            checklist.add(
+                State.FAIL,
+                f"model probe {model.label}",
+                f"request timed out: {error}; retry or raise timeout_seconds",
+            )
+        except Exception as error:
+            checklist.add(
+                State.FAIL,
+                f"model probe {model.label}",
+                f"provider request failed: {error}; check the provider, "
+                "model, and tool support",
+            )
+
+
+def _repository(
+    checklist: Checklist,
+    reference: IssueReference | RepositoryReference,
+    account: Account | None,
+) -> None:
+    slug = reference.slug
+    environment: dict[str, str] | None = None
+    available = True
+    if isinstance(account, GitHubApp):
+        try:
+            environment = account.environment(slug)
+        except AppError as error:
+            checklist.add(State.FAIL, "GitHub App repository installation", str(error))
+            available = False
+    if not available or account is None:
+        for name in _repository_check_names(reference):
+            checklist.add(
+                State.NOT_VERIFIED,
+                name,
+                "GitHub authentication or App installation was not verified",
+            )
+    else:
+        github = GitHub(account)
+        if isinstance(reference, IssueReference):
+            checklist.run(
+                "issue read",
+                lambda: _issue_detail(github, reference),
+                "Grant read access to issues on this repository.",
+            )
+            checklist.run(
+                "issue comments read",
+                lambda: f"read {len(github.issue_comments(reference))} comments",
+                "Grant read access to issues and their comments.",
+            )
+        branch: str | None = None
+
+        def remote() -> str:
+            nonlocal branch
+            branch = default_branch(reference.clone_url, environment=environment)
+            return f"clone access verified; default branch is {branch}"
+
+        checklist.run(
+            "repository clone access",
+            remote,
+            "Grant repository contents read access and check the URL and credentials.",
+        )
+        checklist.run(
+            "pull requests read",
+            lambda: f"read {len(github.pull_requests(slug))} open pull requests",
+            "Grant pull requests read access on this repository.",
+        )
+        if branch is None:
+            checklist.add(
+                State.NOT_VERIFIED,
+                "check runs read",
+                "the default branch could not be discovered",
+            )
+            for name in ("uv.lock present", "uv.lock includes pytest"):
+                checklist.add(
+                    State.NOT_VERIFIED,
+                    name,
+                    "the default branch could not be discovered",
+                )
+        else:
+            checklist.run(
+                "check runs read",
+                lambda branch=branch: (
+                    f"read {len(github.checks(slug, branch))} check runs on {branch}"
+                ),
+                "Grant checks read access on this repository.",
+            )
+            lock: bytes | None = None
+
+            def read_lock(branch: str = branch) -> str:
+                nonlocal lock
+                lock = github.contents(slug, "uv.lock", branch)
+                return f"read and decoded uv.lock from {branch}"
+
+            checklist.run(
+                "uv.lock present",
+                read_lock,
+                "Commit uv.lock to the default branch and grant contents read access.",
+            )
+            if lock is None:
+                checklist.add(
+                    State.NOT_VERIFIED,
+                    "uv.lock includes pytest",
+                    "uv.lock could not be read",
+                )
+            else:
+                checklist.run(
+                    "uv.lock includes pytest",
+                    lambda: _pytest_locked(lock or b""),
+                    "Add pytest to the uv environment and commit the "
+                    "regenerated uv.lock.",
+                )
+    checklist.add(
+        State.NOT_VERIFIED,
+        "push permission",
+        "a read-only dry run cannot prove permission to push a branch",
+    )
+    checklist.add(
+        State.NOT_VERIFIED,
+        "pull request creation",
+        "a read-only dry run cannot prove permission to create a pull request",
+    )
+
+
+def _repository_check_names(
+    reference: IssueReference | RepositoryReference,
+) -> tuple[str, ...]:
+    issue = (
+        ("issue read", "issue comments read")
+        if isinstance(reference, IssueReference)
+        else ()
+    )
+    return (
+        *issue,
+        "repository clone access",
+        "pull requests read",
+        "check runs read",
+        "uv.lock present",
+        "uv.lock includes pytest",
+    )
+
+
+def _issue_detail(github: GitHub, reference: IssueReference) -> str:
+    issue = github.issue_details(reference)
+    return f"read issue #{reference.number}: {issue.title}"
+
+
+def _pytest_locked(lock: bytes) -> str:
+    try:
+        parsed = tomllib.loads(lock.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f"uv.lock is not readable TOML: {error}") from error
+    packages = parsed.get("package")
+    if not isinstance(packages, list) or not any(
+        isinstance(package, dict) and package.get("name") == "pytest"
+        for package in packages
+    ):
+        raise ValueError("uv.lock contains no package named pytest")
+    return "uv.lock is valid TOML and contains pytest"
+
+
+def run(args: argparse.Namespace) -> int:
+    """Run all local checks and, with a URL, all read-only repository checks."""
+    reference = _parse_reference(args.url) if args.url else None
+    checklist = Checklist()
+    _remember_provider_secrets(checklist)
+    logger.debug("doctor: starting read-only diagnostics")
+    _environment(checklist, args.dotenv)
+    loaded = _configuration(checklist)
+    _remember_provider_secrets(checklist, loaded)
+    _retired_settings(checklist)
+    for executable in ("git", "gh", "uv"):
+        _version(checklist, executable)
+    account = _identity(checklist)
+    _workspace(checklist, loaded)
+    _prompts(checklist, loaded)
+    models = _models(checklist)
+    if args.models:
+        _model_probes(checklist, models)
+    if reference is not None:
+        _repository(checklist, reference, account)
+    logger.debug("doctor: finished with %d checks", len(checklist.results))
+    return int(checklist.failed)

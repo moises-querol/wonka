@@ -168,8 +168,16 @@ What the numbers include is in [Token usage](docs/GUIDE.md#token-usage).
 | `wonka work <owner>/<repository>` | Plans and implements every open issue labelled `wonka` |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
+| `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
 
-Add `--debug` to `plan`, `implement`, or `work` to see every step as it happens.
+Run `wonka doctor` on an affected issue or repository first when something
+goes wrong. It reports `PASS`, `FAIL`, or `NOT VERIFIED` for each independent
+check and exits 1 if any check fails. `--models` opts into live model requests,
+which may incur cost. See [Doctor diagnostics](docs/GUIDE.md#diagnosing-setup-and-repository-access)
+for the full checklist and flags.
+
+Add `--debug` to `plan`, `implement`, `work`, or `doctor` to see every step as
+it happens.
 
 ## Learn more
 

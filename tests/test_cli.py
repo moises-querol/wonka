@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, configure
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, configure
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -321,3 +321,59 @@ def test_debug_shows_every_step_on_stderr(
     assert any(step.startswith("$ git ") and " clone " in step for step in steps)
     assert "planning agent: started, limit of 20 steps" in steps
     assert any(step.startswith("plan: wrote 17 characters to") for step in steps)
+
+
+def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[Any] = []
+    monkeypatch.setattr(cli, "find_dotenv", lambda usecwd: "discovered.env")
+    monkeypatch.setattr(cli, "load_dotenv", lambda path: None)
+    monkeypatch.setattr(
+        cli.doctor_command,
+        "run",
+        lambda args: captured.append(args) or 0,
+    )
+
+    assert cli.main(["doctor", ISSUE_URL, "--models", "--debug"]) == 0
+
+    args = captured[0]
+    assert (args.url, args.models, args.debug, args.dotenv) == (
+        ISSUE_URL,
+        True,
+        True,
+        "discovered.env",
+    )
+
+
+def test_doctor_does_not_run_provider_key_preflight(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr()
+    assert "OPENAI_API_KEY is not set" in output.out
+    assert output.err == ""
+
+
+@pytest.mark.parametrize("url", ["design.md", "https://gitlab.com/acme/widgets"])
+def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
+    url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("doctor did work before validating its URL")
+
+    monkeypatch.setattr(cli.doctor_command, "_version", unexpected)
+    monkeypatch.setattr(cli.doctor_command, "_model_probes", unexpected)
+    monkeypatch.setattr(cli.doctor_command, "_repository", unexpected)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["doctor", url, "--models"])
+
+    assert "Not a GitHub repository URL" in capsys.readouterr().err

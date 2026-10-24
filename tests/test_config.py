@@ -462,6 +462,70 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
     assert problem in error
 
 
+@pytest.mark.parametrize(
+    ("section", "setting"),
+    [
+        ("implement", "max_rounds"),
+        ("default", "max_agent_steps"),
+        ("default", "timeout_seconds"),
+        ("implement", "command_timeout_seconds"),
+    ],
+)
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", '"one"', "true"])
+def test_every_limit_rejects_invalid_toml_values(
+    config_file: Path, section: str, setting: str, value: str
+) -> None:
+    config_file.write_text(f"[{section}]\n{setting} = {value}\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as raised:
+        settings.config()
+
+    error = str(raised.value)
+    assert str(config_file) in error
+    assert f"[{section}] needs `{setting}` as a positive integer." in error
+
+
+@pytest.mark.parametrize("command", ["plan", "implement", "work"])
+@pytest.mark.parametrize(
+    ("section", "setting"),
+    [
+        ("implement", "max_rounds"),
+        ("default", "max_agent_steps"),
+        ("default", "timeout_seconds"),
+        ("implement", "command_timeout_seconds"),
+    ],
+)
+def test_every_command_rejects_every_invalid_limit_before_any_work(
+    config_file: Path,
+    command: str,
+    section: str,
+    setting: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config_file.write_text(f"[{section}]\n{setting} = 0\n", encoding="utf-8")
+
+    def unexpected(args: object) -> None:
+        raise AssertionError(f"{command} did repository or model work")
+
+    monkeypatch.setattr(cli.plan_command, "run", unexpected)
+    monkeypatch.setattr(cli.implement_command, "run", unexpected)
+    monkeypatch.setattr(cli.work_command, "run", unexpected)
+    arguments = {
+        "plan": ["plan", ISSUE_URL],
+        "implement": ["implement", "plan.md"],
+        "work": ["work", "acme/widgets"],
+    }
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(arguments[command])
+
+    error = " ".join(capsys.readouterr().err.split())
+    assert str(config_file) in error
+    assert setting in error
+    assert "positive integer" in error
+
+
 @pytest.mark.parametrize("value", ["", None])
 def test_a_missing_key_of_a_configured_provider_stops_every_command(
     config_file: Path,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from typing import Any
@@ -7,7 +8,16 @@ from typing import Any
 import pytest
 
 from wonka.bot import IDENTITY
-from wonka.git import GitHub, IssueReference, UserAccount, github
+from wonka.git import (
+    GitError,
+    GitHub,
+    IssueReference,
+    RepositoryReference,
+    UserAccount,
+    default_branch,
+    github,
+    process,
+)
 
 ACCOUNT = UserAccount(IDENTITY)
 
@@ -73,6 +83,141 @@ def test_parse_issue_url() -> None:
 def test_parse_rejects_other_urls(url: str) -> None:
     with pytest.raises(ValueError, match="Not a GitHub issue URL"):
         IssueReference.parse(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/acme/widgets",
+        "https://github.com/acme/widgets/",
+        "https://github.com/acme/widgets.git",
+        "https://github.com/acme/widgets.git/",
+    ],
+)
+def test_parse_repository_url(url: str) -> None:
+    reference = RepositoryReference.parse(url)
+
+    assert reference == RepositoryReference("acme", "widgets")
+    assert reference.slug == "acme/widgets"
+    assert reference.clone_url == "https://github.com/acme/widgets.git"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://gitlab.com/acme/widgets",
+        "git@github.com:acme/widgets.git",
+        "https://github.com/acme",
+        "https://github.com/acme/widgets/issues",
+        "https://github.com/../widgets",
+        "https://github.com/acme/..",
+        "https://github.com/acme/widgets/tree/main",
+    ],
+)
+def test_parse_repository_rejects_other_urls(url: str) -> None:
+    with pytest.raises(ValueError, match="Not a GitHub repository URL"):
+        RepositoryReference.parse(url)
+
+
+def test_current_user_reads_the_authenticated_login(gh: FakeGh) -> None:
+    gh.responses = {"user": json.dumps({"login": "octocat"})}
+
+    assert GitHub(ACCOUNT).current_user() == "octocat"
+    assert gh.calls[0][-1] == "user"
+
+
+def test_separate_issue_and_comment_reads(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42": json.dumps(
+            {"title": "Add a feature", "body": "Body"}
+        ),
+        "repos/acme/widgets/issues/42/comments?per_page=100": json.dumps(
+            [_comment(1, "first")]
+        ),
+    }
+    reference = IssueReference("acme", "widgets", 42)
+
+    issue = GitHub(ACCOUNT).issue_details(reference)
+    comments = GitHub(ACCOUNT).issue_comments(reference)
+
+    assert (issue.title, issue.body, issue.comments) == ("Add a feature", "Body", ())
+    assert [comment.body for comment in comments] == ["first"]
+    assert len(gh.calls) == 2
+
+
+def test_pull_request_listing_reads_open_pull_requests(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls?state=open&per_page=100": json.dumps(
+            [{"number": 7, "html_url": "https://github.com/acme/widgets/pull/7"}]
+        )
+    }
+
+    found = GitHub(ACCOUNT).pull_requests("acme/widgets")
+
+    assert [item.number for item in found] == [7]
+    assert "--paginate" in gh.calls[0]
+
+
+def test_contents_decodes_base64_from_the_default_branch(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/contents/uv.lock?ref=main": json.dumps(
+            {"encoding": "base64", "content": base64.b64encode(b"lock data").decode()}
+        )
+    }
+
+    assert GitHub(ACCOUNT).contents("acme/widgets", "uv.lock", "main") == b"lock data"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"encoding": "none", "content": "bG9jaw=="},
+        {"encoding": "base64", "content": "not base64!"},
+        {"encoding": "base64"},
+    ],
+)
+def test_contents_rejects_missing_or_invalid_data(
+    gh: FakeGh, payload: dict[str, str]
+) -> None:
+    gh.responses = {"repos/acme/widgets/contents/uv.lock?ref=main": json.dumps(payload)}
+
+    with pytest.raises(GitError, match=r"contents for uv\.lock"):
+        GitHub(ACCOUNT).contents("acme/widgets", "uv.lock", "main")
+
+
+def test_ls_remote_uses_gh_credentials_and_forwards_the_account_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def run(
+        arguments: list[str], *, timeout: int, environment: dict[str, str] | None = None
+    ) -> str:
+        calls.append((arguments, environment))
+        return "ref: refs/heads/trunk\tHEAD\nabc123\tHEAD\n"
+
+    monkeypatch.setattr(process, "run", run)
+
+    branch = default_branch(
+        "https://github.com/acme/widgets.git", environment={"GH_TOKEN": "account"}
+    )
+
+    assert branch == "trunk"
+    arguments, environment = calls[0]
+    assert "ls-remote" in arguments
+    assert "--symref" in arguments
+    assert "credential.helper=!gh auth git-credential" in arguments
+    assert environment == {"GH_TOKEN": "account"}
+    assert all("account" not in argument for argument in arguments)
+
+
+def test_ls_remote_rejects_an_answer_without_a_default_branch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(process, "run", lambda *args, **kwargs: "abc123\tHEAD\n")
+
+    with pytest.raises(GitError, match="no default branch"):
+        default_branch("https://github.com/acme/widgets.git")
 
 
 def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:

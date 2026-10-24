@@ -24,10 +24,11 @@ from langchain_core.exceptions import (
 from wonka.agent import StepLimitError
 from wonka.clean import command as clean_command
 from wonka.config import ROLES
+from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
-from wonka.settings import check_retired_variables, config, model_settings
+from wonka.settings import model_settings, validate_command_settings
 from wonka.status import command as status_command
 from wonka.work import command as work_command
 
@@ -58,7 +59,8 @@ def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the Wonka CLI."""
-    load_dotenv(find_dotenv(usecwd=True))
+    dotenv = find_dotenv(usecwd=True)
+    load_dotenv(dotenv)
     parser = argparse.ArgumentParser(prog="wonka")
     debug = argparse.ArgumentParser(add_help=False)
     debug.add_argument(
@@ -78,6 +80,16 @@ def main(argv: list[str] | None = None) -> int:
         "repository", help="<owner>/<repository> whose labelled issues to work on"
     )
     work.set_defaults(handler=work_command.run)
+    doctor = commands.add_parser("doctor", parents=[debug])
+    doctor.add_argument(
+        "url", nargs="?", help="GitHub issue or repository URL to diagnose"
+    )
+    doctor.add_argument(
+        "--models",
+        action="store_true",
+        help="make one live tool-call request per model",
+    )
+    doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv)
     status = commands.add_parser("status", parents=[debug])
     status.set_defaults(handler=status_command.run)
     clean = commands.add_parser("clean", parents=[debug])
@@ -90,11 +102,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
-        check_retired_variables()
-        config()
         # Local inspection and cleaning need no model. `plan` uses the plan
-        # role only; `implement` and `work` use them all.
-        if args.command not in ("status", "clean"):
+        # role only; `implement` and `work` use them all. Doctor reports
+        # configuration failures as checklist lines instead of aborting here.
+        if args.command not in ("status", "clean", "doctor"):
+            validate_command_settings()
             roles = ["plan"] if args.command == "plan" else list(ROLES)
             for settings in model_settings(roles).values():
                 api_key = settings.provider.api_key_env

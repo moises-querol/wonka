@@ -10,6 +10,14 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 _MAX_LOGGED_ARGUMENT_CHARS = 80
+# Authenticate network operations through gh for one process only. Credentials
+# stay in its environment and are never written to a clone or command argument.
+CREDENTIALS = [
+    "-c",
+    "credential.helper=",
+    "-c",
+    "credential.helper=!gh auth git-credential",
+]
 
 
 class GitError(Exception):
@@ -68,3 +76,19 @@ def run(
         detail = result.stderr.strip() or result.stdout.strip()
         raise GitError(f"{arguments[0]} failed: {detail}")
     return result.stdout
+
+
+def default_branch(
+    url: str, *, timeout: int = 60, environment: dict[str, str] | None = None
+) -> str:
+    """Return a reachable remote's default branch without cloning it."""
+    output = run(
+        ["git", *CREDENTIALS, "ls-remote", "--symref", url, "HEAD"],
+        timeout=timeout,
+        environment=environment,
+    )
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[0] == "ref:" and fields[2] == "HEAD":
+            return fields[1].removeprefix("refs/heads/")
+    raise GitError("git ls-remote returned no default branch (HEAD symref).")

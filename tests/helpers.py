@@ -17,7 +17,15 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
 from wonka.bot import IDENTITY
-from wonka.git import Check, Comment, GitError, IssueReference, PullRequest, UserAccount
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    Issue,
+    IssueReference,
+    PullRequest,
+    UserAccount,
+)
 from wonka.implement.review import SECURITY_CRITERION
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
@@ -38,7 +46,7 @@ def configure(text: str) -> None:
 
 
 class FakeModel:
-    """Chat model for calls made without tools; answers by system prompt."""
+    """Chat model for plain calls and doctor's explicitly bound-tool probes."""
 
     def __init__(self) -> None:
         self.answers = {
@@ -51,8 +59,32 @@ class FakeModel:
             "commit.md": "",
         }
         self.calls: list[tuple[str, str]] = []
+        self.probe_outcome: str | Exception = "tool_call"
+        self.probe_requests: list[str] = []
+        self.bound_tools: list[tuple[list[str], str]] = []
 
-    def invoke(self, messages: list[tuple[str, str]]) -> AIMessage:
+    def bind_tools(self, tools: list[BaseTool], tool_choice: str) -> FakeModel:
+        self.bound_tools.append(([item.name for item in tools], tool_choice))
+        return self
+
+    def invoke(self, messages: list[tuple[str, str]] | str) -> AIMessage:
+        if isinstance(messages, str):
+            self.probe_requests.append(messages)
+            if isinstance(self.probe_outcome, Exception):
+                raise self.probe_outcome
+            if self.probe_outcome == "text_only":
+                return AIMessage("I cannot call tools.")
+            return AIMessage(
+                "",
+                tool_calls=[
+                    {
+                        "name": "doctor_probe",
+                        "args": {},
+                        "id": "probe",
+                        "type": "tool_call",
+                    }
+                ],
+            )
         (_, system), (_, request) = messages
         name = next(name for name in self.answers if prompts.load(name) == system)
         self.calls.append((name, request))
@@ -136,6 +168,45 @@ class FakeGitHub:
         self.drafts: list[bool] = []
         self.pull_request_states: dict[int, str] = {}
         self.state_lookups: list[tuple[str, int]] = []
+        self.current_login = "octocat"
+        self.diagnostic_issue = Issue(
+            IssueReference.parse(ISSUE_URL), "Add a feature", "Body", ()
+        )
+        self.issue_comment_reads = 0
+        self.open_pull_requests: list[PullRequest] = []
+        self.repository_contents: dict[tuple[str, str, str], bytes] = {}
+        self.read_failures: dict[str, Exception] = {}
+        self.content_reads: list[tuple[str, str, str]] = []
+
+    def current_user(self) -> str:
+        if "identity" in self.read_failures:
+            raise self.read_failures["identity"]
+        return self.current_login
+
+    def issue_details(self, reference: IssueReference) -> Issue:
+        if "issue" in self.read_failures:
+            raise self.read_failures["issue"]
+        return self.diagnostic_issue
+
+    def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
+        self.issue_comment_reads += 1
+        if "comments" in self.read_failures:
+            raise self.read_failures["comments"]
+        return tuple(self.comments)
+
+    def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
+        if "pull_requests" in self.read_failures:
+            raise self.read_failures["pull_requests"]
+        return tuple(self.open_pull_requests)
+
+    def contents(self, slug: str, path: str, branch: str) -> bytes:
+        self.content_reads.append((slug, path, branch))
+        if "contents" in self.read_failures:
+            raise self.read_failures["contents"]
+        try:
+            return self.repository_contents[(slug, path, branch)]
+        except KeyError:
+            raise GitError(f"gh failed: HTTP 404: {path} not found") from None
 
     def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
         self.listed.append((slug, label))
@@ -171,6 +242,8 @@ class FakeGitHub:
         self.checked_commits.append(commit)
         if self.checks_error:
             raise self.checks_error
+        if "checks" in self.read_failures:
+            raise self.read_failures["checks"]
         return tuple(self.check_runs)
 
     def check_log(self, slug: str, check: Check) -> str:
