@@ -56,100 +56,18 @@ here.
 
 ```text
 src/wonka/
-  __init__.py
-  cli.py          # argument parsing, debug output, and error reporting
-  settings.py     # accessors of the settings and each role's model settings
-  config.py       # config file: providers, models, roles, and command settings
-  models.py       # providers, resolved model settings, and the chat model factory
-  workspace.py    # per-issue folder, its log, its audit view, and its lock
-  lessons.py      # the repository's lessons: read, de-duplicate, append, fence
-  guidelines.py   # the repository's own guideline files, fenced for a request
-  bot.py          # the name and identity Wonka signs its work with
-  agent.py        # agent runner and plain model calls shared by the commands
-  spinner.py      # terminal spinner while a model request runs
-  tools.py        # repository-scoped agent tools and the commands they allow
-  environment.py  # runs the clone's own code: tests, linter, install, baseline
-  plan/
-    command.py    # the plan command
-  implement/
-    command.py    # branch, trigger, and the order of the steps
-    work.py       # what the steps of one call share
-    rounds.py     # implement, test, and review rounds
-    comments.py   # new review comments and their triage
-    ci_review.py  # failed and running CI checks of the pushed commit
-    review.py     # review agent for the acceptance criteria
-    refactor.py   # refactor of finished work, kept only if still passing
-    rebase.py     # rebase onto the default branch, resolving its conflicts
-    commit.py     # commit messages in the repository's own format
-    publish.py    # commit, push, pull request, and reply
-    draft.py      # when the pull request is a draft and when it is ready
-    learn.py      # lessons from a published run that was blocked or reviewed
-  work/
-    command.py    # the next step of every labelled issue of a repository
-  status/
-    command.py    # offline inspection of every issue workspace
-  clean/
-    command.py    # deletion of idle workspaces with finished pull requests
-  doctor/
-    __init__.py   # doctor command registration
-    command.py    # read-only local, model, and repository diagnostics
-  git/
-    process.py    # subprocess runner for git and gh
-    account.py    # who Wonka acts as: the user of gh, or a GitHub App
-    repository.py # local operations on one clone
-    github.py     # issues, comments, and pull requests
-  prompts/
-    __init__.py   # load: security rules and a prompt; fence: untrusted text
-    security.md   # the security rules every prompt starts with
-    plan.md
-    implement.md
-    review.md
-    refactor.md
-    rebase.md
-    triage.md
-    pull_request.md
-    commit.md
-    reply.md
-    lessons.md
-docs/
-  GUIDE.md        # user guide: commands, configuration, GitHub access, safety
-  DESIGN.md       # this document
-install.sh        # checks and installs dependencies, then the wonka command
-config.example.toml # every setting of the config file, with its default
-terraform/        # one EC2 instance, ready for Wonka; no secrets, no IAM role
-  main.tf         # the whole deployment; Wonka is cloned by hand over ssh -A
-tests/
-  conftest.py     # fixtures: local remotes, a fake GitHub, fake agents
-  helpers.py      # the fakes and small helpers the tests import
-  test_cli.py
-  test_models.py
-  test_config.py
-  test_agent.py
-  test_plan.py
-  test_prompts.py
-  test_tools.py
-  test_environment.py
-  test_git_repository.py
-  test_git_github.py
-  test_git_account.py
-  test_workspace.py
-  test_status.py
-  test_clean.py
-  test_doctor.py
-  implement/      # one test file per module of the implement command
-    conftest.py
-    test_command.py
-    test_rounds.py
-    test_comments.py
-    test_ci_review.py
-    test_publish.py
-    test_draft.py
-    test_refactor.py
-    test_rebase.py
-    test_roles.py
-    test_learn.py
-    test_guidelines.py
-  test_lessons.py
+  cli.py settings.py config.py models.py  # commands, settings, config file, model clients
+  agent.py tools.py environment.py        # agents, their tools, running the clone's code
+  workspace.py lessons.py guidelines.py   # issue folders and logs, lessons, guidelines
+  plan/ implement/ work/ status/ clean/ doctor/  # one package per command
+  git/                                    # git and gh: clones, GitHub API, identity
+  prompts/                                # packaged prompts and the fencing of untrusted text
+tests/              # one test file per module, implement/ in its own folder;
+                    # fakes in conftest.py and helpers.py
+docs/               # GUIDE.md for users, DESIGN.md for contributors
+terraform/          # one EC2 instance for running Wonka unattended
+install.sh          # installs the dependencies, then the wonka command
+config.example.toml # every setting, with its default
 ```
 
 Every process that executes code from a clone (pytest, Ruff, `uv sync`, and
