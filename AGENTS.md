@@ -44,6 +44,9 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   short.
 - Update `docs/DESIGN.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
+- State each fact in one of `README.md`, `docs/GUIDE.md`, or `docs/DESIGN.md`,
+  never in two, and do not link to sections of another document, so a change
+  is edited in one place.
 - Keep command examples accurate and runnable.
 
 # Security
