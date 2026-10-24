@@ -326,7 +326,7 @@ def test_debug_shows_every_step_on_stderr(
 def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured: list[object] = []
+    captured: list[Any] = []
     monkeypatch.setattr(cli, "find_dotenv", lambda usecwd: "discovered.env")
     monkeypatch.setattr(cli, "load_dotenv", lambda path: None)
     monkeypatch.setattr(

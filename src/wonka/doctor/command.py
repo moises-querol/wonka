@@ -353,14 +353,14 @@ def _repository(
 ) -> None:
     slug = reference.slug
     environment: dict[str, str] | None = None
-    available = account is not None
+    available = True
     if isinstance(account, GitHubApp):
         try:
             environment = account.environment(slug)
         except AppError as error:
             checklist.add(State.FAIL, "GitHub App repository installation", str(error))
             available = False
-    if not available:
+    if not available or account is None:
         for name in _repository_check_names(reference):
             checklist.add(
                 State.NOT_VERIFIED,
@@ -412,16 +412,16 @@ def _repository(
         else:
             checklist.run(
                 "check runs read",
-                lambda: (
+                lambda branch=branch: (
                     f"read {len(github.checks(slug, branch))} check runs on {branch}"
                 ),
                 "Grant checks read access on this repository.",
             )
             lock: bytes | None = None
 
-            def read_lock() -> str:
+            def read_lock(branch: str = branch) -> str:
                 nonlocal lock
-                lock = github.contents(slug, "uv.lock", branch or "")
+                lock = github.contents(slug, "uv.lock", branch)
                 return f"read and decoded uv.lock from {branch}"
 
             checklist.run(

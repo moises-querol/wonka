@@ -176,7 +176,8 @@ check and exits 1 if any check fails. `--models` opts into live model requests,
 which may incur cost. See [Doctor diagnostics](docs/GUIDE.md#diagnosing-setup-and-repository-access)
 for the full checklist and flags.
 
-Add `--debug` to `plan`, `implement`, or `work` to see every step as it happens.
+Add `--debug` to `plan`, `implement`, `work`, or `doctor` to see every step as
+it happens.
 
 ## Learn more
 

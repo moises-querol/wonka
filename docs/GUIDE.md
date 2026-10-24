@@ -338,6 +338,60 @@ reported and kept; a stale lock is taken over as usual. Only direct numeric
 issue folders are considered, never repository `lessons/`, unrelated entries,
 or symbolic links.
 
+### Diagnosing setup and repository access
+
+```bash
+wonka doctor [issue-or-repository-url]
+wonka doctor https://github.com/<owner>/<repository> --models
+```
+
+Run `doctor` on the affected issue or repository before changing an issue
+folder or retrying a failed run. Without a URL it checks local setup. With a
+standard github.com issue or repository URL it also checks read access to that
+repository. Every line is independent and is marked `PASS`, `FAIL`, or
+`NOT VERIFIED`; one failure does not stop the remaining checks. A failure names
+the setting, tool, or repository permission to fix. The command exits 1 if any
+line fails, and 0 when every line passes or is not verified.
+
+Local checks report:
+
+- the installed versions of `git`, `gh`, and `uv`, or installation guidance;
+- the `.env` path Wonka found, or that none was found, and the config file's
+  validity with its normal filename-bearing error;
+- the GitHub App slug, or the user authenticated by `GH_TOKEN` or
+  `gh auth login`;
+- retired limit variables and their replacement settings, including malformed
+  values;
+- whether the configured workspace can be created and a temporary probe file
+  written and removed there;
+- packaged prompts, valid overrides, and unmatched override filenames that
+  need renaming;
+- every role's resolved `<provider>:<model>` and whether its named provider
+  key variable is set. Doctor itself does not require a provider key.
+
+Credential values are redacted from checklist and debug output; doctor prints
+variable names, not their values. Add `--debug` after `doctor` for diagnostic
+logs on stderr while keeping checklist output on stdout.
+
+`--models` opts into live provider requests, which use the network and may
+incur cost. It sends one minimal request per distinct role model, explicitly
+requiring a harmless diagnostic tool call. Results distinguish a rejected key,
+unknown model, timeout, response without that tool call, and other provider
+failures. Roles sharing a model are probed once. Without `--models`, doctor
+constructs no model client and makes no model request.
+
+Repository checks read the issue and comments when an issue URL is supplied,
+discover the default branch with `git ls-remote`, read pull requests and check
+runs, and fetch `uv.lock` from the default branch through GitHub. They verify
+both that the lock exists and that it contains pytest. An uninstalled GitHub
+App gets its installation link, and checks that need that installation remain
+`NOT VERIFIED`.
+
+Doctor never clones the repository or executes its code, and creates or
+changes no issue folder, plan, log, or baseline record. Push permission and
+pull-request creation are always `NOT VERIFIED`: a read-only dry run cannot
+prove either permission.
+
 ## Configuration
 
 Settings live in the config file, `~/.wonka/config.toml`.
@@ -507,8 +561,9 @@ model = "openai:gpt-5.6-Terra"
   call each and take no `max_agent_steps`.
 
 `plan` checks the key of the plan role's model when it starts; `implement` and
-`work` check the keys of every role's model. `status` and `clean` need no model
-provider key.
+`work` check the keys of every role's model. `status`, `clean`, and `doctor`
+need no model provider key. Doctor reports key status as a checklist line and
+requires one only for a live `--models` probe.
 
 ### Settings
 
@@ -544,8 +599,10 @@ holds the rest:
 | `GH_TOKEN` | GitHub token; see [Signing in](#signing-in) |
 
 The variables that held these settings before the config file, such as
-`WONKA_MAX_ROUNDS` or `MOONSHOT_BASE_URL`, stop every command with a message
-naming the setting that replaces each.
+`WONKA_MAX_ROUNDS` or `MOONSHOT_BASE_URL`, stop `plan`, `implement`, and `work`
+with a message naming the setting that replaces each. Doctor instead reports
+each retired variable as its own checklist failure; retired variables remain
+unsupported.
 
 ### Prompts
 
@@ -740,6 +797,11 @@ repositories you trust Wonka with. If the key may have leaked, delete it under
 generate a new one.
 
 ## When something goes wrong
+
+First run `wonka doctor` on the affected issue or repository. Its independent
+[diagnostics](#diagnosing-setup-and-repository-access) check local setup and
+read-only repository access without cloning, running repository code, or
+changing the issue's records.
 
 Find the issue's clone and `log.json` in its [workspace folder](#workspace).
 Paths here and in the other examples assume the default workspace, `[paths]` `workspace`.
