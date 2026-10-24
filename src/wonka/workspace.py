@@ -15,6 +15,8 @@ from typing import Literal, NotRequired, TypedDict, Unpack, cast
 from wonka.git import IssueReference
 
 LOG_VERSION = 1
+# Statuses `clean` records once an issue's pull request is over.
+FINISHED = ("merged", "closed")
 MAX_AUDIT_LOG_CHARS = 30_000
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (

@@ -326,9 +326,13 @@ logs and unreadable or incomplete logs are reported on that folder's line and
 do not stop the others. `clean` retains every folder with a missing, unreadable,
 or pull-request-less log. For the rest it takes the lock before the state
 lookup and holds it through deletion. A live lock is reported and retained.
-Only a merged or closed recorded pull request makes the folder eligible for
-`shutil.rmtree`; open pull requests and lookup failures preserve it. Deleted
-paths are printed, and an empty result prints `Nothing to delete.`
+Only a merged or closed recorded pull request makes the folder eligible:
+`clean` deletes its `repo/` and records the state as the log's `status`, so the
+log, plan, and report remain, and a cleaned issue is not looked up again;
+`clean --purge` deletes the whole folder. Open pull requests and lookup
+failures preserve it. Deleted paths are printed, and an empty result prints
+`Nothing to delete.` `implement` refuses an issue whose status is `merged` or
+`closed`.
 
 ### Log
 
@@ -765,14 +769,18 @@ line contains `<owner>/<repository>#<number>`, the recorded status, and the pull
 request URL when present. A missing or unusable log is named on that folder's
 line and does not prevent the remaining folders from being listed.
 
-`clean` also takes no input. It retains folders without a readable log containing
-a pull request number. For every other folder it holds `run.lock` while reading
-the recorded pull request's state through `GitHub`, creating the client only for
-the first lookup. A live lock is reported and its folder retained; a stale lock
-is taken over. Only `merged` and `closed` states cause deletion, with each deleted
-path printed. Open pull requests and lookup failures never cause deletion. When
-nothing is removed, the command prints `Nothing to delete.` It neither considers
-issue state nor deletes branches.
+`clean` takes one flag, `--purge`. It retains folders without a readable log
+containing a pull request number. For every other folder it holds `run.lock`
+while reading the recorded pull request's state through `GitHub`, creating the
+client only for the first lookup. A live lock is reported and its folder
+retained; a stale lock is taken over. Only `merged` and `closed` states cause
+deletion, with each deleted path printed: the issue's clone, `repo/`, after
+the state is written to the log's `status`, or with `--purge` the whole issue
+folder. A log whose status is already `merged` or `closed` is not looked up
+again; without `--purge`, its folder is skipped once its clone is gone. Open
+pull requests and lookup failures never cause deletion. When nothing is
+removed, the command prints `Nothing to delete.` It neither considers issue
+state nor deletes branches.
 
 ## Agents
 

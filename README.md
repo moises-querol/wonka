@@ -637,7 +637,8 @@ Every issue gets its own folder, next to its repository's
 
 Open `log.json` to follow a run in progress; its format is in
 [DESIGN.md](docs/DESIGN.md#log). Deleting an issue's folder makes Wonka start
-that issue from scratch. Deleting `baseline` makes the next `implement` run
+that issue from scratch; `wonka clean` deletes only the clones of finished
+issues and keeps their logs. Deleting `baseline` makes the next `implement` run
 the tests before any change again.
 
 ### Inspecting and cleaning workspaces
@@ -645,6 +646,7 @@ the tests before any change again.
 ```bash
 wonka status
 wonka clean
+wonka clean --purge
 ```
 
 `status` lists every numeric issue folder as `<owner>/<repository>#<number>`,
@@ -653,9 +655,15 @@ is one. A folder without a log is marked `log.json missing`; malformed,
 unsupported, or incomplete logs are marked `log.json unreadable`. It works
 entirely offline: it does not contact GitHub, run `gh`, or resolve a model.
 
-`clean` removes an issue folder only when its readable log records a pull
-request and GitHub reports that pull request as merged or closed. It prints
-each deleted path, or `Nothing to delete.` when nothing qualifies. Open pull
+`clean` acts on an issue only when its readable log records a pull request
+and GitHub reports that pull request as merged or closed. It deletes the
+issue's clone, `repo/`, and keeps everything Wonka wrote about the issue:
+`log.json`, now with `merged` or `closed` as its status, `plan.md`, and
+`report.md`. `wonka status` then shows how each issue ended, and `implement`
+refuses an issue whose pull request is over. A cleaned issue is not looked up
+again. `clean --purge` deletes the whole folder of each finished issue
+instead, its log included. Both print each deleted path, or `Nothing to
+delete.` when nothing qualifies. Open pull
 requests, logs without a pull request, and missing or unreadable logs are all
 retained. Cleaning never deletes a GitHub branch and does not use the issue's
 open/closed state. `clean` needs GitHub access for its pull-request lookups,

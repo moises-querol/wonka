@@ -23,7 +23,7 @@ from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import command_timeout, github_account, model_settings, prefix
-from wonka.workspace import IssueLog, IssueWorkspace
+from wonka.workspace import FINISHED, IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
 logger = logging.getLogger(__name__)
@@ -242,6 +242,13 @@ def implement_plan(plan_path: Path) -> int:
         )
     workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
+    status = log.data.get("status")
+    if status in FINISHED:
+        url = log.data.get("pull_request", {}).get("url", "")
+        raise ValueError(
+            f"The pull request of this issue is {status}: {url}. Nothing is left "
+            "to implement; delete the issue's folder to start it over."
+        )
     with workspace.lock():
         return _implement(workspace, log, plan)
 

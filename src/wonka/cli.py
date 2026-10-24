@@ -81,6 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     status = commands.add_parser("status", parents=[debug])
     status.set_defaults(handler=status_command.run)
     clean = commands.add_parser("clean", parents=[debug])
+    clean.add_argument(
+        "--purge",
+        action="store_true",
+        help="delete the whole folder of a finished issue, its log included",
+    )
     clean.set_defaults(handler=clean_command.run)
     try:
         args = parser.parse_args(argv)

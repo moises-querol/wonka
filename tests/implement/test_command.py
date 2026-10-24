@@ -374,6 +374,27 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     assert cli.main(["implement", str(plan)]) == 0
 
 
+def test_an_issue_whose_pull_request_is_over_is_not_implemented_again(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    log_file = plan.parent / "log.json"
+    log = json.loads(log_file.read_text(encoding="utf-8"))
+    log["status"] = "merged"
+    log_file.write_text(json.dumps(log), encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["implement", str(plan)])
+
+    assert capsys.readouterr().err == (
+        f"wonka: error: The pull request of this issue is merged: {PULL_REQUEST_URL}. "
+        "Nothing is left to implement; delete the issue's folder to start it over.\n"
+    )
+    assert agent_runs.requests == []
+
+
 def test_implement_requires_a_plan_made_by_wonka(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -12,9 +12,15 @@ from wonka.workspace import LOG_VERSION, IssueWorkspace
 
 
 def _folder(tmp_path: Path, number: int | str) -> Path:
+    """An issue folder with a clone in it."""
     folder = tmp_path / "workspace" / "acme" / "widgets" / str(number)
-    folder.mkdir(parents=True)
+    (folder / "repo").mkdir(parents=True)
+    (folder / "plan.md").write_text("## Summary\n", encoding="utf-8")
     return folder
+
+
+def _status(folder: Path) -> str:
+    return json.loads((folder / "log.json").read_text(encoding="utf-8"))["status"]
 
 
 def _log(folder: Path, pull_request: int | None = 7) -> None:
@@ -27,7 +33,7 @@ def _log(folder: Path, pull_request: int | None = 7) -> None:
 @pytest.mark.parametrize(
     ("state", "deleted"), [("merged", True), ("closed", True), ("open", False)]
 )
-def test_clean_deletes_only_finished_pull_requests(
+def test_clean_deletes_only_the_clone_of_finished_pull_requests(
     tmp_path: Path,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -40,12 +46,57 @@ def test_clean_deletes_only_finished_pull_requests(
 
     assert cli.main(["clean"]) == 0
 
-    assert folder.exists() is not deleted
+    assert (folder / "repo").exists() is not deleted
+    assert (folder / "plan.md").exists()
+    assert _status(folder) == (state if deleted else "pr_open")
     output = capsys.readouterr().out
-    assert (str(folder) in output) is deleted
+    assert (str(folder / "repo") in output) is deleted
     if not deleted:
         assert "Nothing to delete." in output
     assert github.state_lookups == [("acme/widgets", 7)]
+
+
+def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
+    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = _folder(tmp_path, 42)
+    _log(folder)
+    github.pull_request_states[7] = "merged"
+    assert cli.main(["clean"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["clean"]) == 0
+    assert cli.main(["status"]) == 0
+
+    assert github.state_lookups == [("acme/widgets", 7)]
+    assert capsys.readouterr().out == (
+        "Nothing to delete.\nacme/widgets#42 merged https://example/pr\n"
+    )
+
+
+@pytest.mark.parametrize("cleaned_before", [False, True])
+def test_purge_deletes_the_whole_folder_of_finished_pull_requests(
+    tmp_path: Path,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    cleaned_before: bool,
+) -> None:
+    finished = _folder(tmp_path, 42)
+    _log(finished)
+    open_one = _folder(tmp_path, 43)
+    _log(open_one, 8)
+    github.pull_request_states[7] = "closed"
+    if cleaned_before:
+        assert cli.main(["clean"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["clean", "--purge"]) == 0
+
+    assert not finished.exists()
+    assert (open_one / "repo").exists()
+    assert capsys.readouterr().out == f"{finished}\n"
+    lookups = [("acme/widgets", 7), ("acme/widgets", 8)]
+    assert github.state_lookups == lookups + ([("acme/widgets", 8)] * cleaned_before)
 
 
 def test_clean_keeps_folders_without_a_usable_pull_request_log(
@@ -88,11 +139,11 @@ def test_clean_preserves_a_busy_folder_and_continues(
     with workspace.lock():
         assert cli.main(["clean"]) == 0
 
-    assert busy.exists()
-    assert not finished.exists()
+    assert (busy / "repo").exists()
+    assert not (finished / "repo").exists()
     output = capsys.readouterr().out
     assert f"{busy} is in use" in output
-    assert str(finished) in output
+    assert str(finished / "repo") in output
     assert github.state_lookups == [("acme/widgets", 8)]
 
 
@@ -113,7 +164,8 @@ def test_clean_takes_over_a_stale_lock(
 
     assert cli.main(["clean"]) == 0
 
-    assert not folder.exists()
+    assert not (folder / "repo").exists()
+    assert not (folder / "run.lock").exists()
     assert github.state_lookups == [("acme/widgets", 7)]
 
 

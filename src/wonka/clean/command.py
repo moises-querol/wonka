@@ -1,4 +1,4 @@
-"""Remove inactive issue workspaces whose pull requests have finished."""
+"""Clean up the issue workspaces whose pull requests have finished."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ import shutil
 
 from wonka.git import GitHub
 from wonka.settings import github_account, workspace_root
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import FINISHED, IssueWorkspace, Log
 
 
-def _pull_request_number(workspace: IssueWorkspace) -> int | None:
-    """Return the recorded pull request, or None when the folder is unsafe to clean."""
+def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:
+    """Return the log and its pull request, or None when unsafe to clean."""
     try:
         log = workspace.read_log()
         if log is None:
@@ -19,31 +19,45 @@ def _pull_request_number(workspace: IssueWorkspace) -> int | None:
         pull_request = log.get("pull_request")
         if pull_request is None:
             return None
-        return pull_request["number"]
+        return log, pull_request["number"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def run(args: argparse.Namespace) -> int:
-    """Delete only idle workspaces with a merged or closed pull request."""
+    """Delete the clones of idle issues whose pull request is merged or closed.
+
+    The log, plan, and report stay, and the log records how the pull request
+    ended, so a cleaned issue is not looked up again. With `--purge`, the
+    issue's whole folder goes instead.
+    """
     deleted = 0
     github: GitHub | None = None
     for workspace in IssueWorkspace.all(workspace_root()):
-        number = _pull_request_number(workspace)
-        if number is None:
+        found = _recorded_pull_request(workspace)
+        if found is None:
             continue
+        log, number = found
+        cleaned = log.get("status") in FINISHED
+        if cleaned and not args.purge and not workspace.repository.exists():
+            continue
+        target = workspace.root if args.purge else workspace.repository
         try:
             with workspace.lock():
-                if github is None:
-                    github = GitHub(github_account())
-                state = github.pull_request_state(workspace.slug, number)
-                if state not in ("merged", "closed"):
-                    continue
-                shutil.rmtree(workspace.root)
+                if not cleaned:
+                    if github is None:
+                        github = GitHub(github_account())
+                    state = github.pull_request_state(workspace.slug, number)
+                    if state not in FINISHED:
+                        continue
+                    log["status"] = state
+                    workspace.write_log(log)
+                if target.exists():
+                    shutil.rmtree(target)
         except ValueError as error:
             print(f"{workspace.root} is in use: {error}")
             continue
-        print(workspace.root)
+        print(target)
         deleted += 1
     if not deleted:
         print("Nothing to delete.")
