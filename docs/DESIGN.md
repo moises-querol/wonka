@@ -678,8 +678,9 @@ from every existing lesson are kept, at most three, and Wonka adds `(#<issue>)`
 after each. They are appended in one write, never by rewriting the file, so
 two `implement` calls on the same repository cannot lose each other's lessons,
 and people's edits are kept. A file with 40 lessons gets no model call and no
-new lines; a message asks the user to prune it. Each new lesson is printed to
-stderr and recorded under the run's `lessons`. A run without evidence makes
+new lines; a message asks the user to prune it. The count of new lessons and
+their file are logged at INFO, each lesson at DEBUG, and every one is
+recorded under the run's `lessons`. A run without evidence makes
 no call.
 
 ## `work`
@@ -835,8 +836,8 @@ the agent instead of raising, so one wrong path does not end the run.
   They are learned only from trusted comments and Wonka's own log, the
   `lessons.md` prompt refuses lessons about credentials, the environment, the
   network, CI workflows, Wonka's tools, or its security rules, and the files
-  live outside the clone, so no agent can write them. A person reads each new
-  lesson on stderr and may delete it. Every prompt says so, and each
+  live outside the clone, so no agent can write them. Wonka names the file
+  each new lesson went to, where a person reads it and may delete it. Every prompt says so, and each
   arrives fenced in its tag.
 - `security.md`, before every prompt, takes precedence over all of that text.
   The code an agent plans, writes, or runs must not read, list, print, store,

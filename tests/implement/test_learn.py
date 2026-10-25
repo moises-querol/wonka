@@ -14,6 +14,7 @@ from helpers import (
     fenced,
     publish_first,
     read_log,
+    steps,
     verdict,
     writes,
 )
@@ -92,7 +93,9 @@ def test_a_blocked_round_teaches_an_implement_lesson(
     learned = f"{FORMAT} (#42)"
     assert lessons_file(plan, "implement").read_text() == f"{learned}\n"
     assert not lessons_file(plan, "review").exists()
-    assert f"Learned a lesson (implement): {learned}" in capsys.readouterr().err
+    logged = steps(capsys.readouterr().out)
+    assert f"lessons: learned 1, added to {lessons_file(plan, 'implement')}" in logged
+    assert f"lessons: {learned}" not in logged
     run = read_log(plan)["runs"][0]
     assert run["lessons"] == [{"kind": "implement", "lesson": learned}]
     assert [call["purpose"] for call in run["model_calls"]] == [

@@ -107,8 +107,8 @@ Each lesson is a line starting `- Always` or `- Never`, in
   checks, learned once the work publishes;
 - `review.md`: from pull request comments that asked for a change.
 
-At most three are added per run, each ending with its issue, such as `(#42)`,
-and printed to stderr. Every agent follows them, and the review checks the
+At most three are added per run, each ending with its issue, such as `(#42)`.
+Wonka prints how many it added and to which file; `--debug` prints each one. Every agent follows them, and the review checks the
 review lessons as one more criterion. The files are yours to edit: Wonka only
 appends, reads only the `- Always` and `- Never` lines, and stops at 40 per
 file. Delete the lessons you do not want.

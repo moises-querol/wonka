@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Sequence
 
@@ -25,6 +26,7 @@ _KINDS: dict[LessonKind, str] = {
         "comments caught."
     ),
 }
+logger = logging.getLogger(__name__)
 
 
 def _unlearned(runs: Sequence[Run]) -> list[Run]:
@@ -87,7 +89,7 @@ def learn(work: Work) -> None:
 
     Rounds stopped by the tests or the review, and failed CI checks, teach
     implement lessons. Review comments that asked for a change show what the
-    review missed, and teach review lessons. Each lesson learned is printed
+    review missed, and teach review lessons. Each lesson learned is logged
     and kept in the run's log.
     """
     runs = _unlearned(work.log.data["runs"])
@@ -98,8 +100,15 @@ def learn(work: Work) -> None:
         kinds.append("review")
     learned: list[LearnedLesson] = []
     for kind in kinds:
-        for lesson in _learn(work, kind, runs):
-            print(f"Learned a lesson ({kind}): {lesson}", file=sys.stderr)
+        lessons = _learn(work, kind, runs)
+        if lessons:
+            logger.info(
+                "lessons: learned %d, added to %s",
+                len(lessons),
+                work.lessons.path(kind),
+            )
+        for lesson in lessons:
+            logger.debug("lessons: %s", lesson)
             learned.append({"kind": kind, "lesson": lesson})
     if learned:
         work.log.data["runs"][-1]["lessons"] = learned
