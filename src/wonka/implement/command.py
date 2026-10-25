@@ -154,33 +154,45 @@ def _report_idle(
     print(f"Nothing to do. Pull request: {url}")
 
 
+def _check_recorded_pull_request(
+    reference: IssueReference, log: IssueLog
+) -> tuple[bool, GitHub | None]:
+    """Check a recorded pull request before touching the clone.
+
+    Return whether the issue is finished and the client used for the lookup,
+    so the normal workflow can reuse it.
+    """
+    recorded = log.data.get("pull_request")
+    if not recorded:
+        return False, None
+    url = recorded["url"]
+    if log.data.get("status") == "merged":
+        print(f"Pull request merged: {url}. Nothing more to do.")
+        return True, None
+    github = GitHub(github_account())
+    state = github.pull_request_state(reference.slug, recorded["number"])
+    if state == "merged":
+        log.set(status="merged")
+        print(f"Pull request merged: {url}. Nothing more to do.")
+        return True, None
+    if state == "closed":
+        log.set(status="closed")
+        print(
+            f"Pull request closed without merging: {url}. Reopen it on "
+            "GitHub to continue the work, or delete the issue's folder "
+            "and branch to start over."
+        )
+        return True, None
+    if log.data.get("status") == "closed":
+        log.set(status="pr_open")
+    return False, github
+
+
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
-    recorded = log.data.get("pull_request")
-    github: GitHub | None = None
-    if recorded:
-        url = recorded["url"]
-        if log.data.get("status") == "merged":
-            print(f"Pull request merged: {url}. Nothing more to do.")
-            return 0
-        state = GitHub(github_account()).pull_request_state(
-            reference.slug, recorded["number"]
-        )
-        if state == "merged":
-            log.set(status="merged")
-            print(f"Pull request merged: {url}. Nothing more to do.")
-            return 0
-        if state == "closed":
-            log.set(status="closed")
-            print(
-                f"Pull request closed without merging: {url}. Reopen it on "
-                "GitHub to continue the work, or delete the issue's folder "
-                "and branch to start over."
-            )
-            return 0
-        if log.data.get("status") == "closed":
-            log.set(status="pr_open")
-        github = GitHub(github_account())
+    finished, github = _check_recorded_pull_request(reference, log)
+    if finished:
+        return 0
     repository, conflicted = _prepare_repository(
         workspace, reference, log, github_account()
     )
