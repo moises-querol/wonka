@@ -723,7 +723,9 @@ unchanged as the agent graph's step limit (LangGraph's `recursion_limit`). A
 model decision is one step, and running the tool calls of that decision is one
 more. The agent must finish before it reaches the limit, so a run of one tool
 round and a final answer, three steps, needs a limit of four. An agent that
-reaches it raises `StepLimitError`.
+reaches it raises `StepLimitError`. Every agent's system prompt ends with its
+limit and the number of tool-calling turns it leaves, so the agent can keep its
+last turns for its final checks and its report.
 
 Each agent and plain model call belongs to a role, and takes its model and
 settings from that role (see `settings.py` above). The role's name is also the

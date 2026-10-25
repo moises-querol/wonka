@@ -89,6 +89,19 @@ def _describe(call: dict[str, object]) -> str:
     return f"{call['tool']}({arguments})"
 
 
+def step_budget(max_steps: int) -> str:
+    """Tell an agent how many turns its step limit leaves it.
+
+    A turn that calls tools takes two steps, and the final message one more
+    that must stay below the limit.
+    """
+    return (
+        f"Your limit is {max_steps} steps: at most {(max_steps - 2) // 2} turns "
+        "that call tools, then your final message. Plan the work to fit, and keep "
+        "your last turns for the final checks you were asked to run, if any."
+    )
+
+
 def run_agent(
     *,
     name: str,
@@ -106,7 +119,8 @@ def run_agent(
     names tools whose calls it leaves out, for a caller that reports them
     itself; the reported tool calls only count them.
 
-    `max_steps` is passed unchanged as the agent graph's step limit. A
+    `max_steps` is passed unchanged as the agent graph's step limit, and the
+    system prompt ends with `step_budget`, so the agent knows its limit. A
     model decision is one step and running the tool calls it asked for is
     another, and the agent must finish before it reaches the limit; otherwise
     `StepLimitError` is raised.
@@ -115,7 +129,11 @@ def run_agent(
     step, and once more when the agent stops, including when it stops with an
     error.
     """
-    agent = create_agent(model=model, tools=list(tools), system_prompt=system_prompt)
+    agent = create_agent(
+        model=model,
+        tools=list(tools),
+        system_prompt=f"{system_prompt}\n\n{step_budget(max_steps)}",
+    )
     logger.debug("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0

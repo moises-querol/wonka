@@ -51,8 +51,9 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
     assert rebase_request.startswith("Rebasing the branch onto the default branch")
     assert fenced(rebase_request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(rebase_request, "diff")
-    assert agent_runs.created[0]["system_prompt"].endswith(
+    assert (
         "any change of the commit you had to adapt or drop.\n"
+        in agent_runs.created[0]["system_prompt"]
     )
     assert round_request.startswith(
         "The plan is implemented and its pull request is open. The branch was "

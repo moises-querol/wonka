@@ -44,7 +44,7 @@ def test_plan_gives_the_agent_the_issue_and_read_only_tools(
 ) -> None:
     cli.main(["plan", planned_issue])
 
-    assert agent_runs.created[0]["system_prompt"] == prompts.load("plan.md")
+    assert agent_runs.created[0]["system_prompt"].startswith(prompts.load("plan.md"))
     assert agent_runs.tool_names == ["list_files", "read_file", "search_files"]
     request = agent_runs.requests[0]
     assert fenced(request, "issue_title") == "Add a feature"

@@ -74,6 +74,11 @@ def test_agent_step_limit_is_the_configured_number(agent_runs: FakeAgentRuns) ->
     _run()
 
     assert "middleware" not in agent_runs.created[0]
+    assert agent_runs.created[0]["system_prompt"] == (
+        "Do the work.\n\nYour limit is 5 steps: at most 1 turns that call tools, "
+        "then your final message. Plan the work to fit, and keep your last turns "
+        "for the final checks you were asked to run, if any."
+    )
     assert agent_runs.configs == [{"recursion_limit": 5}]
     assert agent_runs.requests == ["Add a test."]
 
