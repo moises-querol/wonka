@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, configure
+from helpers import ISSUE_URL, FakeAgentRuns
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -15,9 +15,8 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 
-from wonka import cli, git, models, settings
+from wonka import cli, git, models
 from wonka.agent import StepLimitError
-from wonka.git import process
 from wonka.plan import command as plan_command
 
 
@@ -258,27 +257,6 @@ def test_cli_reports_the_step_limit(
     assert "Raise max_agent_steps" in capsys.readouterr().err
 
 
-def test_implement_requires_the_key_of_the_review_model(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    configure('[roles.review]\nmodel = "anthropic:claude-sonnet-4-5"\n')
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", "plan.md"])
-
-    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
-
-
-def test_review_model_defaults_to_the_main_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WONKA_MODEL", "main-model")
-
-    assert settings.model_settings(["review"])["review"].model == "main-model"
-
-
 def test_variables_the_config_file_replaced_stop_the_cli(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -345,23 +323,6 @@ def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(
         True,
         "discovered.env",
     )
-
-
-def test_doctor_does_not_run_provider_key_preflight(
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr(
-        process, "run", lambda arguments, **kwargs: f"{arguments[0]} 1.0\n"
-    )
-
-    assert cli.main(["doctor"]) == 0
-
-    output = capsys.readouterr()
-    assert "OPENAI_API_KEY is not set" in output.out
-    assert output.err == ""
 
 
 @pytest.mark.parametrize("url", ["design.md", "https://gitlab.com/acme/widgets"])

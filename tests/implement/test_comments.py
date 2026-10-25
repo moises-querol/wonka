@@ -82,6 +82,8 @@ def test_new_review_comments_are_addressed_and_answered_once(
         {"kind": "review_comment", "id": 1, "updated_at": "t1", "action": "addressed"}
     ]
     assert log["runs"][1]["trigger"] == "pr_comments"
+    assert len(agent_runs.created) == 2
+    assert "refactor" not in log["runs"][1]
     assert [call["purpose"] for call in log["runs"][1]["model_calls"]] == [
         "triage",
         "commit",

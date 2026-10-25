@@ -21,7 +21,6 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
-from wonka.git import Comment
 from wonka.implement.publish import REFACTOR_NOTE
 from wonka.workspace import audit_log
 
@@ -163,28 +162,6 @@ def test_a_refactor_with_nothing_to_change_runs_no_tests_or_review(
     assert len(suite_results) == 1
     entry = read_log(plan)["runs"][0]["refactor"]
     assert (entry["outcome"], entry["report"]) == ("nothing", "Already clean.")
-
-
-def test_addressing_review_comments_is_not_followed_by_a_refactor(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
-) -> None:
-    agent_runs.script = [
-        writes("feature.py"),
-        verdict(),
-        lambda tools: "Already clean.",
-    ]
-    cli.main(["implement", str(plan)])
-    agent_runs.forget()
-    github.comments = [
-        Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t")
-    ]
-    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
-
-    assert cli.main(["implement", str(plan)]) == 0
-
-    assert len(agent_runs.created) == 2
-    assert "refactor" not in read_log(plan)["runs"][1]
-    assert subjects(origin)[0] == "fix: address review comments (#42)"
 
 
 def test_a_refactor_that_died_is_discarded_by_the_next_call(

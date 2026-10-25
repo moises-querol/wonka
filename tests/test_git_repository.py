@@ -105,23 +105,9 @@ def test_commit_and_push_publish_the_branch(
     assert git(origin, "log", "-1", "--format=%s", commit) == "feat: add feature (#42)"
 
 
-def test_rebase_onto_default_replays_the_branch_and_the_push_is_forced(
-    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
-) -> None:
-    repository.create_branch("42-add-a-feature")
-    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
-    repository.push()
-    push_to_origin("remote.py", "REMOTE = 1\n")
-
-    repository.rebase_onto_default()
-    repository.push()
-
-    assert (repository.path / "remote.py").is_file()
-    assert git(origin, "rev-parse", "42-add-a-feature") == repository.head_commit()
-
-
-def test_push_forces_only_a_branch_whose_history_was_rewritten(
+def test_a_rebased_branch_is_pushed_with_force_and_only_then(
     repository: Repository,
+    origin: Path,
     push_to_origin: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -146,6 +132,8 @@ def test_push_forces_only_a_branch_whose_history_was_rewritten(
     repository.push()
 
     plain = ["push", "--set-upstream", "origin", "42-add-a-feature"]
+    assert (repository.path / "remote.py").is_file()
+    assert git(origin, "rev-parse", "42-add-a-feature") == repository.head_commit()
     assert first != second
     assert pushes == [
         plain,

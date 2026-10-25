@@ -234,34 +234,6 @@ def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
     ]
 
 
-def test_a_review_without_a_verdict_on_the_security_rules_does_not_pass(
-    plan: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def judges_only_the_plan(tools: dict[str, BaseTool]) -> str:
-        tools["record_criterion"].invoke(
-            {"criterion": "The feature works", "met": True, "evidence": "tested"}
-        )
-        return "Reviewed."
-
-    configure("[implement]\nmax_rounds = 1\n")
-    agent_runs.script = [writes("feature.py"), judges_only_the_plan]
-
-    assert cli.main(["implement", str(plan)]) == 1
-
-    assert read_log(plan)["criteria"] == [
-        {"criterion": "The feature works", "met": True, "evidence": "tested"},
-        {
-            "criterion": SECURITY_CRITERION,
-            "met": False,
-            "evidence": "The review recorded no verdict on this criterion.",
-        },
-    ]
-    assert github.created == []
-
-
 PLAN_WITH_CRITERIA = """\
 ## Summary
 Add a feature.
@@ -286,30 +258,31 @@ def test_acceptance_criteria_are_read_from_their_section_only() -> None:
     assert acceptance_criteria("# Generated plan\n") == []
 
 
-def test_a_review_that_skips_a_criterion_of_the_plan_does_not_pass(
-    plan: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_review_that_skips_a_required_criterion_does_not_pass(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
+    def judges_one_criterion(tools: dict[str, BaseTool]) -> str:
+        tools["record_criterion"].invoke(
+            {"criterion": "The feature works", "met": True, "evidence": "tested"}
+        )
+        return "Reviewed."
+
     plan.write_text(PLAN_WITH_CRITERIA)
     configure("[implement]\nmax_rounds = 1\n")
-    agent_runs.script = [writes("feature.py"), verdict()]
+    agent_runs.script = [writes("feature.py"), judges_one_criterion]
 
     assert cli.main(["implement", str(plan)]) == 1
 
-    unmet = [item for item in read_log(plan)["criteria"] if not item["met"]]
-    assert unmet == [
+    no_verdict = "The review recorded no verdict on this criterion."
+    assert read_log(plan)["criteria"] == [
+        {"criterion": "The feature works", "met": True, "evidence": "tested"},
         {
             "criterion": "`wonka --help` lists the new command",
             "met": False,
-            "evidence": "The review recorded no verdict on this criterion.",
+            "evidence": no_verdict,
         },
-        {
-            "criterion": "**Docs** are updated.",
-            "met": False,
-            "evidence": "The review recorded no verdict on this criterion.",
-        },
+        {"criterion": "**Docs** are updated.", "met": False, "evidence": no_verdict},
+        {"criterion": SECURITY_CRITERION, "met": False, "evidence": no_verdict},
     ]
     assert github.created == []
 
@@ -322,7 +295,7 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
             "the feature works",
             "wonka --help lists the new command",
             "Docs are updated",
-            SECURITY_CRITERION,
+            f"`{SECURITY_CRITERION.lower()}`.",
         ]:
             tools["record_criterion"].invoke(
                 {"criterion": criterion, "met": True, "evidence": "tested"}
@@ -336,23 +309,3 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
 
     assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * 4
     assert len(github.created) == 1
-
-
-def test_a_verdict_on_the_security_rules_counts_however_it_is_quoted(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
-) -> None:
-    def quotes_loosely(tools: dict[str, BaseTool]) -> str:
-        tools["record_criterion"].invoke(
-            {
-                "criterion": f"`{SECURITY_CRITERION.lower()}`.",
-                "met": True,
-                "evidence": "none is broken",
-            }
-        )
-        return "Reviewed."
-
-    agent_runs.script = [writes("feature.py"), quotes_loosely, lambda tools: "."]
-
-    assert cli.main(["implement", str(plan)]) == 0
-
-    assert [item["met"] for item in read_log(plan)["criteria"]] == [True]

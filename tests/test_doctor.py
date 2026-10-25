@@ -55,7 +55,8 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
 
     assert cli.main(["doctor"]) == 0
 
-    output = capsys.readouterr().out
+    output, err = capsys.readouterr()
+    assert err == ""
     assert "none found" in output
     assert "OPENAI_API_KEY is not set" in output
     assert agent_runs.model.probe_requests == []

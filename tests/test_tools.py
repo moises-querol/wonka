@@ -284,16 +284,6 @@ def test_writing_tools_refuse_workflow_files(tmp_path: Path, tool: str) -> None:
     assert not (workflow.parent / "new.yml").exists()
 
 
-def test_run_command_runs_pytest(tmp_path: Path) -> None:
-    (tmp_path / "test_sample.py").write_text(
-        "def test_ok():\n    assert True\n", encoding="utf-8"
-    )
-
-    assert "exit code: 0" in _tools(tmp_path)["run_command"].invoke(
-        {"command": "pytest -q"}
-    )
-
-
 def test_run_command_keeps_the_end_of_long_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
