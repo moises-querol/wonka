@@ -38,7 +38,7 @@ draft until every check on Wonka's latest commit passes (apart from
 GitHub notifies reviewers. A new run on a ready pull request turns it back
 into a draft until its new commit is green. Once a person changes the draft
 state, Wonka leaves it alone. `always` leaves every pull request a draft, and
-`never` opens it ready.
+`never` opens it ready. Work that stalled unfinished is always a draft.
 
 Run the same command again whenever something changed:
 
@@ -402,6 +402,13 @@ was pushed and the changes stay in the clone. Run `implement` again for
 `max_rounds` more rounds, edit `plan.md` to clarify what keeps failing, or fix
 the code in the clone without committing and run `implement` to continue from
 it. `work` skips the issue until you do one of these.
+
+**A round changed no file.** Wonka stops early, since more rounds would most
+likely fail the same way, often on something its tools may not do, such as
+writing a workflow file. It pushes the work and opens a draft pull request
+that lists what still fails, and the command exits 1. Comment on the pull
+request to have Wonka try again, edit `plan.md`, or finish the work yourself.
+It stays a draft until a later run finishes the work or you mark it ready.
 
 **The branch conflicts with the default branch.** Wonka resolves conflicts one
 commit at a time, with up to `max_rounds` attempts each. When it cannot, it

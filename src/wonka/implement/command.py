@@ -27,7 +27,7 @@ from wonka.implement.learn import learn
 from wonka.implement.publish import commit_work, publish
 from wonka.implement.rebase import resolve_conflicts
 from wonka.implement.refactor import discard_unfinished, refactor
-from wonka.implement.rounds import run_rounds
+from wonka.implement.rounds import Unfinished, run_rounds
 from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import command_timeout, github_account, model_settings, prefix
@@ -251,21 +251,30 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     )
     try:
         hold(github, reference.slug, pull_request, log)
-        failure = resolve_conflicts(work) if conflicted else None
-        if failure is None:
-            failure = run_rounds(work, trigger)
-        if failure:
+        conflict = resolve_conflicts(work) if conflicted else None
+        unfinished = Unfinished(conflict) if conflict else run_rounds(work, trigger)
+        # Stalled work is published as a draft for a person to finish, unless
+        # there is nothing to show.
+        if unfinished and not (
+            unfinished.stalled and (pull_request or repository.changed_files())
+        ):
             log.finish_run("failed", status="failed")
-            print(failure, file=sys.stderr)
+            print(unfinished.failure, file=sys.stderr)
             return 1
         target = commit_work(work, pull_request, trigger)
         # A run that addresses review comments, CI failures, or conflicts must
-        # change nothing else.
+        # change nothing else, and unfinished work is not cleaned up.
         refactored = not (
-            comments.actionable or ci.failed or trigger == "conflicts"
+            unfinished or comments.actionable or ci.failed or trigger == "conflicts"
         ) and refactor(work)
         log.set(status="publishing")
-        pull_request = publish(work, github, target, refactored)
+        pull_request = publish(
+            work,
+            github,
+            target,
+            refactored,
+            unfinished.failure if unfinished else None,
+        )
     except BaseException as error:
         run["error"] = str(error) or type(error).__name__
         log.finish_run("error", status="failed")
@@ -274,12 +283,19 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     if ci.failed:
         mark_reviewed(log, pull_request)
     log.finish_run(
-        "published",
+        "stalled" if unfinished else "published",
         status="pr_open",
         head_commit=repository.head_commit(),
         pull_request={"number": pull_request.number, "url": pull_request.url},
     )
     print(pull_request.url)
+    if unfinished:
+        print(
+            "A round changed no file, so the work stopped unfinished and its "
+            f"pull request stays a draft.\n{unfinished.failure}",
+            file=sys.stderr,
+        )
+        return 1
     # The run is recorded as published first, so an error here loses only
     # its lessons.
     learn(work)

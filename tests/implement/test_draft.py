@@ -163,3 +163,18 @@ def test_set_draft_goes_through_graphql(monkeypatch: pytest.MonkeyPatch) -> None
     assert "id=PR_kw" in ready
     assert "markPullRequestReadyForReview" in " ".join(ready)
     assert "convertPullRequestToDraft" in " ".join(draft)
+
+
+def test_a_draft_of_stalled_work_stays_one_when_every_check_passed(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    unmet = verdict(False, "Docs are updated", "README has no section")
+    agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
+    assert cli.main(["implement", str(plan)]) == 1
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.check_runs = [PASSED]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert github.drafts == []
+    assert read_log(plan)["draft_state"] == "draft"

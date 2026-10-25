@@ -288,6 +288,11 @@ class Repository:
         """Report whether the working tree differs from the last commit."""
         return bool(self._git("status", "--porcelain").strip())
 
+    def working_tree(self) -> str:
+        """Return the hash of the working tree's files, new files included."""
+        self._git("add", "--all")
+        return self._git("write-tree").strip()
+
     def commit(self, message: str) -> None:
         """Commit every change in the working tree."""
         self._git("add", "--all")

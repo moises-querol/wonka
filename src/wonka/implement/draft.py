@@ -49,12 +49,14 @@ def release(
 ) -> bool:
     """Mark a draft ready for review once every check on Wonka's commit passed.
 
+    Work that stalled unfinished stays a draft until a later run finishes it.
     Returns whether it was marked ready.
     """
     if (
         pull_request is None
         or not pull_request.draft
         or not passed
+        or log.data["runs"][-1]["outcome"] != "published"
         or not _managed(log, pull_request)
     ):
         return False

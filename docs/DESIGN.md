@@ -336,8 +336,9 @@ another `version`, or JSON that is not an object, is rejected.
   run, and its `outcome` is `null` while it runs or after a call died in it.
 - A run's `trigger` is `plan`, `resume`, `plan_updated`, `pr_comments`,
   `ci_failures`, or `conflicts`. A run that was given failed checks lists
-  their names under `ci_failures`. Its `outcome` is `published`, `failed`
-  (rounds or rebase attempts ran out), or `error` (with an `error` message).
+  their names under `ci_failures`. Its `outcome` is `published`, `stalled`
+  (published unfinished after a round changed no file), `failed` (rounds or
+  rebase attempts ran out), or `error` (with an `error` message).
 - A round's `input` is the run's trigger, `test_failures`, or
   `review_failures`.
 - `ci_reviewed_commit` is the commit whose failed checks a run already worked
@@ -541,6 +542,16 @@ Rounds, up to `[implement]` `max_rounds`:
    cut short by the step limit starts the next round. In the last two cases
    an unmet verdict that names the reason is added to the recorded ones, so
    the review fails and the audit log says why.
+5. A round that fails steps 3 or 4 without changing any file ends the
+   rounds: the working tree's `git write-tree` hash is the same before and
+   after its agent, so more rounds would most likely fail the same way. When
+   the branch differs from the default branch or has a pull request, the
+   stalled work is committed and published without the refactor step: a new
+   pull request is a draft whatever `draft` says, and its description says the
+   work is unfinished and lists what still fails. The run's outcome is
+   `stalled`, `status` becomes `pr_open`, no lessons are learned, and the call
+   exits 1. A pull request whose last run did not publish is never marked
+   ready. Otherwise the run fails as when the rounds run out.
 
 Commit, once the tests pass and every criterion is met:
 

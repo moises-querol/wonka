@@ -309,3 +309,52 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
 
     assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * 4
     assert len(github.created) == 1
+
+
+def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\ndraft = "never"\n')
+    unmet = verdict(False, "Docs are updated", "README has no section")
+    agent_runs.script = [
+        writes("feature.py"),
+        unmet,
+        lambda tools: "The docs cannot be written.",
+        unmet,
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    # Two rounds of an agent and a review; no third round and no refactor.
+    assert len(agent_runs.requests) == 4
+    created = github.created[0]
+    assert created["draft"] is True
+    assert "**Unfinished.**" in created["body"]
+    assert (
+        "Acceptance criteria are still unmet:\n- Docs are updated" in (created["body"])
+    )
+    log = read_log(plan)
+    assert log["runs"][0]["outcome"] == "stalled"
+    assert log["status"] == "pr_open"
+    assert log["draft_state"] == "draft"
+    assert "pull request stays a draft" in capsys.readouterr().err
+
+
+def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        lambda tools: "Nothing can be done.",
+        verdict(False, "Docs are updated", "README has no section"),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 1
+
+    assert len(agent_runs.requests) == 2
+    assert github.created == []
+    log = read_log(plan)
+    assert log["runs"][0]["outcome"] == "failed"
+    assert log["status"] == "failed"

@@ -7,6 +7,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from wonka import prompts
 from wonka.agent import AgentProgress, StepLimitError
@@ -207,25 +208,45 @@ def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
 
-def run_rounds(work: Work, trigger: str) -> str | None:
-    """Implement, test, and review until everything passes or rounds run out.
+@dataclass(frozen=True)
+class Unfinished:
+    """What still fails when the rounds end without passing.
+
+    `stalled` says the last round changed no file, so more rounds would most
+    likely fail the same way.
+    """
+
+    failure: str
+    stalled: bool = False
+
+
+def run_rounds(work: Work, trigger: str) -> Unfinished | None:
+    """Implement, test, and review until everything passes or the work stalls.
 
     Every agent starts a new conversation and receives the audit log, so it
     knows what earlier rounds and runs did. Returns None on success, otherwise
-    a description of what still fails.
+    what still fails. A round that changes no file and does not pass ends the
+    rounds early, as do the rounds running out.
     """
     reason = trigger
     failure = ""
     for _ in range(max_rounds()):
+        before = work.repository.working_tree()
         entry = _implement(work, reason)
+        stalled = work.repository.working_tree() == before
         tests, unmet = test_and_review(work, entry)
         if tests["exit_code"] != 0:
             reason = "test_failures"
             failure = f"The tests still fail:\n{tests['output_tail']}"
-            continue
-        if not unmet:
+        elif unmet:
+            reason = "review_failures"
+            listing = "\n".join(f"- {verdict['criterion']}" for verdict in unmet)
+            failure = f"Acceptance criteria are still unmet:\n{listing}"
+        else:
             return None
-        reason = "review_failures"
-        listing = "\n".join(f"- {verdict['criterion']}" for verdict in unmet)
-        failure = f"Acceptance criteria are still unmet:\n{listing}"
-    return failure
+        if stalled:
+            logger.debug(
+                "round %d: changed no file, so the rounds stop", entry["round"]
+            )
+            return Unfinished(failure, stalled=True)
+    return Unfinished(failure)

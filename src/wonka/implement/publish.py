@@ -23,6 +23,11 @@ logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
 )
+UNFINISHED_NOTE = (
+    "**Unfinished.** Wonka stopped when a round of work changed no file, so "
+    "more rounds would most likely fail the same way. This pull request stays "
+    "a draft until the work is finished."
+)
 
 
 def _closes(number: int, body: str) -> bool:
@@ -147,13 +152,23 @@ def publish(
     github: GitHub,
     target: PullRequest | PullRequestText,
     refactored: bool,
+    unfinished: str | None = None,
 ) -> PullRequest:
-    """Push the committed work, open its draft pull request, or reply on it."""
+    """Push the committed work, open its draft pull request, or reply on it.
+
+    `unfinished` says what still fails in stalled work; its new pull request
+    is a draft whatever the draft mode, and its body says why.
+    """
     repository = work.repository
     slug = work.log.data["repository"]
     repository.push()
     if isinstance(target, PullRequestText):
-        draft = draft_mode() != "never"
+        draft = unfinished is not None or draft_mode() != "never"
+        notes = [target.body]
+        if refactored:
+            notes.append(REFACTOR_NOTE)
+        if unfinished:
+            notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
         logger.debug(
             "pull request: opening %s titled %r",
             "a draft" if draft else "one ready for review",
@@ -164,10 +179,7 @@ def publish(
             branch=repository.current_branch(),
             base=repository.default_branch(),
             title=target.title,
-            body=bot.sign(
-                f"{target.body}\n\n{REFACTOR_NOTE}" if refactored else target.body,
-                github.account.name(),
-            ),
+            body=bot.sign("\n\n".join(notes), github.account.name()),
             draft=draft,
         )
         work.log.set(draft_state="draft" if draft else "ready")
