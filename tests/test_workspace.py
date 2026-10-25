@@ -59,6 +59,33 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     assert list(workspace.root.iterdir()) == [workspace.log]
 
 
+@pytest.mark.parametrize(
+    ("planning", "expected"),
+    [
+        (
+            {"model": "old", "usage": {"tokens": 2}},
+            [{"model": "old", "usage": {"tokens": 2}}],
+        ),
+        ([{"model": "new", "usage": {}}], [{"model": "new", "usage": {}}]),
+        (None, None),
+    ],
+)
+def test_log_normalizes_only_legacy_planning(
+    tmp_path: Path, planning: object, expected: object
+) -> None:
+    workspace = IssueWorkspace(tmp_path)
+    log: dict[str, object] = {"version": LOG_VERSION, "runs": []}
+    if planning is not None:
+        log["planning"] = planning
+    workspace.log.write_text(json.dumps(log), encoding="utf-8")
+
+    loaded = workspace.read_log()
+
+    assert loaded is not None
+    assert loaded["version"] == 1
+    assert loaded.get("planning") == expected
+
+
 def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path)
     workspace.log.write_text('{"version": 99}', encoding="utf-8")

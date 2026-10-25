@@ -6,9 +6,10 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+from typing import cast
 
 from wonka import prompts
-from wonka.agent import run_agent
+from wonka.agent import AgentProgress, run_agent
 from wonka.git import Account, GitHub, Issue, IssueReference, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
@@ -20,7 +21,7 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.tools import reading_tools
-from wonka.workspace import LOG_VERSION, IssueDetails, IssueWorkspace
+from wonka.workspace import LOG_VERSION, IssueDetails, IssueWorkspace, Log, Planning
 
 logger = logging.getLogger(__name__)
 # The first line of a plan that refuses its issue instead of planning it.
@@ -72,28 +73,33 @@ def _prepare_repository(
 
 
 def _save_log(
-    workspace: IssueWorkspace,
-    issue: Issue,
-    model: ModelSettings,
-    usage: dict[str, object],
-) -> None:
-    """Create the issue's log, or refresh the issue details of an existing one."""
+    workspace: IssueWorkspace, issue: Issue, model: ModelSettings
+) -> tuple[Log, Planning, bool]:
+    """Start one planning entry and say whether this created the issue's log."""
     details: IssueDetails = {
         "url": issue.reference.url,
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log = workspace.read_log() or {
-        "version": LOG_VERSION,
-        "repository": issue.reference.slug,
-        "issue": details,
-        "branch": None,
-        "status": "planned",
-        "runs": [],
-    }
+    log = workspace.read_log()
+    created = log is None
+    if log is None:
+        log = cast(
+            Log,
+            {
+                "version": LOG_VERSION,
+                "repository": issue.reference.slug,
+                "issue": details,
+                "branch": None,
+                "status": "failed",
+                "runs": [],
+            },
+        )
     log["issue"] = details
-    log["planning"] = {"model": model.label, "usage": usage}
+    entry: Planning = {"model": model.label, "usage": {}}
+    log["planning"] = [*log.get("planning", []), entry]
     workspace.write_log(log)
+    return log, entry, created
 
 
 def plan_issue(reference: IssueReference) -> Path:
@@ -111,7 +117,12 @@ def plan_issue(reference: IssueReference) -> Path:
     with workspace.lock():
         repository = _prepare_repository(workspace, reference, account)
         model = model_settings(["plan"])["plan"]
-        usage: dict[str, object] = {}
+        log, entry, created = _save_log(workspace, issue, model)
+
+        def save_progress(progress: AgentProgress) -> None:
+            entry["usage"] = progress.usage
+            workspace.write_log(log)
+
         plan = run_agent(
             name="planning",
             model=ModelFactory.create(model),
@@ -121,13 +132,15 @@ def plan_issue(reference: IssueReference) -> Path:
                 issue, guidelines_section(repository), Lessons(workspace.lessons)
             ),
             max_steps=model.max_agent_steps,
-            on_progress=lambda progress: usage.update(progress.usage),
+            on_progress=save_progress,
         )
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
         logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
-        _save_log(workspace, issue, model, usage)
+        if created:
+            log["status"] = "planned"
+            workspace.write_log(log)
     return workspace.plan
 
 

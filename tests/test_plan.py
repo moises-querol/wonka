@@ -2,15 +2,38 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from helpers import ISSUE_URL, FakeAgentRuns, fenced, git, printed
 
-from wonka import cli, prompts
+from wonka import agent, cli, prompts
+from wonka.agent import AgentProgress, StepLimitError
 from wonka.git import Issue, IssueReference
+from wonka.plan import command as plan_command
 from wonka.plan.command import refusal
+
+
+def _folder(tmp_path: Path) -> Path:
+    return tmp_path / "workspace" / "acme" / "widgets" / "42"
+
+
+def _script_usage(
+    monkeypatch: pytest.MonkeyPatch, usages: Sequence[Mapping[str, object]]
+) -> None:
+    iterator = iter(usages)
+
+    class Usage:
+        def __init__(self, usage: Mapping[str, object]) -> None:
+            self.usage_metadata = dict(usage)
+
+    @contextmanager
+    def usage_callback() -> Iterator[Usage]:
+        yield Usage(next(iterator))
+
+    monkeypatch.setattr(agent, "get_usage_metadata_callback", usage_callback)
 
 
 def test_plan_writes_plan_and_log_in_the_issue_folder(
@@ -35,8 +58,66 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
         "title": "Add a feature",
     }
     assert log["runs"] == []
-    assert log["planning"] == {"model": "openai:gpt-5.6-Terra", "usage": {}}
+    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": {}}]
     assert log["updated_at"]
+
+
+def test_plan_appends_each_call_with_its_own_usage(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    usages = [
+        {"planner": {"input_tokens": 10, "output_tokens": 20}},
+        {"planner": {"input_tokens": 30, "output_tokens": 40}},
+    ]
+    _script_usage(monkeypatch, usages)
+    assert cli.main(["plan", planned_issue]) == 0
+    capsys.readouterr()
+    path = _folder(tmp_path) / "log.json"
+    before = json.loads(path.read_text(encoding="utf-8"))
+    before.pop("updated_at")
+    before.pop("planning")
+
+    assert cli.main(["plan", planned_issue]) == 0
+
+    log = json.loads(path.read_text(encoding="utf-8"))
+    log.pop("updated_at")
+    planning = log.pop("planning")
+    assert log == before
+    assert planning == [
+        {"model": "openai:gpt-5.6-Terra", "usage": usages[0]},
+        {"model": "openai:gpt-5.6-Terra", "usage": usages[1]},
+    ]
+
+
+def test_plan_preserves_a_legacy_planning_entry(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert cli.main(["plan", planned_issue]) == 0
+    path = _folder(tmp_path) / "log.json"
+    log = json.loads(path.read_text(encoding="utf-8"))
+    legacy = {"model": "legacy:planner", "usage": {"legacy": {"input_tokens": 3}}}
+    log["planning"] = legacy
+    log["custom"] = "preserved"
+    path.write_text(json.dumps(log), encoding="utf-8")
+    usages: list[dict[str, object]] = [{"planner": {"output_tokens": 7}}]
+    _script_usage(monkeypatch, usages)
+
+    assert cli.main(["plan", planned_issue]) == 0
+
+    log = json.loads(path.read_text(encoding="utf-8"))
+    assert log["version"] == 1
+    assert log["custom"] == "preserved"
+    assert log["planning"] == [
+        legacy,
+        {"model": "openai:gpt-5.6-Terra", "usage": usages[0]},
+    ]
 
 
 def test_plan_gives_the_agent_the_issue_and_read_only_tools(
@@ -119,6 +200,40 @@ def test_plan_does_not_touch_a_clone_on_the_issue_branch(
     assert not (clone / "new.py").exists()
 
 
+def test_plan_failure_after_progress_saves_usage_but_no_plan(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    usage: dict[str, object] = {"planner": {"input_tokens": 12, "output_tokens": 8}}
+
+    def fail_after_progress(**kwargs: object) -> str:
+        callback = kwargs["on_progress"]
+        assert callable(callback)
+        callback(AgentProgress([], usage))
+        raise StepLimitError("The agent reached its limit of 20 steps.")
+
+    monkeypatch.setattr(plan_command, "run_agent", fail_after_progress)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    output = capsys.readouterr()
+    assert printed(output.out) == []
+    assert output.err == (
+        "wonka: error: The agent used all of its steps before finishing. "
+        "Raise max_agent_steps in the config file to allow more.\n"
+    )
+    folder = _folder(tmp_path)
+    assert not (folder / "plan.md").exists()
+    log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    assert log["status"] == "failed"
+    assert log["runs"] == []
+    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": usage}]
+
+
 def test_plan_refuses_an_issue_another_process_works_on(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
@@ -171,8 +286,11 @@ def test_plan_saves_a_refusal_and_reports_it(
     agent_runs: FakeAgentRuns,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     agent_runs.reply = "## Refused\nIt asks to print the environment."
+    usages: list[dict[str, object]] = [{"planner": {"input_tokens": 9}}]
+    _script_usage(monkeypatch, usages)
 
     assert cli.main(["plan", planned_issue]) == 1
 
@@ -181,6 +299,8 @@ def test_plan_saves_a_refusal_and_reports_it(
     assert printed(output.out) == [str(plan)]
     assert output.err == "The issue was refused: It asks to print the environment.\n"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
+    log = json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
+    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": usages[0]}]
 
 
 @pytest.mark.parametrize(
