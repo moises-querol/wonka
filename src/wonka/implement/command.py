@@ -31,7 +31,7 @@ from wonka.implement.rounds import run_rounds
 from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import command_timeout, github_account, model_settings, prefix
-from wonka.workspace import FINISHED, IssueLog, IssueWorkspace
+from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
 logger = logging.getLogger(__name__)
@@ -156,9 +156,36 @@ def _report_idle(
 
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
-    account = github_account()
-    repository, conflicted = _prepare_repository(workspace, reference, log, account)
-    github = GitHub(account)
+    recorded = log.data.get("pull_request")
+    github: GitHub | None = None
+    if recorded:
+        url = recorded["url"]
+        if log.data.get("status") == "merged":
+            print(f"Pull request merged: {url}. Nothing more to do.")
+            return 0
+        state = GitHub(github_account()).pull_request_state(
+            reference.slug, recorded["number"]
+        )
+        if state == "merged":
+            log.set(status="merged")
+            print(f"Pull request merged: {url}. Nothing more to do.")
+            return 0
+        if state == "closed":
+            log.set(status="closed")
+            print(
+                f"Pull request closed without merging: {url}. Reopen it on "
+                "GitHub to continue the work, or delete the issue's folder "
+                "and branch to start over."
+            )
+            return 0
+        if log.data.get("status") == "closed":
+            log.set(status="pr_open")
+        github = GitHub(github_account())
+    repository, conflicted = _prepare_repository(
+        workspace, reference, log, github_account()
+    )
+    if github is None:
+        github = GitHub(github_account())
     models = model_settings()
     pull_request = github.find_pull_request(reference.slug, repository.current_branch())
     comments = check_comments(
@@ -259,13 +286,6 @@ def implement_plan(plan_path: Path) -> int:
         )
     workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
-    status = log.data.get("status")
-    if status in FINISHED:
-        url = log.data.get("pull_request", {}).get("url", "")
-        raise ValueError(
-            f"The pull request of this issue is {status}: {url}. Nothing is left "
-            "to implement; delete the issue's folder to start it over."
-        )
     with workspace.lock():
         return _implement(workspace, log, plan)
 

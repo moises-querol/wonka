@@ -51,6 +51,8 @@ Run the same command again whenever something changed:
 | CI checks still running | Says so and does nothing |
 | The default branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
+| The pull request is merged | Prints its merged status and URL and stops successfully |
+| The pull request was closed without merging | Prints its status, URL, and recovery guidance and stops successfully; reopen it on GitHub and run again to continue |
 
 Different issues can run at the same time, each in its own terminal.
 
@@ -422,6 +424,8 @@ an unpushed one.
 command again; it continues from the log, and pushes and opens the pull
 request if that had not happened yet.
 
-**The pull request was closed without merging.** `implement` prints `Nothing to
-do`. Reopen it on GitHub and run `implement` to continue, or delete the branch
-and the issue's folder and run `plan` to start over.
+**The pull request was closed without merging.** `implement` prints `Pull
+request closed without merging: <url>. Reopen it on GitHub to continue the
+work, or delete the issue's folder and branch to start over.` and exits 0.
+Reopen it on GitHub and run `implement` to continue the same work, or delete
+the issue's folder and branch and run `plan` to start over.

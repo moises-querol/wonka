@@ -24,7 +24,7 @@ from helpers import (
 )
 
 from wonka import cli, environment
-from wonka.git import Comment
+from wonka.git import Check, Comment
 from wonka.implement import command as implement_command
 from wonka.implement.command import branch_name
 from wonka.implement.review import SECURITY_CRITERION
@@ -374,9 +374,43 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     assert cli.main(["implement", str(plan)]) == 0
 
 
-def test_an_issue_whose_pull_request_is_over_is_not_implemented_again(
+def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     plan: Path,
     agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    agent_runs.model.calls.clear()
+    github.pull_request_states[7] = "merged"
+    monkeypatch.setattr(
+        implement_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a merged pull request must not open a clone"),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
+    ]
+    assert read_log(plan)["status"] == "merged"
+    assert github.state_lookups == [("acme/widgets", 7)]
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert github.checked_commits == []
+    assert len(github.created) == 1
+    assert github.replies == []
+    assert git(plan.parent / "repo", "status", "--porcelain") == ""
+
+
+def test_a_recorded_merged_pull_request_needs_no_github_activity(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     publish_first(plan, agent_runs)
@@ -384,15 +418,123 @@ def test_an_issue_whose_pull_request_is_over_is_not_implemented_again(
     log = json.loads(log_file.read_text(encoding="utf-8"))
     log["status"] = "merged"
     log_file.write_text(json.dumps(log), encoding="utf-8")
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
-
-    assert capsys.readouterr().err == (
-        f"wonka: error: The pull request of this issue is merged: {PULL_REQUEST_URL}. "
-        "Nothing is left to implement; delete the issue's folder to start it over.\n"
+    agent_runs.model.calls.clear()
+    monkeypatch.setattr(
+        implement_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a merged pull request must not open a clone"),
     )
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
+    ]
+    assert github.state_lookups == []
+    assert github.checked_commits == []
+    assert len(github.created) == 1
+    assert github.replies == []
     assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+
+
+def test_a_closed_pull_request_stops_without_examining_new_work(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    head = git(origin, "rev-parse", BRANCH)
+    plan.write_text("# Generated plan\n\nAn edited plan.\n", encoding="utf-8")
+    github.comments = [
+        Comment(3, "conversation", "maintainer", "OWNER", "Rename it.", "new")
+    ]
+    github.pull_request_states[7] = "closed"
+    agent_runs.model.calls.clear()
+    monkeypatch.setattr(
+        implement_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a closed pull request must not open a clone"),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (line,) = capsys.readouterr().out.splitlines()
+    assert PULL_REQUEST_URL in line
+    assert "closed without merging" in line
+    assert "Reopen it on GitHub to continue" in line
+    assert "delete the issue's folder and branch to start over" in line
+    assert read_log(plan)["status"] == "closed"
+    assert github.state_lookups == [("acme/widgets", 7)]
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert github.checked_commits == []
+    assert len(github.created) == 1
+    assert github.replies == []
+    assert git(origin, "rev-parse", BRANCH) == head
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert github.state_lookups == [("acme/widgets", 7)] * 2
+
+
+@pytest.mark.parametrize("cleaned", [False, True])
+@pytest.mark.parametrize("trigger", ["pr_comments", "ci_failures", "plan_updated"])
+def test_a_reopened_pull_request_resumes_on_the_same_branch(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    capsys: pytest.CaptureFixture[str],
+    cleaned: bool,
+    trigger: str,
+) -> None:
+    publish_first(plan, agent_runs)
+    head = git(origin, "rev-parse", BRANCH)
+    github.pull_request_states[7] = "closed"
+    assert cli.main(["implement", str(plan)]) == 0
+    if cleaned:
+        assert cli.main(["clean"]) == 0
+        assert not (plan.parent / "repo").exists()
+    github.pull_request_states[7] = "open"
+    github.checks_ran_on(head)
+    if trigger == "pr_comments":
+        github.comments = [
+            Comment(3, "conversation", "maintainer", "OWNER", "Rename it.", "new")
+        ]
+        name = "renamed.py"
+    elif trigger == "ci_failures":
+        github.check_runs = [Check(1, "tests", "completed", "failure")]
+        name = "fixed.py"
+    else:
+        plan.write_text("# Generated plan\n\nAn edited plan.\n", encoding="utf-8")
+        name = "docs.md"
+    agent_runs.script = [writes(name), verdict(), lambda tools: "Clean."]
+    capsys.readouterr()
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert (plan.parent / "repo").is_dir()
+    assert read_log(plan)["runs"][-1]["trigger"] == trigger
+    assert len(github.created) == 1
+    assert git(origin, "show", f"{BRANCH}:{name}")
+    assert capsys.readouterr().out.splitlines()[-1] == PULL_REQUEST_URL
+
+
+def test_an_issue_without_a_pull_request_makes_no_state_lookup(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert github.state_lookups == []
+    assert read_log(plan)["status"] == "pr_open"
 
 
 def test_implement_requires_a_plan_made_by_wonka(
