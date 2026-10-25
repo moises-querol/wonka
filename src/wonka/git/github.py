@@ -189,6 +189,14 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
     )
 
 
+def _labelled_issue(payload: JsonObject) -> LabelledIssue:
+    summary = payload.get("issue_dependencies_summary") or {}
+    return LabelledIssue(
+        IssueReference.parse(str(payload["html_url"])),
+        int(summary.get("total_blocked_by", 0)),
+    )
+
+
 def _pull_request(payload: JsonObject) -> PullRequest:
     return PullRequest(
         number=int(payload["number"]),
@@ -331,14 +339,7 @@ class GitHub:
             )
         )
         issues = [
-            LabelledIssue(
-                IssueReference.parse(str(payload["html_url"])),
-                int(
-                    (payload.get("issue_dependencies_summary") or {}).get(
-                        "total_blocked_by", 0
-                    )
-                ),
-            )
+            _labelled_issue(payload)
             for payload in payloads
             if "pull_request" not in payload
         ]

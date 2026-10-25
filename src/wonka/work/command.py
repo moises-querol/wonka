@@ -10,7 +10,7 @@ import sys
 from langchain_core.exceptions import ModelTimeoutError
 
 from wonka.agent import StepLimitError
-from wonka.git import GitError, GitHub, IssueReference
+from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.implement.command import implement_plan, plan_hash
 from wonka.plan.command import plan_issue, refusal
 from wonka.settings import github_account, label, workspace_root
@@ -64,6 +64,22 @@ def _work_on(reference: IssueReference) -> int:
     return implement_plan(workspace.plan)
 
 
+def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference, ...]:
+    """Look up blockers only when the listing says the issue has any."""
+    reference = issue.reference
+    blockers = github.open_blocking_issues(reference) if issue.total_blocked_by else ()
+    logger.debug(
+        "issue #%d: open blockers: %s",
+        reference.number,
+        [blocker.url for blocker in blockers],
+    )
+    return blockers
+
+
+def _display_blocker(blocker: IssueReference, slug: str) -> str:
+    return f"#{blocker.number}" if blocker.slug == slug else blocker.url
+
+
 def run(args: argparse.Namespace) -> int:
     slug = _parse_slug(args.repository)
     github = GitHub(github_account())
@@ -76,20 +92,10 @@ def run(args: argparse.Namespace) -> int:
         reference = issue.reference
         print(f"Issue {reference.url}", flush=True)
         try:
-            blockers = (
-                github.open_blocking_issues(reference) if issue.total_blocked_by else ()
-            )
-            logger.debug(
-                "issue #%d: open blockers: %s",
-                reference.number,
-                [blocker.url for blocker in blockers],
-            )
+            blockers = _open_blockers(github, issue)
             if blockers:
                 displayed = [
-                    f"#{blocker.number}"
-                    if blocker.slug == reference.slug
-                    else blocker.url
-                    for blocker in blockers
+                    _display_blocker(blocker, reference.slug) for blocker in blockers
                 ]
                 print(f"Issue is blocked by: {', '.join(displayed)}")
                 continue
