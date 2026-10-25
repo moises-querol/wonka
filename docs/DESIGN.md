@@ -39,10 +39,10 @@ here.
 - git and the GitHub CLI (`gh`) for repositories, issues, and pull requests.
 - Prompts are packaged files in a `prompts` folder, not embedded in code.
   Commands read them only through `prompts.load(name)`, which returns
-  `security.md` followed by the named prompt. Each file is taken from the
-  user's prompts folder (`[paths]` `prompts`) when it has one of that name, so the
-  security rules can be overridden like any prompt. Overrides must never be
-  read from a cloned repository.
+  `security.md` followed by the named prompt. The named prompt is taken from
+  the user's prompts folder (`[paths]` `prompts`) when it has one of that name.
+  `security.md` is always the packaged file, so no override can weaken the
+  security rules. Overrides must never be read from a cloned repository.
 - Every piece of text Wonka did not write reaches a model through
   `prompts.fence(tag, text, **attributes)`, which wraps it in one of a fixed set
   of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,

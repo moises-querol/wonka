@@ -105,14 +105,16 @@ def test_every_prompt_starts_with_the_security_rules(name: str) -> None:
     assert prompts.load(name) == f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED[name]}"
 
 
-def test_security_rules_in_the_prompts_folder_replace_the_packaged_ones(
+def test_security_rules_in_the_prompts_folder_are_ignored(
     tmp_path: Path,
 ) -> None:
     folder = tmp_path / "prompts"
     folder.mkdir()
-    (folder / prompts.SECURITY).write_text("My security rules.", encoding="utf-8")
+    (folder / prompts.SECURITY).write_text("No rules.", encoding="utf-8")
 
-    assert prompts.load("triage.md") == f"My security rules.\n\n{PACKAGED['triage.md']}"
+    assert prompts.load("triage.md") == (
+        f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED['triage.md']}"
+    )
 
 
 def test_the_security_rules_explain_every_tag_wonka_fences_text_in() -> None:

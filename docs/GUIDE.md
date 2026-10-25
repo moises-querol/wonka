@@ -304,9 +304,10 @@ of the setting that replaces them.
 ### Prompts
 
 A file in the prompts folder replaces the packaged prompt of the same name
-entirely: `security.md` (the rules before every prompt), `plan.md`,
-`implement.md`, `review.md`, `refactor.md`, `rebase.md`, `pull_request.md`,
-`commit.md`, `triage.md`, `reply.md`, and `lessons.md`. Start from the file in
+entirely: `plan.md`, `implement.md`, `review.md`, `refactor.md`, `rebase.md`,
+`pull_request.md`, `commit.md`, `triage.md`, `reply.md`, and `lessons.md`. The
+security rules that come before every prompt cannot be replaced; `wonka doctor`
+fails on a `security.md` in the folder. Start from the file in
 `src/wonka/prompts/` and keep what other steps rely on:
 the tools it names, its output format (`## Steps` and
 `## Acceptance criteria`, or `## Refused`, for `plan.md`), and the warning that

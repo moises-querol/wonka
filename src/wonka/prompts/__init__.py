@@ -39,10 +39,11 @@ def _read(name: str) -> str:
 def load(name: str) -> str:
     """Return a prompt by file name, after the security rules every agent follows.
 
-    Each file is read from the user's prompts folder when it has one, never
-    from a clone.
+    The prompt is read from the user's prompts folder when it has one, never
+    from a clone. The security rules are always the packaged ones.
     """
-    return f"{_read(SECURITY)}\n\n{_read(name)}"
+    security = files(__name__).joinpath(SECURITY).read_text(encoding="utf-8")
+    return f"{security}\n\n{_read(name)}"
 
 
 def fence(tag: Tag, text: str, **attributes: str | int) -> str:

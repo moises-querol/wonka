@@ -35,6 +35,7 @@ from wonka.git import (
     process,
 )
 from wonka.models import ModelFactory, ModelSettings, builtin_providers
+from wonka.prompts import SECURITY
 
 logger = logging.getLogger(__name__)
 # Retired variables that held a number, whose malformed values are named apart.
@@ -258,7 +259,14 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
         return
     matched = False
     for name in names:
-        if name in packaged:
+        if name == SECURITY:
+            checklist.add(
+                State.FAIL,
+                f"prompt override {name}",
+                f"{root / name} is ignored; the security rules cannot be "
+                "overridden, so delete it",
+            )
+        elif name in packaged:
             matched = True
             checklist.add(State.PASS, f"prompt override {name}", str(root / name))
         else:
@@ -266,7 +274,7 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
                 State.FAIL,
                 f"prompt override {name}",
                 f"unmatched filename in {root}; rename it to one of: "
-                f"{', '.join(packaged)}",
+                f"{', '.join(other for other in packaged if other != SECURITY)}",
             )
     if not matched and not names:
         checklist.add(State.PASS, "prompt overrides", f"none in {root}")

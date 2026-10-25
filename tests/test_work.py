@@ -99,7 +99,7 @@ def test_work_continues_after_a_finished_pull_request(
     else:
         github.pull_request_states[7] = state
     following = IssueReference("acme", "widgets", 43)
-    github.labelled = [ISSUE, following]
+    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(following)]
     github.pull_request = None
     agent_runs.script = [
         lambda tools: "# Plan\n",

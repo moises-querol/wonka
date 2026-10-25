@@ -280,6 +280,7 @@ def test_prompt_overrides_list_matches_and_reject_every_other_filename(
     (prompts / "plan.md").write_text("plan", encoding="utf-8")
     (prompts / "review.md").write_text("review", encoding="utf-8")
     (prompts / "plna.md").write_text("typo", encoding="utf-8")
+    (prompts / "security.md").write_text("no rules", encoding="utf-8")
 
     assert cli.main(["doctor"]) == 1
     output = capsys.readouterr().out
@@ -287,6 +288,8 @@ def test_prompt_overrides_list_matches_and_reject_every_other_filename(
     assert "[PASS] prompt override review.md" in output
     assert "[FAIL] prompt override plna.md" in output
     assert "rename it to one of:" in output
+    assert "[FAIL] prompt override security.md" in output
+    assert "the security rules cannot be overridden" in output
 
 
 def test_absent_prompt_directory_is_not_a_failure(
