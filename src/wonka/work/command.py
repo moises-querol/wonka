@@ -66,14 +66,33 @@ def _work_on(reference: IssueReference) -> int:
 
 def run(args: argparse.Namespace) -> int:
     slug = _parse_slug(args.repository)
-    references = GitHub(github_account()).labelled_issues(slug, label())
-    if not references:
+    github = GitHub(github_account())
+    issues = github.labelled_issues(slug, label())
+    if not issues:
         print(f"No open issues labelled '{label()}' in {slug}.")
         return 0
     failures = 0
-    for reference in references:
+    for issue in issues:
+        reference = issue.reference
         print(f"Issue {reference.url}", flush=True)
         try:
+            blockers = (
+                github.open_blocking_issues(reference) if issue.total_blocked_by else ()
+            )
+            logger.debug(
+                "issue #%d: open blockers: %s",
+                reference.number,
+                [blocker.url for blocker in blockers],
+            )
+            if blockers:
+                displayed = [
+                    f"#{blocker.number}"
+                    if blocker.slug == reference.slug
+                    else blocker.url
+                    for blocker in blockers
+                ]
+                print(f"Issue is blocked by: {', '.join(displayed)}")
+                continue
             failures += _work_on(reference) != 0
         except _ISSUE_FAILURES as error:
             print(str(error) or type(error).__name__, file=sys.stderr)

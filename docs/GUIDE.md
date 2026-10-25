@@ -113,7 +113,10 @@ file. Delete the lessons you do not want.
 `work` takes the open issues labelled `wonka` (`[github]` `label`), oldest
 first, and gives each its next step: an issue without a plan is planned and implemented
 right away, without a review of the plan, so label an issue only when it is
-ready. An issue whose last run failed, or whose plan is refused, is skipped
+ready. A GitHub "blocked by" relationship makes an issue wait while any of its
+blockers is open. Once every blocker is closed, whatever the reason, the next
+`work` call processes it normally. A failure to read its blockers fails only
+that issue. An issue whose last run failed, or whose plan is refused, is skipped
 until you edit its plan or run `implement` yourself. One failed issue does not
 stop the others; `work` exits 1 if any failed.
 

@@ -10,6 +10,7 @@ from wonka.git.github import (
     GitHub,
     Issue,
     IssueReference,
+    LabelledIssue,
     PullRequest,
     RepositoryReference,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "Identity",
     "Issue",
     "IssueReference",
+    "LabelledIssue",
     "PullRequest",
     "Repository",
     "RepositoryReference",

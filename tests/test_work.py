@@ -18,7 +18,7 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.git import IssueReference
+from wonka.git import GitError, IssueReference, LabelledIssue
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -31,7 +31,7 @@ def labelled(
     tmp_path: Path,
 ) -> Path:
     """Issue 42 carries the label; return where its plan goes."""
-    github.labelled = [ISSUE]
+    github.labelled = [LabelledIssue(ISSUE)]
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
 
 
@@ -51,6 +51,7 @@ def test_work_plans_and_implements_a_new_issue(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert github.listed == [("acme/widgets", "wonka")]
+    assert github.blocking_lookups == []
     assert labelled.read_text(encoding="utf-8") == "# Plan\n"
     assert read_log(labelled)["status"] == "pr_open"
     assert capsys.readouterr().out.splitlines() == [
@@ -115,7 +116,7 @@ def test_work_moves_on_when_one_issue_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     busy = IssueReference("acme", "widgets", 41)
-    github.labelled = [busy, ISSUE]
+    github.labelled = [LabelledIssue(busy), LabelledIssue(ISSUE)]
     folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
     folder.mkdir(parents=True)
     (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
@@ -185,3 +186,128 @@ def test_work_skips_a_refused_issue_until_its_plan_is_replaced(
         f"{refused} to plan it anyway.",
     ]
     assert github.created == []
+
+
+def test_work_skips_an_issue_with_an_open_blocker(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocker = IssueReference("acme", "widgets", 41)
+    github.labelled = [LabelledIssue(ISSUE, 1)]
+    github.blocking_issues[ISSUE.number] = [blocker]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    output = capsys.readouterr().out
+    assert "blocked" in output
+    assert "#41" in output
+    assert agent_runs.created == []
+    assert not labelled.exists()
+    assert github.created == []
+    assert github.replies == []
+    assert github.checked_commits == []
+    assert github.blocking_lookups == [ISSUE]
+
+
+def test_work_proceeds_when_all_blockers_are_closed(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.labelled = [LabelledIssue(ISSUE, 2)]
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.blocking_lookups == [ISSUE]
+    assert "blocked" not in capsys.readouterr().out
+    assert read_log(labelled)["status"] == "pr_open"
+
+
+def test_work_lists_only_the_open_blocker_in_a_mixed_state(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.labelled = [LabelledIssue(ISSUE, 2)]
+    github.blocking_issues[ISSUE.number] = [IssueReference("acme", "widgets", 41)]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Issue is blocked by: #41" in output
+    assert "#40" not in output
+    assert agent_runs.created == []
+
+
+def test_work_prints_a_cross_repository_blocker_url(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocker = IssueReference("other", "gadgets", 8)
+    github.labelled = [LabelledIssue(ISSUE, 1)]
+    github.blocking_issues[ISSUE.number] = [blocker]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert f"Issue is blocked by: {blocker.url}" in capsys.readouterr().out
+    assert agent_runs.created == []
+
+
+def test_work_continues_after_a_blocker_read_failure(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocked = IssueReference("acme", "widgets", 41)
+    github.labelled = [LabelledIssue(blocked, 1), LabelledIssue(ISSUE)]
+    github.blocking_error = GitError("Could not read blockers")
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    output = capsys.readouterr()
+    assert "Could not read blockers" in output.err
+    assert read_log(labelled)["status"] == "pr_open"
+    assert github.blocking_lookups == [blocked]
+
+
+def test_work_debug_logs_open_blockers_including_an_empty_result(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocked = IssueReference("acme", "widgets", 41)
+    blocker = IssueReference("acme", "widgets", 40)
+    github.labelled = [LabelledIssue(blocked, 1), LabelledIssue(ISSUE, 1)]
+    github.blocking_issues[blocked.number] = [blocker]
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets", "--debug"]) == 0
+
+    errors = capsys.readouterr().err
+    assert f"issue #41: open blockers: ['{blocker.url}']" in errors
+    assert "issue #42: open blockers: []" in errors

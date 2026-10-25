@@ -93,6 +93,14 @@ class IssueReference:
 
 
 @dataclass(frozen=True)
+class LabelledIssue:
+    """An issue from a labelled listing and its total blocker count."""
+
+    reference: IssueReference
+    total_blocked_by: int = 0
+
+
+@dataclass(frozen=True)
 class Comment:
     """A comment on an issue or pull request.
 
@@ -302,7 +310,7 @@ class GitHub:
                 f"GitHub returned invalid base64 contents for {path}."
             ) from error
 
-    def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
+    def labelled_issues(self, slug: str, label: str) -> tuple[LabelledIssue, ...]:
         """Return the open issues that carry a label, oldest first.
 
         GitHub lists pull requests as issues too; they are left out.
@@ -322,12 +330,43 @@ class GitHub:
                 "per_page=100",
             )
         )
-        references = [
-            IssueReference.parse(str(payload["html_url"]))
+        issues = [
+            LabelledIssue(
+                IssueReference.parse(str(payload["html_url"])),
+                int(
+                    (payload.get("issue_dependencies_summary") or {}).get(
+                        "total_blocked_by", 0
+                    )
+                ),
+            )
             for payload in payloads
             if "pull_request" not in payload
         ]
-        return tuple(sorted(references, key=lambda reference: reference.number))
+        return tuple(sorted(issues, key=lambda issue: issue.reference.number))
+
+    def open_blocking_issues(
+        self, reference: IssueReference
+    ) -> tuple[IssueReference, ...]:
+        """Return an issue's blocking issues that are still open."""
+        path = (
+            f"repos/{reference.slug}/issues/{reference.number}/dependencies/blocked_by"
+        )
+        payloads = _pages(
+            self._api(
+                reference.slug,
+                "--paginate",
+                "--method",
+                "GET",
+                path,
+                "--raw-field",
+                "per_page=100",
+            )
+        )
+        return tuple(
+            IssueReference.parse(str(payload["html_url"]))
+            for payload in payloads
+            if payload.get("state") == "open"
+        )
 
     def add_comment(self, slug: str, number: int, body: str) -> None:
         """Add a conversation comment to an issue or pull request."""
