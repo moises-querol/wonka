@@ -82,7 +82,8 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 ### Token usage
 
 `log.json` records the tokens of every model request, by model, as the
-provider reported them: `planning.usage` for the plan, and in each run the
+provider reported them: `usage` in each `planning` entry for a plan call, and
+in each run the
 `usage` of every round, review, refactor, and rebase attempt, plus
 `model_calls` for single calls such as commit messages. `input_tokens`
 includes cached tokens (`input_token_details.cache_read`), and `output_tokens`
@@ -94,8 +95,7 @@ jq '[.. | objects | select(has("input_tokens"))]
   ~/.wonka/workspace/<owner>/<repository>/<number>/log.json
 ```
 
-`wonka clean` keeps the logs, so this works after merging. Running `plan`
-again replaces the earlier plan's usage (issue #9).
+`wonka clean` keeps the logs, so this works after merging.
 
 ### Lessons
 

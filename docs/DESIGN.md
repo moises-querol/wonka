@@ -282,7 +282,7 @@ another `version`, or JSON that is not an object, is rejected.
   "addressed_comments": [
     {"kind": "review_comment", "id": 1, "updated_at": "...", "action": "addressed"}
   ],
-  "planning": {"model": "anthropic:claude-opus-5-5", "usage": {}},
+  "planning": [{"model": "anthropic:claude-opus-5-5", "usage": {}}],
   "runs": [
     {
       "run": 1,
@@ -368,8 +368,12 @@ Only the latest review keeps every verdict; earlier reviews keep only the
 verdicts they found unmet. When it exceeds 30,000 characters the oldest rounds are dropped; the latest
 round is always kept.
 
-`plan` creates the log with status `planned` and an empty `runs` list; on later
-runs it only refreshes the issue details and the planning token usage.
+`plan` appends one `planning` entry per call, including refused and failed
+calls. Each entry holds the call's model and token usage, saved during the
+agent run. A version-1 log whose `planning` is the older single object is
+normalized to a one-element list when read; its version stays 1. `plan` only
+refreshes the issue details otherwise and preserves the log's existing fields
+and run history.
 
 ## `plan`
 
@@ -380,17 +384,23 @@ Input: the URL of a GitHub issue.
    folder. An existing clone is pulled when it is on the default branch and
    left untouched when it is on another branch, because that branch holds work
    in progress.
-3. Run an agent with the planning prompt, the issue, the repository's
-   guidelines, and its lessons of both kinds as its request, and only the
-   read-only tools: `list_files`, `read_file`, and `search_files`. The agent
-   explores the clone and reads the files the change touches. No other
-   repository text is sent up front.
+3. Create or update `log.json` and append the planning entry. A new log starts
+   with status `failed` and an empty `runs` list; an existing log keeps its
+   status. Then run an agent with the planning prompt, the issue, the
+   repository's guidelines, and its lessons of both kinds as its request, and
+   only the read-only tools: `list_files`, `read_file`, and `search_files`. The
+   agent explores the clone and reads the files the change touches. No other
+   repository text is sent up front. Save its latest token usage after every
+   progress report, including the final report when a model or step-limit
+   error stops the call. Such a failure writes no new plan, and a failed first
+   call leaves the new log's status `failed`.
 4. The prompt asks for fixed sections: Summary, Steps, Tests, Acceptance
    criteria, Documentation, and Risks and open questions.
 5. Save the agent's final message directly as `plan.md`. An empty message is an
-   error; otherwise its format, headings, and content are not validated.
-6. Create or update `log.json`, including the run's token usage by model, and
-   print the plan path.
+   error; otherwise its format, headings, and content are not validated. Only
+   after a nonempty plan is saved does a newly created log's status change from
+   `failed` to `planned`; an existing log's status is never changed.
+6. Print the plan path.
 7. When the plan's first line is `## Refused`, the agent refused the issue
    because its purpose breaks the security rules, is mostly deletion, or has
    nothing to do with the repository. The plan is kept, so a person can read

@@ -86,7 +86,7 @@ def test_planning_uses_the_plan_role(
     (settings,) = used
     assert (settings.label, settings.reasoning_effort) == (CODER, "high")
     assert steps(agent_runs) == [30]
-    assert read_log(plan)["planning"]["model"] == CODER
+    assert read_log(plan)["planning"][-1]["model"] == CODER
 
 
 def test_each_step_of_implement_uses_its_role(

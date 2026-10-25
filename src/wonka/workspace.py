@@ -148,7 +148,7 @@ class LogFields(TypedDict, total=False):
     criteria: list[Criterion]
     draft_state: Literal["draft", "ready", "manual"]
     addressed_comments: list[AddressedComment]
-    planning: Planning
+    planning: list[Planning]
 
 
 class Log(LogFields):
@@ -356,6 +356,9 @@ class IssueWorkspace:
                 f"{self.log} has log version {log.get('version')}; "
                 f"this Wonka reads version {LOG_VERSION}."
             )
+        planning = log.get("planning")
+        if isinstance(planning, dict):
+            log["planning"] = [cast(Planning, planning)]
         return log
 
     def write_log(self, log: Log) -> None:
