@@ -17,8 +17,10 @@ from helpers import (
     failed,
     fenced,
     git,
+    printed,
     publish_first,
     read_log,
+    steps,
     verdict,
     writes,
 )
@@ -41,7 +43,7 @@ def test_first_run_publishes_a_pull_request(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert capsys.readouterr().out.strip() == PULL_REQUEST_URL
+    assert printed(capsys.readouterr().out) == [PULL_REQUEST_URL]
     assert agent_runs.requests[0].startswith("Implement the plan below")
     assert "# Generated plan" in agent_runs.requests[0]
     assert "Audit log" not in agent_runs.requests[0]
@@ -393,7 +395,7 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert capsys.readouterr().out.splitlines() == [
+    assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
     ]
     assert read_log(plan)["status"] == "merged"
@@ -428,7 +430,7 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert capsys.readouterr().out.splitlines() == [
+    assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
     ]
     assert github.state_lookups == []
@@ -464,7 +466,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    (line,) = capsys.readouterr().out.splitlines()
+    (line,) = printed(capsys.readouterr().out)
     assert PULL_REQUEST_URL in line
     assert "closed without merging" in line
     assert "Reopen it on GitHub to continue" in line
@@ -575,7 +577,7 @@ def test_debug_shows_the_steps_of_an_implementation(
 
     assert cli.main(["implement", str(plan), "--debug"]) == 0
 
-    steps = [line.split(" ", 1)[1] for line in capsys.readouterr().err.splitlines()]
+    logged = steps(capsys.readouterr().out)
     expected = [
         f"branch: {BRANCH}",
         "dependencies: nothing to install",
@@ -595,8 +597,8 @@ def test_debug_shows_the_steps_of_an_implementation(
         "run 1: finished, outcome published",
         "status: pr_open",
     ]
-    assert [step for step in steps if step in expected] == expected
-    assert any(step.startswith("$ git ") and " push " in step for step in steps)
+    assert [step for step in logged if step in expected] == expected
+    assert any(step.startswith("$ git ") and " push " in step for step in logged)
 
 
 def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
@@ -612,8 +614,8 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
 
     assert cli.main(["implement", str(plan), "--debug"]) == 0
 
-    steps = [line.split(" ", 1)[1] for line in capsys.readouterr().err.splitlines()]
-    assert [step for step in steps if step.startswith("review: ")] == [
+    logged = steps(capsys.readouterr().out)
+    assert [step for step in logged if step.startswith("review: ")] == [
         "review: 1 of 2 criteria met",
         "review: UNMET: Docs are updated (README unchanged)",
         "review: 2 of 2 criteria met",
@@ -649,8 +651,8 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     with pytest.raises(SystemExit, match="130"):
         cli.main(["implement", str(plan)])
 
-    assert capsys.readouterr().err.endswith(
-        "\nwonka: interrupted. Run the same command again to continue.\n"
+    assert capsys.readouterr().err == (
+        "wonka: interrupted. Run the same command again to continue.\n"
     )
     log = read_log(plan)
     assert log["status"] == "failed"

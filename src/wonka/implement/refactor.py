@@ -25,7 +25,7 @@ def _revert(
     """Drop the refactor and restore the verdicts of the committed work."""
     repository.discard_changes()
     entry["outcome"] = "reverted"
-    logger.info("refactor: reverted")
+    logger.debug("refactor: reverted")
     log.set(criteria=criteria)
 
 
@@ -40,7 +40,7 @@ def discard_unfinished(repository: Repository, log: IssueLog) -> None:
     entry = runs[-1].get("refactor") if runs else None
     if entry is None or entry["outcome"] is not None:
         return
-    logger.info("refactor: discarding what an unfinished refactor left behind")
+    logger.debug("refactor: discarding what an unfinished refactor left behind")
     entry["report"] = entry.get("report") or "The refactor did not finish."
     review = runs[-1]["rounds"][-1]["review"]
     _revert(repository, log, entry, review["criteria"] if review else [])
@@ -88,7 +88,7 @@ def refactor(work: Work) -> bool:
         return False
     if not work.repository.has_changes():
         entry["outcome"] = "nothing"
-        logger.info("refactor: nothing to change")
+        logger.debug("refactor: nothing to change")
         work.log.save()
         return False
     tests, unmet = test_and_review(work, entry)
@@ -97,6 +97,6 @@ def refactor(work: Work) -> bool:
         return False
     work.repository.commit(commit_message(work, "refactor", entry["report"]))
     entry["outcome"] = "applied"
-    logger.info("refactor: applied and committed")
+    logger.debug("refactor: applied and committed")
     work.log.save()
     return True

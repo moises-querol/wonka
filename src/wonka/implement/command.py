@@ -54,7 +54,7 @@ def _check_baseline(workspace: IssueWorkspace, repository: Repository) -> None:
     tree = repository.default_tree()
     record = workspace.baseline
     if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
-        logger.info("baseline: passed before on tree %s; not run again", tree[:12])
+        logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
         return
     logger.info("baseline: running the tests before any change")
     check_baseline(repository.path, command_timeout())
@@ -81,7 +81,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
         or repository.find_branch(f"{prefix()}{issue['number']}-")
         or branch_name(issue["number"], issue["title"])
     )
-    logger.info("branch: %s", branch)
+    logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch, log.data.get("head_commit"))
     log.set(branch=branch)
     return repository.rebase_onto_default()
@@ -217,7 +217,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             "ready until the token may read checks and Actions.",
             file=sys.stderr,
         )
-    logger.info(
+    logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
     plan_sha256 = plan_hash(plan)

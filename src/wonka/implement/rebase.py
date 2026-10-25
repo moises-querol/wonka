@@ -98,13 +98,13 @@ def resolve_conflicts(work: Work) -> str | None:
                 break
         else:
             repository.abort_rebase()
-            logger.info("rebase: gave up on %s", conflict.commit[:12])
+            logger.debug("rebase: gave up on %s", conflict.commit[:12])
             return (
                 f"The conflicts of {conflict.subject!r} with the default branch "
                 f"are still unresolved in: {', '.join(remaining)}."
             )
         conflict = repository.continue_rebase()
-    logger.info("rebase: every conflict resolved")
+    logger.debug("rebase: every conflict resolved")
     # The default branch may have brought new dependencies.
     install_dependencies(repository.path, command_timeout())
     return None

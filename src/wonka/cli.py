@@ -34,7 +34,7 @@ from wonka.work import command as work_command
 
 
 def _configure_logging(debug: bool) -> None:
-    """Send Wonka's own log to stderr: its steps, and every detail when debugging.
+    """Send Wonka's own log to stdout: its steps, and every detail when debugging.
 
     Only the `wonka` logger is touched, so libraries stay quiet.
     """
@@ -42,9 +42,9 @@ def _configure_logging(debug: bool) -> None:
     logger.handlers.clear()
     logger.propagate = False
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
-    handler = logging.StreamHandler(sys.stderr)
+    handler = logging.StreamHandler(sys.stdout)
     # On a terminal, a step first clears the spinner's line.
-    clear = "\r\x1b[K" if sys.stderr.isatty() else ""
+    clear = "\r\x1b[K" if sys.stdout.isatty() else ""
     handler.setFormatter(
         logging.Formatter(f"{clear}%(asctime)s %(message)s", "%H:%M:%S")
     )
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     debug.add_argument(
         "--debug",
         action="store_true",
-        help="also show every detail on stderr: git and gh commands, tool calls",
+        help="also show every detail: git and gh commands, tool calls",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan", parents=[debug])

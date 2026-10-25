@@ -3,7 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, config_file, configure
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    FakeGitHub,
+    config_file,
+    configure,
+    printed,
+    steps,
+)
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -190,9 +198,9 @@ def test_identity_and_debug_output_redact_every_known_secret(
     combined = output.out + output.err
     assert "gh-secret-value" not in combined
     assert "provider-secret-value" not in combined
-    assert "<redacted>" in output.out
-    assert "<redacted>" in output.err
-    assert "doctor: starting read-only diagnostics" in output.err
+    assert "<redacted>" in "\n".join(printed(output.out))
+    assert any("<redacted>" in step for step in steps(output.out))
+    assert "doctor: starting read-only diagnostics" in steps(output.out)
 
 
 def test_config_errors_keep_the_normal_filename_and_text(

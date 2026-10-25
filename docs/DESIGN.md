@@ -922,28 +922,29 @@ because the dry run is read-only.
   clear CLI error; no plan is written. In `implement` the limit ends the round,
   not the command.
 - Unexpected errors propagate without custom recovery.
-- Errors go to stderr; the plan path or pull request URL goes to stdout.
+- Errors go to stderr; the step log and the plan path or pull request URL go
+  to stdout, the result last.
 - `work` reports a failure of one issue and goes on with the next; see
   [`work`](#work).
 
 ## Step log
 
-Every command attaches a stderr handler to the `wonka` logger only, so
-libraries stay quiet. It shows steps logged at INFO level; `--debug` adds the
-DEBUG details. Each module logs through its own
+Every command attaches a stdout handler to the `wonka` logger only, so
+libraries stay quiet. INFO is kept to the step being worked on; `--debug`
+adds DEBUG, the full log. Each module logs through its own
 `logging.getLogger(__name__)`:
 
-- `workspace.py` logs each status change and the start and end of runs and
-  rounds, so the step log follows `log.json`.
-- `agent.py` logs each agent's start; at DEBUG, every tool call as it happens
-  (without file content, as in the log file) and its end with token usage.
-- The commands log their decisions: branch, pull request, comment triage,
-  CI checks, test results, review verdicts, commits, the refactor outcome,
-  draft changes, and the reply.
-- At DEBUG only, `git/process.py` logs every `git` and `gh` command before
-  running it, with long arguments cut short. Tokens are never arguments, so
-  none can appear. Doctor logs its redacted checklist details while results
-  stay on stdout.
+- INFO: `workspace.py` logs each status change and the start of runs and
+  rounds, so the step log follows `log.json`; `agent.py` logs each agent's
+  start; `plan` logs the issue it plans; `implement` logs installing
+  dependencies and running the tests before any change.
+- DEBUG: `git/process.py` logs every `git` and `gh` command before running
+  it, with long arguments cut short. Tokens are never arguments, so none can
+  appear. `agent.py` logs every tool call (without file content, as in the
+  log file) and each agent's end with token usage. The commands log their
+  decisions: branch, pull request, comment triage, CI checks, test results,
+  review verdicts, commits, the refactor outcome, draft changes, the reply,
+  and the end of a run. Doctor logs its redacted checklist details.
 
 ## Testing
 

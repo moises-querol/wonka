@@ -126,7 +126,7 @@ def plan_issue(reference: IssueReference) -> Path:
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
-        logger.info("plan: wrote %d characters to %s", len(plan), workspace.plan)
+        logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
         _save_log(workspace, issue, model, usage)
     return workspace.plan
 

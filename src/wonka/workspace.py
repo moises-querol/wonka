@@ -434,5 +434,5 @@ class IssueLog:
         run = self.data["runs"][-1]
         run["finished_at"] = _now()
         run["outcome"] = outcome
-        logger.info("run %d: finished, outcome %s", run["run"], outcome)
+        logger.debug("run %d: finished, outcome %s", run["run"], outcome)
         self.set(**fields)

@@ -23,7 +23,7 @@ def _managed(log: IssueLog, pull_request: PullRequest) -> bool:
     if state == "manual":
         return False
     if (state == "draft") != pull_request.draft:
-        logger.info("draft: a person changed it, so Wonka leaves it alone")
+        logger.debug("draft: a person changed it, so Wonka leaves it alone")
         log.set(draft_state="manual")
         return False
     return True
@@ -35,7 +35,7 @@ def hold(
     """Turn a pull request back into a draft while a run works on it again."""
     if pull_request is None or pull_request.draft or not _managed(log, pull_request):
         return
-    logger.info("draft: turning pull request #%d into a draft", pull_request.number)
+    logger.debug("draft: turning pull request #%d into a draft", pull_request.number)
     github.set_draft(slug, pull_request, True)
     log.set(draft_state="draft")
 
@@ -60,7 +60,7 @@ def release(
         or not _managed(log, pull_request)
     ):
         return False
-    logger.info("draft: marking pull request #%d ready", pull_request.number)
+    logger.debug("draft: marking pull request #%d ready", pull_request.number)
     github.set_draft(slug, pull_request, False)
     log.set(draft_state="ready")
     return True

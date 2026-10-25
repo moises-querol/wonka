@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -32,6 +33,7 @@ from wonka.implement.review import SECURITY_CRITERION
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
+_STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
 Step = Callable[[dict[str, BaseTool]], str | None]
 
 
@@ -307,6 +309,18 @@ def fenced(request: str, tag: str) -> str:
 
 def failed(output: str) -> CompletedProcess[str]:
     return CompletedProcess([], 1, output, "")
+
+
+def steps(output: str) -> list[str]:
+    """Return the logged steps of a command's stdout, without their time."""
+    return [
+        match[1] for line in output.splitlines() if (match := _STEP.fullmatch(line))
+    ]
+
+
+def printed(output: str) -> list[str]:
+    """Return the lines of a command's stdout that are not logged steps."""
+    return [line for line in output.splitlines() if not _STEP.fullmatch(line)]
 
 
 def read_log(plan: Path) -> Any:

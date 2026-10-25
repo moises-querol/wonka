@@ -58,17 +58,18 @@ Different issues can run at the same time, each in its own terminal.
 
 ### Watching a run
 
-`plan`, `implement`, and `work` print each step to stderr as it happens:
+`plan`, `implement`, and `work` print the step they are working on:
 
 ```text
 10:02:14 round 1: started because of plan
+10:02:14 status: implementing
 10:02:14 implementation agent: started, limit of 20 steps
-10:03:02 tests: exit code 0; 12 passed in 1.42s
-10:03:40 review: 4 of 4 criteria met
+10:03:02 status: testing
+10:03:02 status: reviewing
 ```
 
-Add `--debug` to also see every `git` and `gh` command and every tool call an
-agent makes. Follow a run in the issue's `log.json`, rewritten after every
+Add `--debug` for the full log: every `git` and `gh` command, tool call, test
+result, review verdict, and commit. Follow a run in the issue's `log.json`, rewritten after every
 step:
 
 ```bash

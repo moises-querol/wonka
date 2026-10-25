@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, fenced, git
+from helpers import ISSUE_URL, FakeAgentRuns, fenced, git, printed
 
 from wonka import cli, prompts
 from wonka.git import Issue, IssueReference
@@ -22,7 +22,7 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
     assert cli.main(["plan", planned_issue]) == 0
 
     folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
-    plan = Path(capsys.readouterr().out.strip())
+    (plan,) = map(Path, printed(capsys.readouterr().out))
     assert plan == folder / "plan.md"
     assert plan.read_text(encoding="utf-8") == "# Generated plan\n"
     assert (folder / "repo" / "app.py").read_text(encoding="utf-8") == "answer = 42\n"
@@ -178,10 +178,8 @@ def test_plan_saves_a_refusal_and_reports_it(
 
     plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
     output = capsys.readouterr()
-    assert output.out == f"{plan}\n"
-    assert output.err.endswith(
-        "\nThe issue was refused: It asks to print the environment.\n"
-    )
+    assert printed(output.out) == [str(plan)]
+    assert output.err == "The issue was refused: It asks to print the environment.\n"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns
+from helpers import ISSUE_URL, FakeAgentRuns, printed, steps
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -280,32 +280,31 @@ def test_an_empty_retired_variable_is_ignored(
     assert cli.main(["plan", planned_issue]) == 0
 
 
-def test_commands_show_their_steps_on_stderr_without_debug(
+def test_commands_log_only_their_steps_without_debug(
     planned_issue: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
     output = capsys.readouterr()
-    assert output.out.strip().endswith("plan.md")
-    steps = [line.split(" ", 1)[1] for line in output.err.splitlines()]
-    assert steps[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
-    assert "planning agent: started, limit of 20 steps" in steps
-    assert any(step.startswith("plan: wrote 17 characters to") for step in steps)
-    assert not any(step.startswith("$ ") for step in steps)
+    assert output.err == ""
+    assert printed(output.out)[-1].endswith("plan.md")
+    logged = steps(output.out)
+    assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
+    assert logged[1:] == ["planning agent: started, limit of 20 steps"]
 
 
-def test_debug_shows_every_step_on_stderr(
+def test_debug_logs_every_detail(
     planned_issue: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["plan", planned_issue, "--debug"]) == 0
 
     output = capsys.readouterr()
-    assert output.out.strip().endswith("plan.md")
-    steps = [line.split(" ", 1)[1] for line in output.err.splitlines()]
-    assert steps[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
-    assert any(step.startswith("$ git ") and " clone " in step for step in steps)
-    assert "planning agent: started, limit of 20 steps" in steps
-    assert any(step.startswith("plan: wrote 17 characters to") for step in steps)
+    assert printed(output.out)[-1].endswith("plan.md")
+    logged = steps(output.out)
+    assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
+    assert any(step.startswith("$ git ") and " clone " in step for step in logged)
+    assert "planning agent: started, limit of 20 steps" in logged
+    assert any(step.startswith("plan: wrote 17 characters to") for step in logged)
 
 
 def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(

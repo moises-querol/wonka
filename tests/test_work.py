@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -13,8 +12,10 @@ from helpers import (
     FakeGitHub,
     configure,
     failed,
+    printed,
     publish_first,
     read_log,
+    steps,
     verdict,
     writes,
 )
@@ -56,7 +57,7 @@ def test_work_plans_and_implements_a_new_issue(
     assert github.blocking_lookups == []
     assert labelled.read_text(encoding="utf-8") == "# Plan\n"
     assert read_log(labelled)["status"] == "pr_open"
-    assert capsys.readouterr().out.splitlines() == [
+    assert printed(capsys.readouterr().out) == [
         f"Issue {ISSUE.url}",
         PULL_REQUEST_URL,
     ]
@@ -121,9 +122,12 @@ def test_work_continues_after_a_finished_pull_request(
         "branch to start over."
     )
     assert terminal in output.out
-    assert output.out.splitlines()[:2] == [f"Issue {ISSUE.url}", terminal]
-    assert output.out.splitlines()[2] == f"Issue {following.url}"
-    assert all(re.match(r"\d\d:\d\d:\d\d ", line) for line in output.err.splitlines())
+    assert printed(output.out)[:3] == [
+        f"Issue {ISSUE.url}",
+        terminal,
+        f"Issue {following.url}",
+    ]
+    assert output.err == ""
     assert agent_runs.requests[1].startswith("Implement the plan below")
     assert read_log(labelled.parent.parent / "43" / "plan.md")["status"] == "pr_open"
     assert len(github.created) == 2
@@ -185,7 +189,7 @@ def test_work_moves_on_when_one_issue_fails(
 
     output = capsys.readouterr()
     assert "Another wonka process" in output.err
-    assert output.out.splitlines() == [
+    assert printed(output.out) == [
         f"Issue {busy.url}",
         f"Issue {ISSUE.url}",
         PULL_REQUEST_URL,
@@ -233,7 +237,7 @@ def test_work_skips_a_refused_issue_until_its_plan_is_replaced(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert len(agent_runs.requests) == 1
-    assert capsys.readouterr().out.splitlines() == [
+    assert printed(capsys.readouterr().out) == [
         f"Issue {ISSUE.url}",
         f"{refused} to plan it anyway.",
         f"Issue {ISSUE.url}",
@@ -362,6 +366,6 @@ def test_work_debug_logs_open_blockers_including_an_empty_result(
 
     assert cli.main(["work", "acme/widgets", "--debug"]) == 0
 
-    errors = capsys.readouterr().err
-    assert f"issue #41: open blockers: ['{blocker.url}']" in errors
-    assert "issue #42: open blockers: []" in errors
+    logged = steps(capsys.readouterr().out)
+    assert f"issue #41: open blockers: ['{blocker.url}']" in logged
+    assert "issue #42: open blockers: []" in logged

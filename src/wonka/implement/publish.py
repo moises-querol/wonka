@@ -130,7 +130,7 @@ def commit_work(
     else:
         target = pull_request
     if not repository.has_changes():
-        logger.info("commit: nothing new to commit")
+        logger.debug("commit: nothing new to commit")
         return target
     if isinstance(target, PullRequestText):
         message = target.title
@@ -142,7 +142,7 @@ def commit_work(
         else:
             kind = "update"
         message = commit_message(work, kind, work.report())
-    logger.info("commit: %s", message.partition("\n")[0])
+    logger.debug("commit: %s", message.partition("\n")[0])
     repository.commit(message)
     return target
 
@@ -169,7 +169,7 @@ def publish(
             notes.append(REFACTOR_NOTE)
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
-        logger.info(
+        logger.debug(
             "pull request: opening %s titled %r",
             "a draft" if draft else "one ready for review",
             target.title,
@@ -192,6 +192,6 @@ def publish(
             name=github.account.name(),
         )
         work.record_model_call("reply", usage)
-        logger.info("reply: posting on pull request #%d", target.number)
+        logger.debug("reply: posting on pull request #%d", target.number)
         github.add_comment(slug, target.number, reply)
     return target
