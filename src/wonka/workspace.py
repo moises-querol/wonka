@@ -174,8 +174,12 @@ def _is_running(process: int) -> bool:
     return True
 
 
-def _audit_round(entry: Round) -> dict[str, object]:
-    """Keep what a round did and how it ended; drop token usage."""
+def _audit_round(entry: Round, latest_review: bool) -> dict[str, object]:
+    """Keep what a round did and how it ended; drop token usage.
+
+    Only the latest review keeps every verdict; an earlier one keeps those it
+    found unmet, which say what was wrong then.
+    """
     kept: dict[str, object] = {name: entry.get(name) for name in _ROUND_FIELDS}
     if "outcome" in entry:
         kept["outcome"] = entry["outcome"]
@@ -183,10 +187,19 @@ def _audit_round(entry: Round) -> dict[str, object]:
     if review:
         kept["review"] = {
             "tool_calls": review["tool_calls"],
-            "criteria": review["criteria"],
+            "criteria": [
+                verdict
+                for verdict in review["criteria"]
+                if latest_review or not verdict["met"]
+            ],
             "passed": review["passed"],
         }
     return kept
+
+
+def _steps(run: Run) -> list[Round]:
+    """A run's rounds, then its refactor step if it has one."""
+    return [*run["rounds"], *filter(None, [run.get("refactor")])]
 
 
 def _audit_rebase(step: RebaseStep) -> dict[str, object]:
@@ -206,12 +219,16 @@ def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
     The oldest rounds are dropped first when the history is too long; the most
     recent round is always kept.
     """
+    reviewed = [
+        step for run in log["runs"] for step in _steps(run) if step.get("review")
+    ]
+    latest_review = reviewed[-1] if reviewed else None
     rounds = [
         {"run": run["run"], "trigger": run["trigger"], **entry}
         for run in log["runs"]
         for entry in [
             *map(_audit_rebase, run.get("rebase", [])),
-            *map(_audit_round, [*run["rounds"], *filter(None, [run.get("refactor")])]),
+            *(_audit_round(step, step is latest_review) for step in _steps(run)),
         ]
     ]
     if not rounds:

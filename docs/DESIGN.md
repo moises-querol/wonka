@@ -364,7 +364,8 @@ The log is also the agents' memory. Every implementation and review agent
 receives the audit log: the rounds of all runs as JSON, each run's rebase
 attempts listed before its rounds and its refactor step after them, with tool
 calls, reports, test results, and review verdicts, but without token usage.
-When it exceeds 30,000 characters the oldest rounds are dropped; the latest
+Only the latest review keeps every verdict; earlier reviews keep only the
+verdicts they found unmet. When it exceeds 30,000 characters the oldest rounds are dropped; the latest
 round is always kept.
 
 `plan` creates the log with status `planned` and an empty `runs` list; on later
@@ -917,32 +918,42 @@ only, so libraries stay quiet. Each module logs through its own
 
 Without the flag nothing is logged and nothing is formatted.
 
-## Verification
+## Testing
 
-Use pytest with mocked LangChain model and agent responses. Git operations run
-against temporary local remotes, and `gh` is replaced by canned responses, so
-tests need neither network, a GitHub token, API credentials, nor paid requests.
-An autouse fixture in `conftest.py` fails any test that would run the real
-`gh`, which would otherwise use the developer's login.
-The agent runner is also exercised with a real LangChain agent driven by a
-scripted model.
+The tests use pytest and need no network, GitHub token, API credentials, or
+paid requests:
 
-Cover plan persistence, the issue workspace, log, and lock, git and GitHub
-wrapper operations, the implement triggers, rounds, publishing, and replies, the
-refactor step, its revert, and the discard of an unfinished one, conflicts
-resolved commit by commit, retried, or given up with the branch restored, the
-baseline test run, comment triage, failed, running, and stale CI checks,
-credential stripping, the security rules before every prompt, fencing and its
-escaping of forged tags, refused issues in `plan`, `implement`, and `work`, the
-security verdict of every review, drafts (marked ready only when every check
-passed, turned back while a run works, left alone once a person changed them,
-and each `draft` mode), the guidelines (which files are read, the cut,
-each agent and call receiving them, their verdict, and commit messages in the
-repository's format with their fallbacks), lessons (when they are learned, their
-de-duplication, cap, and append, which agents receive them, and the lessons
-verdict), tool-scoped file reads and writes, rejected paths, each agent's tool
-set, pytest command execution, error reporting, provider selection, the config
-file and its errors, each role's model and step limit, and CLI behavior. Config
-tests use files in a temporary folder; the test environment points
-`WONKA_CONFIG` at one that sets only `[paths]` inside the test's folder, and
-runs from a folder without `.env`. `helpers.configure` adds tables to it.
+- LangChain models and agents are mocked. The agent runner is also exercised
+  with a real LangChain agent driven by a scripted model.
+- Git operations run against temporary local remotes.
+- `gh` is replaced by canned responses. An autouse fixture in `conftest.py`
+  fails any test that would run the real `gh`, which would otherwise use the
+  developer's login.
+- Config tests use files in a temporary folder. The test environment points
+  `WONKA_CONFIG` at one that sets only `[paths]` inside the test's folder, and
+  runs from a folder without `.env`. `helpers.configure` adds tables to it.
+
+They cover:
+
+- **Workspace:** plan persistence, the issue workspace, log, and lock.
+- **Git and GitHub:** the wrapper operations.
+- **`implement`:** the triggers, rounds, publishing, and replies; the baseline
+  test run; comment triage; failed, running, and stale CI checks.
+- **Refactor:** the step, its revert, and the discard of an unfinished one.
+- **Rebase:** conflicts resolved commit by commit, retried, or given up with
+  the branch restored.
+- **Drafts:** marked ready only when every check passed, turned back while a
+  run works, left alone once a person changed them, and each `draft` mode.
+- **Guidelines:** which files are read, the cut, each agent and call receiving
+  them, their verdict, and commit messages in the repository's format with
+  their fallbacks.
+- **Lessons:** when they are learned, their de-duplication, cap, and append,
+  which agents receive them, and the lessons verdict.
+- **Security:** credential stripping, the security rules before every prompt,
+  fencing and its escaping of forged tags, refused issues in `plan`,
+  `implement`, and `work`, and the security verdict of every review.
+- **Tools:** tool-scoped file reads and writes, rejected paths, each agent's
+  tool set, pytest command execution, and error reporting.
+- **Configuration:** provider selection, the config file and its errors, and
+  each role's model and step limit.
+- **CLI:** its behavior.

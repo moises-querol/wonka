@@ -161,6 +161,53 @@ def test_lock_left_by_a_dead_process_is_taken_over(
         assert (tmp_path / "run.lock").read_text() == str(os.getpid())
 
 
+def test_only_the_latest_review_keeps_its_met_verdicts_in_the_audit_log() -> None:
+    def review(*verdicts: tuple[str, bool]) -> dict[str, object]:
+        return {
+            "tool_calls": [],
+            "criteria": [
+                {"criterion": name, "met": met, "evidence": "seen"}
+                for name, met in verdicts
+            ],
+            "passed": all(met for _, met in verdicts),
+        }
+
+    log = cast(
+        Log,
+        {
+            "runs": [
+                {
+                    "run": 1,
+                    "trigger": "plan",
+                    "rounds": [
+                        {
+                            "round": 1,
+                            "review": review(("Docs", False), ("Tests", True)),
+                        },
+                        {"round": 2, "review": None},
+                    ],
+                    "refactor": {
+                        "round": "refactor",
+                        "outcome": "applied",
+                        "review": review(("Docs", True), ("Tests", True)),
+                    },
+                }
+            ]
+        },
+    )
+
+    rounds = json.loads(audit_log(log))["rounds"]
+
+    assert [item.get("review", {}).get("criteria") for item in rounds] == [
+        [{"criterion": "Docs", "met": False, "evidence": "seen"}],
+        None,
+        [
+            {"criterion": "Docs", "met": True, "evidence": "seen"},
+            {"criterion": "Tests", "met": True, "evidence": "seen"},
+        ],
+    ]
+
+
 def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
     log = cast(
         Log,
