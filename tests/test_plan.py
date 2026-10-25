@@ -221,7 +221,7 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
         cli.main(["plan", planned_issue])
 
     output = capsys.readouterr()
-    assert output.out == ""
+    assert printed(output.out) == []
     assert output.err == (
         "wonka: error: The agent used all of its steps before finishing. "
         "Raise max_agent_steps in the config file to allow more.\n"
