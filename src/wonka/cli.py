@@ -34,22 +34,21 @@ from wonka.work import command as work_command
 
 
 def _configure_logging(debug: bool) -> None:
-    """Send Wonka's own step-by-step log to stderr when debugging is on.
+    """Send Wonka's own log to stderr: its steps, and every detail when debugging.
 
     Only the `wonka` logger is touched, so libraries stay quiet.
     """
     logger = logging.getLogger("wonka")
     logger.handlers.clear()
-    logger.propagate = not debug
-    logger.setLevel(logging.DEBUG if debug else logging.NOTSET)
-    if debug:
-        handler = logging.StreamHandler(sys.stderr)
-        # On a terminal, a step first clears the spinner's line.
-        clear = "\r\x1b[K" if sys.stderr.isatty() else ""
-        handler.setFormatter(
-            logging.Formatter(f"{clear}%(asctime)s %(message)s", "%H:%M:%S")
-        )
-        logger.addHandler(handler)
+    logger.propagate = False
+    logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    handler = logging.StreamHandler(sys.stderr)
+    # On a terminal, a step first clears the spinner's line.
+    clear = "\r\x1b[K" if sys.stderr.isatty() else ""
+    handler.setFormatter(
+        logging.Formatter(f"{clear}%(asctime)s %(message)s", "%H:%M:%S")
+    )
+    logger.addHandler(handler)
 
 
 def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
@@ -66,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     debug.add_argument(
         "--debug",
         action="store_true",
-        help="show every step on stderr: git and gh commands, tool calls, results",
+        help="also show every detail on stderr: git and gh commands, tool calls",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan", parents=[debug])

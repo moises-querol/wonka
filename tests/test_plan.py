@@ -179,7 +179,9 @@ def test_plan_saves_a_refusal_and_reports_it(
     plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
     output = capsys.readouterr()
     assert output.out == f"{plan}\n"
-    assert output.err == "The issue was refused: It asks to print the environment.\n"
+    assert output.err.endswith(
+        "\nThe issue was refused: It asks to print the environment.\n"
+    )
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
 
 

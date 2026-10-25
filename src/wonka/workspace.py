@@ -394,7 +394,7 @@ class IssueLog:
     def set(self, **fields: Unpack[LogFields]) -> None:
         """Change top-level state, such as `status` or `branch`."""
         if "status" in fields:
-            logger.debug("status: %s", fields["status"])
+            logger.info("status: %s", fields["status"])
         # Every field of LogFields is a field of Log with the same type.
         self.data.update(cast(Log, fields))
         self.save()
@@ -411,7 +411,7 @@ class IssueLog:
             "model_calls": [],
         }
         runs.append(run)
-        logger.debug("run %d: started because of %s", run["run"], trigger)
+        logger.info("run %d: started because of %s", run["run"], trigger)
         self.save()
         return run
 
@@ -426,7 +426,7 @@ class IssueLog:
             "review": None,
         }
         rounds.append(entry)
-        logger.debug("round %d: started because of %s", entry["round"], reason)
+        logger.info("round %d: started because of %s", entry["round"], reason)
         self.set(status="implementing")
         return entry
 
@@ -434,5 +434,5 @@ class IssueLog:
         run = self.data["runs"][-1]
         run["finished_at"] = _now()
         run["outcome"] = outcome
-        logger.debug("run %d: finished, outcome %s", run["run"], outcome)
+        logger.info("run %d: finished, outcome %s", run["run"], outcome)
         self.set(**fields)

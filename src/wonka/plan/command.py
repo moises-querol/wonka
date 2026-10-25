@@ -101,7 +101,7 @@ def plan_issue(reference: IssueReference) -> Path:
     account = github_account()
     issue = GitHub(account).issue(reference)
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-    logger.debug(
+    logger.info(
         "issue #%d %r with %d comments; workspace %s",
         reference.number,
         issue.title,
@@ -126,7 +126,7 @@ def plan_issue(reference: IssueReference) -> Path:
         if not plan.strip():
             raise ValueError("The model returned an empty plan.")
         workspace.plan.write_text(plan, encoding="utf-8")
-        logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
+        logger.info("plan: wrote %d characters to %s", len(plan), workspace.plan)
         _save_log(workspace, issue, model, usage)
     return workspace.plan
 

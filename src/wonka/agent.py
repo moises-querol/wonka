@@ -134,7 +134,7 @@ def run_agent(
         tools=list(tools),
         system_prompt=f"{system_prompt}\n\n{step_budget(max_steps)}",
     )
-    logger.debug("%s agent: started, limit of %d steps", name, max_steps)
+    logger.info("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
     with (
@@ -157,7 +157,7 @@ def run_agent(
                 if _awaits_model(state):
                     spinner.start()
         except GraphRecursionError as error:
-            logger.debug("%s agent: reached its step limit", name)
+            logger.info("%s agent: reached its step limit", name)
             raise StepLimitError(
                 f"The agent reached its limit of {max_steps} steps."
             ) from error

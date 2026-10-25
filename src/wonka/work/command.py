@@ -47,7 +47,7 @@ def _work_on(reference: IssueReference) -> int:
     """Take the issue's next step: plan it first if needed, then implement."""
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     if not workspace.plan.is_file():
-        logger.debug("issue #%d: no plan yet", reference.number)
+        logger.info("issue #%d: no plan yet", reference.number)
         plan_issue(reference)
     reason = refusal(workspace.plan.read_text(encoding="utf-8"))
     if reason is not None:

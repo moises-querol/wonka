@@ -51,7 +51,7 @@ def install_dependencies(repository: Path, timeout: int) -> None:
     if not (repository / "uv.lock").is_file():
         logger.debug("dependencies: nothing to install")
         return
-    logger.debug("dependencies: running uv sync in %s", repository)
+    logger.info("dependencies: running uv sync in %s", repository)
     try:
         # uv is looked up on PATH like every tool Wonka runs.
         result = subprocess.run(

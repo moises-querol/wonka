@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -122,7 +123,7 @@ def test_work_continues_after_a_finished_pull_request(
     assert terminal in output.out
     assert output.out.splitlines()[:2] == [f"Issue {ISSUE.url}", terminal]
     assert output.out.splitlines()[2] == f"Issue {following.url}"
-    assert output.err == ""
+    assert all(re.match(r"\d\d:\d\d:\d\d ", line) for line in output.err.splitlines())
     assert agent_runs.requests[1].startswith("Implement the plan below")
     assert read_log(labelled.parent.parent / "43" / "plan.md")["status"] == "pr_open"
     assert len(github.created) == 2

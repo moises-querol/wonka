@@ -280,12 +280,18 @@ def test_an_empty_retired_variable_is_ignored(
     assert cli.main(["plan", planned_issue]) == 0
 
 
-def test_commands_are_silent_on_stderr_without_debug(
+def test_commands_show_their_steps_on_stderr_without_debug(
     planned_issue: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
-    assert capsys.readouterr().err == ""
+    output = capsys.readouterr()
+    assert output.out.strip().endswith("plan.md")
+    steps = [line.split(" ", 1)[1] for line in output.err.splitlines()]
+    assert steps[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
+    assert "planning agent: started, limit of 20 steps" in steps
+    assert any(step.startswith("plan: wrote 17 characters to") for step in steps)
+    assert not any(step.startswith("$ ") for step in steps)
 
 
 def test_debug_shows_every_step_on_stderr(

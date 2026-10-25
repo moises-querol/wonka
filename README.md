@@ -103,7 +103,7 @@ wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 
 Wonka writes the code on a `wonka/<number>-…` branch, runs the tests, reviews
 the work, and prints the URL of the draft pull request it opened. This takes a
-few minutes; add `--debug` to watch each step.
+few minutes, and each step shows on stderr as it happens.
 
 **3. Review it.** Read the pull request on GitHub and leave comments as you
 would for a colleague. Then run the same `implement` command again: Wonka
@@ -130,8 +130,8 @@ The `work` command honors GitHub issue dependencies.
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
 | `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
 
-Add `--debug` to `plan`, `implement`, `work`, or `doctor` to see every step as
-it happens.
+Add `--debug` to `plan`, `implement`, `work`, or `doctor` to also see every
+`git` command and tool call.
 
 ## Learn more
 

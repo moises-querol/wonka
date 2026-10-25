@@ -109,7 +109,7 @@ def _run_tests(work: Work) -> Tests:
     try:
         result = run_pytest(work.repository.path, command_timeout())
     except subprocess.TimeoutExpired:
-        logger.debug("tests: timed out")
+        logger.info("tests: timed out")
         return {
             "exit_code": None,
             "output_tail": (
@@ -117,7 +117,7 @@ def _run_tests(work: Work) -> Tests:
             ),
         }
     output = f"{result.stdout}{result.stderr}"
-    logger.debug(
+    logger.info(
         "tests: exit code %d; %s",
         result.returncode,
         (output.strip().splitlines() or ["no output"])[-1],
@@ -160,7 +160,7 @@ def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterio
         on_progress=progress,
     )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
-    logger.debug(
+    logger.info(
         "review: %d of %d criteria met", len(verdicts) - len(unmet), len(verdicts)
     )
     for verdict in unmet:
@@ -245,8 +245,6 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         else:
             return None
         if stalled:
-            logger.debug(
-                "round %d: changed no file, so the rounds stop", entry["round"]
-            )
+            logger.info("round %d: changed no file, so the rounds stop", entry["round"])
             return Unfinished(failure, stalled=True)
     return Unfinished(failure)

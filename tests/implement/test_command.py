@@ -649,8 +649,8 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     with pytest.raises(SystemExit, match="130"):
         cli.main(["implement", str(plan)])
 
-    assert capsys.readouterr().err == (
-        "wonka: interrupted. Run the same command again to continue.\n"
+    assert capsys.readouterr().err.endswith(
+        "\nwonka: interrupted. Run the same command again to continue.\n"
     )
     log = read_log(plan)
     assert log["status"] == "failed"

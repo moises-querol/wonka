@@ -123,13 +123,11 @@ def check_comments(
         github.pull_request_comments(slug, pull_request.number),
         log.data.get("addressed_comments", []),
     )
-    logger.debug(
-        "comments: %d new on pull request #%d", len(found), pull_request.number
-    )
+    logger.info("comments: %d new on pull request #%d", len(found), pull_request.number)
     if not found:
         return CommentCheck()
     actionable, skipped, usage = triage(ModelFactory.create(model), found)
-    logger.debug(
+    logger.info(
         "comments: %d ask for something, %d skipped", len(actionable), len(skipped)
     )
     mark_checked(log, skipped, "skipped")

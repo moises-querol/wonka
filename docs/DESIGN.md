@@ -219,7 +219,7 @@ The token reaches `gh` and git only as `GH_TOKEN` in the environment of each
 command, which overrides any `GH_TOKEN` or `gh` login of the user; `gh auth
 git-credential` hands it to git. It is never put in Wonka's own environment,
 so `environment.py` cannot pass it to the code under test, and it never
-appears in arguments, the debug output, `log.json`, or an error. Before
+appears in arguments, the step log, `log.json`, or an error. Before
 anything is cloned, the command stops with a CLI error when:
 
 - only one of the two settings is set;
@@ -926,23 +926,24 @@ because the dry run is read-only.
 - `work` reports a failure of one issue and goes on with the next; see
   [`work`](#work).
 
-## Debug output
+## Step log
 
-`--debug` on any command attaches a stderr handler to the `wonka` logger
-only, so libraries stay quiet. Each module logs through its own
+Every command attaches a stderr handler to the `wonka` logger only, so
+libraries stay quiet. It shows steps logged at INFO level; `--debug` adds the
+DEBUG details. Each module logs through its own
 `logging.getLogger(__name__)`:
 
-- `git/process.py` logs every `git` and `gh` command before running it, with
-  long arguments cut short. Tokens are never arguments, so none can appear.
-- `agent.py` logs each agent's start, every tool call as it happens (without
-  file content, as in the log file), and its end with token usage.
 - `workspace.py` logs each status change and the start and end of runs and
-  rounds, so the debug output follows `log.json`.
+  rounds, so the step log follows `log.json`.
+- `agent.py` logs each agent's start; at DEBUG, every tool call as it happens
+  (without file content, as in the log file) and its end with token usage.
 - The commands log their decisions: branch, pull request, comment triage,
-  test results, review verdicts, commits, the refactor outcome, and the reply.
-  Doctor logs its redacted checklist details while results stay on stdout.
-
-Without the flag nothing is logged and nothing is formatted.
+  CI checks, test results, review verdicts, commits, the refactor outcome,
+  draft changes, and the reply.
+- At DEBUG only, `git/process.py` logs every `git` and `gh` command before
+  running it, with long arguments cut short. Tokens are never arguments, so
+  none can appear. Doctor logs its redacted checklist details while results
+  stay on stdout.
 
 ## Testing
 

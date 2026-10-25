@@ -23,7 +23,7 @@ from wonka.work import command as work_command
 
 @pytest.fixture(autouse=True)
 def quiet_logging() -> Iterator[None]:
-    """Undo the logging a `--debug` run switched on."""
+    """Undo the logging a command switched on."""
     yield
     logger = logging.getLogger("wonka")
     logger.handlers.clear()

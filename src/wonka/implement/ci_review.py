@@ -83,11 +83,11 @@ def review_ci(
     )
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):
-        logger.debug("checks: those of %s were already worked on", commit[:7])
+        logger.info("checks: those of %s were already worked on", commit[:7])
         return CiReview(passed=passed)
     failed = [check for check in checks if check.failed]
     pending = [check for check in checks if check.pending]
-    logger.debug(
+    logger.info(
         "checks: %d failed, %d still running on %s",
         len(failed),
         len(pending),

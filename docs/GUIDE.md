@@ -58,8 +58,18 @@ Different issues can run at the same time, each in its own terminal.
 
 ### Watching a run
 
-`plan` and `implement` print nothing until they finish. Follow a run in the
-issue's `log.json`, rewritten after every step:
+`plan`, `implement`, and `work` print each step to stderr as it happens:
+
+```text
+10:02:14 round 1: started because of plan
+10:02:14 implementation agent: started, limit of 20 steps
+10:03:02 tests: exit code 0; 12 passed in 1.42s
+10:03:40 review: 4 of 4 criteria met
+```
+
+Add `--debug` to also see every `git` and `gh` command and every tool call an
+agent makes. Follow a run in the issue's `log.json`, rewritten after every
+step:
 
 ```bash
 jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
@@ -67,14 +77,6 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 
 `status` is the current phase, such as `implementing`, `testing`, or
 `reviewing`; `runs` holds every round, test result, review verdict, and lesson.
-`--debug` prints each step to stderr as it happens:
-
-```text
-10:02:14 round 1: started because of plan
-10:02:15 implementation agent: read_file(path='src/app.py')
-10:03:02 tests: exit code 0; 12 passed in 1.42s
-10:03:40 review: 4 of 4 criteria met
-```
 
 ### Token usage
 
