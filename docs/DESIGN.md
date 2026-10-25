@@ -558,11 +558,13 @@ Refactor, unless the run addresses review comments, failed checks, or
 conflicts:
 
 1. Run the refactor agent with the repository tools. Its request carries
-   the files the branch changed, the plan, the guidelines, the lessons of both
-   kinds, and the audit log. Its prompt
-   limits it to those files, forbids changing behavior or what a test asserts,
-   allows a design pattern only where it removes duplication or branching
-   that exists, and accepts "nothing to change" as a result.
+   the files the branch changed, the branch's diff against the default branch
+   (cut like the review's), the plan, the guidelines, the lessons of both
+   kinds, and the audit log. Its prompt limits it to the code the diff adds or
+   changes, tells it to read files only for context the diff leaves out,
+   forbids changing behavior or what a test asserts, allows a design pattern
+   only where it removes duplication or branching that exists, and accepts
+   "nothing to change" as a result.
 2. If it changed nothing, the outcome is `nothing`.
 3. Otherwise run the full pytest suite and the review agent at once, as in
    the rounds. If the tests

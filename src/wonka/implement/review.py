@@ -47,6 +47,13 @@ def acceptance_criteria(plan: str) -> list[str]:
     return [criterion for criterion in criteria if criterion]
 
 
+def diff_section(repository: Repository) -> str:
+    """The branch's changes against the default branch, as a request section."""
+    return "Changes against the default branch:\n" + prompts.fence(
+        "diff", repository.diff()[:MAX_DIFF_CHARS]
+    )
+
+
 def _words(text: str) -> str:
     """Text reduced to its lowercase words, ignoring Markdown and punctuation.
 
@@ -93,11 +100,9 @@ def review(
         verdicts.append({"criterion": criterion, "met": met, "evidence": evidence})
         return "Recorded."
 
-    diff = repository.diff()
     sections = [
         prompts.fence("plan", plan),
-        "Changes against the default branch:\n"
-        + prompts.fence("diff", diff[:MAX_DIFF_CHARS]),
+        diff_section(repository),
         guidelines,
         lessons,
         history,

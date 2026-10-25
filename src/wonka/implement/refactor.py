@@ -8,6 +8,7 @@ from wonka import prompts
 from wonka.agent import StepLimitError
 from wonka.git import Repository
 from wonka.implement.commit import commit_message
+from wonka.implement.review import diff_section
 from wonka.implement.rounds import test_and_review
 from wonka.implement.work import Work
 from wonka.workspace import Criterion, IssueLog, Refactor
@@ -57,6 +58,7 @@ def refactor(work: Work) -> bool:
     sections = [
         "Files this branch changed:\n"
         + prompts.file_list(work.repository.changed_files()),
+        diff_section(work.repository),
         "Implementation plan the code carries out:\n"
         + prompts.fence("plan", work.plan),
         work.guidelines,

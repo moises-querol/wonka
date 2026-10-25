@@ -48,6 +48,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     )
     request = agent_runs.requests[2]
     assert fenced(request, "changed_files") == "- feature.py"
+    assert "+VALUE = 1" in fenced(request, "diff")
     refactorer = agent_runs.created[2]
     assert refactorer["system_prompt"] == prompts.load("refactor.md")
     assert [item.name for item in refactorer["tools"]] == [
