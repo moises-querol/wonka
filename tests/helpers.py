@@ -23,6 +23,7 @@ from wonka.git import (
     GitError,
     Issue,
     IssueReference,
+    LabelledIssue,
     PullRequest,
     UserAccount,
 )
@@ -165,8 +166,11 @@ class FakeGitHub:
         self.logs: dict[int, str] = {}
         self.checked_commits: list[str] = []
         self.checks_error: GitError | None = None
-        self.labelled: list[IssueReference] = []
+        self.labelled: list[LabelledIssue] = []
         self.listed: list[tuple[str, str]] = []
+        self.blocking_issues: dict[int, list[IssueReference]] = {}
+        self.blocking_error: GitError | None = None
+        self.blocking_lookups: list[IssueReference] = []
         self.drafts: list[bool] = []
         self.pull_request_states: dict[int, str] = {}
         self.state_lookups: list[tuple[str, int]] = []
@@ -210,9 +214,17 @@ class FakeGitHub:
         except KeyError:
             raise GitError(f"gh failed: HTTP 404: {path} not found") from None
 
-    def labelled_issues(self, slug: str, label: str) -> tuple[IssueReference, ...]:
+    def labelled_issues(self, slug: str, label: str) -> tuple[LabelledIssue, ...]:
         self.listed.append((slug, label))
         return tuple(self.labelled)
+
+    def open_blocking_issues(
+        self, reference: IssueReference
+    ) -> tuple[IssueReference, ...]:
+        self.blocking_lookups.append(reference)
+        if self.blocking_error:
+            raise self.blocking_error
+        return tuple(self.blocking_issues.get(reference.number, []))
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         return self.pull_request

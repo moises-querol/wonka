@@ -117,6 +117,8 @@ and let it take them all:
 wonka work <owner>/<repository>
 ```
 
+The `work` command honors GitHub issue dependencies.
+
 ## Commands
 
 | Command | What it does |

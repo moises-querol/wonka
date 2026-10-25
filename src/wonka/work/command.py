@@ -10,7 +10,7 @@ import sys
 from langchain_core.exceptions import ModelTimeoutError
 
 from wonka.agent import StepLimitError
-from wonka.git import GitError, GitHub, IssueReference
+from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.implement.command import implement_plan, plan_hash
 from wonka.plan.command import plan_issue, refusal
 from wonka.settings import github_account, label, workspace_root
@@ -64,16 +64,41 @@ def _work_on(reference: IssueReference) -> int:
     return implement_plan(workspace.plan)
 
 
+def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference, ...]:
+    """Look up blockers only when the listing says the issue has any."""
+    reference = issue.reference
+    blockers = github.open_blocking_issues(reference) if issue.total_blocked_by else ()
+    logger.debug(
+        "issue #%d: open blockers: %s",
+        reference.number,
+        [blocker.url for blocker in blockers],
+    )
+    return blockers
+
+
+def _display_blocker(blocker: IssueReference, slug: str) -> str:
+    return f"#{blocker.number}" if blocker.slug == slug else blocker.url
+
+
 def run(args: argparse.Namespace) -> int:
     slug = _parse_slug(args.repository)
-    references = GitHub(github_account()).labelled_issues(slug, label())
-    if not references:
+    github = GitHub(github_account())
+    issues = github.labelled_issues(slug, label())
+    if not issues:
         print(f"No open issues labelled '{label()}' in {slug}.")
         return 0
     failures = 0
-    for reference in references:
+    for issue in issues:
+        reference = issue.reference
         print(f"Issue {reference.url}", flush=True)
         try:
+            blockers = _open_blockers(github, issue)
+            if blockers:
+                displayed = [
+                    _display_blocker(blocker, reference.slug) for blocker in blockers
+                ]
+                print(f"Issue is blocked by: {', '.join(displayed)}")
+                continue
             failures += _work_on(reference) != 0
         except _ISSUE_FAILURES as error:
             print(str(error) or type(error).__name__, file=sys.stderr)

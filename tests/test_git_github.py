@@ -12,6 +12,7 @@ from wonka.git import (
     GitError,
     GitHub,
     IssueReference,
+    LabelledIssue,
     RepositoryReference,
     UserAccount,
     default_branch,
@@ -260,7 +261,10 @@ def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
     gh.responses = {
         "repos/acme/widgets/issues": json.dumps(
             [
-                {"html_url": "https://github.com/acme/widgets/issues/9"},
+                {
+                    "html_url": "https://github.com/acme/widgets/issues/9",
+                    "issue_dependencies_summary": {"total_blocked_by": 2},
+                },
                 {
                     "html_url": "https://github.com/acme/widgets/pull/8",
                     "pull_request": {},
@@ -273,13 +277,49 @@ def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
     issues = GitHub(ACCOUNT).labelled_issues("acme/widgets", "wonka")
 
     assert issues == (
-        IssueReference("acme", "widgets", 3),
-        IssueReference("acme", "widgets", 9),
+        LabelledIssue(IssueReference("acme", "widgets", 3)),
+        LabelledIssue(IssueReference("acme", "widgets", 9), 2),
     )
     call = gh.calls[0]
     assert "--paginate" in call
     assert "state=open" in call
     assert "labels=wonka" in call
+    assert len(gh.calls) == 1
+
+
+def test_open_blocking_issues_returns_only_open_blockers(gh: FakeGh) -> None:
+    path = "repos/acme/widgets/issues/42/dependencies/blocked_by"
+    gh.responses = {
+        path: json.dumps(
+            [
+                {
+                    "html_url": "https://github.com/acme/widgets/issues/41",
+                    "state": "open",
+                },
+                {
+                    "html_url": "https://github.com/other/gadgets/issues/8",
+                    "state": "open",
+                },
+                {
+                    "html_url": "https://github.com/acme/widgets/issues/40",
+                    "state": "closed",
+                },
+            ]
+        )
+    }
+    reference = IssueReference("acme", "widgets", 42)
+
+    blockers = GitHub(ACCOUNT).open_blocking_issues(reference)
+
+    assert blockers == (
+        IssueReference("acme", "widgets", 41),
+        IssueReference("other", "gadgets", 8),
+    )
+    call = gh.calls[0]
+    assert "--paginate" in call
+    assert call[call.index("--method") + 1] == "GET"
+    assert path in call
+    assert "per_page=100" in call
 
 
 def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:

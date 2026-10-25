@@ -676,10 +676,14 @@ no call.
 Input: a repository as `<owner>/<repository>`.
 
 1. List the repository's open issues that carry the `[github]` `label`, oldest first.
-   Pull requests, which GitHub lists as issues too, are left out. The label is
-   the only filter, so only people who can label issues decide what Wonka
-   works on.
-2. For each issue, in turn, take its next step:
+   Pull requests, which GitHub lists as issues too, are left out. The listing's
+   dependency summary retains each issue's blocker count. The label is the
+   only filter, so only people who can label issues decide what Wonka works on.
+2. For each issue whose count is nonzero, read its blocking issues and keep
+   only those that are open. A missing or zero count avoids this request. Log
+   the result at debug level. If any remain, print every open blocker, as an
+   issue number in the same repository or a URL in another, and skip the issue
+   without counting a failure. Otherwise take its next step:
    - Without a `plan.md`, run `plan`, then `implement` on the new plan. The
      plan is not reviewed in between.
    - When the plan refuses the issue, skip it and print the reason, until a
@@ -692,8 +696,9 @@ Input: a repository as `<owner>/<repository>`.
 
    Issues are taken in turn and every agent reads the lessons afresh, so a
    lesson learned on one issue applies to the next.
-3. A failure that concerns one issue (a `git` or `gh` error, a held lock, a
-   failing baseline, a step limit, or a model timeout) is printed to stderr
+3. A failure that concerns one issue (a `git` or `gh` error, including reading
+   blockers, a held lock, a failing baseline, a step limit, or a model timeout)
+   is printed to stderr
    and the next issue is taken. Other model errors, such as a rejected key or
    a rate limit, would fail every issue, so they stop the command with the
    usual CLI error.
