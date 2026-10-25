@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -76,6 +77,58 @@ def test_work_continues_a_planned_issue_without_planning_again(
     assert f"Nothing to do. Pull request: {PULL_REQUEST_URL}" in (
         capsys.readouterr().out
     )
+
+
+@pytest.mark.parametrize("state", ["merged", "closed"])
+def test_work_continues_after_a_finished_pull_request(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+) -> None:
+    cli.main(["plan", ISSUE.url])
+    publish_first(labelled, agent_runs)
+    agent_runs.forget()
+    log_file = labelled.parent / "log.json"
+    log = json.loads(log_file.read_text(encoding="utf-8"))
+    if state == "merged":
+        log["status"] = state
+        log_file.write_text(json.dumps(log), encoding="utf-8")
+    else:
+        github.pull_request_states[7] = state
+    following = IssueReference("acme", "widgets", 43)
+    github.labelled = [ISSUE, following]
+    github.pull_request = None
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("next.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    output = capsys.readouterr()
+    terminal = (
+        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
+        if state == "merged"
+        else f"Pull request closed without merging: {PULL_REQUEST_URL}. Reopen it "
+        "on GitHub to continue the work, or delete the issue's folder and "
+        "branch to start over."
+    )
+    assert terminal in output.out
+    assert output.out.splitlines()[:2] == [f"Issue {ISSUE.url}", terminal]
+    assert output.out.splitlines()[2] == f"Issue {following.url}"
+    assert output.err == ""
+    assert agent_runs.requests[1].startswith("Implement the plan below")
+    assert read_log(labelled.parent.parent / "43" / "plan.md")["status"] == "pr_open"
+    assert len(github.created) == 2
+    if state == "closed":
+        assert github.state_lookups == [("acme/widgets", 7)]
+    else:
+        assert github.state_lookups == []
 
 
 def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(

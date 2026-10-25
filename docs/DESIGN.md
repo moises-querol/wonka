@@ -258,8 +258,7 @@ Only a merged or closed recorded pull request makes the folder eligible:
 log, plan, and report remain, and a cleaned issue is not looked up again;
 `clean --purge` deletes the whole folder. Open pull requests and lookup
 failures preserve it. Deleted paths are printed, and an empty result prints
-`Nothing to delete.` `implement` refuses an issue whose status is `merged` or
-`closed`.
+`Nothing to delete.`
 
 ### Log
 
@@ -327,7 +326,7 @@ another `version`, or JSON that is not an object, is rejected.
 ```
 
 - `status` is `planned`, `rebasing`, `implementing`, `testing`, `reviewing`,
-  `refactoring`, `publishing`, `failed`, or `pr_open`.
+  `refactoring`, `publishing`, `failed`, `pr_open`, `merged`, or `closed`.
 - A run's `rebase` lists one entry per attempt of the rebase agent: the
   commit, its subject, the conflicted files, the attempt number, the model,
   tool calls, usage, report, and whether no conflict marker was left. It is
@@ -402,7 +401,18 @@ Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
 `plan`, identifies the issue. A plan that refuses its issue is an error before
 anything else happens.
 
-Setup, on every call:
+Before preparing the clone, `implement` checks the pull request recorded in
+`log.json`. A recorded `merged` status prints the merged status and URL and
+exits 0 without another GitHub request. Otherwise it reads the recorded pull
+request's current state from GitHub. A `merged` or `closed` result is saved as
+the log's status, prints the status, URL, and appropriate recovery guidance,
+and exits 0 before clone preparation, comment or check reads, model calls, or
+any changes. A recorded `closed` status is looked up again on every call, so
+reopening is discovered; an open result restores `pr_open` before normal
+trigger evaluation and the existing workflow resumes on the same pull request.
+No recorded pull request means no state lookup.
+
+Setup, on every call that continues:
 
 1. Take the issue's lock and open or clone the repository. A rebase that an
    interrupted call left in the clone (`.git/rebase-merge` or
