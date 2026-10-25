@@ -166,6 +166,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (AppError, GitError, OSError, ValueError) as error:
         _fail(parser, str(error))
+    except KeyboardInterrupt:
+        parser.exit(
+            130,
+            f"{parser.prog}: interrupted. Run the same command again to continue.\n",
+        )
 
 
 if __name__ == "__main__":

@@ -431,9 +431,10 @@ an unpushed one.
 **An agent ran out of steps.** Raise `max_agent_steps` for its role, such as
 `[roles.plan]`, and run the command again.
 
-**The call was interrupted, or the provider failed or timed out.** Run the same
-command again; it continues from the log, and pushes and opens the pull
-request if that had not happened yet.
+**The call was interrupted, or the provider failed or timed out.** Ctrl+C
+stops any command with exit code 130. Run the same command again; it
+continues from the log, and pushes and opens the pull request if that had not
+happened yet.
 
 **The pull request was closed without merging.** `implement` prints `Pull
 request closed without merging: <url>. Reopen it on GitHub to continue the

@@ -636,3 +636,24 @@ def test_implement_does_not_carry_out_a_plan_that_refuses_its_issue(
     )
     assert agent_runs.requests == []
     assert github.created == []
+
+
+def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
+    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupt(tools: object) -> str:
+        raise KeyboardInterrupt
+
+    agent_runs.script = [interrupt]
+
+    with pytest.raises(SystemExit, match="130"):
+        cli.main(["implement", str(plan)])
+
+    assert capsys.readouterr().err == (
+        "wonka: interrupted. Run the same command again to continue.\n"
+    )
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["runs"][0]["outcome"] == "error"
+    assert log["runs"][0]["error"] == "KeyboardInterrupt"
+    assert not (plan.parent / "run.lock").exists()
