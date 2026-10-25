@@ -9,7 +9,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from wonka import prompts
-from wonka.agent import AgentProgress, StepLimitError, run_agent
+from wonka.agent import AgentProgress, StepLimitError
 from wonka.environment import run_pytest
 from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
@@ -17,7 +17,6 @@ from wonka.implement.review import review
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
-from wonka.tools import repository_tools
 from wonka.workspace import Criterion, Review, Round, Tests
 
 OUTPUT_TAIL_CHARS = 4000
@@ -72,10 +71,9 @@ def _request(work: Work, reason: str) -> str:
         )
     changed_files = work.repository.changed_files()
     if changed_files:
-        listing = "\n".join(f"- {name}" for name in changed_files)
         pieces.append(
             "Files already changed against the default branch:\n"
-            + prompts.fence("changed_files", listing)
+            + prompts.file_list(changed_files)
         )
     pieces.append(work.guidelines)
     pieces.append(work.lessons.section("implement", "review"))
@@ -86,19 +84,10 @@ def _request(work: Work, reason: str) -> str:
 def _implement(work: Work, reason: str) -> Round:
     """Run the implementation agent for one round and return its log entry."""
     request = _request(work, reason)
-    model = work.models["implement"]
     entry = work.log.begin_round(reason)
-    entry["model"] = model.label
+    entry["model"] = work.models["implement"].label
     try:
-        report = run_agent(
-            name="implementation",
-            model=ModelFactory.create(model),
-            system_prompt=prompts.load("implement.md"),
-            tools=repository_tools(work.repository.path, command_timeout()),
-            request=request,
-            max_steps=model.max_agent_steps,
-            on_progress=lambda progress: work.record(entry, progress),
-        )
+        report = work.run_agent("implement", "implementation", request, entry)
     except StepLimitError:
         # The round's changes are kept; the tests decide what happens next.
         report = "The round ended at the step limit before the agent wrote its report."

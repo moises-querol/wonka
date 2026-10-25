@@ -11,9 +11,17 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from wonka.environment import check_baseline, install_dependencies
-from wonka.git import Account, Check, Comment, GitHub, IssueReference, Repository
-from wonka.implement.ci_review import mark_reviewed, review_ci
-from wonka.implement.comments import check_comments, mark_checked
+from wonka.git import (
+    Account,
+    Check,
+    Comment,
+    GitHub,
+    IssueReference,
+    PullRequest,
+    Repository,
+)
+from wonka.implement.ci_review import CiReview, mark_reviewed, review_ci
+from wonka.implement.comments import CommentCheck, check_comments, mark_checked
 from wonka.implement.draft import hold, release
 from wonka.implement.learn import learn
 from wonka.implement.publish import commit_work, publish
@@ -124,6 +132,28 @@ def _trigger(
     return "conflicts" if conflicted else None
 
 
+def _report_idle(
+    github: GitHub,
+    slug: str,
+    pull_request: PullRequest | None,
+    log: IssueLog,
+    comments: CommentCheck,
+    ci: CiReview,
+) -> None:
+    """Say why a call has nothing to do, marking a green draft ready first."""
+    # A pull request that is no longer open is still the one in the log.
+    recorded = log.data.get("pull_request", {}).get("url", "none")
+    url = pull_request.url if pull_request else recorded
+    if comments.skipped:
+        count = len(comments.skipped)
+        print(f"Checked {count} new comment(s); none asks for a change.")
+    if ci.pending:
+        print(f"{len(ci.pending)} CI check(s) are still running.")
+    if release(github, slug, pull_request, log, ci.passed):
+        print("Every check passed; marked the pull request ready for review.")
+    print(f"Nothing to do. Pull request: {url}")
+
+
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"])
     account = github_account()
@@ -161,20 +191,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         conflicted,
     )
     if trigger is None:
-        # A pull request that is no longer open is still the one in the log.
-        recorded = log.data.get("pull_request")
-        if pull_request:
-            url = pull_request.url
-        else:
-            url = recorded["url"] if recorded else "none"
-        if comments.skipped:
-            count = len(comments.skipped)
-            print(f"Checked {count} new comment(s); none asks for a change.")
-        if ci.pending:
-            print(f"{len(ci.pending)} CI check(s) are still running.")
-        if release(github, reference.slug, pull_request, log, ci.passed):
-            print("Every check passed; marked the pull request ready for review.")
-        print(f"Nothing to do. Pull request: {url}")
+        _report_idle(github, reference.slug, pull_request, log, comments, ci)
         return 0
     if not repository.changed_files():
         _check_baseline(workspace, repository)

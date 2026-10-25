@@ -6,13 +6,11 @@ import logging
 from collections.abc import Sequence
 
 from wonka import prompts
-from wonka.agent import StepLimitError, run_agent
+from wonka.agent import StepLimitError
 from wonka.environment import install_dependencies
 from wonka.git import Conflict
 from wonka.implement.work import Work
-from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
-from wonka.tools import repository_tools
 from wonka.workspace import RebaseStep
 
 MAX_PATCH_CHARS = 30_000
@@ -24,18 +22,16 @@ def _request(
 ) -> str:
     """Describe one commit's conflicts, and those an earlier attempt left."""
     repository = work.repository
-    listing = "\n".join(f"- {name}" for name in conflict.files)
     pieces = [
         "Rebasing the branch onto the default branch stopped on a commit whose "
         "changes conflict with the default branch. Resolve the conflicts in the "
         "files below.",
-        "Conflicted files:\n" + prompts.fence("changed_files", listing),
+        "Conflicted files:\n" + prompts.file_list(conflict.files),
     ]
     if attempt > 1:
-        left = "\n".join(f"- {name}" for name in remaining)
         pieces.append(
             "An earlier attempt left conflict markers in these files:\n"
-            + prompts.fence("changed_files", left)
+            + prompts.file_list(remaining)
         )
     pieces += [
         "The commit being replayed:\n"
@@ -58,13 +54,12 @@ def _attempt(
     work: Work, conflict: Conflict, attempt: int, remaining: Sequence[str]
 ) -> RebaseStep:
     """Run the rebase agent once on a commit's conflicts and log the attempt."""
-    model = work.models["rebase"]
     step: RebaseStep = {
         "commit": conflict.commit,
         "subject": conflict.subject,
         "files": list(conflict.files),
         "attempt": attempt,
-        "model": model.label,
+        "model": work.models["rebase"].label,
         "tool_calls": [],
         "usage": {},
         "report": "",
@@ -73,14 +68,8 @@ def _attempt(
     work.log.data["runs"][-1].setdefault("rebase", []).append(step)
     work.log.save()
     try:
-        step["report"] = run_agent(
-            name="rebase",
-            model=ModelFactory.create(model),
-            system_prompt=prompts.load("rebase.md"),
-            tools=repository_tools(work.repository.path, command_timeout()),
-            request=_request(work, conflict, attempt, remaining),
-            max_steps=model.max_agent_steps,
-            on_progress=lambda progress: work.record(step, progress),
+        step["report"] = work.run_agent(
+            "rebase", "rebase", _request(work, conflict, attempt, remaining), step
         )
     except StepLimitError:
         # What the agent resolved is kept; the markers decide what is left.

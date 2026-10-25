@@ -47,7 +47,6 @@ def pull_request_text(
     issue so merging closes it.
     """
     number = issue["number"]
-    listing = "\n".join(f"- {name}" for name in changed_files)
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("pull_request.md"),
@@ -56,7 +55,7 @@ def pull_request_text(
                 f"Issue #{number}:\n" + prompts.fence("issue_title", issue["title"]),
                 prompts.fence("plan", plan),
                 "Implementation report:\n" + prompts.fence("report", report),
-                "Changed files:\n" + prompts.fence("changed_files", listing),
+                "Changed files:\n" + prompts.file_list(changed_files),
                 "Pull request template:\n" + prompts.fence("template", template)
                 if template
                 else "The repository has no pull request template.",

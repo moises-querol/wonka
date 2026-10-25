@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from importlib.resources import files
 from typing import Literal, get_args
 
@@ -54,6 +55,11 @@ def fence(tag: Tag, text: str, **attributes: str | int) -> str:
         f' {name}="{_attribute(str(value))}"' for name, value in attributes.items()
     )
     return f"<{tag}{rendered}>\n{_OWN_TAG.sub('&lt;', text)}\n</{tag}>"
+
+
+def file_list(names: Sequence[str]) -> str:
+    """Fence file names as a bulleted list."""
+    return fence("changed_files", "\n".join(f"- {name}" for name in names))
 
 
 def _attribute(value: str) -> str:

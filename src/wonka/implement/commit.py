@@ -57,14 +57,14 @@ def commit_message(work: Work, kind: str, report: str) -> str:
     """
     purpose, fallback = _COMMITS[kind]
     issue = work.log.data["issue"]
-    listing = "\n".join(f"- {name}" for name in work.repository.uncommitted_files())
     guidelines = work.guidelines
     request = "\n\n".join(
         [
             f"Write the message of a commit that {purpose}, for issue "
             f"#{issue['number']}:\n" + prompts.fence("issue_title", issue["title"]),
             guidelines or "The repository has no guidelines of its own.",
-            "Files the commit changes:\n" + prompts.fence("changed_files", listing),
+            "Files the commit changes:\n"
+            + prompts.file_list(work.repository.uncommitted_files()),
             "Report of the agent that made the changes:\n"
             + prompts.fence("report", report),
         ]
