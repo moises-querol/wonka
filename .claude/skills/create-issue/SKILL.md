@@ -35,6 +35,11 @@ its order, and drop the `<!-- -->` hints and the front matter.
   - a criterion that tests cover the new behavior, and
   - a criterion for `docs/GUIDE.md`, `README.md`, and/or `docs/DESIGN.md`
     when the change touches what `AGENTS.md` says they document.
+
+  List at most eight, the same limit the plan prompt sets: the plan carries
+  over every criterion of the issue, so more would not fit in it. Merge
+  related outcomes into one item, leave out what existing tests already
+  guarantee, and move constraints on how the code is built to **Notes**.
 - **Out of scope**: related work that must not be done in this issue, or
   "None".
 - **Notes**: affected files and existing code to reuse. Check that every file,
