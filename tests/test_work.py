@@ -166,6 +166,46 @@ def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
     assert PULL_REQUEST_URL in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("outcomes", "unfinished"),
+    [
+        (["stalled"], None),
+        (["stalled", "published", "stalled"], None),
+        (["stalled", "error"], 2),
+        (["error", "stalled", "stalled"], 3),
+    ],
+)
+def test_work_skips_an_issue_after_two_unfinished_runs_in_a_row(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    outcomes: list[str],
+    unfinished: int | None,
+) -> None:
+    cli.main(["plan", ISSUE.url])
+    publish_first(labelled, agent_runs)
+    log = read_log(labelled)
+    published = log["runs"][0]
+    log["runs"] += [
+        {**published, "run": number, "outcome": outcome}
+        for number, outcome in enumerate(outcomes, start=2)
+    ]
+    (labelled.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    assert agent_runs.requests == []
+    if unfinished:
+        assert output[1] == (
+            f"The last {unfinished} runs ended unfinished and the plan is unchanged. "
+            f"Edit {labelled} or run `wonka implement` on it to try again."
+        )
+    else:
+        assert output[1] == f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
+
+
 def test_work_moves_on_when_one_issue_fails(
     labelled: Path,
     agent_runs: FakeAgentRuns,

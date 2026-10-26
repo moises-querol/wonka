@@ -6,6 +6,7 @@ import argparse
 import logging
 import re
 import sys
+from itertools import takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -20,6 +21,8 @@ _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # Failures that concern one issue, so the next issue may still succeed. Others,
 # such as a rejected API key, would fail every issue and stop the command.
 _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutError)
+# Runs in a row that end unfinished before `work` stops retrying the issue.
+_UNFINISHED_RUN_LIMIT = 2
 logger = logging.getLogger(__name__)
 
 
@@ -30,17 +33,26 @@ def _parse_slug(text: str) -> str:
     return f"{match['owner']}/{match['repository']}"
 
 
-def _needs_attention(workspace: IssueWorkspace) -> bool:
-    """Whether the last run used all its rounds and the plan is unchanged since.
+def _attention_reason(workspace: IssueWorkspace) -> str | None:
+    """Say why the issue waits for an edited plan or an `implement` call made
+    by hand, or return None when `work` may try again.
 
-    Trying again would most likely fail the same way, so the issue waits for
-    an edited plan or an `implement` call made by hand.
+    Another run with the same plan would most likely end the same way after
+    a run that used all its rounds, or after several that ended unfinished.
     """
     log = workspace.read_log()
-    if log is None or not log["runs"] or log["runs"][-1]["outcome"] != "failed":
-        return False
+    if log is None or not log["runs"]:
+        return None
+    runs = reversed(log["runs"])
+    unfinished = sum(1 for _ in takewhile(lambda r: r["outcome"] != "published", runs))
+    if log["runs"][-1]["outcome"] == "failed":
+        reason = "The last run failed"
+    elif unfinished >= _UNFINISHED_RUN_LIMIT:
+        reason = f"The last {unfinished} runs ended unfinished"
+    else:
+        return None
     plan = workspace.plan.read_text(encoding="utf-8")
-    return log.get("plan_sha256") == plan_hash(plan)
+    return reason if log.get("plan_sha256") == plan_hash(plan) else None
 
 
 def _work_on(reference: IssueReference) -> int:
@@ -55,9 +67,10 @@ def _work_on(reference: IssueReference) -> int:
             f"The issue was refused: {reason} Edit {workspace.plan} to plan it anyway."
         )
         return 0
-    if _needs_attention(workspace):
+    attention = _attention_reason(workspace)
+    if attention is not None:
         print(
-            "The last run failed and the plan is unchanged. Edit "
+            f"{attention} and the plan is unchanged. Edit "
             f"{workspace.plan} or run `wonka implement` on it to try again."
         )
         return 0

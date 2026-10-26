@@ -121,8 +121,10 @@ right away, without a review of the plan, so label an issue only when it is
 ready. A GitHub "blocked by" relationship makes an issue wait while any of its
 blockers is open. Once every blocker is closed, whatever the reason, the next
 `work` call processes it normally. A failure to read its blockers fails only
-that issue. An issue whose last run failed, or whose plan is refused, is skipped
-until you edit its plan or run `implement` yourself. One failed issue does not
+that issue. An issue whose last run failed, whose last two runs ended
+unfinished, or whose plan is refused, is skipped until you edit its plan or run
+`implement` yourself; until then `work` ignores its new pull request comments,
+CI failures, and conflicts too. One failed issue does not
 stop the others; `work` exits 1 if any failed.
 
 Run it from cron, wrapped in `flock` so calls do not overlap. Cron starts in
