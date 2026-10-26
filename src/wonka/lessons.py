@@ -22,6 +22,12 @@ def _words(lesson: str) -> str:
     return " ".join(re.findall(r"\w+", _SOURCE.sub("", lesson).casefold()))
 
 
+def _lessons(text: str) -> list[str]:
+    """The lesson lines of a file's text; its other lines are ignored."""
+    lines = (line.strip() for line in text.splitlines())
+    return [line for line in lines if _LESSON.fullmatch(line)]
+
+
 @dataclass(frozen=True)
 class Lessons:
     """A repository's lessons folder: one file of lessons for each kind.
@@ -37,11 +43,11 @@ class Lessons:
 
     def read(self, kind: LessonKind) -> list[str]:
         """Return the lessons of one kind; other lines of the file are ignored."""
+        return _lessons(self._text(kind))
+
+    def _text(self, kind: LessonKind) -> str:
         path = self.path(kind)
-        if not path.is_file():
-            return []
-        lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
-        return [line for line in lines if _LESSON.fullmatch(line)]
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
 
     def full(self, kind: LessonKind) -> bool:
         return len(self.read(kind)) >= MAX_LESSONS
@@ -65,29 +71,29 @@ class Lessons:
         `MAX_LESSONS`. The new lines are appended in one write, so calls on
         other issues of the repository cannot lose each other's lessons.
         """
-        existing = self.read(kind)
+        text = self._text(kind)
+        existing = _lessons(text)
         known = {_words(lesson) for lesson in existing}
         room = min(MAX_NEW_LESSONS, MAX_LESSONS - len(existing))
         added: list[str] = []
         for line in answer.splitlines():
-            lesson = _SOURCE.sub("", line.strip())
             if len(added) >= room:
                 break
+            lesson = _SOURCE.sub("", line.strip())
+            words = _words(lesson)
             if (
                 not _LESSON.fullmatch(lesson)
                 or len(lesson) > MAX_LESSON_CHARS
-                or _words(lesson) in known
+                or words in known
             ):
                 continue
-            known.add(_words(lesson))
+            known.add(words)
             added.append(f"{lesson} (#{number})")
         if not added:
             return []
-        path = self.path(kind)
         self.folder.mkdir(parents=True, exist_ok=True)
         # A file a person edited may not end its last line.
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
         start = "\n" if text and not text.endswith("\n") else ""
-        with path.open("a", encoding="utf-8") as handle:
+        with self.path(kind).open("a", encoding="utf-8") as handle:
             handle.write(start + "".join(f"{lesson}\n" for lesson in added))
         return added
