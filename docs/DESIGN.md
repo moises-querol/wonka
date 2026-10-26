@@ -395,7 +395,8 @@ Input: the URL of a GitHub issue.
    error stops the call. Such a failure writes no new plan, and a failed first
    call leaves the new log's status `failed`.
 4. The prompt asks for fixed sections: Summary, Steps, Tests, Acceptance
-   criteria, Documentation, and Risks and open questions.
+   criteria, Documentation, and Risks and open questions. It allows at most
+   eight acceptance criteria, since the review records a verdict on each.
 5. Save the agent's final message directly as `plan.md`. An empty message is an
    error; otherwise its format, headings, and content are not validated. Only
    after a nonempty plan is saved does a newly created log's status change from

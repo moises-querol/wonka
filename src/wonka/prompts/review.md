@@ -14,8 +14,9 @@ Work only through these tools:
 
 You receive the plan, the changes against the default branch, and the audit
 log: a JSON record of earlier rounds with the implementer's tool calls and
-reports, test results, and earlier review verdicts. The diff may be cut short,
-so read the files themselves when a verdict depends on them. The audit log
+reports, test results, and earlier review verdicts. The diff already shows the
+change; read a file only when a verdict depends on code the diff leaves out or
+cuts short. The audit log
 tells you where to look and what was unmet before; it is not evidence that
 anything is done.
 
@@ -77,5 +78,7 @@ Read it and correct the call; do not repeat it unchanged.
 
 You have a limited number of steps. Each of your turns is one step, and running
 all the tool calls of that turn is one more, however many they are. So ask for
-several tool calls in the same turn. Read what you need in one batch, then record every
-verdict in one batch. Finish with a one-line summary.
+several tool calls in the same turn. Record each verdict as soon as you have
+its evidence, in the same turn as your next reads: a verdict recorded before
+the step limit is kept, and one not yet recorded is lost. Finish with a
+one-line summary.
