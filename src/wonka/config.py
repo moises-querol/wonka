@@ -171,7 +171,8 @@ class Config:
         """Resolve a model name from the environment, guessing its provider last.
 
         Names starting with `claude` go to Anthropic, `mimo-` to Xiaomi MiMo,
-        `kimi-` or `moonshot-` to Moonshot AI, and everything else to OpenAI.
+        `kimi-` or `moonshot-` to Moonshot AI, `deepseek-` to DeepSeek, and
+        everything else to OpenAI.
         """
         found = self.find(reference)
         if found:
@@ -183,6 +184,8 @@ class Config:
             provider = "mimo"
         elif lowered.startswith(("kimi-", "moonshot-")):
             provider = "moonshot"
+        elif lowered.startswith("deepseek-"):
+            provider = "deepseek"
         else:
             provider = "openai"
         return ModelChoice(self.providers[provider], reference)
@@ -275,7 +278,12 @@ class _Parser:
                 "the repositories Wonka works on."
             )
         return Provider(
-            name, api, base_url, api_key_env, builtin.efforts if builtin else None
+            name,
+            api,
+            base_url,
+            api_key_env,
+            builtin.efforts if builtin else None,
+            builtin.max_output_tokens if builtin else None,
         )
 
     def model(

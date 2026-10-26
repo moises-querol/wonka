@@ -18,9 +18,6 @@ from langchain_core.outputs import ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-OLLAMA_BASE_URL = "http://localhost:11434/v1"
-# Keys issued in mainland China work only at https://api.moonshot.cn/v1.
-MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1"
 APIS = ("openai-chat", "openai-responses", "anthropic")
 # How hard a model reasons, in the only names the config uses: those of the
 # OpenAI-compatible APIs, which their servers get unchanged.
@@ -29,8 +26,13 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 # the nearest they have, rounding up.
 _API_EFFORTS = {"anthropic": {"none": "low", "minimal": "low"}}
 AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
-# Kimi K3 takes low, high, or max.
-_MOONSHOT_EFFORTS = {"none": "low", "minimal": "low", "medium": "high", "xhigh": "max"}
+# Kimi K3 and DeepSeek V4 take low, high, or max.
+_LOW_HIGH_MAX_EFFORTS = {
+    "none": "low",
+    "minimal": "low",
+    "medium": "high",
+    "xhigh": "max",
+}
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
 # A busy provider answers 429 or 5xx. Timeouts are not retried: each one already
@@ -55,6 +57,8 @@ class Provider:
     api_key_env: str | None = None
     efforts: Mapping[str, str] | None = None
     """The levels of EFFORTS the provider names differently from its API."""
+    max_output_tokens: int | None = None
+    """The most tokens one answer may take, or None for the client's default."""
 
     def effort(self, effort: str) -> str:
         """Translate one of EFFORTS into the provider's own name for it."""
@@ -78,14 +82,27 @@ def builtin_providers() -> dict[str, Provider]:
         "moonshot": Provider(
             "moonshot",
             "openai-chat",
-            base_url=MOONSHOT_BASE_URL,
+            # Keys issued in mainland China work only at https://api.moonshot.cn/v1.
+            base_url="https://api.moonshot.ai/v1",
             api_key_env="MOONSHOT_API_KEY",
-            efforts=_MOONSHOT_EFFORTS,
+            efforts=_LOW_HIGH_MAX_EFFORTS,
+        ),
+        "deepseek": Provider(
+            "deepseek",
+            # Once a request carries tools, DeepSeek refuses every later one
+            # that does not send back the model's reasoning: the Anthropic
+            # client sends it back as thinking blocks, the OpenAI one drops it.
+            "anthropic",
+            base_url="https://api.deepseek.com/anthropic",
+            api_key_env="DEEPSEEK_API_KEY",
+            efforts=_LOW_HIGH_MAX_EFFORTS,
+            # The Anthropic client does not know DeepSeek's models, so it would
+            # cut their answers, reasoning included, at 4,096 tokens; DeepSeek
+            # V4 allows 384K.
+            max_output_tokens=65_536,
         ),
         "ollama": Provider(
-            "ollama",
-            "openai-chat",
-            base_url=OLLAMA_BASE_URL,
+            "ollama", "openai-chat", base_url="http://localhost:11434/v1"
         ),
     }
 
@@ -175,7 +192,7 @@ class ModelFactory:
         effort = settings.reasoning_effort
         match provider.api:
             case "anthropic":
-                return _RetryingChatAnthropic(
+                model = _RetryingChatAnthropic(
                     retries=settings.max_retries,
                     model_name=settings.model,
                     api_key=SecretStr(api_key),
@@ -187,6 +204,10 @@ class ModelFactory:
                     stop=None,
                     max_retries=0,
                 )
+                # Set only with a cap, so the client keeps its own default.
+                if provider.max_output_tokens:
+                    model.max_tokens = provider.max_output_tokens
+                return model
             case "openai-responses" | "openai-chat":
                 return _RetryingChatOpenAI(
                     retries=settings.max_retries,

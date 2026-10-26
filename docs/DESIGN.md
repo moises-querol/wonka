@@ -24,8 +24,14 @@ here.
   APIs: OpenAI chat completions (`openai-chat`), the OpenAI Responses API
   (`openai-responses`), or the Anthropic Messages API (`anthropic`).
   `anthropic`, `openai`, `mimo` (Xiaomi MiMo), `moonshot` (Moonshot AI's
-  Kimi models), and `ollama` (a local Ollama
+  Kimi models), `deepseek`, and `ollama` (a local Ollama
   server) are built in; the config file adds others and names models.
+  `deepseek` speaks DeepSeek's Anthropic-compatible API: once a request
+  carries tools, DeepSeek refuses every later one that does not send back the
+  model's reasoning, which the Anthropic client sends back as thinking blocks
+  and the OpenAI client drops. Its provider caps an answer at 65,536 tokens,
+  passed as `max_tokens`, because the Anthropic client would cut models it does
+  not know at 4,096, reasoning included.
 - Settings live in the config file, TOML read with the standard library's
   `tomllib`, from `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read
   from a clone, since a clone's code is untrusted and the file decides which
@@ -91,7 +97,8 @@ problem. A model name is resolved in this order:
    provider; the rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`.
 3. Only for `WONKA_MODEL`, the guess Wonka always
    made: `claude*` to `anthropic`, `mimo-*` to `mimo`, `kimi-*` and
-   `moonshot-*` to `moonshot`, anything else to `openai`. Names inside the file are never guessed.
+   `moonshot-*` to `moonshot`, `deepseek-*` to `deepseek`, anything else to
+   `openai`. Names inside the file are never guessed.
 
 `config.py` parses the file into a frozen `Config`: providers, models, roles,
 `[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
@@ -113,7 +120,7 @@ then `[default]`, whose built-in values are `medium`, 120, 20, and 0.
 provider. `model_settings` sends the model its own name for the level:
 `ModelChoice.effort` takes the named model's `efforts` first, then
 `Provider.effort`, which renames the levels the provider's own `efforts` (the
-built-in Moonshot one) or its API (Anthropic) lack, each to the nearest one
+built-in Moonshot and DeepSeek ones) or its API (Anthropic) lack, each to the nearest one
 they have, rounding up. `ModelSettings.reasoning_effort` holds the result.
 `ModelFactory` builds chat models that retry a request the provider refuses
 as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times,

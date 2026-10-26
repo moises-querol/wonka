@@ -31,7 +31,7 @@ it comes back and fixes them.
   committed `uv.lock` that includes pytest, and its tests pass. You need push
   access to it; forks and GitHub Enterprise are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
-  or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
+  DeepSeek, or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
 - Linux or macOS. The installer sets up git, the GitHub CLI, and uv for you.
 
 Wonka runs the repository's tests on your machine, so use it only on
@@ -69,7 +69,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 Other providers work the same way, with `OPENAI_API_KEY`, `MOONSHOT_API_KEY`,
-or `MIMO_API_KEY`. Wonka reads `.env` from the folder you run it in or the
+`DEEPSEEK_API_KEY`, or `MIMO_API_KEY`. Wonka reads `.env` from the folder you run it in or the
 nearest parent folder, so run it from the Wonka checkout to start with.
 
 **2. Sign in to GitHub.**

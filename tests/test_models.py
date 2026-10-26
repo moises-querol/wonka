@@ -13,7 +13,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
@@ -62,6 +62,7 @@ def test_without_a_config_file_names_resolve_as_before(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
     openai = {
         "client": "openai",
         "api_key": "test-key",
@@ -105,6 +106,15 @@ def test_without_a_config_file_names_resolve_as_before(
             "reasoning_effort": "high",
             "use_responses_api": False,
         },
+        "deepseek-v4-pro": {
+            "client": "anthropic",
+            "model": "deepseek-v4-pro",
+            "api_key": "deepseek-key",
+            "base_url": "https://api.deepseek.com/anthropic",
+            "reasoning_effort": "high",
+            "timeout": 120,
+            "max_retries": 0,
+        },
         "ollama:qwen3:8b": {
             **openai,
             "model": "qwen3:8b",
@@ -123,6 +133,31 @@ def test_without_a_config_file_names_resolve_as_before(
     for name, configured in expected.items():
         monkeypatch.setenv("WONKA_MODEL", name)
         assert create() == configured, name
+
+
+def test_deepseek_gets_its_reasoning_back_and_room_to_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
+    monkeypatch.setenv("WONKA_MODEL", "deepseek-v4-pro")
+    model = models.ModelFactory.create(settings.model_settings(["plan"])["plan"])
+    assert isinstance(model, ChatAnthropic)
+    thinking = {"type": "thinking", "thinking": "Read it first.", "signature": "s"}
+    path = {"path": "app.py"}
+    turn = AIMessage(
+        content=[
+            thinking,
+            {"type": "tool_use", "id": "t1", "name": "read_file", "input": path},
+        ],
+        tool_calls=[{"id": "t1", "name": "read_file", "args": path}],
+    )
+
+    payload = model._get_request_payload(
+        [HumanMessage("Plan it."), turn, ToolMessage("VALUE = 1", tool_call_id="t1")]
+    )
+
+    assert payload["max_tokens"] == 65_536
+    assert payload["messages"][1]["content"][0] == thinking
 
 
 def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:

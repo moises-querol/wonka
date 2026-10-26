@@ -148,17 +148,27 @@ def test_a_provider_in_the_file_replaces_the_builtin_one(
     )
 
 
+@pytest.mark.parametrize(
+    ("provider", "model", "base_url"),
+    [
+        ("moonshot", "kimi-k2.6", "https://api.moonshot.cn/v1"),
+        ("deepseek", "deepseek-v4-pro", "https://gateway.example/anthropic"),
+    ],
+)
 def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
+    config_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    model: str,
+    base_url: str,
 ) -> None:
     config_file.write_text(
-        '[providers.moonshot]\nbase_url = "https://api.moonshot.cn/v1"\n',
-        encoding="utf-8",
+        f'[providers.{provider}]\nbase_url = "{base_url}"\n', encoding="utf-8"
     )
-    monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
+    monkeypatch.setenv("WONKA_MODEL", model)
 
-    builtin = builtin_providers()["moonshot"]
-    assert resolve().provider == replace(builtin, base_url="https://api.moonshot.cn/v1")
+    builtin = builtin_providers()[provider]
+    assert resolve().provider == replace(builtin, base_url=base_url)
 
 
 def test_a_named_model_without_settings_uses_those_of_default(
@@ -202,6 +212,7 @@ def test_models_make_no_retries_by_default(config_file: Path) -> None:
         ("ollama", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
         ("anthropic", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
         ("moonshot", ["low", "low", "low", "high", "high", "max", "max"]),
+        ("deepseek", ["low", "low", "low", "high", "high", "max", "max"]),
     ],
 )
 def test_each_provider_is_sent_its_own_name_for_every_level(

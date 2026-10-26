@@ -210,6 +210,7 @@ name picks its provider:
 | `claude…` | Anthropic | `ANTHROPIC_API_KEY` |
 | `mimo-…` | Xiaomi MiMo | `MIMO_API_KEY` |
 | `kimi-…` or `moonshot-…` | Moonshot AI | `MOONSHOT_API_KEY` |
+| `deepseek-…` | DeepSeek | `DEEPSEEK_API_KEY` |
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
@@ -244,13 +245,14 @@ model = "coder"
 ```
 
 The key itself never goes in the file. `anthropic`, `openai`, `mimo`,
-`moonshot`, and `ollama` are built in; a table of the same name changes only
+`moonshot`, `deepseek`, and `ollama` are built in; a table of the same name changes only
 the fields it sets, so `[providers.moonshot]` with
 `base_url = "https://api.moonshot.cn/v1"` serves keys issued in mainland China.
 
 `reasoning_effort` takes `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
-or `max` for every provider. Anthropic and Moonshot get their nearest level,
-rounding up (Moonshot's Kimi K3 accepts only `low`, `high`, and `max`). A
+or `max` for every provider. Anthropic, Moonshot, and DeepSeek get their
+nearest level, rounding up (Kimi K3 and DeepSeek V4 accept only `low`, `high`,
+and `max`). A
 model's `efforts` table renames levels for that model only, such as
 `efforts = { xhigh = "high", max = "high" }`.
 
