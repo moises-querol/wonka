@@ -133,6 +133,13 @@ unfinished, or whose plan is refused, is skipped until you edit its plan or run
 CI failures, and conflicts too. One failed issue does not
 stop the others; `work` exits 1 if any failed.
 
+With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
+Wonka's pull requests open in the repository, draft or ready. At the limit, an
+issue without an open pull request is neither planned nor implemented, and
+`work` prints `Waiting:` for it; issues whose pull request is open still get
+their comments, CI failures, and conflicts handled, since finishing them is
+what frees a place. `implement` ignores the limit.
+
 Run it from cron, wrapped in `flock` so calls do not overlap. Cron starts in
 your home folder, so keep `.env` there:
 
@@ -305,6 +312,7 @@ at start, and `implement` and `work` check every role's key.
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
+| `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |

@@ -42,6 +42,7 @@ _GITHUB_FIELDS = {
     "branch_prefix",
     "draft",
     "squash",
+    "max_open_pull_requests",
     "skip_checks",
     "app_id",
     "app_key_file",
@@ -113,6 +114,8 @@ class GitHubSettings:
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
+    `max_open_pull_requests` caps Wonka's open pull requests in a repository:
+    at the cap, `work` starts no other issue; None means no cap.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
     Without `app`, Wonka acts as the owner of the `gh` token, and its commits
     use an address at `commit_email_domain` when one is set.
@@ -122,6 +125,7 @@ class GitHubSettings:
     branch_prefix: str = "wonka/"
     draft: DraftMode = "until-green"
     squash: bool = True
+    max_open_pull_requests: int | None = None
     skip_checks: tuple[str, ...] = ()
     app: AppCredentials | None = None
     commit_email_domain: str | None = None
@@ -378,6 +382,9 @@ class _Parser:
             or defaults.branch_prefix,
             draft=draft,
             squash=squash,
+            max_open_pull_requests=self.positive(
+                "[github]", "max_open_pull_requests", table
+            ),
             skip_checks=self.strings("[github]", "skip_checks", table),
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,

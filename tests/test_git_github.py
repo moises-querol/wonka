@@ -149,13 +149,21 @@ def test_separate_issue_and_comment_reads(gh: FakeGh) -> None:
 def test_pull_request_listing_reads_open_pull_requests(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls?state=open&per_page=100": json.dumps(
-            [{"number": 7, "html_url": "https://github.com/acme/widgets/pull/7"}]
+            [
+                {
+                    "number": 7,
+                    "html_url": "https://github.com/acme/widgets/pull/7",
+                    "head": {"ref": "wonka/42-add-a-feature", "sha": "abc"},
+                }
+            ]
         )
     }
 
     found = GitHub(ACCOUNT).pull_requests("acme/widgets")
 
-    assert [item.number for item in found] == [7]
+    assert [(item.number, item.branch) for item in found] == [
+        (7, "wonka/42-add-a-feature")
+    ]
     assert "--paginate" in gh.calls[0]
 
 

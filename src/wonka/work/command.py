@@ -14,7 +14,13 @@ from wonka.agent import StepLimitError
 from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.implement.command import implement_plan, plan_hash
 from wonka.plan.command import plan_issue, refusal
-from wonka.settings import github_account, label, workspace_root
+from wonka.settings import (
+    github_account,
+    label,
+    max_open_pull_requests,
+    prefix,
+    workspace_root,
+)
 from wonka.workspace import IssueWorkspace
 
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
@@ -89,6 +95,22 @@ def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference
     return blockers
 
 
+def _issues_in_review(github: GitHub, slug: str) -> set[int]:
+    """Return the numbers of the issues whose branch has an open pull request."""
+    branch = re.compile(rf"{re.escape(prefix())}(\d+)-")
+    return {
+        int(match[1])
+        for pull_request in github.pull_requests(slug)
+        if (match := branch.match(pull_request.branch))
+    }
+
+
+def _has_open_pull_request(reference: IssueReference) -> bool:
+    """Whether the issue's last call left it with an open pull request."""
+    log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+    return bool(log and log.get("pull_request") and log.get("status") == "pr_open")
+
+
 def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
 
@@ -100,6 +122,9 @@ def run(args: argparse.Namespace) -> int:
     if not issues:
         print(f"No open issues labelled '{label()}' in {slug}.")
         return 0
+    limit = max_open_pull_requests()
+    # Issues with an open pull request go on at the limit, as they bring it down.
+    in_review = _issues_in_review(github, slug) if limit else set()
     failures = 0
     for issue in issues:
         reference = issue.reference
@@ -112,7 +137,15 @@ def run(args: argparse.Namespace) -> int:
                 ]
                 print(f"Issue is blocked by: {', '.join(displayed)}")
                 continue
+            if limit and reference.number not in in_review and len(in_review) >= limit:
+                print(
+                    f"Waiting: {len(in_review)} of Wonka's pull requests are open, "
+                    "as many as [github] max_open_pull_requests allows."
+                )
+                continue
             failures += _work_on(reference) != 0
+            if limit and _has_open_pull_request(reference):
+                in_review.add(reference.number)
         except _ISSUE_FAILURES as error:
             print(str(error) or type(error).__name__, file=sys.stderr)
             failures += 1

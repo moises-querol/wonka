@@ -135,7 +135,8 @@ class Issue:
 class PullRequest:
     """An open pull request; `head_commit` is the commit its checks ran on.
 
-    `node_id` is its GraphQL id, which changing its draft state needs.
+    `node_id` is its GraphQL id, which changing its draft state needs, and
+    `branch` the name of its head branch.
     """
 
     number: int
@@ -144,6 +145,7 @@ class PullRequest:
     draft: bool = False
     node_id: str = ""
     title: str = ""
+    branch: str = ""
 
 
 @dataclass(frozen=True)
@@ -206,6 +208,7 @@ def _pull_request(payload: JsonObject) -> PullRequest:
         draft=bool(payload.get("draft")),
         node_id=str(payload.get("node_id") or ""),
         title=str(payload.get("title") or ""),
+        branch=str((payload.get("head") or {}).get("ref") or ""),
     )
 
 
@@ -291,7 +294,7 @@ class GitHub:
         )
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
-        """List open pull requests to verify the repository read permission."""
+        """List the repository's open pull requests."""
         payloads = _pages(
             self._api(
                 slug,

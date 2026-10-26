@@ -341,6 +341,12 @@ def test_the_settings_of_the_commands_come_from_the_file(
     )
 
 
+def test_the_open_pull_request_limit_comes_from_the_file(config_file: Path) -> None:
+    config_file.write_text("[github]\nmax_open_pull_requests = 3\n", encoding="utf-8")
+
+    assert settings.max_open_pull_requests() == 3
+
+
 def test_the_commit_email_domain_comes_from_the_file(config_file: Path) -> None:
     config_file.write_text(
         '[github]\ncommit_email_domain = "acme.com"\n', encoding="utf-8"
@@ -437,6 +443,7 @@ def test_a_missing_wonka_config_file_is_an_error(
         ),
         ("[default]\ntimeout_seconds = 0\n", "positive integer"),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
+        ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         ("[github]\nother = 1\n", "unknown field(s): other"),

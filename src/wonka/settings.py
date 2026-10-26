@@ -141,6 +141,11 @@ def skipped_checks() -> tuple[str, ...]:
     return config().github.skip_checks
 
 
+def max_open_pull_requests() -> int | None:
+    """Return how many of Wonka's pull requests `work` leaves open, if limited."""
+    return config().github.max_open_pull_requests
+
+
 def label() -> str:
     """Return the label that marks the issues `work` takes on."""
     return config().github.label

@@ -721,7 +721,12 @@ Input: a repository as `<owner>/<repository>`.
    only those that are open. A missing or zero count avoids this request. Log
    the result at debug level. If any remain, print every open blocker, as an
    issue number in the same repository or a URL in another, and skip the issue
-   without counting a failure. Otherwise take its next step:
+   without counting a failure. With `[github]` `max_open_pull_requests` set,
+   the open pull requests are listed once per call, and those whose branch is
+   `<prefix><number>-...` mark their issue as in review. An issue not in
+   review is skipped, printing `Waiting:`, while that many are; one whose
+   call leaves an open pull request in its log joins them. Otherwise take its
+   next step:
    - Without a `plan.md`, run `plan`, then `implement` on the new plan. The
      plan is not reviewed in between.
    - When the plan refuses the issue, skip it and print the reason, until a

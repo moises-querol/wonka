@@ -21,7 +21,7 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.git import GitError, IssueReference, LabelledIssue
+from wonka.git import GitError, IssueReference, LabelledIssue, PullRequest
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -233,6 +233,78 @@ def test_work_moves_on_when_one_issue_fails(
         f"Issue {busy.url}",
         f"Issue {ISSUE.url}",
         PULL_REQUEST_URL,
+    ]
+
+
+WAITING = (
+    "Waiting: 1 of Wonka's pull requests are open, as many as [github] "
+    "max_open_pull_requests allows."
+)
+
+
+def test_work_starts_no_issue_while_the_open_pull_requests_are_at_the_limit(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[github]\nmax_open_pull_requests = 1\n")
+    github.open_pull_requests = [
+        PullRequest(5, "https://github.com/acme/widgets/pull/5", branch="other"),
+        PullRequest(6, "https://github.com/acme/widgets/pull/6", branch="wonka/9-x"),
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert not labelled.exists()
+    assert printed(capsys.readouterr().out) == [f"Issue {ISSUE.url}", WAITING]
+
+
+def test_work_goes_on_with_an_issue_whose_pull_request_is_open_at_the_limit(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main(["plan", ISSUE.url])
+    publish_first(labelled, agent_runs)
+    configure("[github]\nmax_open_pull_requests = 1\n")
+    github.open_pull_requests = [
+        PullRequest(7, PULL_REQUEST_URL, branch="wonka/42-add-a-feature")
+    ]
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert f"Nothing to do. Pull request: {PULL_REQUEST_URL}" in (
+        capsys.readouterr().out
+    )
+
+
+def test_a_pull_request_opened_by_work_counts_toward_the_limit(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[github]\nmax_open_pull_requests = 1\n")
+    later = IssueReference("acme", "widgets", 43)
+    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {ISSUE.url}",
+        PULL_REQUEST_URL,
+        f"Issue {later.url}",
+        WAITING,
     ]
 
 
