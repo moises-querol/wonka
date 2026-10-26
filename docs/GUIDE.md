@@ -18,7 +18,9 @@ as `(#42)`.
 ### Plan
 
 Running `plan` again replaces the plan. The review checks the work against the
-plan's `## Acceptance criteria`, which keep any criteria the issue lists.
+plan's `## Acceptance criteria`, which keep any criteria the issue lists
+except those that only ask for the tests, lint, or CI to pass: the review
+cannot run commands to judge them, and CI checks them anyway.
 
 An issue whose purpose breaks Wonka's security rules, such as reading
 credentials, gets a plan with only a `## Refused` heading and the reason, and

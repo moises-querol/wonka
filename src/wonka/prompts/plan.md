@@ -83,9 +83,12 @@ verifies.
 A checklist of observable outcomes that are all true once the issue is
 resolved. Each one must be verifiable from the code or its tests, and together
 they must cover everything the issue asks for. List at most eight, merging
-related outcomes into one item, since the review checks each item. When the
-issue lists acceptance criteria of its own, include each of them, reworded only
-to make it verifiable or merged with a related one.
+related outcomes into one item, since the review checks each item. Leave out
+outcomes every change must meet anyway, such as the tests, lint, or CI
+passing: the rounds and CI check them, and the review cannot run commands to
+judge them. When the issue lists acceptance criteria of its own, include each
+of them but those, reworded only to make it verifiable or merged with a
+related one.
 
 ## Documentation
 Documentation that must change, or "None".

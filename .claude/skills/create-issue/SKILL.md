@@ -29,9 +29,10 @@ its order, and drop the `<!-- -->` hints and the front matter.
   affected. No solution here.
 - **Proposed change**: behavior, not implementation.
 - **Acceptance criteria**: one checkbox per observable outcome, each one
-  checkable by a test or by running a command. Wonka's review agent judges the
-  work against exactly these lines, so leave out vague ones such as "works
-  well". Always include:
+  checkable from the code or its tests. Wonka's review agent judges the work
+  against exactly these lines and cannot run commands, so leave out vague ones
+  such as "works well", and ones every change must meet anyway, such as the
+  tests, lint, or CI passing: the rounds and CI check those. Always include:
   - a criterion that tests cover the new behavior, and
   - a criterion for `docs/GUIDE.md`, `README.md`, and/or `docs/DESIGN.md`
     when the change touches what `AGENTS.md` says they document.
