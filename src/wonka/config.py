@@ -41,6 +41,7 @@ _GITHUB_FIELDS = {
     "label",
     "branch_prefix",
     "draft",
+    "squash",
     "skip_checks",
     "app_id",
     "app_key_file",
@@ -111,6 +112,7 @@ class GitHubSettings:
 
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
+    `squash` folds Wonka's commits into one when it marks a draft ready.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
     Without `app`, Wonka acts as the owner of the `gh` token, and its commits
     use an address at `commit_email_domain` when one is set.
@@ -119,6 +121,7 @@ class GitHubSettings:
     label: str = "wonka"
     branch_prefix: str = "wonka/"
     draft: DraftMode = "until-green"
+    squash: bool = True
     skip_checks: tuple[str, ...] = ()
     app: AppCredentials | None = None
     commit_email_domain: str | None = None
@@ -342,6 +345,9 @@ class _Parser:
                 f"[github] has draft {given!r}; use one of "
                 f"{', '.join(get_args(DraftMode))}."
             )
+        squash = table.get("squash", defaults.squash)
+        if not isinstance(squash, bool):
+            raise self.fail("[github] needs `squash` as true or false.")
         app_id = self.positive("[github]", "app_id", table)
         key_file = self.local_path("[github]", "app_key_file", table)
         if (app_id is None) != (key_file is None):
@@ -371,6 +377,7 @@ class _Parser:
             )
             or defaults.branch_prefix,
             draft=draft,
+            squash=squash,
             skip_checks=self.strings("[github]", "skip_checks", table),
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,

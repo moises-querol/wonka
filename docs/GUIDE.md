@@ -40,6 +40,12 @@ into a draft until its new commit is green. Once a person changes the draft
 state, Wonka leaves it alone. `always` leaves every pull request a draft, and
 `never` opens it ready. Work that stalled unfinished is always a draft.
 
+The first time Wonka marks a draft ready, it squashes the branch into one
+commit titled like the pull request and force-pushes it. Commits that follow
+review stay separate on top, so reviewers see what changed since they looked.
+A branch holding someone else's commit is not squashed. Set `[github]`
+`squash = false` to keep every commit.
+
 Run the same command again whenever something changed:
 
 | Situation | What happens |
@@ -298,6 +304,7 @@ at start, and `implement` and `work` check every role's key.
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
+| `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from wonka.git import GitHub, PullRequest
-from wonka.settings import draft_mode
+from wonka.git import GitHub, PullRequest, Repository
+from wonka.settings import draft_mode, squash_on_ready
 from wonka.workspace import IssueLog
 
 logger = logging.getLogger(__name__)
@@ -40,8 +40,26 @@ def hold(
     log.set(draft_state="draft")
 
 
+def _squash(repository: Repository, pull_request: PullRequest, log: IssueLog) -> None:
+    """Fold the branch into one commit titled like the pull request, and push it.
+
+    Only the first time it is marked ready: from then on reviewers have seen
+    its commits, and later fixes stay separate on top. The squashed commit
+    has the files whose checks passed, so it is marked ready without waiting
+    for its own checks.
+    """
+    if not squash_on_ready() or log.data.get("squashed"):
+        return
+    if repository.squash(pull_request.title):
+        logger.debug("draft: squashed pull request #%d", pull_request.number)
+        repository.push()
+        log.set(head_commit=repository.head_commit())
+    log.set(squashed=True)
+
+
 def release(
     github: GitHub,
+    repository: Repository,
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
@@ -60,6 +78,7 @@ def release(
         or not _managed(log, pull_request)
     ):
         return False
+    _squash(repository, pull_request, log)
     logger.debug("draft: marking pull request #%d ready", pull_request.number)
     github.set_draft(slug, pull_request, False)
     log.set(draft_state="ready")

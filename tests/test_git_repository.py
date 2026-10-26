@@ -66,6 +66,50 @@ def test_branches_include_remote_ones_once(
     assert repository.branches() == ["7-remote-only", "main"]
 
 
+def test_squash_folds_the_branch_and_its_merges_into_one_commit(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "one.py", "ONE = 1\n")
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    repository.fetch()
+    git(repository.path, "merge", "--no-edit", "origin/main")
+    commit_file(repository.path, "two.py", "TWO = 2\n")
+    tree = git(repository.path, "rev-parse", "HEAD^{tree}")
+
+    assert repository.squash("feat: add a feature (#42)")
+
+    assert git(repository.path, "log", "--format=%s", "origin/main..HEAD") == (
+        "feat: add a feature (#42)"
+    )
+    assert git(repository.path, "rev-parse", "HEAD^") == git(
+        repository.path, "rev-parse", "origin/main"
+    )
+    assert git(repository.path, "rev-parse", "HEAD^{tree}") == tree
+
+
+def test_squash_leaves_one_commit_or_someone_elses_alone(
+    repository: Repository,
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "one.py", "ONE = 1\n")
+    assert not repository.squash("feat: add a feature (#42)")
+
+    git(
+        repository.path,
+        "commit",
+        "--allow-empty",
+        "--author",
+        "Person <person@example.com>",
+        "--message",
+        "Tweak it",
+    )
+    assert not repository.squash("feat: add a feature (#42)")
+    assert git(repository.path, "log", "--format=%s", "origin/main..HEAD") == (
+        "Tweak it\nAdd one.py"
+    )
+
+
 def test_pull_brings_remote_commits_and_keeps_local_work(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:

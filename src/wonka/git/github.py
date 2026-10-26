@@ -143,6 +143,7 @@ class PullRequest:
     head_commit: str = ""
     draft: bool = False
     node_id: str = ""
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,7 @@ def _pull_request(payload: JsonObject) -> PullRequest:
         head_commit=str((payload.get("head") or {}).get("sha") or ""),
         draft=bool(payload.get("draft")),
         node_id=str(payload.get("node_id") or ""),
+        title=str(payload.get("title") or ""),
     )
 
 

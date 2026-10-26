@@ -298,6 +298,26 @@ class Repository:
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
 
+    def squash(self, message: str) -> bool:
+        """Fold the branch's commits since the default branch into one commit.
+
+        Returns whether it squashed. A branch of one commit, or with a commit
+        someone else wrote, is left as it is. Merges of the default branch
+        are folded in too, so the new commit's parent is where they left it.
+        """
+        base = self._git("merge-base", self._remote_default(), "HEAD").strip()
+        if int(self._git("rev-list", "--count", f"{base}..HEAD")) < 2:
+            return False
+        ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
+        own = ident.partition("<")[2].partition(">")[0]
+        authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..HEAD")
+        if set(authors.split()) != {own}:
+            logger.debug("squash: someone else wrote a commit; left as it is")
+            return False
+        self._git("reset", "--soft", base)
+        self._git("commit", "--message", message, author=True)
+        return True
+
     def discard_changes(self) -> None:
         """Return the working tree to the last commit, removing new files.
 

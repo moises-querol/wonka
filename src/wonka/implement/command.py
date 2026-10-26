@@ -134,6 +134,7 @@ def _trigger(
 
 def _report_idle(
     github: GitHub,
+    repository: Repository,
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
@@ -149,7 +150,7 @@ def _report_idle(
         print(f"Checked {count} new comment(s); none asks for a change.")
     if ci.pending:
         print(f"{len(ci.pending)} CI check(s) are still running.")
-    if release(github, slug, pull_request, log, ci.passed):
+    if release(github, repository, slug, pull_request, log, ci.passed):
         print("Every check passed; marked the pull request ready for review.")
     print(f"Nothing to do. Pull request: {url}")
 
@@ -230,7 +231,9 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         conflicted,
     )
     if trigger is None:
-        _report_idle(github, reference.slug, pull_request, log, comments, ci)
+        _report_idle(
+            github, repository, reference.slug, pull_request, log, comments, ci
+        )
         return 0
     if not repository.changed_files():
         _check_baseline(workspace, repository)

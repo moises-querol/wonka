@@ -234,7 +234,11 @@ class FakeGitHub:
     def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
         self.created.append({"slug": slug, **fields})
         self.pull_request = PullRequest(
-            7, PULL_REQUEST_URL, draft=bool(fields["draft"]), node_id="PR_7"
+            7,
+            PULL_REQUEST_URL,
+            draft=bool(fields["draft"]),
+            node_id="PR_7",
+            title=str(fields["title"]),
         )
         return self.pull_request
 

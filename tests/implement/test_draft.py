@@ -6,12 +6,15 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    BRANCH,
     FakeAgentRuns,
     FakeGitHub,
     config_file,
     configure,
+    git,
     publish_first,
     read_log,
+    subjects,
     verdict,
     writes,
 )
@@ -55,6 +58,61 @@ def test_a_draft_is_marked_ready_once_every_check_passed(
 
     assert cli.main(["implement", str(published)]) == 0
     assert github.drafts == [False]
+
+
+def fix_ci(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> None:
+    """Have a run fix a failed check, leaving the draft two commits long."""
+    github.check_runs = [FAILED]
+    github.logs = {3: "feature.py:1:1: E501 line too long"}
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+    assert cli.main(["implement", str(plan)]) == 0
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.check_runs = [PASSED]
+    agent_runs.forget()
+
+
+def test_marking_ready_squashes_the_commits_once(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    fix_ci(published, agent_runs, github)
+    assert subjects(origin) == [
+        "fix: make CI pass (#42)",
+        "feat: add the feature (#42)",
+    ]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert subjects(origin) == ["feat: add the feature (#42)"]
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 2"
+    log = read_log(published)
+    assert log["head_commit"] == git(origin, "rev-parse", BRANCH)
+    assert log["squashed"] is True
+
+    github.checks_ran_on(log["head_commit"])
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+    assert cli.main(["implement", str(published)]) == 0
+    github.checks_ran_on(read_log(published)["head_commit"])
+    github.comments = []
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False, True, False]
+    assert len(subjects(origin)) == 2
+
+
+def test_squash_false_keeps_every_commit(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    configure("[github]\nsquash = false\n")
+    fix_ci(published, agent_runs, github)
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert len(subjects(origin)) == 2
 
 
 @pytest.mark.parametrize("checks", [[PASSED, RUNNING], [PASSED, FAILED]])

@@ -147,6 +147,7 @@ class LogFields(TypedDict, total=False):
     pull_request: PullRequestDetails
     criteria: list[Criterion]
     draft_state: Literal["draft", "ready", "manual"]
+    squashed: bool
     addressed_comments: list[AddressedComment]
     planning: list[Planning]
 

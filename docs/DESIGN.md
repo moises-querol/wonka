@@ -102,7 +102,7 @@ problem. A model name is resolved in this order:
 
 `config.py` parses the file into a frozen `Config`: providers, models, roles,
 `[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
-branch prefix, draft mode, skipped checks, `AppCredentials` or none, and the
+branch prefix, draft mode, whether to squash, skipped checks, `AppCredentials` or none, and the
 commit email domain, which the file may not
 set with an App), `[implement]` (`ImplementSettings`), and `[paths]`
 (`Paths`). Every value is checked there, so the rest of Wonka trusts the
@@ -364,7 +364,8 @@ another `version`, or JSON that is not an object, is rejected.
   number in `calls`, since its `criteria` hold the verdicts. `usage` is token
   usage by model.
 - `draft_state` is the state Wonka last gave the pull request, `draft` or
-  `ready`, or `manual` once a person changed it.
+  `ready`, or `manual` once a person changed it. `squashed` is true once
+  the branch was considered for a squash, so it never is again.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
   edited review comments, and records whether each was `addressed` or
   `skipped`; `criteria` and the last round's `tests` say what is still open.
@@ -662,6 +663,12 @@ With `until-green`:
    marked ready for review. It never happens in the call that pushed, since
    CI may not have registered its checks yet. A token that cannot read checks
    never sees them pass, so the pull request stays a draft.
+   With `[github]` `squash`, the first time only, the commits since the
+   default branch, merges included, are first folded into one titled like
+   the pull request, force-pushed with a lease, and recorded as
+   `head_commit`. Its files are those whose checks passed, so it is marked
+   ready without waiting for new checks. A branch of one commit, or with a
+   commit by another author, is left as it is.
 2. When a run starts on a pull request that is ready, it is turned back into
    a draft before anything else, and stays one until a later call finds its
    new commit green.
@@ -997,7 +1004,8 @@ They cover:
 - **Rebase:** conflicts resolved commit by commit, retried, or given up with
   the branch restored.
 - **Drafts:** marked ready only when every check passed, turned back while a
-  run works, left alone once a person changed them, and each `draft` mode.
+  run works, left alone once a person changed them, and each `draft` mode;
+  the squash on the first release only, and `squash = false`.
 - **Guidelines:** which files are read, the cut, each agent and call receiving
   them, their verdict, and commit messages in the repository's format with
   their fallbacks.

@@ -118,6 +118,11 @@ def draft_mode() -> DraftMode:
     return config().github.draft
 
 
+def squash_on_ready() -> bool:
+    """Return whether Wonka's commits are squashed when a draft is marked ready."""
+    return config().github.squash
+
+
 def command_timeout() -> int:
     return config().implement.command_timeout_seconds
 

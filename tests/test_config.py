@@ -437,6 +437,7 @@ def test_a_missing_wonka_config_file_is_an_error(
         ),
         ("[default]\ntimeout_seconds = 0\n", "positive integer"),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
+        ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         ("[github]\nother = 1\n", "unknown field(s): other"),
         ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
