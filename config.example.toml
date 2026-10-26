@@ -15,7 +15,10 @@ max_retries = 0                  # retries of a request refused as busy (429, 5x
 label = "wonka"                  # label of the issues `wonka work` takes on
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 draft = "until-green"            # until-green, always, or never
+squash = true                    # fold the branch into one commit when first marked ready
 skip_checks = []                 # CI checks to ignore; `*` is a wildcard
+# Open pull requests at which `wonka work` starts no other issue; unset, no limit:
+# max_open_pull_requests = 5
 # A GitHub App to act as instead of the owner of the gh token:
 # app_id = 123456
 # app_key_file = "~/.wonka/app.pem"
@@ -43,10 +46,13 @@ prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
 # base_url = "https://openrouter.ai/api/v1"
 # api_key_env = "OPENROUTER_API_KEY"
 
+# A model or a role may set any [default] setting but `model` for itself:
+# reasoning_effort, timeout_seconds, max_agent_steps, and max_retries.
 # [models.coder]
 # provider = "anthropic"
 # model = "claude-opus-5-5"
 # reasoning_effort = "high"
+# timeout_seconds = 300
 # efforts = { xhigh = "high" }   # send levels under other names, for this model
 
 # [roles.implement]
@@ -56,3 +62,5 @@ prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
 # [roles.review]
 # model = "coder"
 # max_agent_steps = 60
+# [roles.triage]                 # single-call roles take no max_agent_steps
+# max_retries = 2
