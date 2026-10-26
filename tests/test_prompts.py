@@ -53,6 +53,7 @@ TOOLS = {
     "commit.md": (),
     "reply.md": (),
     "lessons.md": (),
+    "compile_lessons.md": (),
 }
 
 

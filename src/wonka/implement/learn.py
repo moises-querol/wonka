@@ -11,7 +11,7 @@ from wonka.agent import complete
 from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
 from wonka.implement.work import Work
-from wonka.lessons import MAX_LESSONS
+from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
 from wonka.workspace import LearnedLesson, LessonKind, Log, Round, Run, audit_log
 
@@ -68,11 +68,47 @@ def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
     return "\n\n".join(pieces)
 
 
+def _compile(work: Work, compilation: Compilation) -> None:
+    """Compile a file's older lessons to make room, keeping what they say."""
+    pieces = [
+        _KINDS[compilation.kind],
+        "Older lessons to compile, into at most "
+        f"{compilation.limit}:\n"
+        + prompts.fence("lessons", "\n".join(compilation.lessons), kind="older"),
+        "Lessons that stay as they are:\n"
+        + prompts.fence("lessons", "\n".join(compilation.kept), kind="kept"),
+        work.guidelines,
+    ]
+    text, usage = complete(
+        model=ModelFactory.create(work.models["lessons"]),
+        system_prompt=prompts.load("compile_lessons.md"),
+        request="\n\n".join(piece for piece in pieces if piece),
+    )
+    work.record_model_call("lessons", usage)
+    compiled = work.lessons.compile(compilation, text)
+    path = work.lessons.path(compilation.kind)
+    if not compiled:
+        logger.info("lessons: could not compile the older lessons of %s", path)
+        return
+    logger.info(
+        "lessons: compiled %d older lessons of %s into %d; the originals are in %s",
+        len(compilation.lessons),
+        path,
+        len(compiled),
+        work.lessons.archive(compilation.kind),
+    )
+    for lesson in compiled:
+        logger.debug("lessons: %s", lesson)
+
+
 def _learn(work: Work, kind: LessonKind, runs: list[Run]) -> list[str]:
+    compilation = work.lessons.compilation(kind)
+    if compilation is not None:
+        _compile(work, compilation)
     if work.lessons.full(kind):
         print(
-            f"{work.lessons.path(kind)} holds {MAX_LESSONS} lessons; delete some "
-            "so Wonka can learn new ones.",
+            f"{work.lessons.path(kind)} holds {MAX_LESSONS} lessons and Wonka "
+            "could not compile them; delete some so it can learn new ones.",
             file=sys.stderr,
         )
         return []

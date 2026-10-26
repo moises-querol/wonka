@@ -703,10 +703,23 @@ audit log of those runs. The prompt asks for at most three new lines, for
 what a candidate would, and for no lesson that contradicts the guidelines.
 Only `- Always`/`- Never` lines of at most 200 characters whose words differ
 from every existing lesson are kept, at most three, and Wonka adds `(#<issue>)`
-after each. They are appended in one write, never by rewriting the file, so
-two `implement` calls on the same repository cannot lose each other's lessons,
-and people's edits are kept. A file with 40 lessons gets no model call and no
-new lines; a message asks the user to prune it. The count of new lessons and
+after each. They are appended in one write, so two `implement` calls on the
+same repository cannot lose each other's lessons, and people's edits are kept.
+
+Before that call, a file with no room for three more lessons is compiled.
+`Lessons.compilation` picks the lessons Wonka learned (those ending `(#<issue>)`
+or `(compiled)`) except the newest 20; a person's lessons are never picked.
+One plain model call with the `compile_lessons.md` prompt gets them, the
+lessons that stay, and the guidelines, and rewrites them as at most half as
+many. `Lessons.compile` accepts the answer only when every line is a valid
+lesson and there are no more than allowed, and only when the file has not
+changed since the lessons were picked; otherwise the file stays as it is. It
+appends the replaced lessons to `<kind>.archive.md`, which no agent reads,
+then writes the file through a temporary file and a rename, with the compiled
+lessons, each ending `(compiled)`, where the oldest replaced one was and every
+other line unchanged. Both outcomes are logged at INFO. A file still at 40
+lessons after that gets no learning call; a message asks the user to prune
+it. The count of new lessons and
 their file are logged at INFO, each lesson at DEBUG, and every one is
 recorded under the run's `lessons`. A run without evidence makes
 no call.

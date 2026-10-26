@@ -115,9 +115,18 @@ Each lesson is a line starting `- Always` or `- Never`, in
 
 At most three are added per run, each ending with its issue, such as `(#42)`.
 Wonka prints how many it added and to which file; `--debug` prints each one. Every agent follows them, and the review checks the
-review lessons as one more criterion. The files are yours to edit: Wonka only
-appends, reads only the `- Always` and `- Never` lines, and stops at 40 per
-file. Delete the lessons you do not want.
+review lessons as one more criterion. The files are yours to edit: Wonka reads
+only the `- Always` and `- Never` lines, and keeps at most 40 per file. Delete
+the lessons you do not want.
+
+When a file has no room for three more, Wonka compiles its older lessons
+before learning: one model call rewrites them as at most half as many, each
+ending `(compiled)`, merging the ones that say the same thing. The newest 20
+lessons Wonka learned, and every lesson you wrote (a line without `(#…)` or
+`(compiled)`), stay as they are. The lessons it replaced are appended to
+`implement.archive.md` or `review.archive.md` in the same folder, which no
+agent reads; copy one back if it was lost. A compilation that is not all
+valid lessons, or has too many, changes nothing.
 
 ### Work on every labelled issue
 
@@ -327,7 +336,8 @@ of the setting that replaces them.
 
 A file in the prompts folder replaces the packaged prompt of the same name
 entirely: `plan.md`, `implement.md`, `review.md`, `refactor.md`, `rebase.md`,
-`pull_request.md`, `commit.md`, `triage.md`, `reply.md`, and `lessons.md`. The
+`pull_request.md`, `commit.md`, `triage.md`, `reply.md`, `lessons.md`, and
+`compile_lessons.md`. The
 security rules that come before every prompt cannot be replaced; `wonka doctor`
 fails on a `security.md` in the folder. Start from the file in
 `src/wonka/prompts/` and keep what other steps rely on:

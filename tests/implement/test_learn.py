@@ -213,6 +213,42 @@ def test_a_full_lessons_file_is_not_added_to(
     assert f"{path} holds {MAX_LESSONS} lessons" in capsys.readouterr().err
 
 
+def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+) -> None:
+    path = lessons_file(plan, "implement")
+    path.parent.mkdir()
+    path.write_text(
+        "".join(f"- Never break rule {n}. (#{n})\n" for n in range(MAX_LESSONS))
+    )
+    suite_results.append(failed("broken"))
+    agent_runs.model.answers["compile_lessons.md"] = "- Never break rules 0 to 19."
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (request,) = [
+        request
+        for name, request in agent_runs.model.calls
+        if name == "compile_lessons.md"
+    ]
+    assert request.startswith("Write implement lessons.")
+    assert "into at most 10" in request
+    assert fenced_lessons(request, "older").splitlines()[0] == (
+        "- Never break rule 0. (#0)"
+    )
+    lines = path.read_text().splitlines()
+    assert lines[0] == "- Never break rules 0 to 19. (compiled)"
+    assert lines[1] == "- Never break rule 20. (#20)"
+    assert lines[-1] == f"{FORMAT} (#42)"
+    assert len(lines) == 22
+    archive = path.with_name("implement.archive.md").read_text().splitlines()
+    assert len(archive) == 20
+
+
 def test_failed_ci_checks_teach_an_implement_lesson(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:

@@ -58,6 +58,8 @@ class FakeModel:
             # Without verdicts every comment is acted on.
             "triage.md": "",
             "lessons.md": "none",
+            # Without lessons a compilation leaves the file as it is.
+            "compile_lessons.md": "",
             # Without a usable message every commit gets Wonka's own.
             "commit.md": "",
         }
