@@ -65,8 +65,26 @@ several tool calls in the same turn. Work efficiently:
 5. Run the tests of the files you changed and fix failures. Do not run the
    full suite, such as `make test` or a bare `pytest -q`: Wonka runs it after
    you finish. Then run every other check the guidelines ask for, such as
-   their lint, format, or type check command, and fix what it reports. When they ask for Ruff without naming a
-   command, run `ruff format` and `ruff check` on the files you changed.
+   their lint, format, or type check command, and fix what it reports. When
+   they ask for Ruff without naming a command, run `ruff format` and
+   `ruff check` on the files you changed.
+
+Write code a careful maintainer of this repository would merge as it is:
+
+- Each function does one thing, at one level of detail, and its name says
+  what that is. Names say what a value is, not how it is stored.
+- Reuse the repository's helpers before writing a new one, and never copy
+  logic: share it.
+- Name a number or string whose meaning is not obvious.
+- Leave no unused code, commented-out code, or debugging output.
+- A comment says why, never what; when code needs a comment to say what it
+  does, rename or split it instead.
+- Handle an error where something can be done about it; never silence one.
+- A test checks one behavior through the code's public interface, and its name
+  says which.
+
+Where the surrounding code does otherwise, match it: consistency with the
+repository comes first.
 
 Never delete, skip, or weaken a test just to make it pass. If the plan conflicts
 with the code or cannot be done, implement the safe part and report the
