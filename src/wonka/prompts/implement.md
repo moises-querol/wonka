@@ -62,11 +62,10 @@ several tool calls in the same turn. Work efficiently:
 3. Add meaningful tests for new behavior.
 4. Update the documents the plan's Documentation section names, before any
    final check, so they are part of the work the checks and the review see.
-5. Run the relevant pytest tests and fix failures. Before finishing, run the
-   full suite once: with the guidelines' test command when they name one, such
-   as `make test`, otherwise with `pytest -q`, never both. Then run every other
-   check the guidelines ask for, such as their lint, format, or type check
-   command, and fix what it reports. When they ask for Ruff without naming a
+5. Run the tests of the files you changed and fix failures. Do not run the
+   full suite, such as `make test` or a bare `pytest -q`: Wonka runs it after
+   you finish. Then run every other check the guidelines ask for, such as
+   their lint, format, or type check command, and fix what it reports. When they ask for Ruff without naming a
    command, run `ruff format` and `ruff check` on the files you changed.
 
 Never delete, skip, or weaken a test just to make it pass. If the plan conflicts
