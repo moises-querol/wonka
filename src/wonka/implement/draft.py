@@ -48,9 +48,11 @@ def _squash(repository: Repository, pull_request: PullRequest, log: IssueLog) ->
     has the files whose checks passed, so it is marked ready without waiting
     for its own checks.
     """
-    if not squash_on_ready() or log.data.get("squashed"):
-        return
-    if repository.squash(pull_request.title):
+    if (
+        squash_on_ready()
+        and not log.data.get("squashed")
+        and repository.squash(pull_request.title)
+    ):
         logger.debug("draft: squashed pull request #%d", pull_request.number)
         repository.push()
         log.set(head_commit=repository.head_commit())
