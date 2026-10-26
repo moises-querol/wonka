@@ -123,7 +123,6 @@ def test_lessons_are_learned_against_the_guidelines(
     suite_results.append(failed("E   would reformat feature.py"))
     agent_runs.script = [
         writes("feature.py"),
-        guidelines_verdict(),
         writes("feature.py", "VALUE = 2\n"),
         guidelines_verdict(),
     ]

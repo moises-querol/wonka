@@ -536,13 +536,11 @@ Rounds, up to `[implement]` `max_rounds`:
 2. Save the agent's final message in the round's log entry and as `report.md`.
    A round that reaches the step limit keeps its changes and
    continues to step 3.
-3. Run the full pytest suite, with the review agent of step 4 beside it in
-   another thread: the review reads the code, not the test results. A failure
-   or timeout starts the next round. It also stops the review at its next
-   step; the round keeps no review and no criteria verdicts, and the review's
-   token usage goes to the run's `model_calls` with purpose `review`.
-4. Run the review agent. It is a separate agent with its own prompt,
-   conversation, and model, the read-only tools, and
+3. Run the full pytest suite. A failure or timeout starts the next round
+   without a review: the round would fail whatever the review found, so the
+   round keeps no review and no criteria verdicts.
+4. Once the suite passes, run the review agent. It is a separate agent with
+   its own prompt, conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
    against the default branch, the guidelines, the review lessons, and the
    audit log, and records one verdict per acceptance criterion, and one more on
@@ -829,12 +827,12 @@ the agent instead of raising, so one wrong path does not end the run.
   tool caches, and `node_modules`. The `.env` templates `.env.example`,
   `.env.sample`, and `.env.template` hold variable names, not values, so
   agents may read and change them.
+- `write_file`, `edit_file`, `move_file`, and `delete_file` reject paths under
+  `.github/workflows`.
 - When `write_file` or `edit_file` leaves a `.py` file that Wonka's Python
   cannot parse, the file is kept and the result names the line and the error,
   so the agent fixes it in its next turn instead of leaving the round's tests
   to fail on it. The file is parsed with `ast`, never run.
-- `write_file`, `edit_file`, `move_file`, and `delete_file` reject paths under
-  `.github/workflows`.
 - `run_command` permits pytest and Ruff only. `pytest`, `ruff`, and the same
   with a `uv run` or `python -m` prefix all run as `<python> -m <module>`,
   using the clone's `.venv/bin/python` when it exists and the running

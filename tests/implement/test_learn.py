@@ -74,7 +74,6 @@ def test_a_blocked_round_teaches_an_implement_lesson(
     agent_runs.model.answers["lessons.md"] = f"{FORMAT}\ncovered: - Never x."
     agent_runs.script = [
         writes("feature.py", report="First attempt."),
-        verdict(),
         writes("feature.py", "VALUE = 2\n", "Formatted."),
         verdict(),
     ]
@@ -99,7 +98,6 @@ def test_a_blocked_round_teaches_an_implement_lesson(
     run = read_log(plan)["runs"][0]
     assert run["lessons"] == [{"kind": "implement", "lesson": learned}]
     assert [call["purpose"] for call in run["model_calls"]] == [
-        "review",
         "pull_request",
         "lessons",
     ]
@@ -207,12 +205,7 @@ def test_a_full_lessons_file_is_not_added_to(
     path.parent.mkdir()
     path.write_text("".join(f"- Never break rule {n}.\n" for n in range(MAX_LESSONS)))
     suite_results.append(failed("broken"))
-    agent_runs.script = [
-        writes("feature.py"),
-        verdict(),
-        writes("feature.py"),
-        verdict(),
-    ]
+    agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
 
     assert cli.main(["implement", str(plan)]) == 0
 

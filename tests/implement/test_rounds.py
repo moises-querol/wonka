@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import threading
-import time
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -20,7 +18,7 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli
-from wonka.agent import AgentProgress, StepLimitError
+from wonka.agent import StepLimitError
 from wonka.implement import rounds
 from wonka.implement.review import SECURITY_CRITERION, acceptance_criteria
 from wonka.workspace import audit_log
@@ -34,15 +32,13 @@ def test_failing_tests_start_another_round(
     suite_results.append(failed("E   assert broken"))
     agent_runs.script = [
         writes("feature.py", report="First attempt."),
-        verdict(),
         writes("feature.py", "VALUE = 2\n"),
         verdict(),
     ]
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    # The review that ran beside the failing tests was the second agent.
-    second = agent_runs.requests[2]
+    second = agent_runs.requests[1]
     assert second.startswith("The full test suite fails after the previous round.")
     assert "- feature.py" in second
     history = json.loads(fenced(second, "audit_log"))
@@ -64,22 +60,19 @@ def test_failing_tests_start_another_round(
     assert first_round["review"] is None
     assert second_round["input"] == "test_failures"
     assert second_round["review"]["passed"] is True
-    run = read_log(plan)["runs"][0]
-    assert [call["purpose"] for call in run["model_calls"]][:1] == ["review"]
 
 
-def test_the_review_runs_while_the_tests_run(
+def test_the_review_runs_once_the_tests_pass(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    reviewing = threading.Event()
-    review_started_during_tests: list[bool] = []
+    order: list[str] = []
 
     def run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
-        review_started_during_tests.append(reviewing.wait(5))
+        order.append("tests")
         return CompletedProcess([], 0, "", "")
 
     def review(tools: dict[str, BaseTool]) -> str | None:
-        reviewing.set()
+        order.append("review")
         return verdict()(tools)
 
     monkeypatch.setattr(rounds, "run_pytest", run_pytest)
@@ -87,10 +80,10 @@ def test_the_review_runs_while_the_tests_run(
 
     assert cli.main(["implement", str(plan)]) == 0
 
-    assert review_started_during_tests == [True]
+    assert order[:2] == ["tests", "review"]
 
 
-def test_a_failing_suite_stops_the_review_and_keeps_only_its_usage(
+def test_a_failing_suite_gets_no_review(
     plan: Path,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
@@ -98,33 +91,18 @@ def test_a_failing_suite_stops_the_review_and_keeps_only_its_usage(
 ) -> None:
     configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("E   broken"))
-    usage: dict[str, object] = {
-        "review-model": {"input_tokens": 10, "output_tokens": 2}
-    }
-    steps: list[int] = []
-
-    def endless_review(**kwargs: object) -> list[object]:
-        on_progress = kwargs["on_progress"]
-        assert callable(on_progress)
-        for step in range(500):
-            on_progress(AgentProgress([], usage))
-            steps.append(step)
-            time.sleep(0.01)
-        return []
-
-    monkeypatch.setattr(rounds, "review", endless_review)
+    reviews: list[object] = []
+    monkeypatch.setattr(rounds, "review", lambda **kwargs: reviews.append(kwargs))
     agent_runs.script = [writes("feature.py")]
 
     assert cli.main(["implement", str(plan)]) == 1
 
-    assert len(steps) < 500
+    assert reviews == []
     log = read_log(plan)
     run = log["runs"][0]
     assert run["rounds"][0]["review"] is None
     assert "criteria" not in log
-    assert [(call["purpose"], call["usage"]) for call in run["model_calls"]] == [
-        ("review", usage)
-    ]
+    assert run["model_calls"] == []
 
 
 def test_unmet_criteria_start_another_round(

@@ -135,12 +135,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
 ) -> None:
     configure("[implement]\nmax_rounds = 2\n")
     suite_results.extend([failed("first failure"), failed("second failure")])
-    agent_runs.script = [
-        writes("feature.py"),
-        verdict(),
-        writes("feature.py", "VALUE = 2\n"),
-        verdict(),
-    ]
+    agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
 
     assert cli.main(["implement", str(plan)]) == 1
 

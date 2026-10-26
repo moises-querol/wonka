@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import threading
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from wonka import prompts
@@ -97,15 +94,8 @@ def _implement(work: Work, reason: str) -> Round:
     return entry
 
 
-class _TestsFailedError(Exception):
-    """The suite failed while the review ran, so its verdicts would be dropped."""
-
-
 def _run_tests(work: Work) -> Tests:
-    """Run the full test suite; keep the end of the output when it fails.
-
-    It runs beside the review, so it leaves the log to the review's thread.
-    """
+    """Run the full test suite; keep the end of the output when it fails."""
     try:
         result = run_pytest(work.repository.path, command_timeout())
     except subprocess.TimeoutExpired:
@@ -128,12 +118,8 @@ def _run_tests(work: Work) -> Tests:
     }
 
 
-def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterion]:
-    """Run the review agent, keep its verdicts in an entry, return them.
-
-    `stop` is asked after every step of the agent; when it says yes, the
-    review ends with `_TestsFailedError`.
-    """
+def _review(work: Work, entry: Round) -> list[Criterion]:
+    """Run the review agent, keep its verdicts in an entry, return them."""
     model = work.models["review"]
     outcome: Review = {
         "model": model.label,
@@ -146,8 +132,6 @@ def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterio
 
     def progress(update: AgentProgress) -> None:
         work.record(outcome, update)
-        if stop():
-            raise _TestsFailedError
 
     verdicts = review(
         model=ModelFactory.create(model),
@@ -173,37 +157,20 @@ def _review(work: Work, entry: Round, stop: Callable[[], bool]) -> list[Criterio
 
 
 def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
-    """Run the full test suite and the review at once; return the unmet criteria.
+    """Run the full test suite, then the review when it passes; return the
+    unmet criteria.
 
-    The review reads the code, not the test results, so it does not wait for
-    them. A failing suite stops the review at its next step; the round then
-    keeps no review, as if it had never started, the review's token usage is
-    kept among the run's model calls, and no criterion is returned.
+    A failing suite starts the next round whatever the review would say, so
+    the review runs only on a passing one; otherwise the round keeps no review
+    and no criterion is returned.
     """
     work.log.set(status="testing")
-    failed = threading.Event()
-
-    def tests() -> Tests:
-        result = _run_tests(work)
-        if result["exit_code"] != 0:
-            failed.set()
-        return result
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        suite = pool.submit(tests)
-        work.log.set(status="reviewing")
-        try:
-            verdicts = _review(work, entry, failed.is_set)
-        except _TestsFailedError:
-            verdicts = []
-        result = suite.result()
+    result = _run_tests(work)
     entry["tests"] = result
     if result["exit_code"] != 0:
-        dropped = entry["review"]
-        entry["review"] = None
-        if dropped:
-            work.record_model_call("review", dropped["usage"])
         return result, []
+    work.log.set(status="reviewing")
+    verdicts = _review(work, entry)
     work.log.set(criteria=verdicts)
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
