@@ -116,7 +116,9 @@ provider. `model_settings` sends the model its own name for the level:
 built-in Moonshot one) or its API (Anthropic) lack, each to the nearest one
 they have, rounding up. `ModelSettings.reasoning_effort` holds the result.
 `ModelFactory` builds chat models that retry a request the provider refuses
-as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times;
+as busy, a `ModelRateLimitError` or `ModelAPIError`, `max_retries` times,
+except a 429 whose type or code names a quota, which says the account's
+credit or quota is spent;
 the SDKs' own retries stay off, so every retry is Wonka's and is logged. `cli.py` loads `.env`,
 refuses retired variables, reads the config file, checks that the keys of the models a command's roles
 use are set and not empty (the plan role for `plan`, every role for

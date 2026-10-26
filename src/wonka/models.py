@@ -36,6 +36,10 @@ _NO_KEY = "no-key"
 # A busy provider answers 429 or 5xx. Timeouts are not retried: each one already
 # waited for the whole of the request's time limit.
 _RETRYABLE = (ModelRateLimitError, ModelAPIError)
+# A 429 whose type or code names a quota says the account's credit or quota is
+# spent, such as Moonshot's exceeded_current_quota_error or OpenAI's
+# insufficient_quota, so a retry would fail the same way.
+_SPENT = "quota"
 FIRST_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 60
 logger = logging.getLogger(__name__)
@@ -120,11 +124,19 @@ def retry_delay(retry: int, error: Exception) -> int:
     return min(FIRST_RETRY_DELAY * 2 ** (retry - 1), MAX_RETRY_DELAY)
 
 
+def _quota_spent(error: Exception) -> bool:
+    """Whether the provider refused the request because the account ran out."""
+    kinds = (getattr(error, "type", None), getattr(error, "code", None))
+    return any(isinstance(kind, str) and _SPENT in kind for kind in kinds)
+
+
 def _with_retries(request: Callable[[], ChatResult], retries: int) -> ChatResult:
     for retry in range(1, retries + 1):
         try:
             return request()
         except _RETRYABLE as error:
+            if _quota_spent(error):
+                raise
             delay = retry_delay(retry, error)
             logger.debug(
                 "model: %s; retry %d of %d in %ds", error, retry, retries, delay

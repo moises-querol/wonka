@@ -188,6 +188,16 @@ class RetryAfterError(ModelRateLimitError):
     response = SimpleNamespace(headers={"retry-after": "7"})
 
 
+class MoonshotCreditError(ModelRateLimitError):
+    type = "exceeded_current_quota_error"
+    code = None
+
+
+class OpenAIQuotaError(ModelRateLimitError):
+    type = "insufficient_quota"
+    code = "insufficient_quota"
+
+
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record the waits between retries instead of waiting."""
@@ -270,6 +280,26 @@ def test_no_retry_without_retries_or_after_a_timeout(
     model = models.ModelFactory.create(
         ModelSettings(MOONSHOT, "m", None, 60, 20, retries)
     )
+
+    with pytest.raises(type(error)):
+        model.invoke("hi")
+
+    assert len(calls) == 1
+    assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MoonshotCreditError("Your credit balance is running low"),
+        OpenAIQuotaError("You exceeded your current quota"),
+    ],
+)
+def test_a_spent_quota_is_not_retried(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    calls = fail_then_answer(monkeypatch, ChatOpenAI, [error])
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 5))
 
     with pytest.raises(type(error)):
         model.invoke("hi")

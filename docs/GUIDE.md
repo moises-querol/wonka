@@ -290,7 +290,7 @@ at start, and `implement` and `work` check every role's key.
 | `[default]` `reasoning_effort` | `medium` | Effort of models and roles that set none; `false` leaves it out |
 | `[default]` `max_agent_steps` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
 | `[default]` `timeout_seconds` | `120` | Time limit of one model request |
-| `[default]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds |
+| `[default]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
 | `[implement]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
