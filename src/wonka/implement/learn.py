@@ -52,6 +52,7 @@ def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
     pieces = [
         _KINDS[kind],
         work.lessons.section(kind) or "No lessons of this kind were learned yet.",
+        work.guidelines,
     ]
     if kind == "review":
         pieces.append(

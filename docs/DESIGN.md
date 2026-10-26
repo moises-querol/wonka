@@ -681,9 +681,10 @@ what blocked it but not what fixed it:
 | Review comments the run addressed | `review` | The comments |
 
 For each kind with evidence it makes one plain model call with the
-`lessons.md` prompt, the existing lessons of that kind, and the audit log of
-those runs. The prompt asks for at most three new lines, and for `covered:`
-followed by the existing lesson when one already says what a candidate would.
+`lessons.md` prompt, the existing lessons of that kind, the guidelines, and the
+audit log of those runs. The prompt asks for at most three new lines, for
+`covered:` followed by the existing lesson or guideline when one already says
+what a candidate would, and for no lesson that contradicts the guidelines.
 Only `- Always`/`- Never` lines of at most 200 characters whose words differ
 from every existing lesson are kept, at most three, and Wonka adds `(#<issue>)`
 after each. They are appended in one write, never by rewriting the file, so

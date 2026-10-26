@@ -11,6 +11,7 @@ from helpers import (
     FakeGitHub,
     Step,
     configure,
+    failed,
     fenced,
     publish_first,
     read_log,
@@ -111,6 +112,28 @@ def test_every_agent_receives_the_guidelines_and_the_review_checks_them(
     }
     _, pull_request_request = agent_runs.model.calls[0]
     assert fenced(pull_request_request, "guidelines") == AGENTS
+
+
+def test_lessons_are_learned_against_the_guidelines(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    guided: None,
+) -> None:
+    suite_results.append(failed("E   would reformat feature.py"))
+    agent_runs.script = [
+        writes("feature.py"),
+        guidelines_verdict(),
+        writes("feature.py", "VALUE = 2\n"),
+        guidelines_verdict(),
+    ]
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    (lessons_request,) = [
+        request for name, request in agent_runs.model.calls if name == "lessons.md"
+    ]
+    assert fenced(lessons_request, "guidelines") == AGENTS
 
 
 def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
