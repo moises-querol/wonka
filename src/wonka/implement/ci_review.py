@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 class CiReview:
     """The checks of the pull request that failed and those still running.
 
-    `passed` says whether every check on the commit Wonka pushed passed, which
+    `passed` says whether every check on the pull request's head passed, which
     is also true of a commit without checks. `unreadable` is why the checks
     could not be read, if they could not.
     """
@@ -61,14 +61,15 @@ def _log(github: GitHub, slug: str, check: Check) -> str:
 def review_ci(
     *, github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
 ) -> CiReview:
-    """Read the checks of the commit Wonka pushed and keep those needing work.
+    """Read the checks of the pull request's head and keep those needing work.
 
-    Checks of any other commit describe code Wonka did not push, and checks
-    already worked on once are not taken up again, so both are ignored. So are
-    checks the token may not read, and those `skip_checks` of `[github]` names.
+    The head is judged whoever pushed it, Wonka or a person or GitHub updating
+    the branch, since only those who may write to the repository can. Checks
+    already worked on once are not taken up again, and neither are checks the
+    token may not read or those `skip_checks` of `[github]` names.
     """
     commit = pull_request.head_commit if pull_request else ""
-    if not commit or commit != log.data.get("head_commit"):
+    if not commit:
         return CiReview()
     try:
         checks = github.checks(slug, commit)

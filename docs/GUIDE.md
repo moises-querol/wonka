@@ -33,7 +33,7 @@ rebases and force-pushes them, so keep no other work there. It never touches
 other branches.
 
 With `[github]` `draft = "until-green"`, the default, the pull request stays a
-draft until every check on Wonka's latest commit passes (apart from
+draft until every check on its latest commit passes (apart from
 `skip_checks`); a later call then marks it ready for review, which is when
 GitHub notifies reviewers. A new run on a ready pull request turns it back
 into a draft until its new commit is green. Once a person changes the draft

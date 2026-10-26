@@ -130,7 +130,11 @@ class Repository:
 
     def default_tree(self) -> str:
         """Return the hash of the remote default branch's files, its tree."""
-        return self._git("rev-parse", f"{self._remote_default()}^{{tree}}").strip()
+        return self.tree(self._remote_default())
+
+    def tree(self, commit: str = "HEAD") -> str:
+        """Return the hash of a commit's files, its tree."""
+        return self._git("rev-parse", f"{commit}^{{tree}}").strip()
 
     def branches(self) -> list[str]:
         """Return local and fetched remote branch names, without duplicates."""

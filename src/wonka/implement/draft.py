@@ -46,11 +46,13 @@ def _squash(repository: Repository, pull_request: PullRequest, log: IssueLog) ->
     Only the first time it is marked ready: from then on reviewers have seen
     its commits, and later fixes stay separate on top. The squashed commit
     has the files whose checks passed, so it is marked ready without waiting
-    for its own checks.
+    for its own checks; a clone whose files differ from the pull request's
+    head, such as one that rebased a merge GitHub made, is not squashed.
     """
     if (
         squash_on_ready()
         and not log.data.get("squashed")
+        and repository.tree() == repository.tree(pull_request.head_commit)
         and repository.squash(pull_request.title)
     ):
         logger.debug("draft: squashed pull request #%d", pull_request.number)
@@ -67,7 +69,7 @@ def release(
     log: IssueLog,
     passed: bool,
 ) -> bool:
-    """Mark a draft ready for review once every check on Wonka's commit passed.
+    """Mark a draft ready for review once every check on its head passed.
 
     Work that stalled unfinished stays a draft until a later run finishes it.
     Returns whether it was marked ready.

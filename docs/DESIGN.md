@@ -468,9 +468,10 @@ Setup, on every call that continues:
    per comment. Skipped comments, which ask for nothing, are recorded in
    `addressed_comments` at once and go no further. A comment is skipped only
    on an explicit `skip`; anything else is acted on.
-7. Read the check runs of the pull request's head commit, but only when it is
-   the `head_commit` in the log, so they describe what Wonka pushed, and not
-   the `ci_reviewed_commit`. Keep the checks that concluded `failure` or
+7. Read the check runs of the pull request's head commit, unless it is the
+   `ci_reviewed_commit`. The head counts whoever pushed it, Wonka, a person,
+   or GitHub updating the branch, since only those who may write to the
+   repository can. Keep the checks that concluded `failure` or
    `timed_out`, with the log of up to five GitHub Actions jobs, and note those
    still running. Checks the token may not read are skipped, and so are those
    whose names match a `[github]` `skip_checks` pattern (`fnmatch`, so `*` is
@@ -657,7 +658,7 @@ When a run does not get that far:
 
 With `until-green`:
 
-1. When a call finds nothing to do and every check on the commit Wonka pushed
+1. When a call finds nothing to do and every check on the pull request's head
    concluded `success`, `neutral`, or `skipped`, except those `skip_checks`
    names, which never count, or there are none, a draft is
    marked ready for review. It never happens in the call that pushed, since
@@ -667,8 +668,9 @@ With `until-green`:
    default branch, merges included, are first folded into one titled like
    the pull request, force-pushed with a lease, and recorded as
    `head_commit`. Its files are those whose checks passed, so it is marked
-   ready without waiting for new checks. A branch of one commit, or with a
-   commit by another author, is left as it is.
+   ready without waiting for new checks. A branch of one commit, with a
+   commit by another author, or whose files in the clone differ from those
+   of the head whose checks passed, is left as it is.
 2. When a run starts on a pull request that is ready, it is turned back into
    a draft before anything else, and stays one until a later call finds its
    new commit green.

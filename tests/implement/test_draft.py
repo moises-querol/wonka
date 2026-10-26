@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -101,6 +102,40 @@ def test_marking_ready_squashes_the_commits_once(
 
     assert github.drafts == [False, True, False]
     assert len(subjects(origin)) == 2
+
+
+def test_a_draft_github_updated_is_marked_ready_once_its_head_passed(
+    published: Path,
+    github: FakeGitHub,
+    origin: Path,
+    tmp_path: Path,
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    other = tmp_path / "other"
+    git(other, "switch", BRANCH)
+    git(other, "merge", "--no-edit", "origin/main")
+    git(other, "push", "origin", BRANCH)
+    github.checks_ran_on(git(origin, "rev-parse", BRANCH))
+    github.check_runs = [PASSED]
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+
+
+def test_a_clone_whose_files_differ_from_the_passed_head_is_not_squashed(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    first = read_log(published)["head_commit"]
+    fix_ci(published, agent_runs, github)
+    github.checks_ran_on(first)
+
+    assert cli.main(["implement", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert len(subjects(origin)) == 2
+    assert read_log(published)["squashed"] is True
 
 
 def test_squash_false_keeps_every_commit(

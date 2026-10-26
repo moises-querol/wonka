@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -83,16 +84,33 @@ def test_checks_that_are_still_running_start_no_run(
     assert agent_runs.requests == []
 
 
-def test_checks_of_a_commit_wonka_did_not_push_are_ignored(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+def test_failed_checks_of_a_head_someone_else_pushed_are_fixed(
+    published: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    tmp_path: Path,
+    push_to_origin: Callable[..., None],
 ) -> None:
-    github.checks_ran_on("0" * 40)
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    other = tmp_path / "other"
+    git(other, "switch", BRANCH)
+    git(other, "merge", "--no-edit", "origin/main")
+    git(other, "push", "origin", BRANCH)
+    merged = git(origin, "rev-parse", BRANCH)
+    github.checks_ran_on(merged)
     github.check_runs = [LINT]
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
     assert cli.main(["implement", str(published)]) == 0
 
-    assert github.checked_commits == []
-    assert agent_runs.requests == []
+    assert github.checked_commits == [merged]
+    assert "ci_check" in agent_runs.requests[0]
+    assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 2"
+    assert git(origin, "show", f"{BRANCH}:upstream.py") == "UPSTREAM = 1"
+    log = read_log(published)
+    assert log["runs"][-1]["trigger"] == "ci_failures"
+    assert log["ci_reviewed_commit"] == merged
 
 
 def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
