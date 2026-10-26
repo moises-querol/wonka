@@ -54,8 +54,23 @@ def test_a_refused_call_is_reported_to_the_agent_instead_of_raised(
         "Error: Path must stay within the repository."
     )
     assert read_file.invoke({"path": "missing.py"}) == "Error: Path is not a file."
-    assert read_file.invoke({"path": ".env"}) == (
-        "Error: Path is excluded from agent access."
+    for secrets in (".env", ".env.local", "config/.env.production"):
+        assert read_file.invoke({"path": secrets}) == (
+            "Error: Path is excluded from agent access."
+        )
+
+
+@pytest.mark.parametrize("template", [".env.example", ".env.sample", ".env.template"])
+def test_an_env_template_can_be_read_and_changed(tmp_path: Path, template: str) -> None:
+    (tmp_path / template).write_text("OPENAI_API_KEY=\n", encoding="utf-8")
+    tools = _tools(tmp_path)
+
+    tools["edit_file"].invoke(
+        {"path": template, "old_text": "\n", "new_text": "\nDEEPSEEK_API_KEY=\n"}
+    )
+
+    assert tools["read_file"].invoke({"path": template}) == (
+        "OPENAI_API_KEY=\nDEEPSEEK_API_KEY=\n"
     )
 
 
@@ -81,9 +96,11 @@ def test_list_files_shows_tracked_and_new_files_but_not_ignored_ones(
     (clone / "dist").mkdir()
     (clone / "dist" / "wheel.whl").write_text("", encoding="utf-8")
     (clone / ".env.example").write_text("KEY=", encoding="utf-8")
+    (clone / ".env.local").write_text("KEY=secret", encoding="utf-8")
     list_files = _tools(clone)["list_files"]
 
     assert list_files.invoke({"path": "."}).splitlines() == [
+        ".env.example",
         ".gitignore",
         "new.py",
         "pkg/mod.py",
@@ -218,6 +235,26 @@ def test_delete_file_removes_a_file_and_nothing_else(tmp_path: Path) -> None:
     assert delete_file.invoke({"path": "pkg/old.py"}) == "Deleted pkg/old.py"
     assert not (tmp_path / "pkg" / "old.py").exists()
     assert (tmp_path / "pkg").is_dir()
+
+
+def test_a_python_file_left_unparsable_is_reported_but_kept(tmp_path: Path) -> None:
+    tools = _tools(tmp_path)
+
+    written = tools["write_file"].invoke(
+        {"path": "app.py", "content": "VALUES = {1, 2}\n"}
+    )
+    edited = tools["edit_file"].invoke(
+        {"path": "app.py", "old_text": "1, 2}", "new_text": "1, 2}}"}
+    )
+    notes = tools["write_file"].invoke({"path": "notes.txt", "content": "{"})
+
+    assert written == "Wrote app.py"
+    assert edited.startswith("Edited app.py, but Python 3.")
+    assert edited.endswith(
+        "cannot parse it: line 1: unmatched '}'. Fix it before you finish."
+    )
+    assert (tmp_path / "app.py").read_text() == "VALUES = {1, 2}}\n"
+    assert notes == "Wrote notes.txt"
 
 
 def test_write_file_creates_folders_and_replaces_content(tmp_path: Path) -> None:

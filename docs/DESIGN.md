@@ -826,7 +826,13 @@ the agent instead of raising, so one wrong path does not end the run.
   filesystem tools.
 - File paths must resolve within the clone. Path traversal, links that lead
   outside it, and excluded files are rejected: `.env` files, `.git`, `.venv`,
-  tool caches, and `node_modules`.
+  tool caches, and `node_modules`. The `.env` templates `.env.example`,
+  `.env.sample`, and `.env.template` hold variable names, not values, so
+  agents may read and change them.
+- When `write_file` or `edit_file` leaves a `.py` file that Wonka's Python
+  cannot parse, the file is kept and the result names the line and the error,
+  so the agent fixes it in its next turn instead of leaving the round's tests
+  to fail on it. The file is parsed with `ast`, never run.
 - `write_file`, `edit_file`, `move_file`, and `delete_file` reject paths under
   `.github/workflows`.
 - `run_command` permits pytest and Ruff only. `pytest`, `ruff`, and the same

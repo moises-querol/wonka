@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import functools
+import platform
 import re
 import shlex
 import subprocess
@@ -24,6 +26,10 @@ EXCLUDED_PARTS = {
     "node_modules",
 }
 EXCLUDED_NAMES = {".env"}
+# Templates of an `.env` file name variables without holding their values, and
+# changes that add a setting keep them up to date; other `.env.*` files are
+# excluded.
+ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 WORKFLOWS = (".github", "workflows")
 # Ruff flags an agent may pass. Anything else that starts with a dash is refused,
 # because several Ruff options read or write a path of the caller's choosing.
@@ -46,7 +52,7 @@ def _is_excluded(relative: Path) -> bool:
     return (
         any(part in EXCLUDED_PARTS for part in relative.parts)
         or relative.name in EXCLUDED_NAMES
-        or relative.name.startswith(".env.")
+        or (relative.name.startswith(".env.") and relative.name not in ENV_TEMPLATES)
     )
 
 
@@ -59,6 +65,24 @@ def _inside_repository(repository: Path, path: str) -> Path:
     if _is_excluded(relative):
         raise ValueError("Path is excluded from agent access.")
     return candidate
+
+
+def _unparsable(target: Path, text: str) -> str:
+    """Say when a Python file no longer parses, so the agent fixes it at once.
+
+    An agent that runs out of steps right after such an edit would otherwise
+    leave the round's tests failing on it. The file is parsed, never run.
+    """
+    if target.suffix != ".py":
+        return ""
+    try:
+        ast.parse(text, filename=target.name)
+    except SyntaxError as error:
+        return (
+            f", but Python {platform.python_version()} cannot parse it: line "
+            f"{error.lineno}: {error.msg}. Fix it before you finish."
+        )
+    return ""
 
 
 def _writable(repository: Path, path: str) -> Path:
@@ -242,7 +266,7 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
         target = _writable(repository, path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        return f"Wrote {target.relative_to(repository)}"
+        return f"Wrote {target.relative_to(repository)}{_unparsable(target, content)}"
 
     @_agent_tool
     def edit_file(path: str, old_text: str, new_text: str) -> str:
@@ -257,8 +281,9 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
                 f"old_text occurs {count} times in the file; it must occur exactly "
                 "once. Copy it from the file, with enough lines to be unique."
             )
-        target.write_text(text.replace(old_text, new_text), encoding="utf-8")
-        return f"Edited {target.relative_to(repository)}"
+        edited = text.replace(old_text, new_text)
+        target.write_text(edited, encoding="utf-8")
+        return f"Edited {target.relative_to(repository)}{_unparsable(target, edited)}"
 
     @_agent_tool
     def move_file(source: str, destination: str) -> str:
