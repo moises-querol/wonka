@@ -6,10 +6,11 @@ import http.client
 import json
 import threading
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import FakeGitHub, configure, verdict, writes
+from helpers import FakeGitHub, configure, publish_first, read_log, verdict, writes
 
 from wonka import cli, settings
 from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
@@ -454,3 +455,59 @@ def test_cancel_during_a_step_removes_its_queued_followup() -> None:
     queue.run_next()
     assert taken == [ISSUE]
     assert acknowledged == [ISSUE]
+
+
+def test_cancel_in_a_pr_conversation_removes_waiting_work(
+    receiver: Receiver, plan: Path, agent_runs: Any, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    receiver.queue = StepQueue(
+        lambda reference: step(github, reference),  # type: ignore[arg-type]
+        lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
+    )
+    receiver.queue.add(ISSUE)
+    github.on_pull_request = [
+        Comment(101, "conversation", "maintainer", "OWNER", "/wonka cancel", "t")
+    ]
+    assert (
+        deliver(
+            receiver,
+            "issue_comment",
+            {
+                "action": "created",
+                "issue": {"number": 7, "pull_request": {}},
+                "comment": {"id": 101},
+            },
+        )
+        == HTTPStatus.ACCEPTED
+    )
+    assert waiting(receiver) == []
+    receiver.queue.run_next()
+    assert agent_runs.requests == []
+    assert read_log(plan)["cancelled"] is True
+    assert github.reactions == [(101, "eyes"), (101, "+1")]
+
+
+def test_cancel_supersedes_a_plan_that_has_not_started(
+    receiver: Receiver, github: FakeGitHub, agent_runs: Any
+) -> None:
+    receiver.queue = StepQueue(
+        lambda reference: step(github, reference),  # type: ignore[arg-type]
+        lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
+    )
+    receiver.queue.add(ISSUE)
+    github.on_issue = [
+        Comment(101, "conversation", "maintainer", "OWNER", "/wonka plan", "t"),
+        Comment(102, "conversation", "maintainer", "OWNER", "/wonka cancel", "t"),
+    ]
+    deliver(receiver, "issue_comment", {**comment(42, "wonka"), "comment": {"id": 102}})
+    assert waiting(receiver) == []
+    receiver.queue.run_next()
+    assert agent_runs.requests == []
+    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    assert log is not None
+    assert log.get("cancelled") is True
+    assert [entry["outcome"] for entry in log.get("commands", [])] == [
+        "refused",
+        "done",
+    ]

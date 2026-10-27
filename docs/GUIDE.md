@@ -217,7 +217,8 @@ out, or 😕 with a reply saying why not. Commands are handled at the next
 A `/wonka` line in a comment on a file or in a review summary is not acted on; Wonka replies once in the
 conversation that commands go there. No `/wonka` comment ever reaches a model,
 in `work` or in `apply`. An approved plan stays approved until `plan.md`
-changes; editing it by hand needs a new `/wonka apply`.
+changes; editing it by hand needs a new `/wonka apply`. A cancel supersedes
+earlier plan/apply commands that have not been processed yet.
 
 Cancellation lets the current round finish, then stops before another round,
 commit, or push, even when that round passes. Implementation changes stay in
@@ -350,7 +351,7 @@ variable the provider names, here `ANTHROPIC_API_KEY`. It replaces what the
 files hold without asking, so a server can run it again, and exits 1 naming
 each missing value.
 
-`plan`, `implement`, `work`, and `serve` run on a terminal offer to run setup when the
+`plan`, `apply`, `work`, and `serve` run on a terminal offer to run setup when the
 config file, the model's key, or a GitHub login is missing, then go on.
 `~/.wonka/.env` is read after the `.env` found from the folder you run Wonka
 in, so a nearer `.env` or a value already in the environment wins over it.

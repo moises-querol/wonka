@@ -223,6 +223,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         github = GitHub(github_account())
     models = model_settings()
     pull_request = github.find_pull_request(reference.slug, repository.current_branch())
+    cancelled = cancel_check(github, reference, pull_request, log, trust())
     comments = check_comments(
         github=github,
         model=models["triage"],
@@ -278,7 +279,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         comments=comments.actionable,
         checks=ci.failed,
         models=models,
-        cancelled=cancel_check(github, reference, pull_request, log, trust()),
+        cancelled=cancelled,
     )
     try:
         work.check_cancelled()

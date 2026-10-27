@@ -442,7 +442,7 @@ class IssueLog:
     """The issue's log while a command updates it.
 
     The top level is the current state of the issue; `runs` is the history of
-    `implement` calls and their rounds. Every change is written at once, so the
+    `apply` calls and their rounds. Every change is written at once, so the
     file always shows how far the work has got.
     """
 

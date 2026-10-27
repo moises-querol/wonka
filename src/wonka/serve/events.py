@@ -1,8 +1,9 @@
 """Which issues a GitHub webhook delivery concerns, and whether it came from GitHub.
 
 A delivery's payload is untrusted: only the event's name, the repository,
-issue or pull request numbers, branches, and commits are read from it. The
-step it starts reads everything else from GitHub, as `work` does.
+issue or pull request numbers, comment ids, branches, and commits are read
+from it. Cancellation is verified against the current comment on GitHub;
+the step reads everything else from GitHub, as `work` does.
 """
 
 from __future__ import annotations

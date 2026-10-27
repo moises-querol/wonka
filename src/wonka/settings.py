@@ -137,7 +137,7 @@ def github_account() -> Account:
 
 
 def max_rounds() -> int:
-    """Return the implement, test, and review rounds one `implement` call may take."""
+    """Return the implement, test, and review rounds one `apply` call may take."""
     return config().implement.max_rounds
 
 

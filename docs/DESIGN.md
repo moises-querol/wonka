@@ -8,9 +8,7 @@ Wonka does for its user, and how to install, configure, and run it, is in
 
 ## Principles
 
-- Six commands: `plan` and `apply`, `work`, which runs them for every
-  labelled issue, local `status`, GitHub-backed `clean`, and read-only `doctor`
-  diagnostics; one git wrapper, and packaged prompts.
+- CLI commands share one git wrapper and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
   work on a clone. Wonka itself performs every git and GitHub operation.
 - State lives in files: the clone, the issue's log, and the repository's
@@ -660,7 +658,8 @@ operations and a few lines of the request:
    change nothing else.
 
 Rounds, up to `[implement]` `max_rounds`. `implement/cancel.py` snapshots
-conversation comment revisions on the issue and its pull request at run start.
+conversation comment revisions on the issue and its pull request before
+triage and baseline checks.
 Checks before and after implementation rounds, between conflict attempts,
 and before committing or pushing detect new trusted cancels not already in
 `commands`. Comparing revisions avoids relying on local or GitHub timestamps.
@@ -1223,7 +1222,7 @@ package of the wheel (`force-include`) and are read with
 through `settings.load_home_env()`, which sets only the variables still unset
 or empty, so an empty key copied from `.env.example` hides nothing. Setup
 calls it again after writing a key, so its checks and the command it was
-offered from see the key. For `plan`, `implement`, and `work` on a terminal,
+offered from see the key. For `plan`, `apply`, and `work` on a terminal,
 when `setup.command.needs_setup()` finds no config file, no key for the
 model, or no GitHub login, it offers `wonka setup`, then goes on with the
 command. Without a terminal the usual errors stand.

@@ -141,7 +141,7 @@ class _Commander:
             lambda: self.github.react(slug, comment_id, reaction),
         )
 
-    def run(self, command: Command) -> None:
+    def run(self, command: Command, *, superseded: bool = False) -> None:
         if command.comment.kind != "conversation":
             logger.debug("command: %d is not in a conversation", command.comment.id)
             self.reply(command, MISPLACED)
@@ -149,7 +149,11 @@ class _Commander:
             return
         logger.info("command: /wonka %s from %s", command.name, command.comment.author)
         self.react(command, "eyes")
-        refused = self.act(command)
+        refused = (
+            "Superseded by a later `/wonka cancel`."
+            if superseded
+            else self.act(command)
+        )
         if refused:
             self.react(command, "confused")
             self.reply(command, refused)
@@ -208,5 +212,17 @@ def take_commands(
     `replan` plans the issue again with a `/wonka plan` comment's guidance.
     """
     commander = _Commander(github, reference, workspace, log, replan)
-    for command in _read(github, reference, log, trust):
-        commander.run(command)
+    commands = _read(github, reference, log, trust)
+    last_cancel = max(
+        (
+            index
+            for index, command in enumerate(commands)
+            if command.name == "cancel" and command.comment.kind == "conversation"
+        ),
+        default=-1,
+    )
+    for index, command in enumerate(commands):
+        commander.run(
+            command,
+            superseded=index < last_cancel and command.name in ("apply", "plan"),
+        )

@@ -19,7 +19,7 @@ from helpers import (
     git,
 )
 
-from wonka import agent, environment, workspace
+from wonka import agent, cli, environment, workspace
 from wonka import settings as settings_module
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
@@ -229,3 +229,19 @@ def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]
 
     monkeypatch.setattr(rounds, "run_pytest", fake_run_pytest)
     return results
+
+
+@pytest.fixture
+def plan(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> Path:
+    """A planned issue, ready to implement against fakes."""
+    cli.main(["plan", planned_issue])
+    agent_runs.forget()
+    capsys.readouterr()
+    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"

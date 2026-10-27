@@ -28,7 +28,7 @@ def cancel_check(
     log: IssueLog,
     trust: Trust,
 ) -> Callable[[], bool]:
-    """Return a check for a cancel written since the current run started.
+    """Return a check for a cancel written since apply prepared to inspect comments.
 
     It reads the issue's conversation and, once there is one, the pull
     request's, whose comments are issue comments too.
