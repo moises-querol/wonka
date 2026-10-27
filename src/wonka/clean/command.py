@@ -51,7 +51,7 @@ def run(args: argparse.Namespace) -> int:
                     if state not in FINISHED:
                         continue
                     log["status"] = state
-                    workspace.write_log(log)
+                    workspace.write_log(log, touch=False)
                 if target.exists():
                     shutil.rmtree(target)
         except ValueError as error:

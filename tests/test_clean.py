@@ -74,6 +74,24 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     assert output[2].split()[:3] == ["acme/widgets#42", "merged", "https://example/pr"]
 
 
+def test_clean_keeps_the_time_of_the_last_update(
+    tmp_path: Path, github: FakeGitHub
+) -> None:
+    folder = _folder(tmp_path, 42)
+    _log(folder)
+    log_file = folder / "log.json"
+    data = json.loads(log_file.read_text(encoding="utf-8"))
+    data["updated_at"] = "2026-10-01T12:00:00+00:00"
+    log_file.write_text(json.dumps(data), encoding="utf-8")
+    github.pull_request_states[7] = "merged"
+
+    assert cli.main(["clean"]) == 0
+
+    data = json.loads(log_file.read_text(encoding="utf-8"))
+    assert data["status"] == "merged"
+    assert data["updated_at"] == "2026-10-01T12:00:00+00:00"
+
+
 @pytest.mark.parametrize("cleaned_before", [False, True])
 def test_purge_deletes_the_whole_folder_of_finished_pull_requests(
     tmp_path: Path,

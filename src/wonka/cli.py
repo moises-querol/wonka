@@ -89,14 +89,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also show every detail: git and gh commands, tool calls",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
-    plan = commands.add_parser("plan", parents=[debug])
+    commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
+    plan = commands.add_parser(
+        "plan", parents=[debug], help="write the plan for an issue"
+    )
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
     plan.set_defaults(handler=plan_command.run)
-    apply = commands.add_parser("apply", parents=[debug])
+    apply = commands.add_parser(
+        "apply",
+        parents=[debug],
+        help="carry out a plan, or follow up on its pull request",
+    )
     apply.add_argument("plan", help="plan.md written by `wonka plan`")
     apply.set_defaults(handler=apply_command.run)
-    work = commands.add_parser("work", parents=[debug])
+    work = commands.add_parser(
+        "work",
+        parents=[debug],
+        help="take the next step of every open issue labelled for Wonka",
+    )
     work.add_argument(
         "repository",
         nargs="?",
@@ -106,9 +116,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     work.set_defaults(handler=work_command.run)
-    serve = commands.add_parser("serve", parents=[debug])
+    serve = commands.add_parser(
+        "serve", parents=[debug], help="act on GitHub webhook deliveries as they arrive"
+    )
     serve.set_defaults(handler=serve_command.run)
-    doctor = commands.add_parser("doctor", parents=[debug])
+    doctor = commands.add_parser(
+        "doctor", parents=[debug], help="check the setup and repository access"
+    )
     doctor.add_argument(
         "url", nargs="?", help="GitHub issue or repository URL to diagnose"
     )
@@ -118,21 +132,31 @@ def main(argv: list[str] | None = None) -> int:
         help="make one live tool-call request per model",
     )
     doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv)
-    status = commands.add_parser("status", parents=[debug])
+    status = commands.add_parser(
+        "status", parents=[debug], help="list the issues Wonka is working on"
+    )
     status.add_argument(
         "--all",
         action="store_true",
         help="also list issues whose pull request is merged or closed",
     )
     status.set_defaults(handler=status_command.run)
-    clean = commands.add_parser("clean", parents=[debug])
+    clean = commands.add_parser(
+        "clean",
+        parents=[debug],
+        help="delete the clones of issues whose pull request is merged or closed",
+    )
     clean.add_argument(
         "--purge",
         action="store_true",
         help="delete the whole folder of a finished issue, its log included",
     )
     clean.set_defaults(handler=clean_command.run)
-    setup = commands.add_parser("setup", parents=[debug])
+    setup = commands.add_parser(
+        "setup",
+        parents=[debug],
+        help="guided first run: write the config file and keys",
+    )
     setup.add_argument(
         "--non-interactive",
         action="store_true",

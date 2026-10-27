@@ -78,6 +78,18 @@ def test_cli_prints_usage_only_for_wrong_arguments(
     assert "the following arguments are required: issue" in err
 
 
+def test_help_describes_every_command(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["--help"])
+
+    out = capsys.readouterr().out
+    assert "write the plan for an issue" in out
+    commands = ("plan", "apply", "work", "serve", "doctor", "status", "clean", "setup")
+    for command in commands:
+        line = next(line for line in out.splitlines() if line.split()[:1] == [command])
+        assert len(line.split()) > 1, f"{command} has no description"
+
+
 @pytest.mark.parametrize("command", ["status", "clean"])
 def test_local_commands_require_no_provider_key(
     command: str, monkeypatch: pytest.MonkeyPatch

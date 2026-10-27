@@ -430,9 +430,14 @@ class IssueWorkspace:
             log["planning"] = [cast(Planning, planning)]
         return log
 
-    def write_log(self, log: Log) -> None:
-        """Replace the log in one step so readers never see a partial file."""
-        log["updated_at"] = _now()
+    def write_log(self, log: Log, *, touch: bool = True) -> None:
+        """Replace the log in one step so readers never see a partial file.
+
+        `touch=False` keeps `updated_at`, for a change that is not progress on
+        the issue, such as `clean` recording how its pull request ended.
+        """
+        if touch or "updated_at" not in log:
+            log["updated_at"] = _now()
         temporary = self.log.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.log)
