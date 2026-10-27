@@ -198,15 +198,18 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     Every agent starts a new conversation and receives the audit log, so it
     knows what earlier rounds and runs did. Returns None on success, otherwise
     what still fails. A round that changes no file and does not pass ends the
-    rounds early, as do the rounds running out.
+    rounds early, as do the rounds running out. Raises `CancelledError` before a
+    round once a person asked to end the run.
     """
     reason = trigger
     failure = ""
     for _ in range(max_rounds()):
+        work.check_cancelled()
         before = work.repository.working_tree()
         entry = _implement(work, reason)
         stalled = work.repository.working_tree() == before
         tests, unmet = test_and_review(work, entry)
+        work.check_cancelled()
         if tests["exit_code"] != 0:
             reason = "test_failures"
             failure = f"The tests still fail:\n{tests['output_tail']}"

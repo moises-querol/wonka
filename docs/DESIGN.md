@@ -431,7 +431,8 @@ another `version`, or JSON that is not an object, is rejected.
   `ci_failures`, or `conflicts`. A run that was given failed checks lists
   their names under `ci_failures`. Its `outcome` is `published`, `stalled`
   (published unfinished after a round changed no file), `failed` (rounds or
-  rebase attempts ran out), or `error` (with an `error` message).
+  rebase attempts ran out), `cancelled` (by `/wonka cancel` between rounds),
+  or `error` (with an `error` message).
 - A round's `input` is the run's trigger, `test_failures`, or
   `review_failures`.
 - `ci_reviewed_commit` is the commit whose failed checks a run already worked
@@ -466,7 +467,8 @@ another `version`, or JSON that is not an object, is rejected.
   on, so each is asked about once. `approved_plan_sha256` is the plan `/wonka
   apply` approved, or that `work` last implemented. `retry_after_run` is the
   number of runs when `/wonka apply` came, which lets `work` try again after
-  a run that did not finish. `commands` lists the `/wonka` comments acted on, each with
+  a run that did not finish. `cancelled` is set by `/wonka cancel` and
+  cleared by `/wonka apply` and `/wonka plan`. `commands` lists the `/wonka` comments acted on, each with
   its kind, id, name, and whether it was `done` or `refused`. A run that did
   not finish keeps its last failure in `failure`.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
@@ -657,7 +659,16 @@ operations and a few lines of the request:
    trigger, round 1 asks the implementer to fix what the merge broke and
    change nothing else.
 
-Rounds, up to `[implement]` `max_rounds`:
+Rounds, up to `[implement]` `max_rounds`. `implement/cancel.py` snapshots
+conversation comment revisions on the issue and its pull request at run start.
+Checks before and after implementation rounds, between conflict attempts,
+and before committing or pushing detect new trusted cancels not already in
+`commands`. Comparing revisions avoids relying on local or GitHub timestamps.
+Cancellation raises `CancelledError`; the handler records outcome `cancelled`
+and restores status `pr_open` or `planned`, so subsequent command processing
+can still read the PR conversation. `work` then acknowledges the command and
+records its hold. Conflict resolution aborts its active git update before
+propagating cancellation.
 
 1. Run the implementation agent with the repository tools. Its request
    states why the round runs and carries the plan, any review comments, the
@@ -909,12 +920,13 @@ workspace folders and lessons.
      `trusted_associations`, without Wonka's marker, and not yet in
      `commands`. They run in the order they were written: 👀, then 👍, or 😕
      with a reply saying why. `apply` records the plan's hash as
-     `approved_plan_sha256` and sets `retry_after_run`;
+     `approved_plan_sha256`, sets `retry_after_run`, and clears `cancelled`;
      `plan` plans again at once, with the rest of the comment fenced as
-     guidance at the end of the planning request, and clears the approval;
-     `help` and unknown commands reply with the
+     guidance at the end of the planning request, and clears the approval
+     and `cancelled`; `cancel` sets `cancelled`; `help` and unknown commands reply with the
      commands. A `/wonka` line in a file comment or a review summary gets one
      reply in the conversation and is recorded as `refused`.
+   - When `cancelled`, skip the issue and say so.
    - Without a `plan.md`, run `plan`.
    - When the plan refuses the issue, skip it and print the reason, until a
      person replaces `plan.md` or comments `/wonka plan`.
@@ -927,7 +939,9 @@ workspace folders and lessons.
      `/wonka apply` (while no run came after it) makes the issue eligible
      again.
    - Otherwise record the plan's hash as `approved_plan_sha256` and run
-     `apply`, which decides whether there is anything to do.
+     `apply`, which decides whether there is anything to do. When the run
+     ends `cancelled`, carry out the new commands again, so the cancel that
+     ended it holds the issue at once.
    - Show the outcome in the status comment (`work/status.py`), posting it
      with the marker `<!-- wonka:status -->` the first time and editing it
      after. When a person has to act (a plan to approve, a refused plan, a
@@ -988,7 +1002,13 @@ comes from its folder.
    `work`, with the blockers always looked up. An issue added while its step
    runs waits for exactly one more. A step's failures are printed as `work`
    prints them, and any other exception is printed too, so the server goes
-   on.
+   on. For an unhandled cancel delivery, the router fetches the comment from
+   GitHub and checks its trusted role and conversation kind. `StepQueue.cancel`
+   removes that issue from `waiting` and schedules a command-only task. The
+   same worker processes these tasks before ordinary work, acknowledging the
+   hold and publishing status without starting an apply step. A running step
+   checks the comment independently; command processing waits for that step
+   to release its lock. Replayed handled cancels do not remove later work.
 
 ## `status` and `clean`
 

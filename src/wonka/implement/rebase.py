@@ -14,6 +14,7 @@ from wonka import prompts
 from wonka.agent import StepLimitError
 from wonka.environment import install_dependencies
 from wonka.git import Conflict, UpdateMethod
+from wonka.implement.cancel import CancelledError
 from wonka.implement.work import Work
 from wonka.settings import branch_update, command_timeout, max_rounds
 from wonka.workspace import RebaseStep
@@ -142,7 +143,13 @@ def resolve_conflicts(work: Work) -> str | None:
     while conflict is not None:
         remaining: Sequence[str] = conflict.files
         for attempt in range(1, max_rounds() + 1):
-            step = _attempt(work, method, conflict, attempt, remaining)
+            try:
+                work.check_cancelled()
+                step = _attempt(work, method, conflict, attempt, remaining)
+                work.check_cancelled()
+            except CancelledError:
+                repository.abort_update()
+                raise
             remaining = repository.conflict_markers(conflict.files)
             step["resolved"] = not remaining
             work.log.save()

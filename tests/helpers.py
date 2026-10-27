@@ -271,6 +271,15 @@ class FakeGitHub:
         self.issue_comment_reads += 1
         if "comments" in self.read_failures:
             raise self.read_failures["comments"]
+        requests = [*self.open_pull_requests]
+        if self.pull_request is not None:
+            requests.append(self.pull_request)
+        if any(request.number == reference.number for request in requests):
+            return tuple(
+                comment
+                for comment in (*self.comments, *self.on_pull_request)
+                if comment.kind == "conversation"
+            )
         return (*self.comments, *self.on_issue)
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:

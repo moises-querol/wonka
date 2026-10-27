@@ -21,6 +21,7 @@ from wonka.git import (
     Repository,
 )
 from wonka.implement.bots import count_run, ignoring_bots, report_ignored
+from wonka.implement.cancel import CancelledError, cancel_check
 from wonka.implement.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.implement.comments import CommentCheck, check_comments, mark_checked
 from wonka.implement.draft import hold, release
@@ -277,11 +278,14 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         comments=comments.actionable,
         checks=ci.failed,
         models=models,
+        cancelled=cancel_check(github, reference, pull_request, log, trust()),
     )
     try:
+        work.check_cancelled()
         hold(github, reference.slug, pull_request, log)
         conflict = resolve_conflicts(work) if conflicted else None
         unfinished = Unfinished(conflict) if conflict else run_rounds(work, trigger)
+        work.check_cancelled()
         # Stalled work is published as a draft for a person to finish, unless
         # there is nothing to show.
         if unfinished:
@@ -306,6 +310,13 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             refactored,
             unfinished.failure if unfinished else None,
         )
+    except CancelledError:
+        log.finish_run("cancelled", status="pr_open" if pull_request else "planned")
+        print(
+            "Cancelled by `/wonka cancel`: nothing more was committed or pushed, "
+            "and the work so far stays in the clone."
+        )
+        return 0
     except BaseException as error:
         run["error"] = str(error) or type(error).__name__
         log.finish_run("error", status="failed")

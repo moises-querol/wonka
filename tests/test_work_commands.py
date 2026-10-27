@@ -9,12 +9,15 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    Step,
     configure,
     failed,
+    git,
     read_log,
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER
@@ -44,8 +47,9 @@ def command(
     association: str = "OWNER",
     kind: str = "conversation",
     author: str = "maintainer",
+    updated_at: str = "2000-01-01T00:00:00Z",
 ) -> Comment:
-    return Comment(identifier, kind, author, association, body, "t")
+    return Comment(identifier, kind, author, association, body, updated_at)
 
 
 def implements(agent_runs: FakeAgentRuns) -> None:
@@ -152,6 +156,105 @@ def test_planning_again_takes_the_guidance_and_clears_the_approval(
     assert "approved_plan_sha256" not in log
     assert [entry["command"] for entry in log["commands"]] == ["apply", "plan"]
     assert github.created == []
+
+
+def cancels_while_working(github: FakeGitHub, association: str = "OWNER") -> Step:
+    """Write the round's file, then have a person cancel while the run works."""
+
+    def step(tools: dict[str, BaseTool]) -> str:
+        writes("feature.py")(tools)
+        github.on_issue.append(command(102, "/wonka cancel", association))
+        return "Changed files."
+
+    return step
+
+
+@pytest.mark.parametrize("met", [False, True])
+def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    met: bool,
+) -> None:
+    configure("[github]\nrequire_approval = false\n")
+    agent_runs.script = [
+        lambda tools: PLAN,
+        cancels_while_working(github),
+        verdict(met=met),
+    ]
+
+    assert work() == 0
+
+    assert github.created == []
+    assert len(agent_runs.requests) == 3
+    log = read_log(labelled)
+    assert log["runs"][-1]["outcome"] == "cancelled"
+    assert log["cancelled"] is True
+    assert (
+        git(labelled.parent / "repo", "rev-list", "--count", "origin/main..HEAD") == "0"
+    )
+    assert github.reactions == [(102, "eyes"), (102, "+1")]
+    assert "### Wonka: Cancelled by `/wonka cancel`" in github.status()
+    assert "nothing more was committed or pushed" in capsys.readouterr().out
+
+    agent_runs.forget()
+    assert work() == 0
+
+    assert agent_runs.requests == []
+    assert "Cancelled by `/wonka cancel`;" in capsys.readouterr().out
+    github.on_issue.append(command(103, "/wonka apply"))
+    implements(agent_runs)
+
+    assert work() == 0
+
+    assert len(github.created) == 1
+    log = read_log(labelled)
+    assert (log["cancelled"], log["runs"][-1]["outcome"]) == (False, "published")
+
+
+@pytest.mark.parametrize("association", ["CONTRIBUTOR", "NONE"])
+def test_a_running_step_ignores_a_cancel_from_an_untrusted_role(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, association: str
+) -> None:
+    configure("[github]\nrequire_approval = false\n")
+    agent_runs.script = [
+        lambda tools: PLAN,
+        cancels_while_working(github, association),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert work() == 0
+
+    assert len(github.created) == 1
+    assert "cancelled" not in read_log(labelled)
+
+
+def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    work()
+    github.on_issue = [command(101, "/wonka apply"), command(102, "/wonka cancel")]
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert work() == 0
+
+    assert agent_runs.requests == []
+    assert read_log(labelled)["cancelled"] is True
+    assert "Cancelled by `/wonka cancel`;" in capsys.readouterr().out
+    github.on_issue.append(command(103, "/wonka plan Keep it small."))
+    agent_runs.script = [lambda tools: PLAN]
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert log["cancelled"] is False
+    assert "### Wonka: Waiting for approval" in github.status()
 
 
 def test_apply_retries_an_issue_whose_rounds_ran_out(
@@ -290,3 +393,76 @@ def test_commands_never_reach_triage_from_implement(
     assert agent_runs.model.calls[calls:] == []
     assert read_log(in_review)["addressed_comments"] == []
     assert github.reactions == []
+
+
+def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    in_review.write_text(PLAN + "\n", encoding="utf-8")
+    github.on_issue.append(command(102, "/wonka apply"))
+
+    def cancel(tools: dict[str, BaseTool]) -> str:
+        writes("another.py")(tools)
+        github.on_pull_request.append(command(201, "/wonka cancel"))
+        return "Changed files."
+
+    agent_runs.script = [cancel, verdict(met=False)]
+    assert work() == 0
+    log = read_log(in_review)
+    assert log["runs"][-1]["outcome"] == "cancelled"
+    assert log["cancelled"] is True
+    assert github.reactions[-2:] == [(201, "eyes"), (201, "+1")]
+    assert log["commands"][-1] == {
+        "kind": "conversation",
+        "id": 201,
+        "command": "cancel",
+        "outcome": "done",
+    }
+    agent_runs.forget()
+    assert work() == 0
+    assert agent_runs.requests == []
+    github.on_pull_request.append(command(202, "/wonka apply"))
+    agent_runs.script = [writes("another.py"), verdict()]
+    assert work() == 0
+    assert read_log(in_review)["cancelled"] is False
+    assert read_log(in_review)["runs"][-1]["outcome"] == "published"
+
+
+def test_apply_lifts_a_cancel_before_the_first_plan(
+    labelled: Path, github: FakeGitHub
+) -> None:
+    github.on_issue = [command(101, "/wonka cancel")]
+    assert work() == 0
+    assert not labelled.exists()
+    github.on_issue.append(command(102, "/wonka apply"))
+    assert work() == 0
+    assert read_log(labelled)["cancelled"] is False
+    assert labelled.exists()
+
+
+def test_cancel_during_refactor_does_not_commit_or_push_the_refactor(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[github]\nrequire_approval = false\n")
+
+    def cancel(tools: dict[str, BaseTool]) -> str:
+        writes("cleanup.py")(tools)
+        github.on_issue.append(command(102, "/wonka cancel"))
+        return "Cleaned up."
+
+    agent_runs.script = [
+        lambda tools: PLAN,
+        writes("feature.py"),
+        verdict(),
+        cancel,
+        verdict(),
+    ]
+    assert work() == 0
+    log = read_log(labelled)
+    assert log["runs"][-1]["outcome"] == "cancelled"
+    assert log["cancelled"] is True
+    assert github.created == []
+    assert (
+        git(labelled.parent / "repo", "rev-list", "--count", "origin/main..HEAD") == "1"
+    )
+    assert (labelled.parent / "repo" / "cleanup.py").exists()

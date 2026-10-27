@@ -185,11 +185,11 @@ unfinished, or whose plan is refused, is skipped until you edit its plan, run
 `apply` yourself, or comment `/wonka apply`; until then `work` ignores its new pull request comments,
 CI failures, and conflicts too. When bots are stopped on an issue's pull
 request, `work` also takes the issue's label off and says so once on the pull
-request; add the label back and comment to continue. To pause an issue, take
-its label off; add it back to resume. One failed issue does not stop the
-others, and neither does a repository whose issues cannot be listed; `work`
-exits 1 if any failed. When no repository has a labelled issue, it says so
-once and exits 0.
+request; add the label back and comment to continue. To pause an issue,
+comment `/wonka cancel`, or take its label off and add it back to resume. One
+failed issue does not stop the others, and neither does a repository whose
+issues cannot be listed; `work` exits 1 if any failed. When no repository has
+a labelled issue, it says so once and exits 0.
 
 On each issue it takes, `work` keeps one comment up to date, which it edits
 in place: the issue's status, the plan (collapsed), each acceptance criterion
@@ -204,19 +204,27 @@ issue or in its pull request's conversation:
 
 | Command | Effect |
 | --- | --- |
-| `/wonka apply` | Approves the plan shown in the status comment; the next `work` call implements it. Run it again to try again after a run that did not finish |
+| `/wonka apply` | Approves the plan shown in the status comment and has it carried out at the next step. Run it again to try again after a run that did not finish, or to go on after `/wonka cancel` |
 | `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance; clears any approval |
+| `/wonka cancel` | Removes queued work, ends a running step at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
 Only the repository roles in `[github]` `trusted_associations` may command;
 logins trusted only through `trusted_logins`, such as review bots, cannot.
 Wonka reacts with 👀 when it picks up a command, then 👍 when it carried it
-out, or 😕 with a reply saying why not. Commands take effect at the next
-`work` call, so with cron at the next tick. A `/wonka` line in a comment on a
-file or in a review summary is not acted on; Wonka replies once in the
+out, or 😕 with a reply saying why not. Commands are handled at the next
+`work` call or webhook delivery; a running apply also checks for cancellation.
+A `/wonka` line in a comment on a file or in a review summary is not acted on; Wonka replies once in the
 conversation that commands go there. No `/wonka` comment ever reaches a model,
 in `work` or in `apply`. An approved plan stays approved until `plan.md`
 changes; editing it by hand needs a new `/wonka apply`.
+
+Cancellation lets the current round finish, then stops before another round,
+commit, or push, even when that round passes. Implementation changes stay in
+the clone. An interrupted conflict resolution is aborted; an unfinished
+refactor is discarded when the next run starts. A step running from
+`wonka apply` by hand notices a cancel too, while the hold applies only to
+`work` and `serve`.
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
 Wonka's pull requests open in the repository, draft or ready. At the limit, an

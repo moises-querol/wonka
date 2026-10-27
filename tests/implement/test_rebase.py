@@ -19,6 +19,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.git import Comment
@@ -207,3 +208,23 @@ def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
         False,
         False,
     ]
+
+
+def test_cancel_during_conflict_resolution_aborts_without_pushing(
+    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+) -> None:
+    before = git(origin, "rev-parse", BRANCH)
+
+    def cancel(tools: dict[str, BaseTool]) -> str:
+        writes("feature.py", RESOLVED)(tools)
+        github.on_issue.append(
+            Comment(101, "conversation", "maintainer", "OWNER", "/wonka cancel", "t")
+        )
+        return "Resolved."
+
+    agent_runs.script = [cancel]
+    assert cli.main(["apply", str(conflicted)]) == 0
+    assert read_log(conflicted)["runs"][-1]["outcome"] == "cancelled"
+    assert git(origin, "rev-parse", BRANCH) == before
+    assert not (conflicted.parent / "repo" / ".git" / "rebase-merge").exists()
+    assert not (conflicted.parent / "repo" / ".git" / "MERGE_HEAD").exists()

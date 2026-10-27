@@ -15,7 +15,7 @@ from typing import cast
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.serve.events import Router, signed
 from wonka.settings import base_branch, github_account, label, prefix, serve_address
-from wonka.work.command import issues_in_review, step
+from wonka.work.command import commands_step, issues_in_review, step
 
 PATH = "/webhook"
 
@@ -27,8 +27,14 @@ class StepQueue:
     starts one step; one added while its step runs gets exactly one more.
     """
 
-    def __init__(self, take: Callable[[IssueReference], object]) -> None:
+    def __init__(
+        self,
+        take: Callable[[IssueReference], object],
+        commands: Callable[[IssueReference], object] | None = None,
+    ) -> None:
         self.take = take
+        self.commands = commands
+        self.controls: list[IssueReference] = []
         self.waiting: list[IssueReference] = []
         self.condition = threading.Condition()
 
@@ -41,14 +47,29 @@ class StepQueue:
             self.condition.notify()
             return True
 
+    def cancel(self, reference: IssueReference) -> None:
+        """Remove waiting work and schedule only command acknowledgements."""
+        with self.condition:
+            if reference in self.waiting:
+                self.waiting.remove(reference)
+            if reference not in self.controls:
+                self.controls.append(reference)
+            self.condition.notify()
+
     def run_next(self) -> None:
         """Wait for the next issue and take its step; a failure is printed."""
         with self.condition:
-            while not self.waiting:
+            while not self.waiting and not self.controls:
                 self.condition.wait()
-            reference = self.waiting.pop(0)
+            if self.controls:
+                reference = self.controls.pop(0)
+                take = self.commands
+            else:
+                reference = self.waiting.pop(0)
+                take = self.take
         try:
-            self.take(reference)
+            if take is not None:
+                take(reference)
         except Exception as error:  # a failed step must not stop the server
             print(
                 f"{reference.url}: the step failed: {error or type(error).__name__}",
@@ -77,6 +98,11 @@ class Receiver:
         try:
             payload = json.loads(body)
             references = self.router.route(event, payload)
+            cancelled = [
+                reference
+                for reference in references
+                if self.router.cancels(event, payload, reference)
+            ]
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             self.report(event, f"ignored: unreadable payload ({error})")
             return HTTPStatus.BAD_REQUEST
@@ -86,9 +112,17 @@ class Receiver:
         if not references:
             self.report(event, "no step")
             return HTTPStatus.NO_CONTENT
+        for reference in cancelled:
+            self.queue.cancel(reference)
         outcomes = [
             f"{reference.slug}#{reference.number} "
-            + ("queued" if self.queue.add(reference) else "already waiting")
+            + (
+                "cancelled"
+                if reference in cancelled
+                else "queued"
+                if self.queue.add(reference)
+                else "already waiting"
+            )
             for reference in references
         ]
         self.report(event, ", ".join(outcomes))
@@ -149,7 +183,10 @@ def run(args: argparse.Namespace) -> int:
         base_branch(),
         lambda slug: issues_in_review(github, slug),
     )
-    queue = StepQueue(lambda reference: step(github, reference))
+    queue = StepQueue(
+        lambda reference: step(github, reference),
+        lambda reference: commands_step(github, reference),
+    )
     threading.Thread(target=queue.run_forever, daemon=True).start()
     host, port = serve_address()
     server = listen((host, port), Receiver(secret, router, queue))

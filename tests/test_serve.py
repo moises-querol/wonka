@@ -12,11 +12,12 @@ import pytest
 from helpers import FakeGitHub, configure, verdict, writes
 
 from wonka import cli, settings
-from wonka.git import GitHubHost, IssueReference, LabelledIssue, PullRequest
+from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, StepQueue, listen
 from wonka.serve.events import Router
-from wonka.work.command import step
+from wonka.work.command import commands_step, step
+from wonka.workspace import IssueWorkspace
 
 SECRET = "hush"
 REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
@@ -379,3 +380,77 @@ def test_a_queued_step_is_the_step_work_takes(
 
     assert len(github.created) == 1
     assert "<!-- wonka:status -->" in github.status()
+
+
+@pytest.mark.parametrize("association", ["OWNER", "NONE"])
+def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
+    receiver: Receiver,
+    github: FakeGitHub,
+    agent_runs: Any,
+    planned_issue: str,
+    suite_results: Any,
+    association: str,
+) -> None:
+    receiver.queue = StepQueue(
+        lambda reference: step(github, reference),  # type: ignore[arg-type]
+        lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
+    )
+    receiver.queue.add(ISSUE)
+    github.on_issue = [
+        Comment(101, "conversation", "maintainer", association, "/wonka cancel", "t")
+    ]
+    payload = {
+        **comment(42, "wonka"),
+        "comment": {"id": 101, "author_association": "OWNER"},
+    }
+    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+    if association == "NONE":
+        assert waiting(receiver) == [42]
+        assert receiver.queue.controls == []
+        return
+    assert waiting(receiver) == []
+    assert receiver.queue.controls == [ISSUE]
+    receiver.queue.run_next()
+    assert agent_runs.requests == []
+    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    assert log is not None
+    assert log.get("cancelled") is True
+    assert github.reactions == [(101, "eyes"), (101, "+1")]
+    assert "Cancelled by `/wonka cancel`" in github.status()
+
+    # A repeated delivery must not remove work queued by a later resume.
+    github.on_issue.append(
+        Comment(102, "conversation", "maintainer", "OWNER", "/wonka apply", "t")
+    )
+    assert (
+        deliver(
+            receiver, "issue_comment", {**comment(42, "wonka"), "comment": {"id": 102}}
+        )
+        == HTTPStatus.ACCEPTED
+    )
+    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+    assert waiting(receiver) == [42]
+    agent_runs.script = [lambda tools: "# Plan\n"]
+    receiver.queue.run_next()
+    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    assert log is not None
+    assert log.get("cancelled") is False
+    assert len(agent_runs.requests) == 1
+
+
+def test_cancel_during_a_step_removes_its_queued_followup() -> None:
+    taken: list[IssueReference] = []
+    acknowledged: list[IssueReference] = []
+
+    def take(reference: IssueReference) -> None:
+        taken.append(reference)
+        queue.add(reference)
+        queue.cancel(reference)
+
+    queue = StepQueue(take, acknowledged.append)
+    queue.add(ISSUE)
+    queue.run_next()
+    assert queue.waiting == []
+    queue.run_next()
+    assert taken == [ISSUE]
+    assert acknowledged == [ISSUE]

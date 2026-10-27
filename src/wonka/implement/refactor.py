@@ -54,6 +54,7 @@ def refactor(work: Work) -> bool:
     otherwise the clone goes back to that commit. It gets one attempt and never
     fails the run.
     """
+    work.check_cancelled()
     criteria = work.log.data.get("criteria", [])
     sections = [
         "Files this branch changed:\n"
@@ -95,7 +96,9 @@ def refactor(work: Work) -> bool:
     if tests["exit_code"] != 0 or unmet:
         _revert(work.repository, work.log, entry, criteria)
         return False
-    work.repository.commit(commit_message(work, "refactor", entry["report"]))
+    message = commit_message(work, "refactor", entry["report"])
+    work.check_cancelled()
+    work.repository.commit(message)
     entry["outcome"] = "applied"
     logger.debug("refactor: applied and committed")
     work.log.save()

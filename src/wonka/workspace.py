@@ -177,6 +177,7 @@ class LogFields(TypedDict, total=False):
     status_comment_id: int
     approved_plan_sha256: str
     retry_after_run: int
+    cancelled: bool
     notice: str
     commands: list[HandledCommand]
 

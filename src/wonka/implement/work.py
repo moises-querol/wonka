@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -10,6 +10,7 @@ from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
+from wonka.implement.cancel import CancelledError
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import command_timeout
@@ -26,7 +27,10 @@ from wonka.workspace import (
 
 @dataclass(frozen=True)
 class Work:
-    """What every round of one `apply` call works with."""
+    """What every round of one `apply` call works with.
+
+    `cancelled` says whether a person asked, since the run started, to end it.
+    """
 
     repository: Repository
     workspace: IssueWorkspace
@@ -35,6 +39,12 @@ class Work:
     comments: Sequence[Comment]
     checks: Sequence[Check]
     models: Mapping[str, ModelSettings]
+    cancelled: Callable[[], bool]
+
+    def check_cancelled(self) -> None:
+        """Stop at a safe boundary before more work is started or published."""
+        if self.cancelled():
+            raise CancelledError
 
     @property
     def guidelines(self) -> str:

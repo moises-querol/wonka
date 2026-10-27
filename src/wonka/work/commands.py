@@ -27,11 +27,14 @@ HELP = "\n".join(
         "",
         "| Command | Effect |",
         "| --- | --- |",
-        "| `/wonka apply` | Approves the plan shown in the status comment; the "
-        "next `work` run implements it. Run it again to try again after a run "
-        "that did not finish |",
+        "| `/wonka apply` | Approves the plan shown in the status comment and "
+        "has it carried out at the next step. Run it again to try again after "
+        "a run that did not finish, or to go on after `/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance; clears any approval |",
+        "| `/wonka cancel` | Removes queued work, ends a running step at a round "
+        "boundary, and holds "
+        "the issue until a later `/wonka apply` or `/wonka plan` |",
         "| `/wonka help` | Replies with this list |",
     ]
 )
@@ -50,19 +53,13 @@ class Command:
     number: int
 
     @property
-    def _words(self) -> list[str]:
-        text = self.comment.body.lstrip().removeprefix(bot.COMMAND_PREFIX)
-        return text.split(maxsplit=1)
-
-    @property
     def name(self) -> str:
-        words = self._words
-        return words[0].lower() if words else ""
+        return bot.command_name(self.comment.body)
 
     @property
     def guidance(self) -> Comment | None:
         """The comment with only what follows the command's name, if anything."""
-        words = self._words
+        words = bot.command_words(self.comment.body)
         if len(words) < 2 or not words[1].strip():
             return None
         return replace(self.comment, body=words[1].strip())
@@ -169,7 +166,10 @@ class _Commander:
             self.log.reload()
             self.log.data.pop("approved_plan_sha256", None)
             self.log.data.pop("retry_after_run", None)
-            self.log.save()
+            self.log.set(cancelled=False)
+            return None
+        if command.name == "cancel":
+            self.log.set(cancelled=True)
             return None
         if command.name == "help":
             self.reply(command, HELP)
@@ -177,6 +177,7 @@ class _Commander:
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
 
     def apply(self) -> str | None:
+        self.log.set(cancelled=False)
         path = self.workspace.plan
         if not path.is_file():
             return "There is no plan to approve yet; Wonka writes one at its next run."
@@ -189,6 +190,7 @@ class _Commander:
         self.log.set(
             approved_plan_sha256=plan_hash(plan),
             retry_after_run=len(self.log.data["runs"]),
+            cancelled=False,
         )
         return None
 

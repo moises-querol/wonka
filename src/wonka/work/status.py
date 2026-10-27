@@ -20,7 +20,7 @@ from wonka.workspace import IssueLog
 
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
-Situation = Literal["working", "approval", "refused", "attention", "error"]
+Situation = Literal["working", "cancelled", "approval", "refused", "attention", "error"]
 T = TypeVar("T")
 
 
@@ -36,7 +36,11 @@ class _Text:
 _TEXTS: dict[Situation, _Text] = {
     "working": _Text(
         "",
-        "Nothing: Wonka goes on at its next run. Removing the label pauses it.",
+        "Nothing: Wonka goes on at its next run. `/wonka cancel` holds it.",
+    ),
+    "cancelled": _Text(
+        "Cancelled by `/wonka cancel`",
+        "`/wonka apply` to go on, or `/wonka plan <guidance>` to plan again.",
     ),
     "approval": _Text(
         "Waiting for approval of the plan",

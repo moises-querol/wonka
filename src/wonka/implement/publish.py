@@ -128,6 +128,7 @@ def commit_work(
             kind = "update"
         message = commit_message(work, kind, work.report())
     logger.debug("commit: %s", message.partition("\n")[0])
+    work.check_cancelled()
     repository.commit(message)
     return target
 
@@ -146,6 +147,7 @@ def publish(
     """
     repository = work.repository
     slug = work.log.data["repository"]
+    work.check_cancelled()
     repository.push()
     if isinstance(target, PullRequestText):
         draft = unfinished is not None or draft_mode() != "never"

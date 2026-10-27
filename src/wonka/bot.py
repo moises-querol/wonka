@@ -26,3 +26,14 @@ def sign(text: str, name: str) -> str:
 def is_command(body: str) -> bool:
     """Whether a comment is a `/wonka` command, which no model ever reads."""
     return body.lstrip().startswith(COMMAND_PREFIX)
+
+
+def command_words(body: str) -> list[str]:
+    """Split a command into its name and the rest of the comment, if any."""
+    return body.lstrip().removeprefix(COMMAND_PREFIX).split(maxsplit=1)
+
+
+def command_name(body: str) -> str:
+    """The name of a command, in lower case; empty after a bare `/wonka`."""
+    words = command_words(body)
+    return words[0].lower() if words else ""

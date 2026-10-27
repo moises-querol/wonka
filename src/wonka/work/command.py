@@ -96,7 +96,11 @@ def _next_step(
 
     With `[github]` `require_approval`, a plan is implemented only once its
     hash is the one `/wonka apply` approved, or the one a run implemented.
+    `/wonka cancel` holds the issue until `/wonka apply` or `/wonka plan`.
     """
+    if log.data.get("cancelled"):
+        print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
+        return "cancelled", 0
     if not workspace.plan.is_file():
         logger.debug("issue #%d: no plan yet", reference.number)
         plan_held(reference)
@@ -123,6 +127,8 @@ def _next_step(
     log.set(approved_plan_sha256=digest)
     code = implement_held(workspace.plan)
     log.reload()
+    if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
+        return "cancelled", code
     return ("attention" if _attention_reason(log.data, plan) else "working"), code
 
 
@@ -131,7 +137,14 @@ def _plan_text(workspace: IssueWorkspace) -> str | None:
     return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
-def _work_on(github: GitHub, reference: IssueReference) -> int:
+def commands_step(github: GitHub, reference: IssueReference) -> int:
+    """Acknowledge queued commands and update status without starting a step."""
+    return _work_on(github, reference, commands_only=True)
+
+
+def _work_on(
+    github: GitHub, reference: IssueReference, *, commands_only: bool = False
+) -> int:
     """Act on the issue's commands, take its next step, and show its status."""
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     with workspace.lock():
@@ -142,7 +155,18 @@ def _work_on(github: GitHub, reference: IssueReference) -> int:
 
         take_commands(github, reference, workspace, log, trust(), replan)
         try:
-            situation, code = _next_step(reference, workspace, log)
+            if commands_only:
+                situation: Situation = (
+                    "cancelled" if log.data.get("cancelled") else "working"
+                )
+                code = 0
+            else:
+                situation, code = _next_step(reference, workspace, log)
+            if situation == "cancelled":
+                # Act on the cancel that ended the run, so the hold starts now.
+                take_commands(github, reference, workspace, log, trust(), replan)
+                if not log.data.get("cancelled"):
+                    situation = "working"
         except _ISSUE_FAILURES as error:
             log.reload()
             failure = str(error) or type(error).__name__

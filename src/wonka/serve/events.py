@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from wonka.git import GitHub, IssueReference
+from wonka.implement.cancel import is_cancel
+from wonka.settings import trust, workspace_root
+from wonka.workspace import IssueWorkspace
 
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 Payload = dict[str, Any]
@@ -40,6 +43,28 @@ class Router:
     prefix: str
     base: str | None
     in_review: Callable[[str], list[IssueReference]]
+
+    def cancels(self, event: str, payload: Payload, reference: IssueReference) -> bool:
+        """Verify a new cancel against GitHub, never the payload's claimed role."""
+        if event != "issue_comment" or payload.get("action") not in (
+            "created",
+            "edited",
+        ):
+            return False
+        identifier = (payload.get("comment") or {}).get("id")
+        if not isinstance(identifier, int):
+            return False
+        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+        if log and any(
+            entry["kind"] == "conversation" and entry["id"] == identifier
+            for entry in log.get("commands", [])
+        ):
+            return False
+        place = _issue(reference.slug, payload["issue"]["number"])
+        return any(
+            comment.id == identifier and is_cancel(comment, trust())
+            for comment in self.github.issue_comments(place)
+        )
 
     def route(self, event: str, payload: Payload) -> list[IssueReference]:
         """Return the issues an event concerns; none for any other event."""
