@@ -26,6 +26,7 @@ from wonka.settings import (
     base_branch,
     command_timeout,
     github_account,
+    github_host,
     model_settings,
     trust,
     workspace_root,
@@ -197,7 +198,7 @@ def _write_plan(
 
 
 def run(args: argparse.Namespace) -> int:
-    path = plan_issue(IssueReference.parse(args.issue))
+    path = plan_issue(IssueReference.parse(args.issue, github_host()))
     print(path)
     reason = refusal(path.read_text(encoding="utf-8"))
     if reason is None:

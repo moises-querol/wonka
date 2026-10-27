@@ -575,6 +575,36 @@ def test_network_commands_authenticate_through_gh_without_prompting(
     assert not any("credential" in argument for argument in local[0])
 
 
+def test_network_commands_receive_the_enterprise_account_environment(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository.credentials = lambda: {
+        "GH_HOST": "ghe.example.com",
+        "GH_ENTERPRISE_TOKEN": "enterprise-secret",
+    }
+    calls: list[tuple[list[str], dict[str, str]]] = []
+    real_run = process.run
+
+    def recording(arguments: list[str], **kwargs: Any) -> str:
+        calls.append((arguments, kwargs["environment"]))
+        return real_run(arguments, **kwargs)
+
+    monkeypatch.setattr("wonka.git.repository.run", recording)
+
+    repository.fetch()
+    repository.push()
+
+    network = [
+        call for call in calls if "credential.helper=!gh auth git-credential" in call[0]
+    ]
+    assert len(network) == 2
+    for arguments, environment in network:
+        assert "credential.helper=!gh auth git-credential" in arguments
+        assert environment["GH_HOST"] == "ghe.example.com"
+        assert environment["GH_ENTERPRISE_TOKEN"] == "enterprise-secret"
+        assert all("enterprise-secret" not in argument for argument in arguments)
+
+
 def test_missing_program_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "")
 

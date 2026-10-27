@@ -12,7 +12,7 @@ import pytest
 from helpers import FakeGitHub, configure, verdict, writes
 
 from wonka import cli, settings
-from wonka.git import IssueReference, LabelledIssue, PullRequest
+from wonka.git import GitHubHost, IssueReference, LabelledIssue, PullRequest
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, StepQueue, listen
 from wonka.serve.events import Router
@@ -110,6 +110,26 @@ def test_a_delivery_without_the_right_signature_is_refused(
 
     assert waiting(receiver) == []
     assert capsys.readouterr().err == "issues: refused: missing or wrong signature\n"
+
+
+def test_an_event_names_its_issue_on_the_configured_host(
+    github: FakeGitHub,
+) -> None:
+    github.host = GitHubHost("https://ghe.example.com")
+    router = Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
+
+    [reference] = router.route(
+        "issues",
+        {
+            "repository": REPOSITORY,
+            "action": "labeled",
+            "label": {"name": "wonka"},
+            "issue": {"number": 42},
+        },
+    )
+
+    assert reference.url == "https://ghe.example.com/acme/widgets/issues/42"
+    assert reference.clone_url == "https://ghe.example.com/acme/widgets.git"
 
 
 def test_a_labelled_issue_is_queued_and_answered_before_its_step(

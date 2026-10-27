@@ -17,6 +17,8 @@ def test_subprocess_environment_drops_credentials(
     credentials = {
         "GH_TOKEN",
         "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
         "ANTHROPIC_API_KEY",
         "DB_PASSWORD",
         "AWS_ACCESS_KEY_ID",

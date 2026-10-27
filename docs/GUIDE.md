@@ -166,11 +166,17 @@ valid lessons, or has too many, changes nothing.
 
 ### Work on every labelled issue
 
-`work` takes the open issues labelled `wonka` (`[github]` `label`), oldest
-first, and gives each its next step. A new issue is planned, and its plan
-waits for a person's approval before it is implemented. With `[github]`
-`require_approval = false`, a new issue is planned and implemented in the
-same call, without a review of the plan, so label an issue only when it is
+`wonka work <owner>/<repository>` works on that repository. Without one, it
+works on the repositories that `[github]` `repositories` lists, in that
+order, or, when that is unset, on every repository of `[github]` `org` that
+your account can see, found with one issue search and taken by name. With
+neither set, it exits 1 and names both settings.
+
+It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
+within each repository, and gives each its next step. A new issue is planned,
+and its plan waits for a person's approval before it is implemented. With
+`[github]` `require_approval = false`, a new issue is planned and implemented
+in the same call, without a review of the plan, so label an issue only when it is
 ready. A GitHub "blocked by" relationship makes an issue wait while any of its
 blockers is open. Once every blocker is closed, whatever the reason, the next
 `work` call processes it normally. A failure to read its blockers fails only
@@ -181,7 +187,9 @@ CI failures, and conflicts too. When bots are stopped on an issue's pull
 request, `work` also takes the issue's label off and says so once on the pull
 request; add the label back and comment to continue. To pause an issue, take
 its label off; add it back to resume. One failed issue does not stop the
-others; `work` exits 1 if any failed.
+others, and neither does a repository whose issues cannot be listed; `work`
+exits 1 if any failed. When no repository has a labelled issue, it says so
+once and exits 0.
 
 On each issue it takes, `work` keeps one comment up to date, which it edits
 in place: the issue's status, the plan (collapsed), each acceptance criterion
@@ -219,10 +227,11 @@ what frees a place. `implement` ignores the limit.
 
 Run it from cron, wrapped in `flock` so calls do not overlap. Cron starts in
 your home folder, where no project `.env` is found, so keep the keys in
-`~/.wonka/.env`, which is read from any folder:
+`~/.wonka/.env`, which is read from any folder. With `[github]` `repositories`
+set, one line covers them all:
 
 ```cron
-*/10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work acme/widgets >> /home/ubuntu/wonka-work.log 2>&1
+*/10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
 ```
 
 #### Act on webhooks
@@ -480,6 +489,9 @@ the profile the role uses.
 | `[max_agent_steps]` `default`, `<role>` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
 | `[implement]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
+| `[github]` `url` | `https://github.com` | Web address of the GitHub host issues and repositories live on |
+| `[github]` `org` | Unset | Organisation or user whose repositories `wonka work` takes when given none |
+| `[github]` `repositories` | Unset | `<owner>/<repository>` list `wonka work` takes when given none; wins over `org` |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `branch_update` | `rebase` | How a branch behind the base branch catches up: `rebase` or `merge` |
@@ -581,6 +593,21 @@ the App, stops the command before anything is cloned. To require a review,
 add a branch ruleset on the default branch with **Require a pull request
 before merging** and one approval.
 
+### GitHub Enterprise
+
+Set `[github]` `url` to the host's web address, such as
+`https://github.acme.com` for GitHub Enterprise Server or
+`https://acme.ghe.com` for GitHub Enterprise Cloud with data residency. Issue
+URLs must then be on that host, and one install works with that host only.
+Sign in with `gh auth login --hostname github.acme.com`, or set
+`GH_ENTERPRISE_TOKEN` in `.env`; `GH_TOKEN` is for github.com only. Once
+`url` is set, `wonka setup` checks and offers the login for that host, and
+creates labels there.
+
+A GitHub App works the same way there: create and install it on the
+Enterprise host, as above, and set `app_id` and `app_key_file`. Its commits use
+that host's noreply address.
+
 ## Safety
 
 Wonka runs the repository's tests, the commands its guidelines name, and
@@ -595,8 +622,12 @@ talk a model into breaking them. So:
 - Trust a bot only with care. On a public repository anyone can mention a
   review bot and have it comment what they want, so a trusted bot lets anyone
   steer Wonka through it.
+- For unattended `work`, list the repositories in `[github]` `repositories`.
+  `[github]` `org` alone trusts every repository of the organisation your
+  account can see, and everyone who can label an issue there. A GitHub App
+  installed on chosen repositories limits that search the same way.
 - Read the lessons Wonka prints, since they reach every later issue.
-- Prefer `GH_TOKEN` to `gh auth login`: credential variables are withheld from
+- Prefer `GH_TOKEN` or `GH_ENTERPRISE_TOKEN` to `gh auth login`: credential variables are withheld from
   the repository's code, but files in your home folder, such as a `gh` session
   or a GitHub App's key, are not.
 - Install a GitHub App only where you trust Wonka, since its key acts on every

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, printed, steps
+from helpers import ISSUE_URL, FakeAgentRuns, configure, printed, steps
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -38,6 +38,33 @@ def test_cli_names_the_missing_provider_key(
     assert capsys.readouterr().err == (
         "wonka: error: ANTHROPIC_API_KEY is required. Add it to .env or export it.\n"
     )
+
+
+@pytest.mark.parametrize("command", ["plan", "implement", "work"])
+def test_invalid_host_stops_before_github_or_model_work(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nurl = "http://ghe.example.com"\n')
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("work started before host validation")
+
+    monkeypatch.setattr(cli, "model_settings", unexpected)
+    monkeypatch.setattr(cli.plan_command, "run", unexpected)
+    monkeypatch.setattr(cli.implement_command, "run", unexpected)
+    monkeypatch.setattr(cli.work_command, "run", unexpected)
+    arguments = {
+        "plan": ["plan", ISSUE_URL],
+        "implement": ["implement", "plan.md"],
+        "work": ["work", "acme/widgets"],
+    }
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(arguments[command])
+
+    assert "[github] has url 'http://ghe.example.com'" in capsys.readouterr().err
 
 
 def test_cli_prints_usage_only_for_wrong_arguments(

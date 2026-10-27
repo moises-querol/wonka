@@ -103,6 +103,24 @@ def test_first_run_publishes_a_pull_request(
     )
 
 
+def test_an_enterprise_plan_resumes_through_its_stored_host_url(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    log_path = plan.parent / "log.json"
+    log = json.loads(log_path.read_text(encoding="utf-8"))
+    log["issue"]["url"] = "https://ghe.example.com/acme/widgets/issues/42"
+    log_path.write_text(json.dumps(log), encoding="utf-8")
+    agent_runs.script = [writes("feature.py"), verdict()]
+    configure('[github]\nurl = "https://ghe.example.com"\n')
+
+    assert cli.main(["implement", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "pr_open"
+
+
 def test_commits_use_the_configured_email_domain(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:

@@ -12,12 +12,9 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from wonka.git.account import Account
+from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.process import GitError, run
 
-_ISSUE_URL = re.compile(
-    r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
-    r"/issues/(?P<number>\d+)(?:[/?#].*)?"
-)
 # The repository roles that may be trusted; anyone has a wider role, such as
 # CONTRIBUTOR, on a public repository.
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -36,24 +33,25 @@ Reaction = Literal["eyes", "+1", "confused"]
 
 @dataclass(frozen=True)
 class RepositoryReference:
-    """A repository on github.com, accepted with or without .git."""
+    """A repository on the configured host, accepted with or without .git."""
 
     owner: str
     repository: str
+    host: GitHubHost = GITHUB_COM
 
     @classmethod
-    def parse(cls, url: str) -> RepositoryReference:
+    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
         match = re.fullmatch(
-            r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)"
-            r"(?:\.git)?/?",
+            re.escape(host.web_url)
+            + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)(?:\.git)?/?",
             url.strip(),
         )
         if not match or {match["owner"], match["repository"]} & {".", ".."}:
             raise ValueError(
-                f"Not a GitHub repository URL: {url}. Expected "
-                "https://github.com/<owner>/<repository> or an issue URL."
+                f"Not a GitHub repository URL on {host.hostname}: {url}. Expected "
+                f"{host.web_url}/<owner>/<repository> or an issue URL."
             )
-        return cls(match["owner"], match["repository"])
+        return cls(match["owner"], match["repository"], host)
 
     @property
     def slug(self) -> str:
@@ -61,7 +59,7 @@ class RepositoryReference:
 
     @property
     def clone_url(self) -> str:
-        return f"https://github.com/{self.slug}.git"
+        return f"{self.host.web_url}/{self.slug}.git"
 
 
 @dataclass(frozen=True)
@@ -71,16 +69,22 @@ class IssueReference:
     owner: str
     repository: str
     number: int
+    host: GitHubHost = GITHUB_COM
 
     @classmethod
-    def parse(cls, url: str) -> IssueReference:
-        match = _ISSUE_URL.fullmatch(url.strip())
+    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> IssueReference:
+        match = re.fullmatch(
+            re.escape(host.web_url)
+            + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
+            + r"/issues/(?P<number>\d+)(?:[/?#].*)?",
+            url.strip(),
+        )
         if not match or {match["owner"], match["repository"]} & {".", ".."}:
             raise ValueError(
-                f"Not a GitHub issue URL: {url}. "
-                "Expected https://github.com/<owner>/<repository>/issues/<number>."
+                f"Not a GitHub issue URL on {host.hostname}: {url}. Expected "
+                f"{host.web_url}/<owner>/<repository>/issues/<number>."
             )
-        return cls(match["owner"], match["repository"], int(match["number"]))
+        return cls(match["owner"], match["repository"], int(match["number"]), host)
 
     @property
     def slug(self) -> str:
@@ -88,11 +92,11 @@ class IssueReference:
 
     @property
     def url(self) -> str:
-        return f"https://github.com/{self.slug}/issues/{self.number}"
+        return f"{self.host.web_url}/{self.slug}/issues/{self.number}"
 
     @property
     def clone_url(self) -> str:
-        return f"https://github.com/{self.slug}.git"
+        return f"{self.host.web_url}/{self.slug}.git"
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,7 @@ class LabelledIssue:
 
     reference: IssueReference
     total_blocked_by: int = 0
+    created_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -226,11 +231,14 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
     )
 
 
-def _labelled_issue(payload: JsonObject) -> LabelledIssue:
+def _labelled_issue(
+    payload: JsonObject, host: GitHubHost = GITHUB_COM
+) -> LabelledIssue:
     summary = payload.get("issue_dependencies_summary") or {}
     return LabelledIssue(
-        IssueReference.parse(str(payload["html_url"])),
+        IssueReference.parse(str(payload["html_url"]), host),
         int(summary.get("total_blocked_by", 0)),
+        str(payload.get("created_at") or ""),
     )
 
 
@@ -335,6 +343,7 @@ class GitHub:
 
     def __init__(self, account: Account, timeout: int = 60) -> None:
         self.account = account
+        self.host = account.host
         self.timeout = timeout
 
     def current_user(self) -> str:
@@ -416,11 +425,35 @@ class GitHub:
             )
         )
         issues = [
-            _labelled_issue(payload)
+            _labelled_issue(payload, self.host)
             for payload in payloads
             if "pull_request" not in payload
         ]
         return tuple(sorted(issues, key=lambda issue: issue.reference.number))
+
+    def organisation_issues(
+        self, organisation: str, label: str
+    ) -> tuple[LabelledIssue, ...]:
+        """Search every visible repository of an organisation for open issues."""
+        payloads = _pages(
+            self._api(
+                organisation,
+                "--paginate",
+                "--method",
+                "GET",
+                "search/issues",
+                "--raw-field",
+                f'q=org:{organisation} label:"{label}" is:issue is:open',
+                "--raw-field",
+                "per_page=100",
+            ),
+            "items",
+        )
+        return tuple(
+            _labelled_issue(payload, self.host)
+            for payload in payloads
+            if "pull_request" not in payload
+        )
 
     def open_blocking_issues(
         self, reference: IssueReference
@@ -441,7 +474,7 @@ class GitHub:
             )
         )
         return tuple(
-            IssueReference.parse(str(payload["html_url"]))
+            IssueReference.parse(str(payload["html_url"]), self.host)
             for payload in payloads
             if payload.get("state") == "open"
         )
@@ -666,6 +699,7 @@ class GitHub:
             [
                 "gh",
                 "api",
+                *(["--hostname", self.host.hostname] if self.host.enterprise else []),
                 "--header",
                 "Accept: application/vnd.github+json",
                 *arguments,

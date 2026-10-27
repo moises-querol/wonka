@@ -25,11 +25,13 @@ from langchain_core.tools import tool
 from wonka import settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
 from wonka.git import (
+    GITHUB_COM,
     Account,
     AppError,
     GitError,
     GitHub,
     GitHubApp,
+    GitHubHost,
     IssueReference,
     RepositoryReference,
     default_branch,
@@ -109,10 +111,19 @@ def doctor_probe() -> str:
     return "ok"
 
 
+def _host() -> GitHubHost:
+    """Return the configured host, or github.com while the config file is
+    invalid, which its own check reports."""
+    try:
+        return settings.github_host()
+    except ValueError:
+        return GITHUB_COM
+
+
 def _parse_reference(url: str) -> IssueReference | RepositoryReference:
     if "/issues/" in url:
-        return IssueReference.parse(url)
-    return RepositoryReference.parse(url)
+        return IssueReference.parse(url, _host())
+    return RepositoryReference.parse(url, _host())
 
 
 def _version(checklist: Checklist, executable: str) -> None:
@@ -137,7 +148,12 @@ def _remember_provider_secrets(
     providers = dict(builtin_providers())
     if loaded is not None:
         providers.update(loaded.providers)
-    names = {"GH_TOKEN", *(p.api_key_env for p in providers.values() if p.api_key_env)}
+    names = {
+        "GH_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        *(p.api_key_env for p in providers.values() if p.api_key_env),
+    }
     checklist.secrets.extend(value for name in names if (value := os.getenv(name)))
 
 
@@ -150,14 +166,17 @@ def _identity(checklist: Checklist) -> Account | None:
         if isinstance(account, GitHubApp):
             return f"GitHub App {account.name()}"
         login = GitHub(account).current_user()
-        source = "GH_TOKEN" if os.getenv("GH_TOKEN") else "gh auth login"
+        variable = "GH_ENTERPRISE_TOKEN" if account.host.enterprise else "GH_TOKEN"
+        source = variable if os.getenv(variable) else "gh auth login"
         return f"{login} ({source})"
 
+    enterprise = _host().enterprise
+    token = "GH_ENTERPRISE_TOKEN" if enterprise else "GH_TOKEN"
+    login = "gh auth login --hostname <host>" if enterprise else "gh auth login"
     checklist.run(
         "GitHub identity",
         identify,
-        "Check GH_TOKEN or run `gh auth login`; for an App, check app_id "
-        "and app_key_file.",
+        f"Check {token} or run `{login}`; for an App, check app_id and app_key_file.",
     )
     return account
 
@@ -391,6 +410,8 @@ def _repository(
         except AppError as error:
             checklist.add(State.FAIL, "GitHub App repository installation", str(error))
             available = False
+    elif account is not None:
+        environment = account.environment(slug)
     if not available or account is None:
         for name in _repository_check_names(reference):
             checklist.add(

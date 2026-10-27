@@ -1,4 +1,4 @@
-"""Plan and implement every open issue of a repository that carries the label."""
+"""Plan and implement the labelled open issues of the selected repositories."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import logging
 import re
 import sys
-from itertools import takewhile
+from itertools import groupby, takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -19,7 +19,9 @@ from wonka.settings import (
     github_account,
     label,
     max_open_pull_requests,
+    organisation,
     prefix,
+    repositories,
     require_approval,
     trust,
     workspace_root,
@@ -280,15 +282,71 @@ def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
     ]
 
 
-def run(args: argparse.Namespace) -> int:
-    slug = _parse_slug(args.repository)
-    github = GitHub(github_account())
-    issues = github.labelled_issues(slug, label())
-    if not issues:
-        print(f"No open issues labelled '{label()}' in {slug}.")
-        return 0
+def _labelled_issues(
+    github: GitHub, argument: str | None
+) -> tuple[list[tuple[str, list[LabelledIssue]]], int]:
+    """List the labelled issues of each selected repository, oldest first.
+
+    A repository given as the argument wins over `[github]` `repositories`,
+    which win over `[github]` `org`. Returns each repository with its issues,
+    and how many listings failed; a failed listing is reported and skipped.
+    """
+    owner = None if argument or repositories() else organisation()
+    if owner is not None:
+        try:
+            found = github.organisation_issues(owner, label())
+        except _ISSUE_FAILURES as error:
+            print(f"{owner}: {error or type(error).__name__}", file=sys.stderr)
+            return [], 1
+        ordered = sorted(
+            found,
+            key=lambda issue: (
+                issue.reference.slug,
+                issue.created_at,
+                issue.reference.number,
+            ),
+        )
+        grouped = groupby(ordered, key=lambda issue: issue.reference.slug)
+        return [(slug, list(issues)) for slug, issues in grouped], 0
+    slugs = [_parse_slug(argument)] if argument else list(repositories())
+    listed: list[tuple[str, list[LabelledIssue]]] = []
+    failures = 0
+    for slug in slugs:
+        try:
+            listed.append((slug, list(github.labelled_issues(slug, label()))))
+        except _ISSUE_FAILURES as error:
+            print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
+            failures += 1
+    return listed, failures
+
+
+def _work_on_repository(github: GitHub, slug: str, issues: list[LabelledIssue]) -> int:
+    """Give each of a repository's issues its next step; return the failures."""
     limit = max_open_pull_requests()
     # Issues with an open pull request go on at the limit, as they bring it down.
     in_review = _issues_in_review(github, slug) if limit else set()
-    failures = sum(_take(github, issue, limit, in_review) for issue in issues)
+    return sum(_take(github, issue, limit, in_review) for issue in issues)
+
+
+def run(args: argparse.Namespace) -> int:
+    if not (args.repository or repositories() or organisation()):
+        print(
+            "Name a repository: `wonka work <owner>/<repository>`, or set "
+            "[github] repositories or [github] org in the config file.",
+            file=sys.stderr,
+        )
+        return 1
+    github = GitHub(github_account())
+    listed, failures = _labelled_issues(github, args.repository)
+    found = [(slug, issues) for slug, issues in listed if issues]
+    if not found and not failures:
+        where = f" in {listed[0][0]}" if len(listed) == 1 else ""
+        print(f"No open issues labelled '{label()}'{where}.")
+        return 0
+    for slug, issues in found:
+        try:
+            failures += _work_on_repository(github, slug, issues)
+        except _ISSUE_FAILURES as error:
+            print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
+            failures += 1
     return 1 if failures else 0

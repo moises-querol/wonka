@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
-from wonka.git import ASSOCIATIONS, UpdateMethod
+from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
 
 ROLES = (
@@ -50,6 +50,9 @@ _PROFILE_FIELDS = {
 # The step limit of a role that neither [max_agent_steps] nor its default sets.
 DEFAULT_STEPS = 20
 _GITHUB_FIELDS = {
+    "url",
+    "org",
+    "repositories",
     "label",
     "branch_prefix",
     "base_branch",
@@ -67,6 +70,8 @@ _GITHUB_FIELDS = {
     "app_key_file",
     "commit_email_domain",
 }
+_OWNER = re.compile(r"[\w.-]+")
+_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
@@ -135,8 +140,13 @@ class GitHubSettings:
     for them: `bots`, `always`, or `never`.
     Without `app`, Wonka acts as the owner of the `gh` token, and its commits
     use an address at `commit_email_domain` when one is set.
+    `host` is the GitHub server of `url`. Without a repository, `wonka work`
+    takes the issues of `repositories`, or else of every repository of `org`.
     """
 
+    host: GitHubHost = GITHUB_COM
+    org: str | None = None
+    repositories: tuple[str, ...] = ()
     label: str = "wonka"
     branch_prefix: str = "wonka/"
     base_branch: str | None = None
@@ -516,7 +526,27 @@ class _Parser:
                 "[github] sets commit_email_domain with a GitHub App, whose "
                 "commits use the App's own address; remove one of them."
             )
+        url = self.string("[github]", "url", table.get("url"))
+        try:
+            host = GitHubHost(url) if url is not None else defaults.host
+        except ValueError as error:
+            raise self.fail(f"[github] has url {url!r}; {error}") from None
+        org = self.string("[github]", "org", table.get("org"))
+        if org is not None and not _OWNER.fullmatch(org):
+            raise self.fail(
+                f"[github] has org {org!r}; use the name of an organisation or user."
+            )
+        repositories = self.strings("[github]", "repositories", table)
+        for entry in repositories:
+            match = _SLUG.fullmatch(entry)
+            if not match or {match["owner"], match["repository"]} & {".", ".."}:
+                raise self.fail(
+                    f"[github] repositories has {entry!r}; use <owner>/<repository>."
+                )
         return GitHubSettings(
+            host=host,
+            org=org,
+            repositories=repositories,
             label=self.string("[github]", "label", table.get("label"))
             or defaults.label,
             branch_prefix=self.string(

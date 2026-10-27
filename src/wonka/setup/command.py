@@ -17,7 +17,7 @@ from typing import get_args
 from wonka import settings
 from wonka.config import Config, DraftMode, load_config
 from wonka.doctor import command as doctor
-from wonka.git import process
+from wonka.git import GITHUB_COM, GitHubHost, process
 from wonka.git.process import GitError
 from wonka.models import Provider, builtin_providers
 
@@ -80,12 +80,26 @@ def example(name: str) -> str:
     raise SetupError(f"Cannot find the example file {name}.")
 
 
-def github_login() -> bool:
-    """Whether GitHub needs no login: `GH_TOKEN` is set or `gh` is signed in."""
-    if os.getenv("GH_TOKEN"):
+def _host(loaded: Config | None) -> GitHubHost:
+    return loaded.github.host if loaded is not None else GITHUB_COM
+
+
+def _hostname(host: GitHubHost) -> list[str]:
+    """The `gh auth` arguments that pick an Enterprise host; none for github.com."""
+    return ["--hostname", host.hostname] if host.enterprise else []
+
+
+def github_login(host: GitHubHost = GITHUB_COM) -> bool:
+    """Whether `host` needs no login: its token is set or `gh` is signed in."""
+    tokens = (
+        ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+        if host.enterprise
+        else ("GH_TOKEN",)
+    )
+    if any(os.getenv(token) for token in tokens):
         return True
     try:
-        process.run(["gh", "auth", "status"], timeout=10)
+        process.run(["gh", "auth", "status", *_hostname(host)], timeout=10)
     except GitError:
         return False
     return True
@@ -103,13 +117,14 @@ def needs_setup() -> bool:
     if provider.api_key_env and not os.getenv(provider.api_key_env):
         return True
     # A GitHub App of its own needs no `gh` login.
-    return loaded.github.app is None and not github_login()
+    return loaded.github.app is None and not github_login(loaded.github.host)
 
 
-def create_label(slug: str, label: str) -> str:
+def create_label(slug: str, label: str, host: GitHubHost = GITHUB_COM) -> str:
     """Create one repository's label and report what happened, never a key."""
+    target = f"{host.hostname}/{slug}" if host.enterprise else slug
     try:
-        process.run(["gh", "label", "create", label, "--repo", slug], timeout=30)
+        process.run(["gh", "label", "create", label, "--repo", target], timeout=30)
     except GitError as error:
         if "already exists" in str(error):
             return f"Label {label} already exists on {slug}."
@@ -295,10 +310,11 @@ def _write_env(path: Path, variable: str, key: str, interactive: bool) -> None:
 def _ask_answers(loaded: Config | None) -> Answers:
     """Ask every question, showing what the config file holds as defaults."""
     app_id = app_key_file = ""
-    if not github_login() and (loaded is None or loaded.github.app is None):
-        print("Wonka acts on GitHub through `gh`, which has no login yet.")
+    host = _host(loaded)
+    if not github_login(host) and (loaded is None or loaded.github.app is None):
+        print(f"Wonka acts on {host.hostname} through `gh`, which has no login yet.")
         if confirm("Run `gh auth login` now?"):
-            if process.attached(["gh", "auth", "login"]):
+            if process.attached(["gh", "auth", "login", *_hostname(host)]):
                 print("`gh auth login` did not finish; run it yourself later.")
         elif confirm("Use a GitHub App instead?"):
             app_id = _ask_until("GitHub App ID", "", re.compile(r"[1-9][0-9]*"))
@@ -382,7 +398,7 @@ def run(args: argparse.Namespace) -> int:
     if interactive:
         slug = _ask("Repository to create the label on, empty to stop")
         while slug:
-            print(create_label(slug, answers.label))
+            print(create_label(slug, answers.label, _host(loaded)))
             slug = _ask("Another repository, empty to stop")
     print("Running the doctor's local checks.")
     checklist = doctor.Checklist()

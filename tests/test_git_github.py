@@ -12,6 +12,7 @@ from wonka.git import (
     Comment,
     GitError,
     GitHub,
+    GitHubHost,
     IssueReference,
     LabelledIssue,
     RepositoryReference,
@@ -91,6 +92,28 @@ def test_parse_rejects_other_urls(url: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "web_url", ["https://octocorp.ghe.com", "https://ghe.example.com"]
+)
+def test_enterprise_issue_and_repository_urls(web_url: str) -> None:
+    host = GitHubHost(web_url)
+    issue = IssueReference.parse(f"{web_url}/acme/widgets/issues/42", host)
+    repository = RepositoryReference.parse(f"{web_url}/acme/widgets.git/", host)
+
+    assert issue.url == f"{web_url}/acme/widgets/issues/42"
+    assert issue.clone_url == f"{web_url}/acme/widgets.git"
+    assert repository.clone_url == f"{web_url}/acme/widgets.git"
+
+
+def test_wrong_host_error_names_the_expected_host() -> None:
+    host = GitHubHost("https://ghe.example.com")
+
+    with pytest.raises(ValueError, match=r"ghe\.example\.com"):
+        IssueReference.parse("https://github.com/acme/widgets/issues/42", host)
+    with pytest.raises(ValueError, match=r"ghe\.example\.com"):
+        RepositoryReference.parse("https://github.com/acme/widgets", host)
+
+
+@pytest.mark.parametrize(
     "url",
     [
         "https://github.com/acme/widgets",
@@ -129,6 +152,17 @@ def test_current_user_reads_the_authenticated_login(gh: FakeGh) -> None:
 
     assert GitHub(ACCOUNT).current_user() == "octocat"
     assert gh.calls[0][-1] == "user"
+    assert "--hostname" not in gh.calls[0]
+
+
+def test_enterprise_api_calls_target_the_configured_host(gh: FakeGh) -> None:
+    host = GitHubHost("https://ghe.example.com")
+    gh.responses = {"user": json.dumps({"login": "octocat"})}
+
+    assert GitHub(UserAccount(IDENTITY, host)).current_user() == "octocat"
+    call = gh.calls[0]
+    assert call[call.index("--hostname") + 1] == "ghe.example.com"
+    assert gh.environments == [{"GH_HOST": "ghe.example.com"}]
 
 
 def test_separate_issue_and_comment_reads(gh: FakeGh) -> None:
@@ -224,6 +258,31 @@ def test_ls_remote_uses_gh_credentials_and_forwards_the_account_environment(
     assert all("account" not in argument for argument in arguments)
 
 
+def test_enterprise_ls_remote_receives_host_and_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def run(
+        arguments: list[str], *, timeout: int, environment: dict[str, str] | None = None
+    ) -> str:
+        calls.append((arguments, environment))
+        return "ref: refs/heads/main\tHEAD\n"
+
+    monkeypatch.setattr(process, "run", run)
+    credentials = {
+        "GH_HOST": "ghe.example.com",
+        "GH_ENTERPRISE_TOKEN": "enterprise-secret",
+    }
+
+    default_branch("https://ghe.example.com/acme/widgets.git", environment=credentials)
+
+    arguments, environment = calls[0]
+    assert "credential.helper=!gh auth git-credential" in arguments
+    assert environment == credentials
+    assert all("enterprise-secret" not in argument for argument in arguments)
+
+
 def test_ls_remote_rejects_an_answer_without_a_default_branch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -314,6 +373,54 @@ def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
     assert "--paginate" in call
     assert "state=open" in call
     assert "labels=wonka" in call
+    assert len(gh.calls) == 1
+
+
+def test_organisation_search_reads_pages_and_excludes_pull_requests(
+    gh: FakeGh,
+) -> None:
+    host = GitHubHost("https://ghe.example.com")
+    gh.responses = {
+        "search/issues": (
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "html_url": "https://ghe.example.com/acme/widgets/issues/9",
+                            "created_at": "2026-10-14T10:00:00Z",
+                            "issue_dependencies_summary": {"total_blocked_by": 2},
+                        },
+                        {
+                            "html_url": "https://ghe.example.com/acme/widgets/pull/8",
+                            "pull_request": {},
+                        },
+                    ]
+                }
+            )
+            + json.dumps(
+                {
+                    "items": [
+                        {"html_url": "https://ghe.example.com/other/gadgets/issues/3"}
+                    ]
+                }
+            )
+        )
+    }
+
+    issues = GitHub(UserAccount(IDENTITY, host)).organisation_issues("acme", "wonka")
+
+    assert issues == (
+        LabelledIssue(
+            IssueReference("acme", "widgets", 9, host),
+            2,
+            "2026-10-14T10:00:00Z",
+        ),
+        LabelledIssue(IssueReference("other", "gadgets", 3, host)),
+    )
+    call = gh.calls[0]
+    assert call[call.index("--hostname") + 1] == "ghe.example.com"
+    assert 'q=org:acme label:"wonka" is:issue is:open' in call
+    assert "--paginate" in call
     assert len(gh.calls) == 1
 
 

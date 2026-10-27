@@ -19,6 +19,7 @@ from langchain_core.tools import BaseTool
 from wonka import cli, prompts
 from wonka.bot import IDENTITY
 from wonka.git import (
+    GITHUB_COM,
     Check,
     Comment,
     GitError,
@@ -213,6 +214,7 @@ class FakeGH:
 class FakeGitHub:
     def __init__(self) -> None:
         self.account = UserAccount(IDENTITY)
+        self.host = GITHUB_COM
         self.pull_request: PullRequest | None = None
         self.comments: list[Comment] = []
         self.created: list[dict[str, Any]] = []
@@ -222,6 +224,10 @@ class FakeGitHub:
         self.checked_commits: list[str] = []
         self.checks_error: GitError | None = None
         self.labelled: list[LabelledIssue] = []
+        self.by_repository: dict[str, list[LabelledIssue]] = {}
+        self.searched: list[tuple[str, str]] = []
+        self.listing_errors: dict[str, Exception] = {}
+        self.search_error: Exception | None = None
         self.listed: list[tuple[str, str]] = []
         self.blocking_issues: dict[int, list[IssueReference]] = {}
         self.blocking_error: GitError | None = None
@@ -235,6 +241,7 @@ class FakeGitHub:
         )
         self.issue_comment_reads = 0
         self.open_pull_requests: list[PullRequest] = []
+        self.pull_requests_by_repository: dict[str, list[PullRequest]] = {}
         self.repository_contents: dict[tuple[str, str, str], bytes] = {}
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
@@ -269,7 +276,9 @@ class FakeGitHub:
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
         if "pull_requests" in self.read_failures:
             raise self.read_failures["pull_requests"]
-        return tuple(self.open_pull_requests)
+        return tuple(
+            self.pull_requests_by_repository.get(slug, self.open_pull_requests)
+        )
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
         self.content_reads.append((slug, path, branch))
@@ -282,6 +291,16 @@ class FakeGitHub:
 
     def labelled_issues(self, slug: str, label: str) -> tuple[LabelledIssue, ...]:
         self.listed.append((slug, label))
+        if slug in self.listing_errors:
+            raise self.listing_errors[slug]
+        return tuple(self.by_repository.get(slug, self.labelled))
+
+    def organisation_issues(
+        self, organisation: str, label: str
+    ) -> tuple[LabelledIssue, ...]:
+        self.searched.append((organisation, label))
+        if self.search_error:
+            raise self.search_error
         return tuple(self.labelled)
 
     def open_blocking_issues(

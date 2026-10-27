@@ -15,9 +15,9 @@ from typing import NamedTuple, Protocol
 
 import jwt
 
+from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.repository import Identity
 
-_API = "https://api.github.com"
 # A token is renewed when less than this many seconds remain before it expires.
 _RENEW_BEFORE = 300
 # The JWT is dated a minute back to allow for clock drift, and GitHub accepts
@@ -45,12 +45,18 @@ class _Token(NamedTuple):
 class Account(Protocol):
     """Who Wonka's GitHub requests, pushes, commits, and posts belong to."""
 
+    host: GitHubHost
+
     def name(self) -> str:
         """Return the name that signs Wonka's pull requests and replies."""
         ...
 
     def environment(self, slug: str) -> dict[str, str]:
-        """Return the variables `gh` and git need to act on a repository."""
+        """Return the variables `gh` and git need to act on a repository.
+
+        Given an owner instead of `<owner>/<repository>`, they only allow
+        searching that owner's issues.
+        """
         ...
 
     def identity(self, slug: str) -> Identity:
@@ -65,14 +71,15 @@ class UserAccount:
     carry the identity given instead.
     """
 
-    def __init__(self, identity: Identity) -> None:
+    def __init__(self, identity: Identity, host: GitHubHost = GITHUB_COM) -> None:
         self._identity = identity
+        self.host = host
 
     def name(self) -> str:
         return self._identity.name
 
     def environment(self, slug: str) -> dict[str, str]:
-        return {}
+        return self.host.environment
 
     def identity(self, slug: str) -> Identity:
         return self._identity
@@ -96,9 +103,9 @@ class GitHubApp:
     """Act as a GitHub App's installation, one repository at a time.
 
     The App signs a JWT with its private key to ask GitHub for installation
-    tokens. Each token is limited to one repository and kept until it nearly
-    expires. Tokens reach `gh` and git only through their environment, never
-    through arguments, logs, or messages.
+    tokens. Each token is limited to one repository, or to reading an owner's
+    issues, and kept until it nearly expires. Tokens reach `gh` and git only
+    through their environment, never through arguments, logs, or messages.
     """
 
     def __init__(
@@ -108,6 +115,7 @@ class GitHubApp:
         *,
         transport: Transport = _https,
         clock: Callable[[], float] = time.time,
+        host: GitHubHost = GITHUB_COM,
     ) -> None:
         try:
             self._key = key_file.read_text(encoding="utf-8")
@@ -116,6 +124,7 @@ class GitHubApp:
                 f"app_key_file {key_file} cannot be read: {error.strerror}."
             ) from error
         self._app_id = app_id
+        self.host = host
         self._key_file = key_file
         self._transport = transport
         self._clock = clock
@@ -128,7 +137,7 @@ class GitHubApp:
         return f"{self._app_slug()}[bot]"
 
     def environment(self, slug: str) -> dict[str, str]:
-        return {"GH_TOKEN": self._token(slug)}
+        return self.host.token_environment(self._token(slug))
 
     def identity(self, slug: str) -> Identity:
         """Name the App's bot account, with the email GitHub links to it."""
@@ -137,7 +146,7 @@ class GitHubApp:
             user = self._request(
                 "GET", f"/users/{urllib.parse.quote(name)}", self._token(slug)
             )
-            email = f"{user['id']}+{name}@users.noreply.github.com"
+            email = f"{user['id']}+{name}@{self.host.noreply_domain}"
             self._identity = Identity(name, email)
         return self._identity
 
@@ -157,24 +166,36 @@ class GitHubApp:
             if cached and cached.expires_at - self._clock() > _RENEW_BEFORE:
                 return cached.value
             app = self._app_slug()
-            try:
-                installation = self._request(
-                    "GET", f"/repos/{slug}/installation", self._jwt()
-                )
-            except _NotFoundError:
-                raise AppError(
-                    f"The GitHub App is not installed on {slug}. Install it at "
-                    f"https://github.com/apps/{app}/installations/new"
-                ) from None
+            owner, _, repository = slug.partition("/")
+            if repository:
+                paths = [f"/repos/{slug}/installation"]
+                scope: dict[str, object] = {"repositories": [repository]}
+            else:
+                # An owner's token only searches issues, across every repository
+                # the App is installed on.
+                paths = [f"/orgs/{owner}/installation", f"/users/{owner}/installation"]
+                scope = {"permissions": {"issues": "read"}}
+            installation = self._installation(slug, app, paths)
             payload = self._request(
                 "POST",
                 f"/app/installations/{installation['id']}/access_tokens",
                 self._jwt(),
-                {"repositories": [slug.split("/", 1)[1]]},
+                scope,
             )
             expires = datetime.fromisoformat(str(payload["expires_at"]))
             self._tokens[slug] = _Token(str(payload["token"]), expires.timestamp())
             return self._tokens[slug].value
+
+    def _installation(self, slug: str, app: str, paths: list[str]) -> dict[str, object]:
+        for path in paths:
+            try:
+                return self._request("GET", path, self._jwt())
+            except _NotFoundError:
+                continue
+        raise AppError(
+            f"The GitHub App is not installed on {slug}. Install it at "
+            f"{self.host.web_url}/apps/{app}/installations/new"
+        )
 
     def _jwt(self) -> str:
         now = int(self._clock())
@@ -206,7 +227,9 @@ class GitHubApp:
         data = json.dumps(body).encode() if body is not None else None
         if data is not None:
             headers["Content-Type"] = "application/json"
-        status, payload = self._transport(method, f"{_API}{path}", headers, data)
+        status, payload = self._transport(
+            method, f"{self.host.api_url}{path}", headers, data
+        )
         if status == 404:
             raise _NotFoundError(f"GitHub answered 404 to {method} {path}.")
         if status == 401:

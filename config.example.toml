@@ -25,6 +25,11 @@ default = 20                     # step limit of one agent, by role
 # implement = 80                 # single-call roles take none: triage, pull_request, commit, reply, lessons
 
 [github]
+url = "https://github.com"       # the GitHub host, such as https://github.acme.com
+# What `wonka work` with no repository takes: these repositories, in order...
+# repositories = ["acme/widgets", "acme/gadgets"]
+# ...or, without them, every repository of this organisation it can see:
+# org = "acme"
 label = "wonka"                  # label of the issues `wonka work` takes on
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
