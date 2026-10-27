@@ -281,7 +281,7 @@ def test_config_errors_keep_the_normal_filename_and_text(
 
     assert cli.main(["doctor"]) == 1
     output = capsys.readouterr().out
-    assert f"[FAIL] config file: {caught.value}. Correct" in output
+    assert f"[FAIL] config file: {str(caught.value).rstrip('.')}. Correct" in output
     assert "[NOT VERIFIED] workspace" in output
     assert "[NOT VERIFIED] model roles: " in output
 
@@ -601,3 +601,21 @@ def test_checklist_runs_after_a_failure_and_uses_exit_codes(
     output = capsys.readouterr().out
     assert "[FAIL] broken" in output
     assert "[PASS] working: yes" in output
+
+
+def test_old_config_errors_have_one_full_stop(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[default]\nmodel = "openai:x"\n')
+    checklist = doctor.Checklist()
+
+    def read() -> str:
+        load_config(config_file(), required=True)
+        return "valid"
+
+    checklist.run("config file", read, "Fix it.")
+    doctor._models(checklist)
+    output = capsys.readouterr().out
+    assert ".." not in output
+    assert "table. Fix it." in output
+    assert "table. Correct the config file" in output

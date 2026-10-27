@@ -91,7 +91,7 @@ class Checklist:
         except Exception as error:  # one broken check must not hide later ones
             # Tracebacks can repeat a remote credential; only log redacted text.
             logger.debug("%s failed: %s", name, self.redact(str(error)))
-            self.add(State.FAIL, name, f"{error}. {permission}")
+            self.add(State.FAIL, name, f"{str(error).rstrip('.')}. {permission}")
 
     @property
     def failed(self) -> bool:
@@ -309,7 +309,8 @@ def _models(checklist: Checklist) -> dict[str, ModelSettings]:
         checklist.add(
             State.NOT_VERIFIED,
             "model roles",
-            f"{error}. Correct the config file before resolving role models.",
+            f"{str(error).rstrip('.')}. "
+            "Correct the config file before resolving role models.",
         )
         return resolved
     roles: dict[str, list[str]] = {}
