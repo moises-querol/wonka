@@ -48,8 +48,8 @@ def acceptance_criteria(plan: str) -> list[str]:
 
 
 def diff_section(repository: Repository) -> str:
-    """The branch's changes against the default branch, as a request section."""
-    return "Changes against the default branch:\n" + prompts.fence(
+    """The branch's changes against the base branch, as a request section."""
+    return f"Changes against {repository.base_branch()}:\n" + prompts.fence(
         "diff", repository.diff()[:MAX_DIFF_CHARS]
     )
 

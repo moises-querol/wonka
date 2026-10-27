@@ -1,4 +1,4 @@
-"""Rebase of the issue's branch onto the default branch, resolving its conflicts."""
+"""Rebase of the issue's branch onto the base branch, resolving its conflicts."""
 
 from __future__ import annotations
 
@@ -22,9 +22,10 @@ def _request(
 ) -> str:
     """Describe one commit's conflicts, and those an earlier attempt left."""
     repository = work.repository
+    base = repository.base_branch()
     pieces = [
-        "Rebasing the branch onto the default branch stopped on a commit whose "
-        "changes conflict with the default branch. Resolve the conflicts in the "
+        f"Rebasing the branch onto {base}, the base branch, stopped on a commit "
+        f"whose changes conflict with {base}. Resolve the conflicts in the "
         "files below.",
         "Conflicted files:\n" + prompts.file_list(conflict.files),
     ]
@@ -38,9 +39,9 @@ def _request(
         + prompts.fence(
             "diff", repository.commit_patch(conflict.commit)[:MAX_PATCH_CHARS]
         ),
-        "What the default branch changed in those files:\n"
+        f"What {base} changed in those files:\n"
         + prompts.fence(
-            "diff", repository.default_changes(conflict.files)[:MAX_PATCH_CHARS]
+            "diff", repository.base_changes(conflict.files)[:MAX_PATCH_CHARS]
         ),
         "Implementation plan the branch carries out:\n"
         + prompts.fence("plan", work.plan),
@@ -78,7 +79,7 @@ def _attempt(
 
 
 def resolve_conflicts(work: Work) -> str | None:
-    """Rebase onto the default branch, resolving each commit's conflicts.
+    """Rebase onto the base branch, resolving each commit's conflicts.
 
     The rebase agent gets up to `max_rounds()` attempts at each commit the
     rebase stops on. Returns None once every commit is replayed, or what still
@@ -100,11 +101,12 @@ def resolve_conflicts(work: Work) -> str | None:
             repository.abort_rebase()
             logger.debug("rebase: gave up on %s", conflict.commit[:12])
             return (
-                f"The conflicts of {conflict.subject!r} with the default branch "
+                f"The conflicts of {conflict.subject!r} with "
+                f"{repository.base_branch()} "
                 f"are still unresolved in: {', '.join(remaining)}."
             )
         conflict = repository.continue_rebase()
     logger.debug("rebase: every conflict resolved")
-    # The default branch may have brought new dependencies.
+    # The base branch may have brought new dependencies.
     install_dependencies(repository.path, command_timeout())
     return None

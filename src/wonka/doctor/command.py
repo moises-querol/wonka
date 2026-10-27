@@ -27,12 +27,14 @@ from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
 from wonka.git import (
     Account,
     AppError,
+    GitError,
     GitHub,
     GitHubApp,
     IssueReference,
     RepositoryReference,
     default_branch,
     process,
+    remote_has_branch,
 )
 from wonka.models import ModelFactory, ModelSettings, builtin_providers
 from wonka.prompts import SECURITY
@@ -418,6 +420,24 @@ def _repository(
             remote,
             "Grant repository contents read access and check the URL and credentials.",
         )
+        base = settings.base_branch()
+        if base and branch is not None:
+
+            def find_base(base: str = base) -> str:
+                nonlocal branch
+                branch = None
+                if not remote_has_branch(
+                    reference.clone_url, base, environment=environment
+                ):
+                    raise GitError(f"{slug} has no branch {base!r}")
+                branch = base
+                return f"base branch {base} exists"
+
+            checklist.run(
+                "base branch present",
+                find_base,
+                "Set [github] base_branch to a branch of the repository, or remove it.",
+            )
         checklist.run(
             "pull requests read",
             lambda: f"read {len(github.pull_requests(slug))} open pull requests",
@@ -427,13 +447,13 @@ def _repository(
             checklist.add(
                 State.NOT_VERIFIED,
                 "check runs read",
-                "the default branch could not be discovered",
+                "the base branch could not be found",
             )
             for name in ("uv.lock present", "uv.lock includes pytest"):
                 checklist.add(
                     State.NOT_VERIFIED,
                     name,
-                    "the default branch could not be discovered",
+                    "the base branch could not be found",
                 )
         else:
             checklist.run(
@@ -453,7 +473,7 @@ def _repository(
             checklist.run(
                 "uv.lock present",
                 read_lock,
-                "Commit uv.lock to the default branch and grant contents read access.",
+                "Commit uv.lock to the base branch and grant contents read access.",
             )
             if lock is None:
                 checklist.add(
@@ -488,9 +508,11 @@ def _repository_check_names(
         if isinstance(reference, IssueReference)
         else ()
     )
+    base = ("base branch present",) if settings.base_branch() else ()
     return (
         *issue,
         "repository clone access",
+        *base,
         "pull requests read",
         "check runs read",
         "uv.lock present",

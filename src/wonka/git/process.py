@@ -78,6 +78,22 @@ def run(
     return result.stdout
 
 
+def remote_has_branch(
+    url: str,
+    branch: str,
+    *,
+    timeout: int = 60,
+    environment: dict[str, str] | None = None,
+) -> bool:
+    """Return whether a reachable remote has a branch, without cloning it."""
+    output = run(
+        ["git", *CREDENTIALS, "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+        timeout=timeout,
+        environment=environment,
+    )
+    return bool(output.strip())
+
+
 def default_branch(
     url: str, *, timeout: int = 60, environment: dict[str, str] | None = None
 ) -> str:

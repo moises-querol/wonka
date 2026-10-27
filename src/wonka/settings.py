@@ -143,6 +143,11 @@ def prefix() -> str:
     return config().github.branch_prefix
 
 
+def base_branch() -> str | None:
+    """Return the branch work starts from, or None for the default branch."""
+    return config().github.base_branch
+
+
 def skipped_checks() -> tuple[str, ...]:
     """Return the names of CI checks Wonka ignores; each may use `*` wildcards."""
     return config().github.skip_checks

@@ -42,7 +42,7 @@ _REASONS = {
     ),
     "conflicts": (
         "The plan is implemented and its pull request is open. The branch was "
-        "just rebased onto the default branch and its conflicts resolved; the "
+        "just rebased onto the base branch and its conflicts resolved; the "
         "audit log shows how. Fix what the merge broke, so the work still does "
         "what the plan says, and change nothing else."
     ),
@@ -59,7 +59,12 @@ _REASONS = {
 
 def _request(work: Work, reason: str) -> str:
     """Describe one round of work: why it runs, the plan, and what happened."""
-    pieces = [_REASONS[reason], prompts.fence("plan", work.plan)]
+    base = work.repository.base_branch()
+    pieces = [
+        _REASONS[reason],
+        f"The base branch, which the pull request targets, is {base}.",
+        prompts.fence("plan", work.plan),
+    ]
     if work.comments:
         pieces.append(f"Review comments to address:\n{comments_text(work.comments)}")
     if work.checks:
@@ -70,7 +75,7 @@ def _request(work: Work, reason: str) -> str:
     changed_files = work.repository.changed_files()
     if changed_files:
         pieces.append(
-            "Files already changed against the default branch:\n"
+            f"Files already changed against {base}:\n"
             + prompts.file_list(changed_files)
         )
     pieces.append(work.guidelines)

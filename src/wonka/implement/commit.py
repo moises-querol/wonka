@@ -24,8 +24,8 @@ _COMMITS = {
         "fix: make CI pass (#{number})",
     ),
     "conflicts": (
-        "fixes what resolving conflicts with the default branch broke",
-        "fix: resolve conflicts with the default branch (#{number})",
+        "fixes what resolving conflicts with {base} broke",
+        "fix: resolve conflicts with {base} (#{number})",
     ),
     "update": (
         "updates the implementation of the issue",
@@ -55,7 +55,8 @@ def commit_message(work: Work, kind: str, report: str) -> str:
 
     Falls back to Wonka's own message when the model's answer is unusable.
     """
-    purpose, fallback = _COMMITS[kind]
+    base = work.repository.base_branch()
+    purpose, fallback = (text.replace("{base}", base) for text in _COMMITS[kind])
     issue = work.log.data["issue"]
     guidelines = work.guidelines
     request = "\n\n".join(

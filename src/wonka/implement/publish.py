@@ -162,7 +162,7 @@ def publish(
         created = github.create_pull_request(
             slug,
             branch=repository.current_branch(),
-            base=repository.default_branch(),
+            base=repository.base_branch(),
             title=target.title,
             body=bot.sign("\n\n".join(notes), github.account.name()),
             draft=draft,

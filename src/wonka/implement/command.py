@@ -32,6 +32,7 @@ from wonka.implement.rounds import Unfinished, run_rounds
 from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import (
+    base_branch,
     command_timeout,
     github_account,
     max_bot_runs,
@@ -55,11 +56,11 @@ def branch_name(number: int, title: str) -> str:
 def _check_baseline(workspace: IssueWorkspace, repository: Repository) -> None:
     """Run the tests before any change, unless they passed on the same files.
 
-    The clone does not differ from the default branch here, so the outcome
+    The clone does not differ from the base branch here, so the outcome
     depends only on that branch's files, its lock file among them; a pass is
     remembered by their tree for every issue of the repository.
     """
-    tree = repository.default_tree()
+    tree = repository.base_tree()
     record = workspace.baseline
     if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
         logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
@@ -75,7 +76,7 @@ def plan_hash(plan: str) -> str:
 
 
 def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
-    """Switch to the issue's up-to-date branch and rebase it onto the default one.
+    """Switch to the issue's up-to-date branch and rebase it onto the base one.
 
     Returns whether the rebase applied; one that conflicts is left for the run
     to resolve. A branch that already exists for the issue under Wonka's prefix
@@ -84,6 +85,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
     """
     issue = log.data["issue"]
     repository.fetch()
+    repository.require_base()
     branch = (
         log.data.get("branch")
         or repository.find_branch(f"{prefix()}{issue['number']}-")
@@ -92,7 +94,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
     logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch, log.data.get("head_commit"))
     log.set(branch=branch)
-    return repository.rebase_onto_default()
+    return repository.rebase_onto_base()
 
 
 def _prepare_repository(
@@ -103,7 +105,7 @@ def _prepare_repository(
 ) -> tuple[Repository, bool]:
     """Return the issue's clone on its branch, with dependencies installed.
 
-    Also returns whether the branch conflicts with the default branch.
+    Also returns whether the branch conflicts with the base branch.
     """
     repository = Repository.open_or_clone(
         reference.clone_url,
@@ -111,6 +113,7 @@ def _prepare_repository(
         command_timeout(),
         account.identity(reference.slug),
         lambda: account.environment(reference.slug),
+        base_branch(),
     )
     discard_unfinished(repository, log)
     conflicted = not _prepare_branch(repository, log)

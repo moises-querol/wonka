@@ -140,7 +140,7 @@ happens before anything is cloned or any model is called.
 classes; agents have no access to it.
 
 - `Repository` wraps one local clone: open or clone, fetch, pull, push, find,
-  create, and switch branches, rebase onto the default branch, commit, discard
+  create, and switch branches, rebase onto the base branch, commit, discard
   uncommitted changes, list the files git does not ignore or the next commit
   would change, and read the pull request template and the guideline files
   (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` at the root, in `.github/`, or in
@@ -148,18 +148,27 @@ classes; agents have no access to it.
   process wrapper also exposes `git ls-remote --symref ... HEAD` for read-only
   default-branch discovery without a clone. Its diff,
   changed files, and count of commits ahead always compare with the remote
-  default branch, so callers never build a git reference. Clones are blobless
+  base branch, so callers never build a git reference. Clones are blobless
   (`--filter=blob:none`), so they are fast but keep full history.
-  `rebase_onto_default` aborts a rebase that conflicts and returns `False`; a
+  `rebase_onto_base` aborts a rebase that conflicts and returns `False`; a
   rebase onto the branch's own remote, when pulling, is aborted and reported as
   a conflict. To resolve conflicts, `start_rebase` and `continue_rebase` return
   the `Conflict` the rebase stopped on (the commit it replays, its subject, and
   the conflicted files) or `None` once it is done; `continue_rebase` stages
   every change first and drops a commit the resolution left empty.
-  `conflict_markers`, `commit_patch`, and `default_changes` tell the resolution
+  `conflict_markers`, `commit_patch`, and `base_changes` tell the resolution
   what to look at, and `abort_rebase` undoes it. A rebase that fails before it
   starts, or stops without conflicted files, is reported with git's own message.
   Opening an existing clone aborts a rebase left in it by an interrupted call.
+- The base branch is the branch work starts from and pull requests target:
+  `[github]` `base_branch`, or the remote's default branch when it is unset.
+  `Repository` takes it when it is built, so every operation relative to it
+  (creating the issue's branch, rebasing, the diff, the changed files, the
+  commits ahead, the squash, and the baseline tree) uses it without its
+  callers naming a branch. `require_base` fails when the fetched remote lacks
+  it. `publish` opens the pull request against it, and the requests of the
+  rebase, review, and implementation agents and the fallback commit subjects
+  name it.
 - `GitHub` wraps `gh api`: read an issue with its comments, add a comment,
   take a label off an issue, find
   or create a pull request (a draft by default), turn one into a draft or mark
@@ -407,9 +416,11 @@ Input: the URL of a GitHub issue.
 
 1. Read the issue's title, description, and comments.
 2. Take the issue's lock and open or clone the repository in the issue's
-   folder. An existing clone is pulled when it is on the default branch and
-   left untouched when it is on another branch, because that branch holds work
-   in progress.
+   folder, and fetch. A base branch the remote lacks stops the command, naming
+   the branch and the repository, before any model is called. A clone on the
+   default or the base branch is switched to the base branch and brought up to
+   date; one on another branch is left untouched, because that branch holds
+   work in progress.
 3. Create or update `log.json` and append the planning entry. A new log starts
    with status `failed` and an empty `runs` list; an existing log keeps its
    status. Then run an agent with the planning prompt, the issue, the
@@ -465,12 +476,12 @@ Setup, on every call that continues:
    `branch_prefix`, `wonka/` by default; it marks the branches Wonka may rebase and force-push,
    so a branch someone else made for the issue outside it is never adopted. An
    existing branch is checked out and pulled; a new one is created from the
-   up-to-date default branch. A remote branch still at the log's `head_commit`
+   up-to-date base branch. A remote branch still at the log's `head_commit`
    is not pulled unless the local one is behind it: it holds nothing new, and
-   the local branch may be that work rebased onto the default branch by a
+   the local branch may be that work rebased onto the base branch by a
    call that pushed nothing, which replaying onto the old commits would set in
    conflict with itself.
-3. Rebase the branch onto the default branch. A rebase that conflicts is
+3. Rebase the branch onto the base branch. A rebase that conflicts is
    aborted, which leaves the branch as it was, and the run resolves it (see
    Rebase below).
 4. Run `uv sync --frozen` when the clone has a `uv.lock`. It runs on every
@@ -503,7 +514,7 @@ Then decide the run's trigger:
 | Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
 | New or edited comments that ask for something | `pr_comments` |
 | Failed checks on the pushed commit | `ci_failures` |
-| The branch conflicts with the default branch | `conflicts` |
+| The branch conflicts with the base branch | `conflicts` |
 | None of the above | No run: mark a draft ready when every check passed (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks are still running |
 
 Wonka never waits for checks. Failed checks are part of the request of any
@@ -519,25 +530,25 @@ a person's comment, or a `plan_updated` run, resets it; other runs, such as
 bots are ignored.
 
 Baseline, when there is a trigger and the clone does not differ from the
-default branch: run the full pytest suite before anything changes. A failure,
+base branch: run the full pytest suite before anything changes. A failure,
 a timeout, or a missing pytest stops the command with an error and starts no
 run, so rounds are never spent on failures the work did not cause. Exit code
 5, a suite with no tests yet, is accepted. A pass writes the tree of the
-default branch, the hash of its files with its lock file among them, to the
+base branch, the hash of its files with its lock file among them, to the
 repository's `baseline` file; a later call of any of its issues whose default
 branch has the same tree skips the baseline. Every full suite run, here and
 in the rounds, adds `-n auto` when the environment that runs the clone's
 tests has pytest-xdist.
 
-Rebase, in any run whose branch conflicts with the default branch, before
+Rebase, in any run whose branch conflicts with the base branch, before
 the rounds (`implement/rebase.py`):
 
 1. Start the rebase again. For each commit it stops on, run the rebase agent
    with the repository tools. Its request carries the conflicted files, the
-   commit's message and patch, what the default branch changed in those files
+   commit's message and patch, what the base branch changed in those files
    since the branch left it, the plan, the guidelines, and the lessons of both
    kinds. Its
-   prompt keeps what both sides meant, the default branch's behavior when they
+   prompt keeps what both sides meant, the base branch's behavior when they
    cannot both hold, and nothing outside the conflicts.
 2. When no conflicted file holds a conflict marker any more, continue the
    rebase. Otherwise give the same commit another attempt, telling the agent
@@ -547,7 +558,7 @@ the rounds (`implement/rebase.py`):
    which restores the branch, and fail the run as when the rounds run out,
    naming the commit and its files.
 4. Once every commit is replayed, run `uv sync --frozen` again, since the
-   default branch may have brought new dependencies, and go on to the rounds.
+   base branch may have brought new dependencies, and go on to the rounds.
    Their tests and review check the merged result; for the `conflicts`
    trigger, round 1 asks the implementer to fix what the merge broke and
    change nothing else.
@@ -569,7 +580,7 @@ Rounds, up to `[implement]` `max_rounds`:
 4. Once the suite passes, run the review agent. It is a separate agent with
    its own prompt, conversation, and model, the read-only tools, and
    `record_criterion(criterion, met, evidence)`. It receives the plan, the diff
-   against the default branch, the guidelines, the review lessons, and the
+   against the base branch, the guidelines, the review lessons, and the
    audit log, and records one verdict per acceptance criterion, and one more on
    every review: "The changes follow Wonka's security rules". When the
    repository has guidelines, it records one more: "The changes follow the
@@ -590,7 +601,7 @@ Rounds, up to `[implement]` `max_rounds`:
 5. A round that fails steps 3 or 4 without changing any file ends the
    rounds: the working tree's `git write-tree` hash is the same before and
    after its agent, so more rounds would most likely fail the same way. When
-   the branch differs from the default branch or has a pull request, the
+   the branch differs from the base branch or has a pull request, the
    stalled work is committed and published without the refactor step: a new
    pull request is a draft whatever `draft` says, and its description says the
    work is unfinished and lists what still fails. The run's outcome is
@@ -616,7 +627,7 @@ Commit, once the tests pass and every criterion is met:
   guidelines, only when it follows Conventional Commits. Otherwise the title
   falls back to `feat: <issue title>`, and a message to Wonka's own:
   `fix: address review comments (#<number>)`, `fix: make CI pass (#<number>)`,
-  `fix: resolve conflicts with the default branch (#<number>)`, or
+  `fix: resolve conflicts with <base branch> (#<number>)`, or
   `feat: update implementation (#<number>)`.
 - When there is nothing to commit and no pull request exists, fail: the agent
   changed nothing.
@@ -625,7 +636,7 @@ Refactor, unless the run addresses review comments, failed checks, or
 conflicts:
 
 1. Run the refactor agent with the repository tools. Its request carries
-   the files the branch changed, the branch's diff against the default branch
+   the files the branch changed, the branch's diff against the base branch
    (cut like the review's), the plan, the guidelines, the lessons of both
    kinds, and the audit log. Its prompt limits it to the code the diff adds or
    changes, tells it to read files only for context the diff leaves out,
@@ -705,7 +716,7 @@ With `until-green`:
    CI may not have registered its checks yet. A token that cannot read checks
    never sees them pass, so the pull request stays a draft.
    With `[github]` `squash`, the first time only, the commits since the
-   default branch, merges included, are first folded into one titled like
+   base branch, merges included, are first folded into one titled like
    the pull request, force-pushed with a lease, and recorded as
    `head_commit`. Its files are those whose checks passed, so it is marked
    ready without waiting for new checks. A branch of one commit, with a
@@ -983,7 +994,9 @@ flag no model client is built.
 
 Repository diagnostics read issue details and comments where applicable, list
 pull requests and check runs, discover the default branch with `ls-remote`,
-and retrieve and base64-decode `uv.lock` through the contents API. They never
+check that the base branch exists there when `[github]` `base_branch` names
+one, and read the base branch's check runs and its `uv.lock`, base64-decoded,
+through the contents API. They never
 clone or execute repository code and never create or mutate an issue folder.
 An App installation failure supplies its installation link and leaves dependent
 checks not verified. Push and pull-request creation always remain not verified

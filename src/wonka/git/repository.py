@@ -58,8 +58,12 @@ class Repository:
         timeout: int = 300,
         identity: Identity | None = None,
         credentials: Credentials | None = None,
+        base: str | None = None,
     ) -> None:
         """Wrap the clone at a path.
+
+        `base` is the branch work starts from and goes back to; without one it
+        is the remote's default branch.
 
         With an `identity`, commits made here are authored and committed under
         it, and commits replayed by a rebase are committed under it, instead of
@@ -73,6 +77,7 @@ class Repository:
         self.timeout = timeout
         self.identity = identity
         self.credentials = credentials or dict
+        self.base = base
 
     @classmethod
     def clone(
@@ -82,9 +87,10 @@ class Repository:
         timeout: int = 300,
         identity: Identity | None = None,
         credentials: Credentials | None = None,
+        base: str | None = None,
     ) -> Repository:
         """Clone a repository quickly by fetching file contents on demand."""
-        repository = cls(path, timeout, identity, credentials)
+        repository = cls(path, timeout, identity, credentials, base)
         path.parent.mkdir(parents=True, exist_ok=True)
         run(
             ["git", *CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
@@ -101,15 +107,16 @@ class Repository:
         timeout: int = 300,
         identity: Identity | None = None,
         credentials: Credentials | None = None,
+        base: str | None = None,
     ) -> Repository:
         """Return the clone at a path, cloning the repository there when missing.
 
         A rebase that an interrupted call left in an existing clone is aborted
         first, which restores the branch and the work in progress it had.
         """
-        repository = cls(path, timeout, identity, credentials)
+        repository = cls(path, timeout, identity, credentials, base)
         if not repository.exists():
-            return cls.clone(url, path, timeout, identity, credentials)
+            return cls.clone(url, path, timeout, identity, credentials, base)
         if repository._rebase_in_progress():
             logger.debug("rebase: aborting one left behind by an interrupted call")
             repository.abort_rebase()
@@ -122,15 +129,27 @@ class Repository:
         head = self._git("symbolic-ref", "refs/remotes/origin/HEAD").strip()
         return head.removeprefix(_REMOTE_REFS)
 
+    def base_branch(self) -> str:
+        """Return the branch work starts from and pull requests target."""
+        return self.base or self.default_branch()
+
+    def require_base(self) -> None:
+        """Fail unless the fetched remote has the base branch."""
+        if not self._has_reference(f"{_REMOTE_REFS}{self.base_branch()}"):
+            url = self._git("remote", "get-url", "origin").strip()
+            raise GitError(
+                f"The repository {url} has no branch {self.base_branch()!r}."
+            )
+
     def current_branch(self) -> str:
         return self._git("branch", "--show-current").strip()
 
     def head_commit(self) -> str:
         return self._git("rev-parse", "HEAD").strip()
 
-    def default_tree(self) -> str:
-        """Return the hash of the remote default branch's files, its tree."""
-        return self.tree(self._remote_default())
+    def base_tree(self) -> str:
+        """Return the hash of the remote base branch's files, its tree."""
+        return self.tree(self._remote_base())
 
     def tree(self, commit: str = "HEAD") -> str:
         """Return the hash of a commit's files, its tree."""
@@ -162,9 +181,9 @@ class Repository:
         A branch that exists, here or on the remote, is pulled, unless the
         remote one is still at `pushed`, the commit Wonka last pushed, and the
         local one is not merely behind it. Then the remote holds nothing new,
-        and the local branch may be that work rebased onto the default branch
+        and the local branch may be that work rebased onto the base branch
         since, which replaying onto the old commits would set in conflict
-        with itself. A new branch is created from the up-to-date default one.
+        with itself. A new branch is created from the up-to-date base one.
         """
         self.fetch()
         if self.branch_exists(name):
@@ -176,10 +195,7 @@ class Repository:
                 return
             self._update()
             return
-        default = self.default_branch()
-        if self.current_branch() != default:
-            self.checkout(default)
-        self._update()
+        self._update(self.base_branch())
         self.create_branch(name)
 
     def create_branch(self, name: str) -> None:
@@ -202,8 +218,13 @@ class Repository:
         self.fetch()
         self._update()
 
-    def rebase_onto_default(self) -> bool:
-        """Rebase the current branch onto the remote default branch.
+    def switch_to_base(self) -> None:
+        """Switch to the base branch and bring it up to date with its remote."""
+        self.fetch()
+        self._update(self.base_branch())
+
+    def rebase_onto_base(self) -> bool:
+        """Rebase the current branch onto the remote base branch.
 
         Returns whether it applied. A rebase that conflicts is aborted, which
         leaves the branch as it was.
@@ -215,11 +236,11 @@ class Repository:
         return False
 
     def start_rebase(self) -> Conflict | None:
-        """Start rebasing onto the fetched default branch; return where it stops.
+        """Start rebasing onto the fetched base branch; return where it stops.
 
         Returns None when every commit applied.
         """
-        return self._stop(self._rebase_command(self._remote_default()))
+        return self._stop(self._rebase_command(self._remote_base()))
 
     def continue_rebase(self) -> Conflict | None:
         """Stage the resolved files and replay the rest; return where it stops.
@@ -261,14 +282,14 @@ class Repository:
         """Return a commit's message and changes."""
         return self._git("show", "--format=%B", "--patch", commit)
 
-    def default_changes(self, files: Sequence[str]) -> str:
-        """Return what the default branch changed in files since the branch left it.
+    def base_changes(self, files: Sequence[str]) -> str:
+        """Return what the base branch changed in files since the branch left it.
 
         Meant for a rebase in progress, which records the commit the branch was
         at before it started.
         """
         return self._git(
-            "diff", f"{self._rebase_origin()}...{self._remote_default()}", "--", *files
+            "diff", f"{self._rebase_origin()}...{self._remote_base()}", "--", *files
         )
 
     def push(self) -> None:
@@ -303,13 +324,13 @@ class Repository:
         self._git("commit", "--message", message, author=True)
 
     def squash(self, message: str) -> bool:
-        """Fold the branch's commits since the default branch into one commit.
+        """Fold the branch's commits since the base branch into one commit.
 
         Returns whether it squashed. A branch of one commit, or with a commit
-        someone else wrote, is left as it is. Merges of the default branch
-        are folded in too, so the new commit's parent is where they left it.
+        someone else wrote, is left as it is. Merges of the base branch are
+        folded in too, so the new commit's parent is where they left it.
         """
-        base = self._git("merge-base", self._remote_default(), "HEAD").strip()
+        base = self._git("merge-base", self._remote_base(), "HEAD").strip()
         if int(self._git("rev-list", "--count", f"{base}..HEAD")) < 2:
             return False
         ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
@@ -331,24 +352,24 @@ class Repository:
         self._git("clean", "--force", "-d")
 
     def diff(self) -> str:
-        """Return the working tree's changes against the remote default branch.
+        """Return the working tree's changes against the remote base branch.
 
         Stages every change so that new files are part of the comparison.
         """
         self._git("add", "--all")
-        return self._git("diff", "--cached", self._remote_default())
+        return self._git("diff", "--cached", self._remote_base())
 
     def changed_files(self) -> list[str]:
-        """Return the paths that differ from the remote default branch."""
+        """Return the paths that differ from the remote base branch."""
         self._git("add", "--all")
         names = self._git(
-            "diff", "--cached", "--name-only", "-z", self._remote_default()
+            "diff", "--cached", "--name-only", "-z", self._remote_base()
         ).split("\0")
         return [name for name in names if name]
 
     def commits_ahead(self) -> int:
-        """Count the commits the remote default branch does not have."""
-        return int(self._git("rev-list", "--count", f"{self._remote_default()}..HEAD"))
+        """Count the commits the remote base branch does not have."""
+        return int(self._git("rev-list", "--count", f"{self._remote_base()}..HEAD"))
 
     def files(self) -> list[Path]:
         """Return tracked and new files that git does not ignore, sorted.
@@ -388,8 +409,8 @@ class Repository:
         names = self._git("diff", "--cached", "--name-only", "-z", "HEAD").split("\0")
         return [name for name in names if name]
 
-    def _remote_default(self) -> str:
-        return f"origin/{self.default_branch()}"
+    def _remote_base(self) -> str:
+        return f"origin/{self.base_branch()}"
 
     def _is_unchanged_remote(self, remote: str, pushed: str) -> bool:
         """Whether a fetched remote branch is still at `pushed`, not ahead of HEAD."""

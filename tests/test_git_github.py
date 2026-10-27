@@ -21,6 +21,7 @@ from wonka.git import (
     default_branch,
     github,
     process,
+    remote_has_branch,
 )
 
 ACCOUNT = UserAccount(IDENTITY)
@@ -230,6 +231,24 @@ def test_ls_remote_rejects_an_answer_without_a_default_branch(
 
     with pytest.raises(GitError, match="no default branch"):
         default_branch("https://github.com/acme/widgets.git")
+
+
+@pytest.mark.parametrize(
+    ("answer", "found"), [("abc\trefs/heads/dev\n", True), ("", False)]
+)
+def test_remote_has_branch_asks_for_that_one_head(
+    monkeypatch: pytest.MonkeyPatch, answer: str, found: bool
+) -> None:
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> str:
+        calls.append(arguments)
+        return answer
+
+    monkeypatch.setattr(process, "run", run)
+
+    assert remote_has_branch("https://github.com/acme/widgets.git", "dev") is found
+    assert calls[0][-2:] == ["https://github.com/acme/widgets.git", "refs/heads/dev"]
 
 
 def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:

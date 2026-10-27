@@ -16,6 +16,7 @@ from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import (
+    base_branch,
     command_timeout,
     github_account,
     model_settings,
@@ -61,7 +62,7 @@ def refusal(plan: str) -> str | None:
 def _prepare_repository(
     workspace: IssueWorkspace, reference: IssueReference, account: Account
 ) -> Repository:
-    """Return the issue's clone, refreshed when it is still on the default branch.
+    """Return the issue's clone on the up-to-date base branch.
 
     A clone already on the issue's branch holds work in progress, so it is used
     as it is.
@@ -71,9 +72,13 @@ def _prepare_repository(
         workspace.repository,
         command_timeout(),
         credentials=lambda: account.environment(reference.slug),
+        base=base_branch(),
     )
-    if repository.current_branch() == repository.default_branch():
-        repository.pull()
+    repository.fetch()
+    repository.require_base()
+    branch = repository.current_branch()
+    if branch in (repository.default_branch(), repository.base_branch()):
+        repository.switch_to_base()
     return repository
 
 

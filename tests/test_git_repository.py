@@ -172,7 +172,7 @@ def test_a_rebased_branch_is_pushed_with_force_and_only_then(
     repository.push()
     push_to_origin("remote.py", "REMOTE = 1\n")
     second = repository.head_commit()
-    repository.rebase_onto_default()
+    repository.rebase_onto_base()
     repository.push()
 
     plain = ["push", "--set-upstream", "origin", "42-add-a-feature"]
@@ -193,7 +193,7 @@ def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
     commit_file(repository.path, "feature.py", "FEATURE = 1\n")
     repository.push()
     push_to_origin("remote.py", "REMOTE = 1\n")
-    repository.rebase_onto_default()
+    repository.rebase_onto_base()
     push_to_origin("theirs.py", "THEIRS = 1\n", branch="42-add-a-feature")
     theirs = git(origin, "rev-parse", "42-add-a-feature")
 
@@ -203,18 +203,18 @@ def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
     assert git(origin, "rev-parse", "42-add-a-feature") == theirs
 
 
-def test_rebase_onto_default_leaves_an_up_to_date_branch_unchanged(
+def test_rebase_onto_base_leaves_an_up_to_date_branch_unchanged(
     repository: Repository,
 ) -> None:
     repository.create_branch("42-add-a-feature")
     before = repository.head_commit()
 
-    repository.rebase_onto_default()
+    repository.rebase_onto_base()
 
     assert repository.head_commit() == before
 
 
-def test_a_rebase_onto_default_that_conflicts_is_aborted(
+def test_a_rebase_onto_base_that_conflicts_is_aborted(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -222,7 +222,7 @@ def test_a_rebase_onto_default_that_conflicts_is_aborted(
     before = repository.head_commit()
     push_to_origin("app.py", "answer = 2\n")
 
-    assert repository.rebase_onto_default() is False
+    assert repository.rebase_onto_base() is False
 
     assert repository.head_commit() == before
     assert repository.current_branch() == "42-add-a-feature"
@@ -276,7 +276,7 @@ def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
     )
     assert repository.conflict_markers(["app.py", "missing.py"]) == ["app.py"]
     assert "+answer = 1" in repository.commit_patch(first)
-    assert "+answer = 2" in repository.default_changes(conflict.files)
+    assert "+answer = 2" in repository.base_changes(conflict.files)
     app.write_text("answer = 3\n", encoding="utf-8")
     assert repository.conflict_markers(["app.py"]) == []
 
@@ -284,7 +284,7 @@ def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
 
     assert conflict is not None
     assert conflict.commit == second
-    assert "+answer = 2" in repository.default_changes(conflict.files)
+    assert "+answer = 2" in repository.base_changes(conflict.files)
     app.write_text("answer = 3\nextra = True\n", encoding="utf-8")
 
     assert repository.continue_rebase() is None
@@ -401,7 +401,7 @@ def test_an_identity_signs_new_commits_and_recommits_rebased_ones(
     signed.commit("feat: add robot")
     push_to_origin("remote.py", "")
 
-    signed.rebase_onto_default()
+    signed.rebase_onto_base()
 
     log = git(signed.path, "log", "--format=%s: %an <%ae> / %cn", "origin/main..HEAD")
     assert log.splitlines() == [
@@ -490,7 +490,7 @@ def test_switch_to_branch_keeps_its_own_push_rebased_onto_a_newer_default(
 ) -> None:
     pushed = _push_feature(repository)
     push_to_origin("remote.py", "REMOTE = 1\n")
-    assert repository.rebase_onto_default()
+    assert repository.rebase_onto_base()
     rebased = repository.head_commit()
 
     repository.switch_to_branch("42-add-a-feature", pushed)

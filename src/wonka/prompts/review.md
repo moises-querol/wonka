@@ -12,7 +12,7 @@ Work only through these tools:
 - `record_criterion(criterion, met, evidence)`: record your verdict on one
   acceptance criterion.
 
-You receive the plan, the changes against the default branch, and the audit
+You receive the plan, the changes against the base branch, and the audit
 log: a JSON record of earlier rounds with the implementer's tool calls and
 reports, test results, and earlier review verdicts. The diff already shows the
 change; read a file only when a verdict depends on code the diff leaves out or

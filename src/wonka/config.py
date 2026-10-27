@@ -41,6 +41,7 @@ _ROLE_FIELDS = {"model", *_SETTING_FIELDS}
 _GITHUB_FIELDS = {
     "label",
     "branch_prefix",
+    "base_branch",
     "draft",
     "squash",
     "max_open_pull_requests",
@@ -117,6 +118,8 @@ class AppCredentials:
 class GitHubSettings:
     """Which issues Wonka takes, the branches it owns, and who it acts as.
 
+    `base_branch` is the branch work starts from and pull requests target;
+    None means the repository's default branch.
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
@@ -135,6 +138,7 @@ class GitHubSettings:
 
     label: str = "wonka"
     branch_prefix: str = "wonka/"
+    base_branch: str | None = None
     draft: DraftMode = "until-green"
     squash: bool = True
     max_open_pull_requests: int | None = None
@@ -415,6 +419,9 @@ class _Parser:
                 "[github]", "branch_prefix", table.get("branch_prefix")
             )
             or defaults.branch_prefix,
+            base_branch=self.string(
+                "[github]", "base_branch", table.get("base_branch")
+            ),
             draft=draft,
             squash=squash,
             max_open_pull_requests=self.positive(

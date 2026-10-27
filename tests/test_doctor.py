@@ -377,6 +377,42 @@ def test_issue_repository_checks_are_read_only_and_aggregate_results(
     assert list((tmp_path / "workspace").iterdir()) == []
 
 
+def test_the_base_branch_is_checked_and_its_lock_file_read(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nbase_branch = "develop"\n')
+    monkeypatch.setattr(doctor, "remote_has_branch", lambda *args, **kwargs: True)
+    diagnostics.repository_contents[("acme/widgets", "uv.lock", "develop")] = (
+        b'[[package]]\nname = "pytest"\nversion = "8.0.0"\n'
+    )
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] base branch present: base branch develop exists" in output
+    assert diagnostics.content_reads == [("acme/widgets", "uv.lock", "develop")]
+
+
+def test_a_missing_base_branch_fails_doctor(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nbase_branch = "nope"\n')
+    monkeypatch.setattr(doctor, "remote_has_branch", lambda *args, **kwargs: False)
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    output = capsys.readouterr().out
+    assert lines(output, "base branch present")[0].startswith(
+        "[FAIL] base branch present: acme/widgets has no branch 'nope'"
+    )
+    assert lines(output, "uv.lock present")[0].startswith("[NOT VERIFIED]")
+    assert diagnostics.content_reads == []
+
+
 def test_repository_url_skips_issue_only_checks(
     diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:

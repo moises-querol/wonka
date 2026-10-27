@@ -17,7 +17,7 @@ from wonka.git.github import (
     ReviewThread,
     Trust,
 )
-from wonka.git.process import GitError, default_branch
+from wonka.git.process import GitError, default_branch, remote_has_branch
 from wonka.git.repository import Conflict, Identity, Repository
 
 __all__ = [
@@ -41,4 +41,5 @@ __all__ = [
     "Trust",
     "UserAccount",
     "default_branch",
+    "remote_has_branch",
 ]

@@ -48,7 +48,7 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
     assert cli.main(["implement", str(conflicted)]) == 0
 
     rebase_request, round_request, _ = agent_runs.requests
-    assert rebase_request.startswith("Rebasing the branch onto the default branch")
+    assert rebase_request.startswith("Rebasing the branch onto main, the base branch")
     assert fenced(rebase_request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(rebase_request, "diff")
     assert (
@@ -112,7 +112,7 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
     assert cli.main(["implement", str(conflicted)]) == 1
 
     assert (
-        "The conflicts of 'feat: add the feature (#42)' with the default branch "
+        "The conflicts of 'feat: add the feature (#42)' with main "
         "are still unresolved in: feature.py."
     ) in capsys.readouterr().err
     assert len(agent_runs.requests) == 2

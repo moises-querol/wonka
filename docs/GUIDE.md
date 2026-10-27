@@ -34,6 +34,13 @@ commit. Branches under `[github]` `branch_prefix` (`wonka/`) are Wonka's: it
 rebases and force-pushes them, so keep no other work there. It never touches
 other branches.
 
+Wonka's branches start from the base branch and its pull requests target it:
+the repository's default branch, or the one `[github]` `base_branch` names,
+such as `develop`. A base branch the repository lacks stops `plan`,
+`implement`, and `work` before any model is called. GitHub closes an issue
+through `Closes #<number>` only when the pull request merges into the default
+branch, so with another base branch the issue stays open after the merge.
+
 With `[github]` `draft = "until-green"`, the default, the pull request stays a
 draft until every check on its latest commit passes (apart from
 `skip_checks`); a later call then marks it ready for review, which is when
@@ -57,7 +64,7 @@ Run the same command again whenever something changed:
 | New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
-| The default branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
+| The base branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 | The pull request is merged | Prints its merged status and URL and stops successfully |
 | The pull request was closed without merging | Prints its status, URL, and recovery guidance and stops successfully; reopen it on GitHub and run again to continue |
@@ -340,6 +347,7 @@ at start, and `implement` and `work` check every role's key.
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
+| `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
@@ -456,7 +464,7 @@ Run `wonka doctor` on the issue or repository first. The issue's clone and
 `log.json` are in its workspace folder.
 
 **The tests fail before any change, or pytest is missing.** Nothing changed.
-Fix the default branch and run `implement` again.
+Fix the base branch and run `implement` again.
 
 **The rounds ran out.** The error names the failing tests or criteria; nothing
 was pushed and the changes stay in the clone. Run `implement` again for
@@ -471,14 +479,14 @@ that lists what still fails, and the command exits 1. Comment on the pull
 request to have Wonka try again, edit `plan.md`, or finish the work yourself.
 It stays a draft until a later run finishes the work or you mark it ready.
 
-**The branch conflicts with the default branch.** Wonka resolves conflicts one
+**The branch conflicts with the base branch.** Wonka resolves conflicts one
 commit at a time, with up to `max_rounds` attempts each. When it cannot, it
 undoes the rebase and pushes nothing. Run `implement` again, or resolve it in
 the clone, push, and then run `implement`:
 
 ```bash
 cd ~/.wonka/workspace/<owner>/<repository>/<number>/repo
-git rebase origin/HEAD
+git rebase origin/HEAD   # origin/<base_branch> when it is set
 # fix the conflicting files, then
 git add <files>
 git rebase --continue
