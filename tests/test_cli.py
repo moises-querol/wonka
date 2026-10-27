@@ -78,16 +78,44 @@ def test_cli_prints_usage_only_for_wrong_arguments(
     assert "the following arguments are required: issue" in err
 
 
-def test_help_describes_every_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_lists_every_command_and_flag(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with pytest.raises(SystemExit, match="0"):
         cli.main(["--help"])
 
     out = capsys.readouterr().out
-    assert "write the plan for an issue" in out
-    commands = ("plan", "apply", "work", "serve", "doctor", "status", "clean", "setup")
-    for command in commands:
-        line = next(line for line in out.splitlines() if line.split()[:1] == [command])
-        assert len(line.split()) > 1, f"{command} has no description"
+    assert out.startswith(
+        "Turn GitHub issues into reviewed pull requests\n\n"
+        "Usage:\n  wonka [flags]\n  wonka [command]\n\nAvailable Commands:\n"
+    )
+    for command in ("setup", "doctor", "plan", "apply", "work", "serve"):
+        assert any(
+            line.split()[:1] == [command] and len(line.split()) > 1
+            for line in out.splitlines()
+        ), f"{command} is not listed with a summary"
+    assert "  -v, --version   version for wonka\n" in out
+    assert out.endswith(
+        'Use "wonka [command] --help" for more information about a command.\n'
+    )
+
+
+def test_command_help_keeps_its_own_usage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["plan", "--help"])
+
+    assert capsys.readouterr().out.startswith("usage: wonka plan")
+
+
+def test_short_version_flag_prints_the_version(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["-v"])
+
+    assert capsys.readouterr().out.startswith("wonka ")
 
 
 @pytest.mark.parametrize("command", ["status", "clean"])

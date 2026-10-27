@@ -36,6 +36,39 @@ from wonka.setup import command as setup_command
 from wonka.status import command as status_command
 from wonka.work import command as work_command
 
+COMMANDS = {
+    "setup": "Guide the first run: write the config file and keys",
+    "doctor": "Check the setup and repository access",
+    "plan": "Write the plan for an issue",
+    "apply": "Carry out a plan, or follow up on its pull request",
+    "work": "Take the next step of every open issue labelled for Wonka",
+    "serve": "Act on GitHub webhook deliveries as they arrive",
+    "status": "List the issues Wonka is working on",
+    "clean": "Delete the clones of issues whose pull request is merged or closed",
+}
+
+
+class _HelpParser(argparse.ArgumentParser):
+    """The top-level parser, whose help lists the commands and flags."""
+
+    def format_help(self) -> str:
+        width = max(len(name) for name in COMMANDS) + 4
+        commands = "".join(
+            f"  {name:<{width}}{summary}\n" for name, summary in COMMANDS.items()
+        )
+        return (
+            "Turn GitHub issues into reviewed pull requests\n\n"
+            "Usage:\n"
+            "  wonka [flags]\n"
+            "  wonka [command]\n\n"
+            "Available Commands:\n"
+            f"{commands}\n"
+            "Flags:\n"
+            "  -h, --help      help for wonka\n"
+            "  -v, --version   version for wonka\n\n"
+            'Use "wonka [command] --help" for more information about a command.\n'
+        )
+
 
 def _configure_logging(debug: bool) -> None:
     """Send Wonka's own log to stdout: its steps, and every detail when debugging.
@@ -79,9 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     dotenv = find_dotenv(usecwd=True)
     load_dotenv(dotenv)
     load_home_env()
-    parser = argparse.ArgumentParser(prog="wonka")
+    parser = _HelpParser(prog="wonka")
     parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {version('wonka-factory')}"
+        "-v",
+        "--version",
+        action="version",
+        version=f"%(prog)s {version('wonka-factory')}",
     )
     debug = argparse.ArgumentParser(add_help=False)
     debug.add_argument(
@@ -89,24 +125,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also show every detail: git and gh commands, tool calls",
     )
-    commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
-    plan = commands.add_parser(
-        "plan", parents=[debug], help="write the plan for an issue"
+    # Each command keeps argparse's own help; only `wonka --help` is custom.
+    commands = parser.add_subparsers(
+        dest="command",
+        metavar="<command>",
+        required=True,
+        parser_class=argparse.ArgumentParser,
     )
+    plan = commands.add_parser("plan", parents=[debug], help=COMMANDS["plan"])
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
     plan.set_defaults(handler=plan_command.run)
-    apply = commands.add_parser(
-        "apply",
-        parents=[debug],
-        help="carry out a plan, or follow up on its pull request",
-    )
+    apply = commands.add_parser("apply", parents=[debug], help=COMMANDS["apply"])
     apply.add_argument("plan", help="plan.md written by `wonka plan`")
     apply.set_defaults(handler=apply_command.run)
-    work = commands.add_parser(
-        "work",
-        parents=[debug],
-        help="take the next step of every open issue labelled for Wonka",
-    )
+    work = commands.add_parser("work", parents=[debug], help=COMMANDS["work"])
     work.add_argument(
         "repository",
         nargs="?",
@@ -116,13 +148,9 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     work.set_defaults(handler=work_command.run)
-    serve = commands.add_parser(
-        "serve", parents=[debug], help="act on GitHub webhook deliveries as they arrive"
-    )
+    serve = commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
     serve.set_defaults(handler=serve_command.run)
-    doctor = commands.add_parser(
-        "doctor", parents=[debug], help="check the setup and repository access"
-    )
+    doctor = commands.add_parser("doctor", parents=[debug], help=COMMANDS["doctor"])
     doctor.add_argument(
         "url", nargs="?", help="GitHub issue or repository URL to diagnose"
     )
@@ -132,31 +160,21 @@ def main(argv: list[str] | None = None) -> int:
         help="make one live tool-call request per model",
     )
     doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv)
-    status = commands.add_parser(
-        "status", parents=[debug], help="list the issues Wonka is working on"
-    )
+    status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     status.add_argument(
         "--all",
         action="store_true",
         help="also list issues whose pull request is merged or closed",
     )
     status.set_defaults(handler=status_command.run)
-    clean = commands.add_parser(
-        "clean",
-        parents=[debug],
-        help="delete the clones of issues whose pull request is merged or closed",
-    )
+    clean = commands.add_parser("clean", parents=[debug], help=COMMANDS["clean"])
     clean.add_argument(
         "--purge",
         action="store_true",
         help="delete the whole folder of a finished issue, its log included",
     )
     clean.set_defaults(handler=clean_command.run)
-    setup = commands.add_parser(
-        "setup",
-        parents=[debug],
-        help="guided first run: write the config file and keys",
-    )
+    setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])
     setup.add_argument(
         "--non-interactive",
         action="store_true",
