@@ -217,8 +217,9 @@ out, or 😕 with a reply saying why not. Commands are handled at the next
 A `/wonka` line in a comment on a file or in a review summary is not acted on; Wonka replies once in the
 conversation that commands go there. No `/wonka` comment ever reaches a model,
 in `work` or in `apply`. An approved plan stays approved until `plan.md`
-changes; editing it by hand needs a new `/wonka apply`. A cancel supersedes
-earlier plan/apply commands that have not been processed yet.
+changes; editing it by hand needs a new `/wonka apply`. A `/wonka cancel`
+refuses the `/wonka plan` and `/wonka apply` comments written before it that
+Wonka has not acted on yet.
 
 Cancellation lets the current round finish, then stops before another round,
 commit, or push, even when that round passes. Implementation changes stay in
@@ -272,7 +273,8 @@ Webhooks**, set the URL to `https://<your host>/webhook`, the content type to
 Every other delivery gets 204 and does nothing. A delivery is answered at
 once with 202, and its steps run afterwards, one at a time in the order they
 came; deliveries for an issue that is already waiting are merged, so a burst
-of comments starts one step. `serve` prints one line per delivery on stderr,
+of comments starts one step, and a `/wonka cancel` takes the issue's waiting
+step off the queue. `serve` prints one line per delivery on stderr,
 and a step that fails is printed without stopping the server.
 
 `work` keeps working unchanged, so keep a cron entry, less often, to catch
@@ -298,7 +300,7 @@ leaving a credential there, and install Wonka as on your own machine.
 ```text
 ~/.wonka/workspace/<owner>/<repository>/
   lessons/      # shared by every issue of the repository
-  baseline      # default-branch tree whose tests last passed
+  baseline      # base-branch tree whose tests last passed
   <number>/
     repo/       # the issue's clone, on its branch
     plan.md     # the plan
@@ -388,7 +390,7 @@ anything is cloned.
 ### Model
 
 `WONKA_MODEL` replaces `default` in `[roles]` for a one-off run, so it runs
-every role the file does not list: `WONKA_MODEL=kimi-k2.6 wonka work
+every role the file does not list: `WONKA_MODEL=kimi-k3.1-pro wonka work
 acme/widgets`. There, a bare model name picks its provider:
 
 | Model name | Provider | Key |
@@ -437,7 +439,7 @@ provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "low"
 
-[profiles.local]
+[profiles.qwen-coder]
 provider = "openrouter"
 model = "qwen/qwen3-coder"
 reasoning_effort = false                   # leave the field out of requests
@@ -447,7 +449,7 @@ max_retries = 3
 [roles]
 default = "opus-low"
 plan = "opus-high"
-review = "local"
+review = "qwen-coder"
 triage = "anthropic:claude-haiku-5-5"
 
 [max_agent_steps]
@@ -579,8 +581,9 @@ A GitHub App gives Wonka its own account, whose pull requests you review and
 approve like anyone's.
 
 1. Create it under **Settings → Developer settings → GitHub Apps → New GitHub
-   App** (the organization's settings for an organization), with **Webhook**
-   off and **Only on this account**. Grant repository permissions: Contents,
+   App** (the organization's settings for an organization), with **Only on
+   this account**. Turn **Webhook** off, unless `wonka serve` receives the
+   App's deliveries; then set it as in "Act on webhooks". Grant repository permissions: Contents,
    Issues, and Pull requests read and write; Checks and Actions read. Add
    Workflows read and write only if GitHub refuses a push that brings in
    workflow changes.
@@ -599,7 +602,7 @@ Every request, clone, and push then uses a short-lived token of that
 installation, limited to the one repository; `GH_TOKEN` is not used. Commits
 are authored as `<app-slug>[bot]`. A wrong ID or key, or a repository without
 the App, stops the command before anything is cloned. To require a review,
-add a branch ruleset on the default branch with **Require a pull request
+add a branch ruleset on the base branch with **Require a pull request
 before merging** and one approval.
 
 ### GitHub Enterprise

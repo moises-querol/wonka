@@ -62,9 +62,11 @@ Wonka does for its user, and how to install, configure, and run it, is in
 ```text
 src/wonka/
   cli.py settings.py config.py models.py  # commands, settings, config file, model clients
+  bot.py spinner.py                       # Wonka's name, marker, and commands; the progress spinner
   agent.py tools.py environment.py        # agents, their tools, running the clone's code
   workspace.py lessons.py guidelines.py   # issue folders and logs, lessons, guidelines
-  plan/ implement/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  plan/ implement/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command;
+                                          # implement/ is `apply`'s
   git/                                    # git and gh: clones, GitHub API, identity
   prompts/                                # packaged prompts and the fencing of untrusted text
 tests/              # one test file per module, implement/ in its own folder;
@@ -73,7 +75,8 @@ docs/               # index.md the site's home, GUIDE.md for users,
                     # DESIGN.md for contributors
 mkdocs.yml          # the documentation site's pages and theme, built by Zensical
 .github/workflows/  # ci.yml checks every change; publish.yml releases to PyPI;
-                    # docs.yml builds the site and deploys it to GitHub Pages
+                    # docs.yml builds the site, and deploys it to GitHub
+                    # Pages only from a public repository
 terraform/          # one EC2 instance for running Wonka unattended
 install.sh          # installs the dependencies, then the wonka command
 config.example.toml # every setting, with its default
@@ -302,7 +305,7 @@ the same repository share no state.
 
 Beside the issue folders, `<owner>/<repository>/lessons/` holds the
 repository's lessons (see [Lessons](#lessons)), which every issue reads, and
-`<owner>/<repository>/baseline` names the default-branch tree whose tests last
+`<owner>/<repository>/baseline` names the base-branch tree whose tests last
 passed (see [Apply](#apply)).
 
 `IssueWorkspace.all` discovers only direct numeric issue folders in sorted path
@@ -979,7 +982,8 @@ comes from its folder.
    nothing else is read. A body that is not the JSON GitHub sends gets 400.
 2. `Router.route` reads only the event's name and, from the payload, the
    repository's `full_name` and default branch, the action, the label's name,
-   issue and pull request numbers, issue labels, head branches, and commits:
+   issue and pull request numbers, issue labels, a comment's id, head
+   branches, and commits:
 
    | Event | Read from the payload | Issues |
    | --- | --- | --- |
@@ -1121,7 +1125,8 @@ package's metadata.
   which ends in `_SECRET` and so is withheld from the code under test. The
   signature is checked before the body is parsed.
 - A signed payload is still treated as untrusted: it only chooses which
-  issues get a step. The step reads the issue, its comments, and its pull
+  issues get a step, and which comment to read back from GitHub to tell a
+  `/wonka cancel` apart. The step reads the issue, its comments, and its pull
   request from GitHub, so a delivery cannot put text in front of a model.
 - `serve` speaks plain HTTP on a loopback address by default; TLS and a
   public URL belong to a proxy or tunnel in front of it.
@@ -1334,8 +1339,8 @@ They cover:
 - **`apply`:** the triggers, rounds, publishing, and replies; the baseline
   test run; comment triage; failed, running, and stale CI checks.
 - **Refactor:** the step, its revert, and the discard of an unfinished one.
-- **Rebase:** conflicts resolved commit by commit, retried, or given up with
-  the branch restored.
+- **Rebase and merge:** conflicts resolved commit by commit or in one merge,
+  retried, or given up with the branch restored.
 - **Drafts:** marked ready only when every check passed, turned back while a
   run works, left alone once a person changed them, and each `draft` mode;
   the squash on the first release only, and `squash = false`.
@@ -1353,4 +1358,10 @@ They cover:
   each role's model and step limit.
 - **Setup:** the guided first run, the `~/.wonka/.env` it writes, the packaged
   examples, the first-run offer in `cli.py`, and `--non-interactive`.
+- **`work`:** blockers, the open pull request limit, approval, the status
+  comment and notices, the `/wonka` commands and who may give them, and
+  cancelling a running step.
+- **`serve`:** signatures, routing each event, the queue, and cancels.
+- **Trust and bots:** whose comments are read, and the bot run limit.
+- **Packaging:** the built wheel and `wonka --version`.
 - **CLI:** its behavior.
