@@ -1,142 +1,149 @@
-# Wonka
-
 <p align="center">
-  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
+  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="240">
 </p>
 
-Wonka turns your GitHub issues into reviewed pull requests. Give it an issue,
-and it plans the change, writes the code and tests, checks its own work, and
-opens a pull request for you to review. When you leave comments or CI fails,
-it comes back and fixes them.
+<h1 align="center">Wonka</h1>
+
+<p align="center">
+  <a href="https://github.com/moises-querol/wonka/actions/workflows/ci.yml"><img src="https://github.com/moises-querol/wonka/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
+  <a href="https://github.com/moises-querol/wonka/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+</p>
+
+Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
+approve the plan it writes, and it writes the code and tests, checks its own
+work, and opens a pull request for you to review. When you leave comments or
+CI fails, it comes back and fixes them.
+
+Wonka is early software (0.1); expect its commands and settings to change.
 
 ## What Wonka does for you
 
 - **Plans before it codes.** You get a written plan with acceptance criteria,
-  which you can read, edit, or approve on the issue before any code is
+  which you can read, change, or approve on the issue before any code is
   written.
 - **Opens pull requests that pass.** Wonka runs the repository's tests and
   reviews its work against the plan, and opens the pull request only when both
   pass.
-- **Follows up.** Run it again and it addresses your review comments, replying
-  in each thread, fixes failed CI checks, and resolves conflicts with the
-  branch the pull request targets.
+- **Follows up.** It addresses your review comments, replying in each thread,
+  fixes failed CI checks, and resolves conflicts with the branch the pull
+  request targets.
 - **Learns your repository.** Mistakes caught in review become lessons that
   later issues of the same repository follow.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
-- **Runs on its own.** Label issues `wonka` and Wonka works through all of
-  them, from cron or as GitHub events arrive. You approve each plan with a
-  comment on the issue.
 
-## What you need
+## Use Wonka on your team
+
+Your team runs one Wonka for everyone, so there is nothing to install. It
+works on repositories that use **Python, uv, and pytest**.
+
+1. **Label an issue `wonka`.** Pick one that asks for one focused change,
+   small enough to review in one sitting.
+2. **Read the plan.** Wonka posts a status comment on the issue with its plan
+   and keeps it up to date. To change the plan, comment
+   `/wonka plan <what to do differently>`.
+3. **Approve it.** Comment `/wonka apply`. At its next run, Wonka writes the
+   code on a `wonka/<number>-…` branch and opens a draft pull request.
+4. **Review the pull request** as you would a colleague's. Wonka addresses
+   your comments and failed CI checks, and marks the pull request ready for
+   review once its checks pass.
+
+Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
+the commands.
+
+## Run your own Wonka
+
+This part is for the person who operates Wonka for the team, or for trying it
+alone on your own repository.
+
+### What you need
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, that
-  uses **Python, uv, and pytest**: it has a committed `uv.lock` that includes
+  uses Python, uv, and pytest: it has a committed `uv.lock` that includes
   pytest, and its tests pass. You need push access to it; forks are not
   supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
   DeepSeek, or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`), and
-  [uv](https://docs.astral.sh/uv/getting-started/installation/). Install them
-  yourself; the `wonka-factory` package does not.
+  [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Wonka runs the repository's tests on your machine, so use it only on
+Wonka runs the repository's tests on its machine, so use it only on
 repositories and issues you trust.
 
-## Install
+### Install and set up
 
 ```bash
-uv tool install wonka-factory
-```
-
-This installs the `wonka` command; check it worked with `wonka --version`.
-Update it later with `uv tool upgrade wonka-factory`. Wonka needs Python 3.11
-or later, which uv provides when the system has none.
-
-## Set up
-
-```bash
+uv tool install git+https://github.com/moises-querol/wonka
 wonka setup
 ```
 
-It asks for your model and its key, the label for `wonka work`, and when pull
+`wonka setup` asks for your model and its key, the issue label, and when pull
 requests stay drafts, then writes `~/.wonka/config.toml` and `~/.wonka/.env`.
 It offers `gh auth login` and creating the label on your repositories, and
-ends with the `wonka doctor` checks. Other commands offer to run it when setup
-is missing. On a server without a terminal, run
-`wonka setup --non-interactive` with the answers as options.
+ends with the `wonka doctor` checks; other commands offer to run it when setup
+is missing. Wonka needs Python 3.11 or later,
+which uv provides when the system has none. Update it with
+`uv tool upgrade wonka-factory`.
 
-## Your first issue
-
-Pick an issue that asks for one focused change, small enough to review in one
-sitting.
-
-**1. Plan it.**
+### Try it on one issue
 
 ```bash
 wonka plan https://github.com/<owner>/<repository>/issues/<number>
 ```
 
-Wonka reads the issue, clones the repository, and prints the path of the
-plan, such as `~/.wonka/workspace/<owner>/<repository>/<number>/plan.md`.
-Read it, and edit anything you would do differently.
-
-**2. Apply it.**
+Wonka clones the repository and prints the path of the plan, such as
+`~/.wonka/workspace/<owner>/<repository>/<number>/plan.md`. Read it and edit
+anything you would do differently, then carry it out:
 
 ```bash
 wonka apply ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
-Wonka writes the code on a `wonka/<number>-…` branch, runs the tests, reviews
-the work, and prints the URL of the draft pull request it opened. This takes a
-few minutes, and it prints each step as it starts.
+This takes a few minutes and prints each step as it starts, then the URL of
+the draft pull request. After you review it, run the same `apply` command
+again to have Wonka address your comments.
 
-**3. Review it.** Read the pull request on GitHub and leave comments as you
-would for a colleague. Then run the same `apply` command again: Wonka
-addresses the comments, fixes failed CI checks, and marks the pull request
-ready for review once its checks pass.
+### Run it for the team
 
-That's the whole loop. When you trust it with your issues, label them `wonka`
-and let it take them all:
+`wonka work` takes the next step of every open issue labelled `wonka`: it
+plans new issues, carries out approved plans, and follows up on pull
+requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
+as they arrive:
 
 ```bash
 wonka work <owner>/<repository>
 ```
 
-Wonka plans each new issue and keeps a status comment on it showing the plan.
-Comment `/wonka apply` to have the plan implemented, or `/wonka plan
-<guidance>` to have it planned again; the next `work` call acts on it. The
-`work` command honors GitHub issue dependencies.
+The user guide covers cron, webhooks, a server, and giving Wonka its own
+GitHub App identity.
 
-## Commands
+### Commands
 
 | Command | What it does |
 | --- | --- |
+| `wonka setup` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
+| `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka`, in the repository or those the config file selects: plans it, implements it once approved, and follows up |
-| `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
+| `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka` |
+| `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
-| `wonka setup [--non-interactive]` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
-| `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
+| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.
 
 ## Learn more
 
-- [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md): roles and
-  settings, lessons, running unattended, other providers, a GitHub App,
-  safety, and what to do when something goes wrong.
-- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md): how Wonka works
-  inside, for contributors.
-
-## Development
-
-To work on Wonka itself, see
-[CONTRIBUTING.md](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md).
+- [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md):
+  every command and setting, lessons, running unattended, other providers, a
+  GitHub App, safety, and what to do when something goes wrong.
+- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md):
+  how Wonka works inside.
+- [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
+  work on Wonka itself.
 
 ## License
 
