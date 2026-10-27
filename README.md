@@ -1,7 +1,7 @@
 # Wonka
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/moises-querol/wonka/main/assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
+  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
 </p>
 
 Wonka turns your GitHub issues into reviewed pull requests. Give it an issue,
