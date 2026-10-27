@@ -12,18 +12,21 @@ it comes back and fixes them.
 ## What Wonka does for you
 
 - **Plans before it codes.** You get a written plan with acceptance criteria,
-  which you can read and edit before any code is written.
+  which you can read, edit, or approve on the issue before any code is
+  written.
 - **Opens pull requests that pass.** Wonka runs the repository's tests and
   reviews its work against the plan, and opens the pull request only when both
   pass.
-- **Follows up.** Run it again and it addresses your review comments, fixes
-  failed CI checks, and resolves conflicts with the default branch.
+- **Follows up.** Run it again and it addresses your review comments, replying
+  in each thread, fixes failed CI checks, and resolves conflicts with the
+  branch the pull request targets.
 - **Learns your repository.** Mistakes caught in review become lessons that
   later issues of the same repository follow.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
-- **Runs on its own.** Label issues `wonka` and one command works through all
-  of them, for example every ten minutes from cron.
+- **Runs on its own.** Label issues `wonka` and Wonka works through all of
+  them, from cron or as GitHub events arrive. You approve each plan with a
+  comment on the issue.
 
 ## What you need
 
@@ -125,7 +128,10 @@ and let it take them all:
 wonka work <owner>/<repository>
 ```
 
-The `work` command honors GitHub issue dependencies.
+Wonka plans each new issue and keeps a status comment on it showing the plan.
+Comment `/wonka apply` to have the plan implemented, or `/wonka plan
+<guidance>` to have it planned again; the next `work` call acts on it. The
+`work` command honors GitHub issue dependencies.
 
 ## Commands
 
@@ -133,13 +139,14 @@ The `work` command honors GitHub issue dependencies.
 | --- | --- |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka implement <plan.md>` | Implements a plan, or follows up on its pull request |
-| `wonka work <owner>/<repository>` | Plans and implements every open issue labelled `wonka` |
+| `wonka work <owner>/<repository>` | Takes the next step of every open issue labelled `wonka`: plans it, implements it once approved, and follows up |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
 | `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
 
-Add `--debug` to `plan`, `implement`, `work`, or `doctor` for the full log.
+Add `--debug` to any command for the full log, and run `wonka --version` to
+see which version is installed.
 
 ## Learn more
 

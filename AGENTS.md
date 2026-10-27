@@ -39,9 +39,13 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
 
 # Documentation
 - Update `docs/GUIDE.md` when a user-facing command, setup step, configuration
-  option, or workflow changes. Change `README.md` only when the first-time
-  setup, the first-issue walkthrough, or the command list changes; keep it
-  short.
+  option, or workflow changes.
+- Before finishing any user-facing change, read all of `README.md` and fix
+  every sentence the change made false: the feature list, the first-time
+  setup, the first-issue walkthrough, and the command table. A change to what
+  a command does counts, not only a new command. Keep it short.
+- An issue's documentation criteria are a minimum: check all three documents
+  whatever the issue names.
 - Update `docs/DESIGN.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
 - State each fact in one of `README.md`, `docs/GUIDE.md`, or `docs/DESIGN.md`,

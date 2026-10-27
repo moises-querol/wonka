@@ -35,7 +35,10 @@ its order, and drop the `<!-- -->` hints and the front matter.
   tests, lint, or CI passing: the rounds and CI check those. Always include:
   - a criterion that tests cover the new behavior, and
   - a criterion for `docs/GUIDE.md`, `README.md`, and/or `docs/DESIGN.md`
-    when the change touches what `AGENTS.md` says they document.
+    when the change touches what `AGENTS.md` says they document. Read
+    `README.md` before writing it: a change to what an existing command does,
+    or to how a user approves or follows the work, makes its feature list,
+    walkthrough, or command table stale, so name `README.md` too.
 
   List at most eight, the same limit the plan prompt sets: the plan carries
   over every criterion of the issue, so more would not fit in it. Merge
