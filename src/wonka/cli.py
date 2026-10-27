@@ -119,6 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv)
     status = commands.add_parser("status", parents=[debug])
+    status.add_argument(
+        "--all",
+        action="store_true",
+        help="also list issues whose pull request is merged or closed",
+    )
     status.set_defaults(handler=status_command.run)
     clean = commands.add_parser("clean", parents=[debug])
     clean.add_argument(

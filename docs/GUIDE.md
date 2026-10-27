@@ -312,10 +312,15 @@ Deleting an issue's folder starts that issue from scratch. Deleting
 `baseline` makes the next `apply` run the tests before any change again.
 
 ```bash
-wonka status          # every issue, its status, and its pull request; offline
+wonka status          # unfinished issues, their status, and pull request; offline
+wonka status --all    # also the issues whose pull request is merged or closed
 wonka clean           # delete the clones of issues whose pull request is merged or closed
 wonka clean --purge   # delete those issues' whole folders, logs included
 ```
+
+`status` knows a pull request was merged or closed only once `clean` has
+looked it up, so until then it lists the issue with its last status, such as
+`pr_open`.
 
 `clean` keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone.

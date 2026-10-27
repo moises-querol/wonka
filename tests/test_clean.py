@@ -66,7 +66,7 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     capsys.readouterr()
 
     assert cli.main(["clean"]) == 0
-    assert cli.main(["status"]) == 0
+    assert cli.main(["status", "--all"]) == 0
 
     assert github.state_lookups == [("acme/widgets", 7)]
     assert capsys.readouterr().out == (

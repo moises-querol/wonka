@@ -1180,7 +1180,8 @@ for its lock. A replayed delivery of a handled cancel removes nothing.
 Both read the issue folders `IssueWorkspace.all` finds.
 
 **`status`** prints, for each folder, `<owner>/<repository>#<number>`, the
-recorded status, and the pull request URL when there is one. It reads only
+recorded status, and the pull request URL when there is one, leaving out
+`merged` and `closed` issues unless `--all` is given. It reads only
 the local logs and never builds a GitHub client or a model. A missing or
 unusable log is named on its folder's line and does not stop the others.
 

@@ -42,6 +42,26 @@ def test_status_lists_every_issue_in_sorted_order(
     ]
 
 
+def test_status_leaves_out_finished_issues_unless_asked_for_all(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _log(_folder(tmp_path, 1), "merged", pull_request=True)
+    _log(_folder(tmp_path, 2), "closed", pull_request=True)
+    _log(_folder(tmp_path, 3), "pr_open", pull_request=True)
+
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"acme/widgets#3 pr_open {PULL_REQUEST_URL}"
+    ]
+
+    assert cli.main(["status", "--all"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"acme/widgets#1 merged {PULL_REQUEST_URL}",
+        f"acme/widgets#2 closed {PULL_REQUEST_URL}",
+        f"acme/widgets#3 pr_open {PULL_REQUEST_URL}",
+    ]
+
+
 def test_status_reports_bad_logs_and_continues(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
