@@ -8,7 +8,7 @@ Wonka does for its user, and how to install, configure, and run it, is in
 
 ## Principles
 
-- Six commands: `plan` and `implement`, `work`, which runs them for every
+- Six commands: `plan` and `apply`, `work`, which runs them for every
   labelled issue, local `status`, GitHub-backed `clean`, and read-only `doctor`
   diagnostics; one git wrapper, and packaged prompts.
 - Planning, implementing, and reviewing are LangChain tool-calling agents that
@@ -146,7 +146,7 @@ credit or quota is spent;
 the SDKs' own retries stay off, so every retry is Wonka's and is logged. `cli.py` loads `.env`,
 refuses retired variables, reads the config file, checks that the keys of the models a command's roles
 use are set and not empty (the plan role for `plan`, every role for
-`implement` and `work`, and none for `status` and `clean`), and turns known
+`apply` and `work`, and none for `status` and `clean`), and turns known
 failures into CLI errors. All of this
 happens before anything is cloned or any model is called.
 
@@ -260,7 +260,7 @@ name that signs posts. `settings.github_account()` chooses it once per command:
   bot account (`<id>` from
   `GET /users/<app-slug>[bot]`), and posts are signed `— <app-slug>[bot]`.
 
-In both cases the clone `implement` works in is opened with that identity. New
+In both cases the clone `apply` works in is opened with that identity. New
 commits are authored and committed under it. Commits replayed by a rebase keep
 their author and are committed under it. The user's git configuration is not
 used or changed; the identity is passed to each git command through its
@@ -305,13 +305,13 @@ the same repository share no state.
 Beside the issue folders, `<owner>/<repository>/lessons/` holds the
 repository's lessons (see [Lessons](#lessons)), which every issue reads, and
 `<owner>/<repository>/baseline` names the default-branch tree whose tests last
-passed (see [Implement](#implement)).
+passed (see [Apply](#apply)).
 
 `IssueWorkspace.all` discovers only direct numeric issue folders in sorted path
 order. It skips repository `lessons/`, non-numeric entries, and symbolic links,
 so callers never follow a link out of the workspace.
 
-`plan`, `implement`, and `clean` keep a `run.lock` in the folder, holding their
+`plan`, `apply`, and `clean` keep a `run.lock` in the folder, holding their
 process id, while they work, so two commands never change the same issue at
 once. A lock whose process no longer runs is taken over.
 
@@ -330,7 +330,7 @@ failures preserve it. Deleted paths are printed, and an empty result prints
 
 ### Log
 
-`log.json` is the issue's status and the state `implement` resumes from. It is
+`log.json` is the issue's status and the state `apply` resumes from. It is
 replaced atomically after every agent step and every phase change. A log with
 another `version`, or JSON that is not an object, is rejected.
 
@@ -523,13 +523,16 @@ Input: the URL of a GitHub issue.
    nothing to do with the repository. The plan is kept, so a person can read
    the reason and replace it; `plan` prints the reason to stderr and exits 1.
 
-## `implement`
+## `apply`
+
+The command lives in `src/wonka/implement/`, named after the agent that writes
+the code.
 
 Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
 `plan`, identifies the issue. A plan that refuses its issue is an error before
 anything else happens.
 
-Before preparing the clone, `implement` checks the pull request recorded in
+Before preparing the clone, `apply` checks the pull request recorded in
 `log.json`. A recorded `merged` status prints the merged status and URL and
 exits 0 without another GitHub request. Otherwise it reads the recorded pull
 request's current state from GitHub. A `merged` or `closed` result is saved as
@@ -845,7 +848,7 @@ audit log of those runs. The prompt asks for at most three new lines, for
 what a candidate would, and for no lesson that contradicts the guidelines.
 Only `- Always`/`- Never` lines of at most 200 characters whose words differ
 from every existing lesson are kept, at most three, and Wonka adds `(#<issue>)`
-after each. They are appended in one write, so two `implement` calls on the
+after each. They are appended in one write, so two `apply` calls on the
 same repository cannot lose each other's lessons, and people's edits are kept.
 
 Before that call, a file with no room for three more lessons is compiled.
@@ -898,7 +901,7 @@ workspace folders and lessons.
    review is skipped, printing `Waiting:`, while that many are; one whose
    call leaves an open pull request in its log joins them. Otherwise, holding
    the issue's lock for the whole step (so it calls the unlocked forms of
-   `plan` and `implement`, `plan_held` and `implement_held`):
+   `plan` and `apply`, `plan_held` and `implement_held`):
    - Start the issue's log, with status `new`, the first time `work` takes it.
    - Carry out its new commands (`work/commands.py`): conversation comments,
      on the issue and on its open pull request, whose first line starts with
@@ -920,11 +923,11 @@ workspace folders and lessons.
      implemented. A plan edited since needs a new `/wonka apply`.
    - When the last run ran out of rounds and `plan.md` still has the hash that
      run recorded, skip the issue and say so. Another call would most likely
-     fail the same way. Editing the plan, running `implement` by hand, or
+     fail the same way. Editing the plan, running `apply` by hand, or
      `/wonka apply` (while no run came after it) makes the issue eligible
      again.
    - Otherwise record the plan's hash as `approved_plan_sha256` and run
-     `implement`, which decides whether there is anything to do.
+     `apply`, which decides whether there is anything to do.
    - Show the outcome in the status comment (`work/status.py`), posting it
      with the marker `<!-- wonka:status -->` the first time and editing it
      after. When a person has to act (a plan to approve, a refused plan, a
@@ -948,7 +951,7 @@ workspace folders and lessons.
 4. Exit 1 when any issue failed, 0 otherwise.
 
 `work` prints `Issue <url>` before each issue, followed by what `plan` and
-`implement` print for it. It keeps no state of its own: what each issue needs
+`apply` print for it. It keeps no state of its own: what each issue needs
 comes from its folder.
 
 ## `serve`
@@ -1252,7 +1255,7 @@ because the dry run is read-only.
   error that directs the user to retry later or check API billing.
 - If a provider rejects the API key, a model request times out, or the
   provider cannot be reached or reports a server failure, exit with a clear
-  CLI error. Requests are not retried; running `implement` again continues
+  CLI error. Requests are not retried; running `apply` again continues
   from the log. Any other model error is reported with the provider's message.
 - If the repository's tests fail before any change, or pytest is not installed
   for the repository, exit with a clear CLI error before starting a run.
@@ -1263,7 +1266,7 @@ because the dry run is read-only.
 - If a `git` or `gh` command fails, is missing, or times out, exit with a clear
   CLI error that includes the command's message.
 - If the planning agent reaches its step limit, exit nonzero with a
-  clear CLI error; no plan is written. In `implement` the limit ends the round,
+  clear CLI error; no plan is written. In `apply` the limit ends the round,
   not the command.
 - Unexpected errors propagate without custom recovery.
 - Errors go to stderr; the step log and the plan path or pull request URL go
@@ -1280,7 +1283,7 @@ adds DEBUG, the full log. Each module logs through its own
 
 - INFO: `workspace.py` logs each status change and the start of runs and
   rounds, so the step log follows `log.json`; `agent.py` logs each agent's
-  start; `plan` logs the issue it plans; `implement` logs installing
+  start; `plan` logs the issue it plans; `apply` logs installing
   dependencies and running the tests before any change.
 - DEBUG: `git/process.py` logs every `git` and `gh` command before running
   it, with long arguments cut short. Tokens are never arguments, so none can
@@ -1309,7 +1312,7 @@ They cover:
 
 - **Workspace:** plan persistence, the issue workspace, log, and lock.
 - **Git and GitHub:** the wrapper operations.
-- **`implement`:** the triggers, rounds, publishing, and replies; the baseline
+- **`apply`:** the triggers, rounds, publishing, and replies; the baseline
   test run; comment triage; failed, running, and stale CI checks.
 - **Refactor:** the step, its revert, and the discard of an unfinished one.
 - **Rebase:** conflicts resolved commit by commit, retried, or given up with
@@ -1324,7 +1327,7 @@ They cover:
   which agents receive them, and the lessons verdict.
 - **Security:** credential stripping, the security rules before every prompt,
   fencing and its escaping of forged tags, refused issues in `plan`,
-  `implement`, and `work`, and the security verdict of every review.
+  `apply`, and `work`, and the security verdict of every review.
 - **Tools:** tool-scoped file reads and writes, rejected paths, each agent's
   tool set, pytest command execution, and error reporting.
 - **Configuration:** provider selection, the config file and its errors, and

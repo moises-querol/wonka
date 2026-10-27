@@ -378,7 +378,7 @@ def test_work_skips_an_issue_after_two_unfinished_runs_in_a_row(
     if unfinished:
         assert output[1] == (
             f"The last {unfinished} runs ended unfinished and the plan is unchanged. "
-            f"Edit {labelled}, run `wonka implement` on it, or comment "
+            f"Edit {labelled}, run `wonka apply` on it, or comment "
             "`/wonka apply` to try again."
         )
     else:

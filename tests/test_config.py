@@ -645,7 +645,7 @@ def test_every_limit_rejects_invalid_toml_values(
     assert f"[{section}] needs `{setting}` as a positive integer." in error
 
 
-@pytest.mark.parametrize("command", ["plan", "implement", "work"])
+@pytest.mark.parametrize("command", ["plan", "apply", "work"])
 @pytest.mark.parametrize(
     ("section", "setting"),
     [
@@ -673,7 +673,7 @@ def test_every_command_rejects_every_invalid_limit_before_any_work(
     monkeypatch.setattr(cli.work_command, "run", unexpected)
     arguments = {
         "plan": ["plan", ISSUE_URL],
-        "implement": ["implement", "plan.md"],
+        "apply": ["apply", "plan.md"],
         "work": ["work", "acme/widgets"],
     }
 
@@ -700,7 +700,7 @@ def test_a_missing_key_of_a_configured_provider_stops_every_command(
     else:
         monkeypatch.setenv("OPENROUTER_API_KEY", value)
 
-    for arguments in (["plan", ISSUE_URL], ["implement", "plan.md"], ["work", "a/b"]):
+    for arguments in (["plan", ISSUE_URL], ["apply", "plan.md"], ["work", "a/b"]):
         with pytest.raises(SystemExit, match="2"):
             cli.main(arguments)
         assert "OPENROUTER_API_KEY is required" in capsys.readouterr().err
@@ -716,7 +716,7 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     monkeypatch.delenv("OPENAI_API_KEY")
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", "plan.md"])
+        cli.main(["apply", "plan.md"])
     assert "OPENAI_API_KEY is required" in capsys.readouterr().err
 
     with pytest.raises(SystemExit, match="2"):

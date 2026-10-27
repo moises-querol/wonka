@@ -82,10 +82,10 @@ Wonka reads the issue, clones the repository, and prints the path of the
 plan, such as `~/.wonka/workspace/<owner>/<repository>/<number>/plan.md`.
 Read it, and edit anything you would do differently.
 
-**2. Implement it.**
+**2. Apply it.**
 
 ```bash
-wonka implement ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
+wonka apply ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
 Wonka writes the code on a `wonka/<number>-…` branch, runs the tests, reviews
@@ -93,7 +93,7 @@ the work, and prints the URL of the draft pull request it opened. This takes a
 few minutes, and it prints each step as it starts.
 
 **3. Review it.** Read the pull request on GitHub and leave comments as you
-would for a colleague. Then run the same `implement` command again: Wonka
+would for a colleague. Then run the same `apply` command again: Wonka
 addresses the comments, fixes failed CI checks, and marks the pull request
 ready for review once its checks pass.
 
@@ -114,7 +114,7 @@ Comment `/wonka apply` to have the plan implemented, or `/wonka plan
 | Command | What it does |
 | --- | --- |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
-| `wonka implement <plan.md>` | Implements a plan, or follows up on its pull request |
+| `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka`, in the repository or those the config file selects: plans it, implements it once approved, and follows up |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |

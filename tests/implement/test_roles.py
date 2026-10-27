@@ -100,7 +100,7 @@ def test_each_step_of_implement_uses_its_role(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert [settings.label for settings in used] == [
         CODER,
@@ -133,7 +133,7 @@ def test_each_step_of_implement_uses_its_role(
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert [settings.label for settings in used] == [
         CHEAP,

@@ -476,7 +476,7 @@ def assert_timed_in_order(*steps: Any) -> None:
 
 def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     agent_runs.forget()
 
 

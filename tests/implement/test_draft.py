@@ -48,7 +48,7 @@ def test_a_draft_is_marked_ready_once_every_check_passed(
     github.check_runs = [PASSED, SKIPPED]
     capsys.readouterr()
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert read_log(published)["draft_state"] == "ready"
@@ -57,7 +57,7 @@ def test_a_draft_is_marked_ready_once_every_check_passed(
         in capsys.readouterr().out
     )
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
     assert github.drafts == [False]
 
 
@@ -66,7 +66,7 @@ def fix_ci(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> None:
     github.check_runs = [FAILED]
     github.logs = {3: "feature.py:1:1: E501 line too long"}
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     github.checks_ran_on(read_log(plan)["head_commit"])
     github.check_runs = [PASSED]
     agent_runs.forget()
@@ -81,7 +81,7 @@ def test_marking_ready_squashes_the_commits_once(
         "feat: add the feature (#42)",
     ]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert subjects(origin) == ["feat: add the feature (#42)"]
@@ -95,10 +95,10 @@ def test_marking_ready_squashes_the_commits_once(
         Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
     github.checks_ran_on(read_log(published)["head_commit"])
     github.comments = []
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False, True, False]
     assert len(subjects(origin)) == 2
@@ -119,7 +119,7 @@ def test_a_draft_github_updated_is_marked_ready_once_its_head_passed(
     github.checks_ran_on(git(origin, "rev-parse", BRANCH))
     github.check_runs = [PASSED]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
 
@@ -131,7 +131,7 @@ def test_a_clone_whose_files_differ_from_the_passed_head_is_not_squashed(
     fix_ci(published, agent_runs, github)
     github.checks_ran_on(first)
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert len(subjects(origin)) == 2
@@ -144,7 +144,7 @@ def test_squash_false_keeps_every_commit(
     configure("[github]\nsquash = false\n")
     fix_ci(published, agent_runs, github)
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert len(subjects(origin)) == 2
@@ -156,7 +156,7 @@ def test_a_draft_stays_one_while_a_check_runs_or_failed(
 ) -> None:
     github.check_runs = checks
 
-    cli.main(["implement", str(published)])
+    cli.main(["apply", str(published)])
 
     assert False not in github.drafts
     assert read_log(published)["draft_state"] == "draft"
@@ -165,7 +165,7 @@ def test_a_draft_stays_one_while_a_check_runs_or_failed(
 def test_a_draft_without_any_check_is_marked_ready_on_the_next_call(
     published: Path, github: FakeGitHub
 ) -> None:
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
 
@@ -173,13 +173,13 @@ def test_a_draft_without_any_check_is_marked_ready_on_the_next_call(
 def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
     published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
-    cli.main(["implement", str(published)])
+    cli.main(["apply", str(published)])
     github.comments = [
         Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False, True]
     assert read_log(published)["draft_state"] == "draft"
@@ -189,11 +189,11 @@ def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
 def test_a_state_a_person_set_is_left_alone(
     published: Path, github: FakeGitHub
 ) -> None:
-    cli.main(["implement", str(published)])
+    cli.main(["apply", str(published)])
     assert github.pull_request is not None
     github.pull_request = replace(github.pull_request, draft=True)
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert read_log(published)["draft_state"] == "manual"
@@ -216,7 +216,7 @@ def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
     github.pull_request = replace(github.pull_request, draft=True)
     github.checks_ran_on(read_log(plan)["head_commit"])
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     assert github.drafts == []
 
 
@@ -229,7 +229,7 @@ def test_an_unknown_draft_setting_stops_the_command(
     configure('[github]\ndraft = "sometimes"\n')
 
     with pytest.raises(SystemExit) as stopped:
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert stopped.value.code == 2
 
@@ -263,11 +263,11 @@ def test_a_draft_of_stalled_work_stays_one_when_every_check_passed(
 ) -> None:
     unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
     github.checks_ran_on(read_log(plan)["head_commit"])
     github.check_runs = [PASSED]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert github.drafts == []
     assert read_log(plan)["draft_state"] == "draft"

@@ -99,7 +99,7 @@ def test_every_agent_receives_the_guidelines_and_the_review_checks_them(
         lambda tools: "Clean.",
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     planning, implementation, review, refactor = agent_runs.requests
     for request in (planning, implementation, review, refactor):
@@ -127,7 +127,7 @@ def test_lessons_are_learned_against_the_guidelines(
         guidelines_verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (lessons_request,) = [
         request for name, request in agent_runs.model.calls if name == "lessons.md"
@@ -141,7 +141,7 @@ def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
     configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     criteria = read_log(plan)["runs"][0]["rounds"][0]["review"]["criteria"]
     assert criteria[-1] == {
@@ -167,7 +167,7 @@ def test_commits_follow_the_repository_s_own_message_format(
         guidelines_verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == [
         "[widgets] Clean up the feature",
@@ -195,7 +195,7 @@ def test_a_commit_message_that_cannot_be_used_falls_back_to_wonka_s_own(
     agent_runs.model.answers["commit.md"] = "Renamed it as asked"
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin)[0] == "fix: address review comments (#42)"
 

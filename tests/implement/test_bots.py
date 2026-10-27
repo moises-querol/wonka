@@ -44,7 +44,7 @@ def _answer(
     github.comments.extend(comments)
     content = f"VALUE = {len(github.comments)}\n"
     agent_runs.script = [writes("feature.py", content), verdict()]
-    code = cli.main(["implement", str(plan)])
+    code = cli.main(["apply", str(plan)])
     agent_runs.forget()
     return code
 
@@ -64,7 +64,7 @@ def test_the_settings_decide_whose_comments_reach_the_agent(
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     request = agent_runs.requests[0]
     assert "Rename the constant." in request

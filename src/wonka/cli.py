@@ -93,9 +93,9 @@ def main(argv: list[str] | None = None) -> int:
     plan = commands.add_parser("plan", parents=[debug])
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
     plan.set_defaults(handler=plan_command.run)
-    implement = commands.add_parser("implement", parents=[debug])
-    implement.add_argument("plan", help="plan.md written by `wonka plan`")
-    implement.set_defaults(handler=implement_command.run)
+    apply = commands.add_parser("apply", parents=[debug])
+    apply.add_argument("plan", help="plan.md written by `wonka plan`")
+    apply.set_defaults(handler=implement_command.run)
     work = commands.add_parser("work", parents=[debug])
     work.add_argument(
         "repository",
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         # Local inspection and cleaning need no model. `plan` uses the plan
-        # role only; `implement`, `work`, and `serve` use them all. Doctor reports
+        # role only; `apply`, `work`, and `serve` use them all. Doctor reports
         # configuration failures as checklist lines instead of aborting here.
         if args.command not in ("status", "clean", "doctor", "setup"):
             _offer_setup(dotenv)
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         _fail(
             parser,
             f"The model provider is unavailable: {error}. Run the command "
-            "again; `implement` continues from where it stopped.",
+            "again; `apply` continues from where it stopped.",
         )
     except ModelError as error:
         _fail(parser, f"The model request failed: {error}")

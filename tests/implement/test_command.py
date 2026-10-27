@@ -42,7 +42,7 @@ def test_first_run_publishes_a_pull_request(
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert printed(capsys.readouterr().out) == [PULL_REQUEST_URL]
     assert agent_runs.requests[0].startswith("Implement the plan below")
@@ -127,7 +127,7 @@ def test_commits_use_the_configured_email_domain(
     configure('[github]\ncommit_email_domain = "acme.com"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert git(origin, "log", "-1", "--format=%an <%ae> / %cn <%ce>", BRANCH) == (
         "wonka[bot] <wonka-bot@acme.com> / wonka[bot] <wonka-bot@acme.com>"
@@ -143,7 +143,7 @@ def test_calling_again_without_news_does_nothing(
     publish_first(plan, agent_runs)
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert capsys.readouterr().out.strip() == (
         f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
@@ -167,7 +167,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     suite_results.extend([failed("first failure"), failed("second failure")])
     agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     assert "The tests still fail:\nsecond failure" in capsys.readouterr().err
     assert github.created == []
@@ -181,7 +181,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     agent_runs.forget()
     agent_runs.script = [writes("feature.py", "VALUE = 3\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     request = agent_runs.requests[0]
     assert request.startswith("Earlier work on this plan did not finish.")
@@ -204,7 +204,7 @@ def test_an_edited_plan_is_applied_to_the_existing_pull_request(
     plan.write_text("# Generated plan\n\nAlso add docs.\n", encoding="utf-8")
     agent_runs.script = [writes("README.md", "# Docs\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert agent_runs.requests[0].startswith("The plan changed after the work")
     assert "Also add docs." in agent_runs.requests[0]
@@ -226,7 +226,7 @@ def test_an_existing_branch_for_the_issue_is_reused_and_pulled(
     push_to_origin("remote.py", "REMOTE = 1\n", branch="wonka/42-old-title")
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["branch"] == "wonka/42-old-title"
     assert github.created[0]["branch"] == "wonka/42-old-title"
@@ -246,7 +246,7 @@ def test_a_branch_outside_the_prefix_is_left_to_its_owner(
     theirs = git(origin, "rev-parse", "42-someones-work")
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["branch"] == BRANCH
     assert git(origin, "rev-parse", "42-someones-work") == theirs
@@ -262,7 +262,7 @@ def test_the_prefix_of_new_branches_can_be_configured(
     configure('[github]\nbranch_prefix = "bot/"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["branch"] == "bot/42-add-a-feature"
     assert git(origin, "show", "bot/42-add-a-feature:feature.py") == "VALUE = 1"
@@ -282,7 +282,7 @@ def test_the_branch_is_rebased_onto_new_default_branch_commits(
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert git(origin, "show", f"{BRANCH}:upstream.py") == "UPSTREAM = 1"
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
@@ -304,7 +304,7 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
         git(clone, "rebase", "--exec", "false", "HEAD~1")
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert not (clone / ".git" / "rebase-merge").exists()
     assert git(clone, "branch", "--show-current") == BRANCH
@@ -323,7 +323,7 @@ def test_dependencies_are_installed_in_the_clone(
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    cli.main(["implement", str(plan)])
+    cli.main(["apply", str(plan)])
 
     assert installed == [plan.parent / "repo"]
 
@@ -339,7 +339,7 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
     )
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert "fail before any change" in capsys.readouterr().err
     assert agent_runs.requests == []
@@ -351,7 +351,7 @@ def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     record = plan.parent.parent / "baseline"
     assert record.read_text() == git(origin, "rev-parse", "main^{tree}") + "\n"
@@ -375,11 +375,11 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
     agent_runs.script = [writes("feature.py"), verdict()]
 
     if same_tree:
-        assert cli.main(["implement", str(plan)]) == 0
+        assert cli.main(["apply", str(plan)]) == 0
         assert "baseline" not in read_log(plan)["runs"][0]
     else:
         with pytest.raises(SystemExit, match="2"):
-            cli.main(["implement", str(plan)])
+            cli.main(["apply", str(plan)])
         assert "fail before any change" in capsys.readouterr().err
         assert agent_runs.requests == []
 
@@ -393,13 +393,13 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("not yet"))
     agent_runs.script = [writes("feature.py")]
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
     monkeypatch.setattr(
         environment, "run_pytest", lambda repository, timeout: failed("1 failed")
     )
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
 
 def test_a_merged_pull_request_is_a_successful_terminal_outcome(
@@ -419,7 +419,7 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     )
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
@@ -454,7 +454,7 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
     )
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
@@ -490,7 +490,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
     )
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (line,) = printed(capsys.readouterr().out)
     assert PULL_REQUEST_URL in line
@@ -506,7 +506,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
     assert github.replies == []
     assert git(origin, "rev-parse", BRANCH) == head
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert github.state_lookups == [("acme/widgets", 7)] * 2
 
@@ -525,7 +525,7 @@ def test_a_reopened_pull_request_resumes_on_the_same_branch(
     publish_first(plan, agent_runs)
     head = git(origin, "rev-parse", BRANCH)
     github.pull_request_states[7] = "closed"
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     if cleaned:
         assert cli.main(["clean"]) == 0
         assert not (plan.parent / "repo").exists()
@@ -545,7 +545,7 @@ def test_a_reopened_pull_request_resumes_on_the_same_branch(
     agent_runs.script = [writes(name), verdict(), lambda tools: "Clean."]
     capsys.readouterr()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert (plan.parent / "repo").is_dir()
     assert read_log(plan)["runs"][-1]["trigger"] == trigger
@@ -559,7 +559,7 @@ def test_an_issue_without_a_pull_request_makes_no_state_lookup(
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert github.state_lookups == []
     assert read_log(plan)["status"] == "pr_open"
@@ -572,7 +572,7 @@ def test_implement_requires_a_plan_made_by_wonka(
     plan.write_text("Implement it", encoding="utf-8")
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert "wonka plan <issue-url>" in capsys.readouterr().err
 
@@ -583,7 +583,7 @@ def test_implement_refuses_an_issue_another_process_works_on(
     (plan.parent / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert "Another wonka process" in capsys.readouterr().err
     assert agent_runs.requests == []
@@ -601,7 +601,7 @@ def test_debug_shows_the_steps_of_an_implementation(
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
-    assert cli.main(["implement", str(plan), "--debug"]) == 0
+    assert cli.main(["apply", str(plan), "--debug"]) == 0
 
     logged = steps(capsys.readouterr().out)
     expected = [
@@ -638,7 +638,7 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
         lambda tools: "Clean.",
     ]
 
-    assert cli.main(["implement", str(plan), "--debug"]) == 0
+    assert cli.main(["apply", str(plan), "--debug"]) == 0
 
     logged = steps(capsys.readouterr().out)
     assert [step for step in logged if step.startswith("review: ")] == [
@@ -657,7 +657,7 @@ def test_implement_does_not_carry_out_a_plan_that_refuses_its_issue(
     plan.write_text("## Refused\nIt asks for the GitHub token.\n", encoding="utf-8")
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert "The plan refuses its issue: It asks for the GitHub token." in (
         capsys.readouterr().err
@@ -675,7 +675,7 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     agent_runs.script = [interrupt]
 
     with pytest.raises(SystemExit, match="130"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert capsys.readouterr().err == (
         "wonka: interrupted. Run the same command again to continue.\n"

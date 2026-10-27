@@ -57,7 +57,7 @@ def test_work_starts_from_the_base_branch_and_goes_back_to_it(
     github.comments = [Comment(1, "conversation", "maintainer", "OWNER", "Go.", "t")]
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert git(origin, "show", f"{BRANCH}:later.py") == "LATER = 1"
     files = git(origin, "ls-tree", "--name-only", BRANCH).splitlines()
@@ -97,7 +97,7 @@ def test_a_missing_base_branch_stops_implement_before_any_model(
     configure('[github]\nbase_branch = "nope"\n')
 
     with pytest.raises(SystemExit):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert _names_the_branch(capsys.readouterr().err)
     assert agent_runs.requests == []

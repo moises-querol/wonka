@@ -60,7 +60,7 @@ def test_file_comments_are_answered_in_their_threads_and_the_rest_once(
         "3: changed\nUpdated the guide.\n\n4: changed\nFixed the README."
     )
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.thread_replies == [
         (7, 1, _signed("Renamed it.")),
@@ -78,7 +78,7 @@ def test_no_conversation_reply_when_every_comment_was_on_a_file(
 ) -> None:
     github.comments = [PERSON]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert len(github.thread_replies) == 1
     assert github.replies == []
@@ -112,7 +112,7 @@ def test_a_reply_in_a_thread_answers_the_thread_and_wonkas_own_is_not_read(
         ),
     ]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert "Not quite." in agent_runs.requests[0]
     assert "Done." not in agent_runs.requests[0]
@@ -137,7 +137,7 @@ def test_threads_changed_for_are_resolved_as_the_setting_allows(
     github.comments = [PERSON, BOT]
     agent_runs.model.answers["reply.md"] = "1: changed\nDone.\n2: changed\nDone."
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.resolved == resolved
 
@@ -153,7 +153,7 @@ def test_declined_and_resolved_threads_are_left_alone(
     github.comments = [PERSON, BOT]
     agent_runs.model.answers["reply.md"] = "1: changed\nDone.\n2: declined\nNo."
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.resolved == []
 
@@ -164,7 +164,7 @@ def test_a_comment_the_answer_leaves_out_is_declined_with_a_plain_reply(
     github.comments = [BOT]
     agent_runs.model.answers["reply.md"] = "I renamed everything."
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.resolved == []
     assert "see the pull request's changes" in github.thread_replies[0][2]
@@ -182,7 +182,7 @@ def test_a_failed_reply_or_resolution_is_printed_and_the_run_succeeds(
     github.write_failures[failure] = GitError("gh failed: HTTP 403")
     agent_runs.model.answers["reply.md"] = "1: changed\nDone.\n2: changed\nDone."
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert "Could not" in capsys.readouterr().err
     log = read_log(published)

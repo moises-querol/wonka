@@ -398,7 +398,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
     plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
-    assert cli.main(["implement", str(plan), "--debug"]) == 0
+    assert cli.main(["apply", str(plan), "--debug"]) == 0
 
     branch = read_log(plan)["branch"]
     people = git(origin, "log", "--format=%an <%ae> / %cn", f"main..{branch}")

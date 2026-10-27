@@ -37,7 +37,7 @@ def test_failing_tests_start_another_round(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     second = agent_runs.requests[1]
     assert second.startswith("The full test suite fails after the previous round.")
@@ -83,7 +83,7 @@ def test_the_review_runs_once_the_tests_pass(
     monkeypatch.setattr(rounds, "run_pytest", run_pytest)
     agent_runs.script = [writes("feature.py"), review]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert order[:2] == ["tests", "review"]
 
@@ -100,7 +100,7 @@ def test_a_failing_suite_gets_no_review(
     monkeypatch.setattr(rounds, "review", lambda **kwargs: reviews.append(kwargs))
     agent_runs.script = [writes("feature.py")]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     assert reviews == []
     log = read_log(plan)
@@ -120,7 +120,7 @@ def test_unmet_criteria_start_another_round(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     third = agent_runs.requests[2]
     assert third.startswith("The review of the previous round found acceptance")
@@ -158,7 +158,7 @@ def test_a_review_without_verdicts_does_not_pass(
     configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), lambda tools: "Looks fine."]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     assert "Every acceptance criterion has a verdict" in capsys.readouterr().err
     assert github.created == []
@@ -177,7 +177,7 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
     configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), records_one_then_runs_out]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     assert github.created == []
     log = read_log(plan)
@@ -197,7 +197,7 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
 
     agent_runs.script = [writes_then_runs_out, verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert "step limit" in (plan.parent / "report.md").read_text()
     log = read_log(plan)
@@ -209,7 +209,7 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
 def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     _, reviewer, _ = agent_runs.created
     assert [item.name for item in reviewer["tools"]] == [
@@ -257,7 +257,7 @@ def test_a_review_that_skips_a_required_criterion_does_not_pass(
     configure("[implement]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), judges_one_criterion]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     no_verdict = "The review recorded no verdict on this criterion."
     assert read_log(plan)["criteria"] == [
@@ -291,7 +291,7 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
     plan.write_text(PLAN_WITH_CRITERIA)
     agent_runs.script = [writes("feature.py"), judges_every_criterion]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * 4
     assert len(github.created) == 1
@@ -312,7 +312,7 @@ def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
         unmet,
     ]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     # Two rounds of an agent and a review; no third round and no refactor.
     assert len(agent_runs.requests) == 4
@@ -337,7 +337,7 @@ def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
         verdict(False, "Docs are updated", "README has no section"),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     assert len(agent_runs.requests) == 2
     assert github.created == []
@@ -369,7 +369,7 @@ def test_a_log_without_step_times_is_resumed_shown_and_cleaned_as_before(
     configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("first failure"))
     agent_runs.script = [writes("feature.py")]
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
     path = plan.parent / "log.json"
     log = json.loads(path.read_text(encoding="utf-8"))
     _strip_step_times(log)
@@ -378,7 +378,7 @@ def test_a_log_without_step_times_is_resumed_shown_and_cleaned_as_before(
 
     agent_runs.forget()
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     capsys.readouterr()
 
     history = json.loads(fenced(agent_runs.requests[0], "audit_log"))

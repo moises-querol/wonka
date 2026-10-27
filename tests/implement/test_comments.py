@@ -51,7 +51,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     request = agent_runs.requests[0]
     assert request.startswith("The plan is implemented and its pull request")
@@ -102,7 +102,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
     ]
 
     agent_runs.forget()
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     assert agent_runs.requests == []
     assert len(github.thread_replies) == 1
 
@@ -115,14 +115,14 @@ def test_an_edited_comment_is_addressed_again(
         Comment(1, "conversation", "maintainer", "OWNER", "Rename.", "t1")
     ]
     agent_runs.script = [writes("feature.py", "A = 1\n"), verdict()]
-    cli.main(["implement", str(plan)])
+    cli.main(["apply", str(plan)])
     github.comments = [
         Comment(1, "conversation", "maintainer", "OWNER", "Rename to B.", "t2")
     ]
     agent_runs.script = [writes("feature.py", "B = 1\n"), verdict()]
     agent_runs.forget()
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert "Rename to B." in agent_runs.requests[0]
     assert len(github.replies) == 2
@@ -139,7 +139,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
     github.comments = [Comment(1, "review", "maintainer", "OWNER", "LGTM!", "t1")]
     agent_runs.model.answers["triage.md"] = "1: skip"
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Checked 1 new comment(s); none asks for a change.",
@@ -153,7 +153,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
         {"kind": "review", "id": 1, "updated_at": "t1", "action": "skipped"}
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
     assert [name for name, _ in agent_runs.model.calls].count("triage.md") == 1
 
 
@@ -168,7 +168,7 @@ def test_only_comments_that_ask_for_something_reach_the_agent(
     agent_runs.model.answers["triage.md"] = "1: skip\n2: act"
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert "Please rename it." in agent_runs.requests[0]
     assert "Thanks for this!" not in agent_runs.requests[0]

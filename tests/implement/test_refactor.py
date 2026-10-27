@@ -36,7 +36,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == [
         "refactor: clean up the implementation (#42)",
@@ -95,7 +95,7 @@ def test_a_refactor_that_breaks_the_tests_is_reverted_and_the_work_published(
 
     agent_runs.script = [writes("feature.py"), verdict(), breaks]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == ["feat: add the feature (#42)"]
     clone = plan.parent / "repo"
@@ -120,7 +120,7 @@ def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
         verdict(False, "The value is 1", "feature.py sets 2"),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == ["feat: add the feature (#42)"]
     log = read_log(plan)
@@ -138,7 +138,7 @@ def test_a_refactor_cut_short_by_the_step_limit_is_reverted(
 
     agent_runs.script = [writes("feature.py"), verdict(), runs_out]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == ["feat: add the feature (#42)"]
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"
@@ -158,7 +158,7 @@ def test_a_refactor_with_nothing_to_change_runs_no_tests_or_review(
         lambda tools: "Already clean.",
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == ["feat: add the feature (#42)"]
     assert len(agent_runs.created) == 3
@@ -177,14 +177,14 @@ def test_a_refactor_that_died_is_discarded_by_the_next_call(
 
     agent_runs.script = [writes("feature.py"), verdict(), dies]
     with pytest.raises(RuntimeError):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
     clone = plan.parent / "repo"
     assert (clone / "feature.py").read_text(encoding="utf-8") == "HALF DONE\n"
     assert read_log(plan)["runs"][0]["refactor"]["outcome"] is None
 
     agent_runs.script = [lambda tools: "Nothing is missing.", verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin) == ["feat: add the feature (#42)"]
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"

@@ -46,7 +46,7 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(conflicted)]) == 0
+    assert cli.main(["apply", str(conflicted)]) == 0
 
     rebase_request, round_request, _ = agent_runs.requests
     assert rebase_request.startswith("Rebasing the branch onto main, the base branch")
@@ -89,7 +89,7 @@ def test_conflict_markers_left_behind_get_another_attempt(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(conflicted)]) == 0
+    assert cli.main(["apply", str(conflicted)]) == 0
 
     assert "An earlier attempt left conflict markers" not in agent_runs.requests[0]
     assert "An earlier attempt left conflict markers" in agent_runs.requests[1]
@@ -111,7 +111,7 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
     pushed = git(origin, "rev-parse", BRANCH)
     agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
 
-    assert cli.main(["implement", str(conflicted)]) == 1
+    assert cli.main(["apply", str(conflicted)]) == 1
 
     assert (
         "The conflicts of 'feat: add the feature (#42)' with main "
@@ -141,7 +141,7 @@ def test_conflicts_are_resolved_before_review_comments_are_addressed(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(conflicted)]) == 0
+    assert cli.main(["apply", str(conflicted)]) == 0
 
     assert agent_runs.requests[1].startswith("The plan is implemented and its pull")
     assert "Rename it." in agent_runs.requests[1]
@@ -164,7 +164,7 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(conflicted)]) == 0
+    assert cli.main(["apply", str(conflicted)]) == 0
 
     request = agent_runs.requests[0]
     assert request.startswith("Merging main, the base branch, into the branch")
@@ -193,7 +193,7 @@ def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
     pushed = git(origin, "rev-parse", BRANCH)
     agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
 
-    assert cli.main(["implement", str(conflicted)]) == 1
+    assert cli.main(["apply", str(conflicted)]) == 1
 
     assert (
         f"The conflicts of 'Merge main into {BRANCH}' with main are still "

@@ -388,3 +388,29 @@ def test_version_prints_the_version_of_the_installed_package(
 
     assert raised.value.code == 0
     assert capsys.readouterr().out == f"wonka {project['version']}\n"
+
+
+def test_help_lists_apply_where_implement_was(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["--help"])
+
+    assert raised.value.code == 0
+    help_text = capsys.readouterr().out
+    for name in (
+        "plan",
+        "apply",
+        "work",
+        "serve",
+        "doctor",
+        "status",
+        "clean",
+        "setup",
+    ):
+        assert name in help_text
+    assert "implement" not in help_text
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["implement", "plan.md"])
+    assert refused.value.code == 2
+    assert "invalid choice: 'implement'" in capsys.readouterr().err

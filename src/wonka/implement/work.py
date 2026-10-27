@@ -1,4 +1,4 @@
-"""What the steps of one `implement` call share."""
+"""What the steps of one `apply` call share."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from wonka.workspace import (
 
 @dataclass(frozen=True)
 class Work:
-    """What every round of one `implement` call works with."""
+    """What every round of one `apply` call works with."""
 
     repository: Repository
     workspace: IssueWorkspace

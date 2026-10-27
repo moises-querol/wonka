@@ -42,7 +42,7 @@ def test_failed_checks_of_the_pull_request_are_fixed_and_pushed(
     github.logs = {1: "feature.py:1:1: E501 line too long"}
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     request = agent_runs.requests[0]
     assert request.startswith("The plan is implemented and its pull request is open")
@@ -75,7 +75,7 @@ def test_checks_that_are_still_running_start_no_run(
     github.check_runs = [Check(1, "lint", "in_progress", None), TESTS]
     capsys.readouterr()
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "1 CI check(s) are still running.",
@@ -102,7 +102,7 @@ def test_failed_checks_of_a_head_someone_else_pushed_are_fixed(
     github.check_runs = [LINT]
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert github.checked_commits == [merged]
     assert "ci_check" in agent_runs.requests[0]
@@ -119,9 +119,9 @@ def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
     github.check_runs = [LINT]
     agent_runs.script = [lambda tools: "The workflow itself is broken.", verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
     agent_runs.forget()
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert agent_runs.requests == []
     assert subjects(origin) == ["feat: add the feature (#42)"]
@@ -136,7 +136,7 @@ def test_checks_the_token_may_not_read_are_skipped_and_said_so(
 ) -> None:
     github.checks_error = GitError("gh failed: HTTP 403: Resource not accessible")
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert agent_runs.requests == []
     assert (
@@ -154,7 +154,7 @@ def test_review_comments_and_failed_checks_are_handled_in_one_run(
     ]
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     request = agent_runs.requests[0]
     assert '<comment author="maintainer">\nRename.\n</comment>' in request
@@ -176,7 +176,7 @@ def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
     github.logs = {check.id: f"log of {check.name}" for check in [external, *jobs]}
     agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     request = agent_runs.requests[0]
     assert '<ci_check name="external" conclusion="timed_out">\nToo slow' in request
@@ -211,7 +211,7 @@ def test_checks_named_in_the_skip_setting_are_ignored(
     ]
     agent_runs.forget()
 
-    assert cli.main(["implement", str(published)]) == 0
+    assert cli.main(["apply", str(published)]) == 0
 
     assert agent_runs.requests == []
     assert github.drafts == [False]

@@ -79,7 +79,7 @@ def test_a_blocked_round_teaches_an_implement_lesson(
         verdict(),
     ]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (request,) = lesson_requests(agent_runs)
     assert request.startswith("Write implement lessons.")
@@ -113,11 +113,11 @@ def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
     configure("[implement]\nmax_rounds = 1\n")
     suite_results.append(failed("first failure"))
     agent_runs.script = [writes("feature.py")]
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
     assert lesson_requests(agent_runs) == []
 
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (request,) = lesson_requests(agent_runs)
     history = json.loads(fenced(request, "audit_log"))
@@ -140,7 +140,7 @@ def test_review_comments_teach_a_review_lesson_the_review_then_checks(
     agent_runs.model.answers["lessons.md"] = CHANGELOG
     agent_runs.script = [writes("CHANGELOG.md", "- Feature\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (request,) = lesson_requests(agent_runs)
     assert request.startswith("Write review lessons.")
@@ -155,7 +155,7 @@ def test_review_comments_teach_a_review_lesson_the_review_then_checks(
     plan.write_text(plan.read_text() + "\nOne more step.\n")
     agent_runs.script = [writes("feature.py", "VALUE = 3\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 1
+    assert cli.main(["apply", str(plan)]) == 1
 
     review_request = agent_runs.requests[1]
     assert fenced_lessons(review_request, "review") == learned
@@ -180,7 +180,7 @@ def test_lessons_reach_the_planning_implementation_and_refactor_agents(
         lessons_verdict(),
         lambda tools: "Clean.",
     ]
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     planning, implementation, review, refactor = agent_runs.requests
     for request in (planning, implementation, refactor):
@@ -208,7 +208,7 @@ def test_a_full_lessons_file_is_not_added_to(
     suite_results.append(failed("broken"))
     agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert lesson_requests(agent_runs) == []
     assert f"{path} holds {MAX_LESSONS} lessons" in capsys.readouterr().err
@@ -229,7 +229,7 @@ def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
     agent_runs.model.answers["lessons.md"] = FORMAT
     agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (request,) = [
         request
@@ -267,7 +267,7 @@ def test_failed_ci_checks_teach_an_implement_lesson(
     agent_runs.model.answers["lessons.md"] = FORMAT
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     (request,) = lesson_requests(agent_runs)
     assert request.startswith("Write implement lessons.")

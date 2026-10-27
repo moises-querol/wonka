@@ -29,7 +29,7 @@ def test_an_agent_that_changes_nothing_opens_no_pull_request(
     agent_runs.script = [lambda tools: "Nothing needed.", verdict()]
 
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["implement", str(plan)])
+        cli.main(["apply", str(plan)])
 
     assert "changed nothing" in capsys.readouterr().err
     assert github.created == []
@@ -48,7 +48,7 @@ def test_pull_request_uses_the_template_from_the_repository(
     push_to_origin(".github/pull_request_template.md", "## What changed\n")
     agent_runs.script = [writes("feature.py"), verdict()]
 
-    cli.main(["implement", str(plan)])
+    cli.main(["apply", str(plan)])
 
     name, request = agent_runs.model.calls[0]
     assert name == "pull_request.md"

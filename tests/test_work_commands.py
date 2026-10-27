@@ -285,7 +285,7 @@ def test_commands_never_reach_triage_from_implement(
     ]
     calls = len(agent_runs.model.calls)
 
-    assert cli.main(["implement", str(in_review)]) == 0
+    assert cli.main(["apply", str(in_review)]) == 0
 
     assert agent_runs.model.calls[calls:] == []
     assert read_log(in_review)["addressed_comments"] == []

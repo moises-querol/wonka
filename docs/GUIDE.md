@@ -24,9 +24,9 @@ cannot run commands to judge them, and CI checks them anyway.
 
 An issue whose purpose breaks Wonka's security rules, such as reading
 credentials, gets a plan with only a `## Refused` heading and the reason, and
-`plan` exits 1. `implement` will not carry it out unless you replace `plan.md`.
+`plan` exits 1. `apply` will not carry it out unless you replace `plan.md`.
 
-### Implement
+### Apply
 
 The pull request opens once the tests pass and every acceptance criterion is
 met. A cleanup of the code that keeps everything passing follows as a second
@@ -37,7 +37,7 @@ other branches.
 Wonka's branches start from the base branch and its pull requests target it:
 the repository's default branch, or the one `[github]` `base_branch` names,
 such as `develop`. A base branch the repository lacks stops `plan`,
-`implement`, and `work` before any model is called. GitHub closes an issue
+`apply`, and `work` before any model is called. GitHub closes an issue
 through `Closes #<number>` only when the pull request merges into the default
 branch, so with another base branch the issue stays open after the merge.
 
@@ -100,7 +100,7 @@ write access; without it Wonka prints the failure and goes on.
 
 ### Watching a run
 
-`plan`, `implement`, and `work` print the step they are working on:
+`plan`, `apply`, and `work` print the step they are working on:
 
 ```text
 10:02:14 round 1: started because of plan
@@ -182,7 +182,7 @@ blockers is open. Once every blocker is closed, whatever the reason, the next
 `work` call processes it normally. A failure to read its blockers fails only
 that issue. An issue whose last run failed, whose last two runs ended
 unfinished, or whose plan is refused, is skipped until you edit its plan, run
-`implement` yourself, or comment `/wonka apply`; until then `work` ignores its new pull request comments,
+`apply` yourself, or comment `/wonka apply`; until then `work` ignores its new pull request comments,
 CI failures, and conflicts too. When bots are stopped on an issue's pull
 request, `work` also takes the issue's label off and says so once on the pull
 request; add the label back and comment to continue. To pause an issue, take
@@ -215,7 +215,7 @@ out, or 😕 with a reply saying why not. Commands take effect at the next
 `work` call, so with cron at the next tick. A `/wonka` line in a comment on a
 file or in a review summary is not acted on; Wonka replies once in the
 conversation that commands go there. No `/wonka` comment ever reaches a model,
-in `work` or in `implement`. An approved plan stays approved until `plan.md`
+in `work` or in `apply`. An approved plan stays approved until `plan.md`
 changes; editing it by hand needs a new `/wonka apply`.
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
@@ -223,7 +223,7 @@ Wonka's pull requests open in the repository, draft or ready. At the limit, an
 issue without an open pull request is neither planned nor implemented, and
 `work` prints `Waiting:` for it; issues whose pull request is open still get
 their comments, CI failures, and conflicts handled, since finishing them is
-what frees a place. `implement` ignores the limit.
+what frees a place. `apply` ignores the limit.
 
 Run it from cron, wrapped in `flock` so calls do not overlap. Cron starts in
 your home folder, where no project `.env` is found, so keep the keys in
@@ -298,7 +298,7 @@ leaving a credential there, and install Wonka as on your own machine.
 ```
 
 Deleting an issue's folder starts that issue from scratch. Deleting
-`baseline` makes the next `implement` run the tests before any change again.
+`baseline` makes the next `apply` run the tests before any change again.
 
 ```bash
 wonka status          # every issue, its status, and its pull request; offline
@@ -466,7 +466,7 @@ Each agent has a role, named after its prompt: `plan`, `implement`, `review`,
 `lessons`. A role cannot change its profile's tuning: to run a role at another
 effort, define another profile and point the role at it. `triage`,
 `pull_request`, `commit`, `reply`, and `lessons` make a single call and take
-no step limit. `plan` checks the plan role's key at start, and `implement`
+no step limit. `plan` checks the plan role's key at start, and `apply`
 and `work` check every role's key. `wonka doctor` lists each role with its
 profile, model, effort, and step limit.
 
@@ -640,12 +640,12 @@ Run `wonka doctor` on the issue or repository first. The issue's clone and
 `log.json` are in its workspace folder.
 
 **The tests fail before any change, or pytest is missing.** Nothing changed.
-Fix the base branch and run `implement` again.
+Fix the base branch and run `apply` again.
 
 **The rounds ran out.** The error names the failing tests or criteria; nothing
-was pushed and the changes stay in the clone. Run `implement` again for
+was pushed and the changes stay in the clone. Run `apply` again for
 `max_rounds` more rounds, edit `plan.md` to clarify what keeps failing, or fix
-the code in the clone without committing and run `implement` to continue from
+the code in the clone without committing and run `apply` to continue from
 it. `work` skips the issue until you do one of these.
 
 **A round changed no file.** Wonka stops early, since more rounds would most
@@ -658,8 +658,8 @@ It stays a draft until a later run finishes the work or you mark it ready.
 **The branch conflicts with the base branch.** Wonka resolves conflicts one
 commit at a time, or all at once for a merge, with up to `max_rounds`
 attempts each. When it cannot, it undoes the rebase or merge and pushes
-nothing. Run `implement` again, or resolve it in
-the clone, push, and then run `implement`:
+nothing. Run `apply` again, or resolve it in
+the clone, push, and then run `apply`:
 
 ```bash
 cd ~/.wonka/workspace/<owner>/<repository>/<number>/repo
@@ -692,10 +692,10 @@ stops any command with exit code 130. Run the same command again; it
 continues from the log, and pushes and opens the pull request if that had not
 happened yet.
 
-**The pull request was closed without merging.** `implement` prints `Pull
+**The pull request was closed without merging.** `apply` prints `Pull
 request closed without merging: <url>. Reopen it on GitHub to continue the
 work, or delete the issue's folder and branch to start over.` and exits 0.
-Reopen it on GitHub and run `implement` to continue the same work, or delete
+Reopen it on GitHub and run `apply` to continue the same work, or delete
 the issue's folder and branch and run `plan` to start over.
 
 ## Releasing a version

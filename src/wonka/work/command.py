@@ -52,7 +52,7 @@ def _attention_reason(log: Log, plan: str) -> str | None:
 
     Another run with the same plan would most likely end the same way after
     a run that used all its rounds, or after several that ended unfinished.
-    An edited plan, an `implement` call made by hand, or `/wonka apply` since
+    An edited plan, a `wonka apply` call made by hand, or `/wonka apply` since
     the last run lets `work` try again.
     """
     runs = log["runs"]
@@ -117,7 +117,7 @@ def _next_step(
     if attention is not None:
         print(
             f"{attention} and the plan is unchanged. Edit {workspace.plan}, run "
-            "`wonka implement` on it, or comment `/wonka apply` to try again."
+            "`wonka apply` on it, or comment `/wonka apply` to try again."
         )
         return "attention", 0
     log.set(approved_plan_sha256=digest)
