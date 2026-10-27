@@ -30,6 +30,12 @@ CI fails, it comes back and fixes them.
   later issues of the same repository follow.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
+- **Picks a model for each job.** Planning, coding, review, and the small
+  tasks such as commit messages can each run on their own model and provider,
+  so a strong model plans while a cheaper one writes commit messages.
+- **Shows what each issue cost.** Wonka records the tokens of every model
+  request, by model, so you can work out what an issue cost and compare
+  combinations to find the most economical one that still does the job.
 
 ## Use Wonka on your team
 
