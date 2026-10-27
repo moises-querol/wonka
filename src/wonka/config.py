@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, get_args
 
+from wonka.git import ASSOCIATIONS
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
 
 ROLES = (
@@ -44,6 +45,9 @@ _GITHUB_FIELDS = {
     "squash",
     "max_open_pull_requests",
     "skip_checks",
+    "trusted_associations",
+    "trusted_logins",
+    "max_bot_runs",
     "app_id",
     "app_key_file",
     "commit_email_domain",
@@ -117,6 +121,10 @@ class GitHubSettings:
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue; None means no cap.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
+    Comments are read from authors whose association is in
+    `trusted_associations` or whose login is in `trusted_logins`, in lower
+    case. After `max_bot_runs` runs in a row started only by bots' comments,
+    bots' comments on the pull request are ignored.
     Without `app`, Wonka acts as the owner of the `gh` token, and its commits
     use an address at `commit_email_domain` when one is set.
     """
@@ -127,6 +135,9 @@ class GitHubSettings:
     squash: bool = True
     max_open_pull_requests: int | None = None
     skip_checks: tuple[str, ...] = ()
+    trusted_associations: tuple[str, ...] = ASSOCIATIONS
+    trusted_logins: tuple[str, ...] = ()
+    max_bot_runs: int = 3
     app: AppCredentials | None = None
     commit_email_domain: str | None = None
 
@@ -352,6 +363,16 @@ class _Parser:
         squash = table.get("squash", defaults.squash)
         if not isinstance(squash, bool):
             raise self.fail("[github] needs `squash` as true or false.")
+        associations = (
+            self.strings("[github]", "trusted_associations", table)
+            if "trusted_associations" in table
+            else defaults.trusted_associations
+        )
+        if not associations or not set(associations) <= set(ASSOCIATIONS):
+            raise self.fail(
+                f"[github] has trusted_associations {list(associations)!r}; use "
+                f"a non-empty list of {', '.join(ASSOCIATIONS)}."
+            )
         app_id = self.positive("[github]", "app_id", table)
         key_file = self.local_path("[github]", "app_key_file", table)
         if (app_id is None) != (key_file is None):
@@ -386,6 +407,13 @@ class _Parser:
                 "[github]", "max_open_pull_requests", table
             ),
             skip_checks=self.strings("[github]", "skip_checks", table),
+            trusted_associations=associations,
+            trusted_logins=tuple(
+                login.lower()
+                for login in self.strings("[github]", "trusted_logins", table)
+            ),
+            max_bot_runs=self.positive("[github]", "max_bot_runs", table)
+            or defaults.max_bot_runs,
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,
         )

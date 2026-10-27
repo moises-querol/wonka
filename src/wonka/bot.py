@@ -5,6 +5,8 @@ from __future__ import annotations
 from wonka.git import Identity
 
 NAME = "wonka[bot]"
+# Hidden in what Wonka posts, so it is never read back as a person's comment.
+REPLY_MARKER = "<!-- wonka -->"
 # The address belongs to no GitHub account, so commits link to nobody's profile.
 IDENTITY = Identity(NAME, "wonka-bot@noreply.invalid")
 

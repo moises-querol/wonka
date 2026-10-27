@@ -187,6 +187,8 @@ class FakeGitHub:
         self.repository_contents: dict[tuple[str, str, str], bytes] = {}
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
+        self.removed_labels: list[tuple[int, str]] = []
+        self.label_error: GitError | None = None
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -232,6 +234,11 @@ class FakeGitHub:
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         return self.pull_request
+
+    def remove_label(self, slug: str, number: int, label: str) -> None:
+        if self.label_error:
+            raise self.label_error
+        self.removed_labels.append((number, label))
 
     def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
         self.created.append({"slug": slug, **fields})

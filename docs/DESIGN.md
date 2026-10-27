@@ -102,7 +102,8 @@ problem. A model name is resolved in this order:
 
 `config.py` parses the file into a frozen `Config`: providers, models, roles,
 `[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
-branch prefix, draft mode, whether to squash, skipped checks, `AppCredentials` or none, and the
+branch prefix, draft mode, whether to squash, skipped checks, trusted
+associations and logins, the bot run limit, `AppCredentials` or none, and the
 commit email domain, which the file may not
 set with an App), `[implement]` (`ImplementSettings`), and `[paths]`
 (`Paths`). Every value is checked there, so the rest of Wonka trusts the
@@ -183,8 +184,16 @@ classes; agents have no access to it.
 - Network git commands use `gh auth git-credential` as the credential helper
   for that process only. No token is stored in the clone or passed as an
   argument, and prompts are disabled so a missing credential fails fast.
-- `Comment.trusted` decides whose comments are read, from the author's
-  association with the repository. Untrusted comments never reach a model.
+- `Trust.trusts` decides whose comments are read: an author whose
+  association is in `[github]` `trusted_associations` (at most `OWNER`,
+  `MEMBER`, and `COLLABORATOR`, since anyone has a wider role on a public
+  repository), or whose login, in any case, is in `trusted_logins`. The git
+  layer reads no settings; `settings.trust()` builds the value and the
+  callers pass it in. Untrusted comments, and comments carrying Wonka's reply
+  marker whoever posted them, never reach a model.
+- `Comment.bot` is true when GitHub types the author as `Bot`. GitHub App
+  logins end in `[bot]`, which a user login cannot, so a listed bot login
+  cannot be taken by a person.
 
 ## Identity
 
@@ -366,6 +375,10 @@ another `version`, or JSON that is not an object, is rejected.
 - `draft_state` is the state Wonka last gave the pull request, `draft` or
   `ready`, or `manual` once a person changed it. `squashed` is true once
   the branch was considered for a squash, so it never is again.
+- `bot_runs` counts the runs in a row started only by bots' comments, and
+  `bot_stop` is `stopped` once it reached `[github]` `max_bot_runs`, then
+  `announced` once `work` took the label off and said so. Both clear when the
+  count resets.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
   edited review comments, and records whether each was `addressed` or
   `skipped`; `criteria` and the last round's `tests` say what is still open.
@@ -463,7 +476,8 @@ Setup, on every call that continues:
    leaves no change in the clone that would be taken for work in progress.
 5. Look up the branch's open pull request and read its comments. Keep those
    that are trusted, do not carry Wonka's reply marker, and are not in
-   `addressed_comments` with the same edit time.
+   `addressed_comments` with the same edit time. While `bot_stop` is set,
+   bots' comments are left out too, and so stay new for later.
 6. Triage the kept comments with one model call that answers `act` or `skip`
    per comment. Skipped comments, which ask for nothing, are recorded in
    `addressed_comments` at once and go no further. A comment is skipped only
@@ -492,6 +506,14 @@ Then decide the run's trigger:
 Wonka never waits for checks. Failed checks are part of the request of any
 run that has them, whatever its trigger, so comments and failures that arrive
 together are handled in one run.
+
+`implement/bots.py` limits the back and forth with review bots, which review
+every push Wonka makes in answer to them. When a run starts, a `pr_comments`
+run whose comments are all bots' adds one to `bot_runs`; a run that addresses
+a person's comment, or a `plan_updated` run, resets it; other runs, such as
+`ci_failures` or `conflicts`, leave it as it is. Reaching `[github]`
+`max_bot_runs` records `bot_stop` and prints it, and later calls print that
+bots are ignored.
 
 Baseline, when there is a trigger and the clone does not differ from the
 default branch: run the full pytest suite before anything changes. A failure,
@@ -694,7 +716,7 @@ what blocked it but not what fixed it:
 | Evidence | Kind | The request also carries |
 | --- | --- | --- |
 | A round whose tests failed or whose review did not pass, or failed CI checks | `implement` | The failed checks' output |
-| Review comments the run addressed | `review` | The comments |
+| Review comments from people that the run addressed; bots' teach nothing | `review` | Those comments |
 
 For each kind with evidence it makes one plain model call with the
 `lessons.md` prompt, the existing lessons of that kind, the guidelines, and the
@@ -751,6 +773,11 @@ Input: a repository as `<owner>/<repository>`.
      fail the same way. Editing the plan, or running `implement` by hand,
      makes the issue eligible again.
    - Otherwise run `implement`, which decides whether there is anything to do.
+
+   When the issue's log then has `bot_stop` `stopped`, take the issue's label
+   off, comment once on the pull request with the reason and how to continue,
+   and record `announced`. A label that cannot be removed, such as with a
+   token that may only read issues, is printed and does not lift the stop.
 
    Issues are taken in turn and every agent reads the lessons afresh, so a
    lesson learned on one issue applies to the next.
@@ -885,7 +912,7 @@ the agent instead of raising, so one wrong path does not end the run.
   steer how code, tests, documentation, and commit messages are written, and
   nothing else.
 - Lessons outlive their issue and reach every later issue of the repository.
-  They are learned only from trusted comments and Wonka's own log, the
+  They are learned only from trusted people's comments and Wonka's own log, the
   `lessons.md` prompt refuses lessons about credentials, the environment, the
   network, CI workflows, Wonka's tools, or its security rules, and the files
   live outside the clone, so no agent can write them. Wonka names the file

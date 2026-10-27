@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from wonka import prompts
 from wonka.agent import complete
+from wonka.git import Comment
 from wonka.implement.ci_review import checks_text
 from wonka.implement.comments import comments_text
 from wonka.implement.work import Work
@@ -48,6 +49,11 @@ def _blocked(entry: Round) -> bool:
     return failed or (review is not None and not review["passed"])
 
 
+def _people(work: Work) -> list[Comment]:
+    """The comments of the run that people wrote; bots' teach no lessons."""
+    return [comment for comment in work.comments if not comment.bot]
+
+
 def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
     pieces = [
         _KINDS[kind],
@@ -57,7 +63,7 @@ def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
     if kind == "review":
         pieces.append(
             "Review comments people left on the pull request:\n"
-            + comments_text(work.comments)
+            + comments_text(_people(work))
         )
     elif work.checks:
         pieces.append(
@@ -133,7 +139,7 @@ def learn(work: Work) -> None:
     kinds: list[LessonKind] = []
     if any(run.get("ci_failures") or any(map(_blocked, run["rounds"])) for run in runs):
         kinds.append("implement")
-    if work.comments:
+    if _people(work):
         kinds.append("review")
     learned: list[LearnedLesson] = []
     for kind in kinds:

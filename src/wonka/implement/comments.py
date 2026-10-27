@@ -12,12 +12,11 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
 from wonka.agent import complete
-from wonka.git import Comment, GitHub, PullRequest
+from wonka.bot import REPLY_MARKER
+from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.workspace import AddressedComment, IssueLog, ModelCall
 
-# Hidden in Wonka's replies so they are not read back as review comments.
-REPLY_MARKER = "<!-- wonka -->"
 logger = logging.getLogger(__name__)
 _VERDICT = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(act|skip)\b", re.IGNORECASE)
 
@@ -47,14 +46,21 @@ def comments_text(comments: Sequence[Comment]) -> str:
 
 
 def new_comments(
-    comments: Sequence[Comment], addressed: Sequence[AddressedComment]
+    comments: Sequence[Comment],
+    addressed: Sequence[AddressedComment],
+    trust: Trust,
+    bots: bool = True,
 ) -> list[Comment]:
-    """Keep trusted review comments that were added or edited since last time."""
+    """Keep trusted review comments that were added or edited since last time.
+
+    Without `bots`, bots' comments are left out, and so stay new.
+    """
     seen = {(entry["kind"], entry["id"], entry["updated_at"]) for entry in addressed}
     return [
         comment
         for comment in comments
-        if comment.trusted
+        if trust.trusts(comment)
+        and (bots or not comment.bot)
         and REPLY_MARKER not in comment.body
         and (comment.kind, comment.id, comment.updated_at) not in seen
     ]
@@ -112,6 +118,8 @@ def check_comments(
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
+    trust: Trust,
+    bots: bool,
 ) -> CommentCheck:
     """Read the pull request's new comments and sort out those needing work.
 
@@ -122,6 +130,8 @@ def check_comments(
     found = new_comments(
         github.pull_request_comments(slug, pull_request.number),
         log.data.get("addressed_comments", []),
+        trust,
+        bots,
     )
     logger.debug(
         "comments: %d new on pull request #%d", len(found), pull_request.number

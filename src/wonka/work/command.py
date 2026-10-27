@@ -10,6 +10,7 @@ from itertools import takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
 
+from wonka import bot
 from wonka.agent import StepLimitError
 from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.implement.command import implement_plan, plan_hash
@@ -83,6 +84,43 @@ def _work_on(reference: IssueReference) -> int:
     return implement_plan(workspace.plan)
 
 
+def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
+    """Take the label off an issue whose bots were stopped, and say so once.
+
+    The stop stays recorded in the log whether or not the label comes off.
+    """
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    with workspace.lock():
+        log = workspace.read_log()
+        if log is None or log.get("bot_stop") != "stopped":
+            return
+        try:
+            github.remove_label(reference.slug, reference.number, label())
+            removed = f"the label `{label()}` was taken off #{reference.number}"
+        except GitError as error:
+            print(
+                f"Could not remove the label '{label()}' from the issue: {error}",
+                file=sys.stderr,
+            )
+            removed = f"the label `{label()}` could not be taken off"
+        recorded = log.get("pull_request")
+        if recorded:
+            text = (
+                f"Wonka stopped answering comments from bots: {log.get('bot_runs', 0)} "
+                "runs in a row were started only by them, as many as `[github]` "
+                f"`max_bot_runs` allows, and {removed}. To continue, make sure "
+                "the issue has the label and comment with what to do, or change "
+                "the plan."
+            )
+            github.add_comment(
+                reference.slug,
+                recorded["number"],
+                f"{bot.sign(text, github.account.name())}\n\n{bot.REPLY_MARKER}",
+            )
+        log["bot_stop"] = "announced"
+        workspace.write_log(log)
+
+
 def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference, ...]:
     """Look up blockers only when the listing says the issue has any."""
     reference = issue.reference
@@ -144,6 +182,7 @@ def run(args: argparse.Namespace) -> int:
                 )
                 continue
             failures += _work_on(reference) != 0
+            _announce_bot_stop(github, reference)
             if limit and _has_open_pull_request(reference):
                 in_review.add(reference.number)
         except _ISSUE_FAILURES as error:

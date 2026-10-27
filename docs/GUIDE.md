@@ -64,6 +64,16 @@ Run the same command again whenever something changed:
 
 Different issues can run at the same time, each in its own terminal.
 
+Wonka reads comments from the repository's owners, members, and
+collaborators. `[github]` `trusted_associations` narrows that, for example to
+`["OWNER", "MEMBER"]`, and `trusted_logins` adds accounts whatever their role,
+such as a review bot: `trusted_logins = ["coderabbitai[bot]"]`. A bot reviews
+every push and Wonka pushes in answer, so after `[github]` `max_bot_runs`
+(3) runs in a row started only by bots' comments, Wonka ignores bots on that
+pull request until it addresses a person's comment or you edit the plan.
+People's comments, CI failures, and conflicts are still handled meanwhile.
+Lessons are learned only from people's comments.
+
 ### Watching a run
 
 `plan`, `implement`, and `work` print the step they are working on:
@@ -141,7 +151,9 @@ blockers is open. Once every blocker is closed, whatever the reason, the next
 that issue. An issue whose last run failed, whose last two runs ended
 unfinished, or whose plan is refused, is skipped until you edit its plan or run
 `implement` yourself; until then `work` ignores its new pull request comments,
-CI failures, and conflicts too. One failed issue does not
+CI failures, and conflicts too. When bots are stopped on an issue's pull
+request, `work` also takes the issue's label off and says so once on the pull
+request; add the label back and comment to continue. One failed issue does not
 stop the others; `work` exits 1 if any failed.
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
@@ -325,6 +337,9 @@ at start, and `implement` and `work` check every role's key.
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
+| `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
+| `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |
+| `[github]` `max_bot_runs` | `3` | Runs in a row started only by bots' comments, after which bots are ignored on that pull request |
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
@@ -413,8 +428,12 @@ cannot install dependencies, touch `.env` or `.github/workflows`, or run `git`
 or `gh`, and security rules steer every prompt, but a hostile issue can still
 talk a model into breaking them. So:
 
-- Label only issues you trust, on repositories you trust. Wonka reads comments
-  only from the repository's owners, members, and collaborators.
+- Label only issues you trust, on repositories you trust. Only comments from
+  the roles in `trusted_associations` and the logins in `trusted_logins`
+  reach the models, and never Wonka's own.
+- Trust a bot only with care. On a public repository anyone can mention a
+  review bot and have it comment what they want, so a trusted bot lets anyone
+  steer Wonka through it.
 - Read the lessons Wonka prints, since they reach every later issue.
 - Prefer `GH_TOKEN` to `gh auth login`: credential variables are withheld from
   the repository's code, but files in your home folder, such as a `gh` session

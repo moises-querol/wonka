@@ -10,7 +10,8 @@ from typing import cast
 
 from wonka import prompts
 from wonka.agent import AgentProgress, run_agent
-from wonka.git import Account, GitHub, Issue, IssueReference, Repository
+from wonka.bot import REPLY_MARKER
+from wonka.git import Account, GitHub, Issue, IssueReference, Repository, Trust
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
@@ -18,6 +19,7 @@ from wonka.settings import (
     command_timeout,
     github_account,
     model_settings,
+    trust,
     workspace_root,
 )
 from wonka.tools import reading_tools
@@ -28,8 +30,11 @@ logger = logging.getLogger(__name__)
 REFUSED = "## Refused"
 
 
-def _issue_text(issue: Issue, guidelines: str, lessons: Lessons) -> str:
-    """Render the issue, its trusted comments, the guidelines, and the lessons."""
+def _issue_text(issue: Issue, guidelines: str, lessons: Lessons, trusted: Trust) -> str:
+    """Render the issue, its trusted comments, the guidelines, and the lessons.
+
+    Wonka's own comments are left out, whoever posted them.
+    """
     pieces = [
         f"Issue: {issue.reference.url}",
         prompts.fence("issue_title", issue.title),
@@ -38,7 +43,7 @@ def _issue_text(issue: Issue, guidelines: str, lessons: Lessons) -> str:
     pieces.extend(
         prompts.fence("comment", comment.body, author=comment.author)
         for comment in issue.comments
-        if comment.trusted
+        if trusted.trusts(comment) and REPLY_MARKER not in comment.body
     )
     pieces.append(guidelines)
     pieces.append(lessons.section("implement", "review"))
@@ -129,7 +134,10 @@ def plan_issue(reference: IssueReference) -> Path:
             system_prompt=prompts.load("plan.md"),
             tools=reading_tools(repository.path),
             request=_issue_text(
-                issue, guidelines_section(repository), Lessons(workspace.lessons)
+                issue,
+                guidelines_section(repository),
+                Lessons(workspace.lessons),
+                trust(),
             ),
             max_steps=model.max_agent_steps,
             on_progress=save_progress,

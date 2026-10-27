@@ -17,6 +17,10 @@ branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 draft = "until-green"            # until-green, always, or never
 squash = true                    # fold the branch into one commit when first marked ready
 skip_checks = []                 # CI checks to ignore; `*` is a wildcard
+# Whose comments Wonka reads: repository roles, and logins whatever their role.
+trusted_associations = ["OWNER", "MEMBER", "COLLABORATOR"]
+trusted_logins = []              # such as ["coderabbitai[bot]"]
+max_bot_runs = 3                 # runs in a row bots alone may start on a pull request
 # Open pull requests at which `wonka work` starts no other issue; unset, no limit:
 # max_open_pull_requests = 5
 # A GitHub App to act as instead of the owner of the gh token:

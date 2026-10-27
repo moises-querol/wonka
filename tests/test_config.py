@@ -18,6 +18,7 @@ from wonka.config import (
     Paths,
     load_config,
 )
+from wonka.git import Trust
 from wonka.models import ModelSettings, Provider, builtin_providers
 
 PROVIDERS_EXAMPLE = """
@@ -347,6 +348,30 @@ def test_the_open_pull_request_limit_comes_from_the_file(config_file: Path) -> N
     assert settings.max_open_pull_requests() == 3
 
 
+def test_whose_comments_are_trusted_comes_from_the_file(config_file: Path) -> None:
+    config_file.write_text(
+        '[github]\ntrusted_associations = ["OWNER", "MEMBER"]\n'
+        'trusted_logins = ["CodeRabbitAI[bot]"]\nmax_bot_runs = 5\n',
+        encoding="utf-8",
+    )
+
+    assert settings.trust() == Trust(
+        frozenset({"OWNER", "MEMBER"}), frozenset({"coderabbitai[bot]"})
+    )
+    assert settings.max_bot_runs() == 5
+
+
+def test_owners_members_and_collaborators_are_trusted_by_default(
+    config_file: Path,
+) -> None:
+    config_file.write_text("", encoding="utf-8")
+
+    assert settings.trust() == Trust(
+        frozenset({"OWNER", "MEMBER", "COLLABORATOR"}), frozenset()
+    )
+    assert settings.max_bot_runs() == 3
+
+
 def test_the_commit_email_domain_comes_from_the_file(config_file: Path) -> None:
     config_file.write_text(
         '[github]\ncommit_email_domain = "acme.com"\n', encoding="utf-8"
@@ -446,6 +471,16 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
+        (
+            '[github]\ntrusted_associations = ["CONTRIBUTOR"]\n',
+            "use a non-empty list of OWNER, MEMBER, COLLABORATOR",
+        ),
+        (
+            "[github]\ntrusted_associations = []\n",
+            "use a non-empty list of OWNER, MEMBER, COLLABORATOR",
+        ),
+        ('[github]\ntrusted_logins = "bot"\n', "list of strings"),
+        ("[github]\nmax_bot_runs = 0\n", "`max_bot_runs` as a positive integer"),
         ("[github]\nother = 1\n", "unknown field(s): other"),
         ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
         ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),

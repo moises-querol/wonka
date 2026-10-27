@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import re
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Literal, cast
@@ -17,8 +18,9 @@ _ISSUE_URL = re.compile(
     r"https://github\.com/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
     r"/issues/(?P<number>\d+)(?:[/?#].*)?"
 )
-# Comments from anyone else may be written by strangers on a public repository.
-_TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# The repository roles that may be trusted; anyone has a wider role, such as
+# CONTRIBUTOR, on a public repository.
+ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
@@ -116,11 +118,24 @@ class Comment:
     updated_at: str
     path: str | None = None
     line: int | None = None
+    bot: bool = False
 
-    @property
-    def trusted(self) -> bool:
-        """Whether the author has a role in the repository."""
-        return self.association in _TRUSTED_ASSOCIATIONS
+
+@dataclass(frozen=True)
+class Trust:
+    """Whose comments are read: repository roles, and logins whatever their role.
+
+    `logins` are in lower case, since GitHub logins ignore case.
+    """
+
+    associations: frozenset[str] = frozenset(ASSOCIATIONS)
+    logins: frozenset[str] = frozenset()
+
+    def trusts(self, comment: Comment) -> bool:
+        return (
+            comment.association in self.associations
+            or comment.author.lower() in self.logins
+        )
 
 
 @dataclass(frozen=True)
@@ -189,6 +204,7 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
         updated_at=str(payload.get("updated_at") or payload.get("submitted_at") or ""),
         path=payload.get("path"),
         line=payload.get("line"),
+        bot=user.get("type") == "Bot",
     )
 
 
@@ -383,6 +399,16 @@ class GitHub:
             f"repos/{slug}/issues/{number}/comments",
             "--raw-field",
             f"body={body}",
+        )
+
+    def remove_label(self, slug: str, number: int, label: str) -> None:
+        """Take a label off an issue."""
+        name = urllib.parse.quote(label, safe="")
+        self._api(
+            slug,
+            "--method",
+            "DELETE",
+            f"repos/{slug}/issues/{number}/labels/{name}",
         )
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:

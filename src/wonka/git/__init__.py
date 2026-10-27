@@ -5,6 +5,7 @@ This package is the only place in Wonka that runs `git` or `gh`.
 
 from wonka.git.account import Account, AppError, GitHubApp, UserAccount
 from wonka.git.github import (
+    ASSOCIATIONS,
     Check,
     Comment,
     GitHub,
@@ -13,11 +14,13 @@ from wonka.git.github import (
     LabelledIssue,
     PullRequest,
     RepositoryReference,
+    Trust,
 )
 from wonka.git.process import GitError, default_branch
 from wonka.git.repository import Conflict, Identity, Repository
 
 __all__ = [
+    "ASSOCIATIONS",
     "Account",
     "AppError",
     "Check",
@@ -33,6 +36,7 @@ __all__ = [
     "PullRequest",
     "Repository",
     "RepositoryReference",
+    "Trust",
     "UserAccount",
     "default_branch",
 ]

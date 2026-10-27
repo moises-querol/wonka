@@ -20,6 +20,7 @@ from wonka.git import (
     PullRequest,
     Repository,
 )
+from wonka.implement.bots import count_run, ignoring_bots, report_ignored
 from wonka.implement.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.implement.comments import CommentCheck, check_comments, mark_checked
 from wonka.implement.draft import hold, release
@@ -30,7 +31,14 @@ from wonka.implement.refactor import discard_unfinished, refactor
 from wonka.implement.rounds import Unfinished, run_rounds
 from wonka.implement.work import Work
 from wonka.plan.command import refusal
-from wonka.settings import command_timeout, github_account, model_settings, prefix
+from wonka.settings import (
+    command_timeout,
+    github_account,
+    max_bot_runs,
+    model_settings,
+    prefix,
+    trust,
+)
 from wonka.workspace import IssueLog, IssueWorkspace
 
 _MAX_BRANCH_SLUG_CHARS = 50
@@ -207,7 +215,10 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         slug=reference.slug,
         pull_request=pull_request,
         log=log,
+        trust=trust(),
+        bots=not ignoring_bots(log),
     )
+    report_ignored(log)
     ci = review_ci(
         github=github, slug=reference.slug, pull_request=pull_request, log=log
     )
@@ -239,6 +250,7 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         _check_baseline(workspace, repository)
 
     run = log.begin_run(trigger)
+    count_run(log, trigger, comments.actionable, max_bot_runs())
     run["model_calls"] = comments.model_calls
     if ci.failed:
         run["ci_failures"] = [check.name for check in ci.failed]

@@ -150,6 +150,8 @@ class LogFields(TypedDict, total=False):
     squashed: bool
     addressed_comments: list[AddressedComment]
     planning: list[Planning]
+    bot_runs: int
+    bot_stop: Literal["stopped", "announced"]
 
 
 class Log(LogFields):

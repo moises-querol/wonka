@@ -12,7 +12,7 @@ from pathlib import Path
 
 from wonka import bot
 from wonka.config import ROLES, Config, DraftMode, Role, load_config
-from wonka.git import Account, GitHubApp, UserAccount
+from wonka.git import Account, GitHubApp, Trust, UserAccount
 from wonka.models import ModelSettings
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
@@ -139,6 +139,19 @@ def prefix() -> str:
 def skipped_checks() -> tuple[str, ...]:
     """Return the names of CI checks Wonka ignores; each may use `*` wildcards."""
     return config().github.skip_checks
+
+
+def trust() -> Trust:
+    """Return whose comments on issues and pull requests are read."""
+    github = config().github
+    return Trust(
+        frozenset(github.trusted_associations), frozenset(github.trusted_logins)
+    )
+
+
+def max_bot_runs() -> int:
+    """Return the runs in a row bots' comments may start before they are ignored."""
+    return config().github.max_bot_runs
 
 
 def max_open_pull_requests() -> int | None:

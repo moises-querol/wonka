@@ -11,8 +11,9 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import bot, prompts
 from wonka.agent import complete
+from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, GitHub, PullRequest
-from wonka.implement.comments import REPLY_MARKER, comments_text
+from wonka.implement.comments import comments_text
 from wonka.implement.commit import commit_message, usable_subject
 from wonka.implement.work import Work
 from wonka.models import ModelFactory

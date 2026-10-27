@@ -9,11 +9,13 @@ import pytest
 
 from wonka.bot import IDENTITY
 from wonka.git import (
+    Comment,
     GitError,
     GitHub,
     IssueReference,
     LabelledIssue,
     RepositoryReference,
+    Trust,
     UserAccount,
     default_branch,
     github,
@@ -246,7 +248,7 @@ def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
     assert issue.title == "Add a feature"
     assert issue.body == ""
     assert [comment.body for comment in issue.comments] == ["first", "second"]
-    assert [comment.trusted for comment in issue.comments] == [True, False]
+    assert [Trust().trusts(comment) for comment in issue.comments] == [True, False]
     assert "--paginate" in gh.calls[1]
 
 
@@ -340,6 +342,53 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
     assert call[call.index("--raw-field") + 1] == "body=@file"
+
+
+def test_remove_label_deletes_it_by_its_encoded_name(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/42/labels/needs%20wonka": "[]"}
+
+    GitHub(ACCOUNT).remove_label("acme/widgets", 42, "needs wonka")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "DELETE"
+
+
+def test_a_comment_is_a_bots_when_github_types_its_author_as_bot(
+    gh: FakeGh,
+) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42/comments?per_page=100": json.dumps(
+            [
+                _comment(1, "person", user={"login": "maintainer", "type": "User"}),
+                _comment(2, "bot", user={"login": "coderabbitai[bot]", "type": "Bot"}),
+            ]
+        )
+    }
+
+    comments = GitHub(ACCOUNT).issue_comments(IssueReference("acme", "widgets", 42))
+
+    assert [(comment.author, comment.bot) for comment in comments] == [
+        ("maintainer", False),
+        ("coderabbitai[bot]", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("association", "author", "trusted"),
+    [
+        ("OWNER", "owner", True),
+        ("COLLABORATOR", "contractor", False),
+        ("NONE", "CodeRabbitAI[bot]", True),
+        ("NONE", "stranger", False),
+    ],
+)
+def test_trust_takes_listed_roles_and_logins_in_any_case(
+    association: str, author: str, trusted: bool
+) -> None:
+    trust = Trust(frozenset({"OWNER", "MEMBER"}), frozenset({"coderabbitai[bot]"}))
+    comment = Comment(1, "conversation", author, association, "Hi.", "t1")
+
+    assert trust.trusts(comment) is trusted
 
 
 def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:
