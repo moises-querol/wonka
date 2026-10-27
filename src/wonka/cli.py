@@ -28,9 +28,11 @@ from wonka.config import ROLES
 from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
+from wonka.models import builtin_providers
 from wonka.plan import command as plan_command
 from wonka.serve import command as serve_command
-from wonka.settings import model_settings, validate_command_settings
+from wonka.settings import load_home_env, model_settings, validate_command_settings
+from wonka.setup import command as setup_command
 from wonka.status import command as status_command
 from wonka.work import command as work_command
 
@@ -58,10 +60,25 @@ def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
     parser.exit(2, f"{parser.prog}: error: {message}\n")
 
 
+def _offer_setup(dotenv: str) -> None:
+    """Offer `wonka setup` on a terminal when first-run setup is missing.
+
+    The command goes on afterwards with the keys setup wrote. Without a
+    terminal it goes on at once and fails with its usual error.
+    """
+    if not setup_command.terminal() or not setup_command.needs_setup():
+        return
+    print("Wonka is not set up: a config file, model key, or GitHub login is missing.")
+    if not setup_command.confirm("Run `wonka setup` now?"):
+        return
+    setup_command.run(argparse.Namespace(non_interactive=False, dotenv=dotenv))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the Wonka CLI."""
     dotenv = find_dotenv(usecwd=True)
     load_dotenv(dotenv)
+    load_home_env()
     parser = argparse.ArgumentParser(prog="wonka")
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {version('wonka-factory')}"
@@ -105,13 +122,29 @@ def main(argv: list[str] | None = None) -> int:
         help="delete the whole folder of a finished issue, its log included",
     )
     clean.set_defaults(handler=clean_command.run)
+    setup = commands.add_parser("setup", parents=[debug])
+    setup.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="write the files from the options below without prompting",
+    )
+    setup.add_argument("--provider", choices=list(builtin_providers()))
+    setup.add_argument("--model", help="model name, such as claude-opus-5-5")
+    setup.add_argument("--label", help="label of the issues `wonka work` takes")
+    setup.add_argument(
+        "--draft",
+        choices=setup_command.DRAFT_MODES,
+        help="when pull requests stay drafts",
+    )
+    setup.set_defaults(handler=setup_command.run, dotenv=dotenv)
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         # Local inspection and cleaning need no model. `plan` uses the plan
         # role only; `implement`, `work`, and `serve` use them all. Doctor reports
         # configuration failures as checklist lines instead of aborting here.
-        if args.command not in ("status", "clean", "doctor"):
+        if args.command not in ("status", "clean", "doctor", "setup"):
+            _offer_setup(dotenv)
             validate_command_settings()
             roles = ["plan"] if args.command == "plan" else list(ROLES)
             for settings in model_settings(roles).values():

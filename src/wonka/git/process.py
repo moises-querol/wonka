@@ -63,6 +63,19 @@ def execute(
         ) from error
 
 
+def attached(arguments: list[str]) -> int:
+    """Run an interactive command on the terminal and return its exit code.
+
+    Unlike `execute`, the command shares the terminal and may prompt, as
+    `gh auth login` must.
+    """
+    logger.debug("$ %s", shlex.join(arguments))
+    try:
+        return subprocess.run(arguments, check=False).returncode  # noqa: S603
+    except FileNotFoundError as error:
+        raise GitError(f"{arguments[0]} is not installed or not on PATH.") from error
+
+
 def run(
     arguments: list[str],
     *,

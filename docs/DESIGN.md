@@ -65,7 +65,7 @@ src/wonka/
   cli.py settings.py config.py models.py  # commands, settings, config file, model clients
   agent.py tools.py environment.py        # agents, their tools, running the clone's code
   workspace.py lessons.py guidelines.py   # issue folders and logs, lessons, guidelines
-  plan/ implement/ work/ serve/ status/ clean/ doctor/  # one package per command
+  plan/ implement/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/                                    # git and gh: clones, GitHub API, identity
   prompts/                                # packaged prompts and the fencing of untrusted text
 tests/              # one test file per module, implement/ in its own folder;
@@ -78,6 +78,7 @@ mkdocs.yml          # the documentation site's pages and theme, built by Zensica
 terraform/          # one EC2 instance for running Wonka unattended
 install.sh          # installs the dependencies, then the wonka command
 config.example.toml # every setting, with its default
+.env.example       # every key variable, empty; `wonka setup` fills one in
 ```
 
 Every process that executes code from a clone (pytest, Ruff, `uv sync`, and
@@ -1142,8 +1143,36 @@ package's metadata.
   Credentials stored in files, such as a `gh auth login` session or a GitHub
   App's key file, are still readable by that code. A GitHub App's key can act
   on every repository the App is installed on.
+
 - A GitHub App's installation tokens never enter Wonka's own environment, so
   they are withheld from that code as `GH_TOKEN` is.
+
+## Setup
+
+`setup/command.py` is the guided first run. It edits the config file that
+`settings.config_path()` names, starting it from the packaged
+`config.example.toml` when there is none, and `~/.wonka/.env`, starting it
+from the packaged `.env.example`. It changes only the settings whose answers
+differ, one line each in place, keeping every other line and comment, and
+validates the result with `load_config` before replacing the file. On a
+terminal a changed setting or key waits for a confirmation; with
+`--non-interactive` the options are the confirmation, so a server can run it
+again. Keys are written only to `~/.wonka/.env`, created with mode 0600, never
+to the config file or standard output. `gh auth login` runs through
+`process.attached`, on the terminal, because it prompts; `gh label create`
+runs through `process.run`. Setup ends with `doctor.local_checks`, the same
+checks `wonka doctor` starts with. The two examples ship inside the `wonka`
+package of the wheel (`force-include`) and are read with
+`importlib.resources`.
+
+`cli.py` loads `~/.wonka/.env` after the `.env` found from the working folder,
+through `settings.load_home_env()`, which sets only the variables still unset
+or empty, so an empty key copied from `.env.example` hides nothing. Setup
+calls it again after writing a key, so its checks and the command it was
+offered from see the key. For `plan`, `implement`, and `work` on a terminal,
+when `setup.command.needs_setup()` finds no config file, no key for the
+model, or no GitHub login, it offers `wonka setup`, then goes on with the
+command. Without a terminal the usual errors stand.
 
 ## Doctor diagnostics
 
@@ -1269,4 +1298,6 @@ They cover:
   tool set, pytest command execution, and error reporting.
 - **Configuration:** provider selection, the config file and its errors, and
   each role's model and step limit.
+- **Setup:** the guided first run, the `~/.wonka/.env` it writes, the packaged
+  examples, the first-run offer in `cli.py`, and `--non-interactive`.
 - **CLI:** its behavior.

@@ -160,6 +160,56 @@ def commit_file(repository: Path, name: str, content: str) -> None:
     git(repository, "commit", "--message", f"Add {name}")
 
 
+class FakeGH:
+    """Stand-in for `process.run` and `process.attached` in setup tests.
+
+    `auth_status` answers `gh auth status` (a failure means no login),
+    `logins` records `gh auth login` calls, and `labels` records
+    `gh label create` calls; a name in `existing_labels` makes one fail with
+    GitHub's "already exists" message, and an `(label, repository)` pair in
+    `errors` fails with that error's message.
+    """
+
+    def __init__(self) -> None:
+        self.auth_status: Exception | None = None
+        self.logins: list[list[str]] = []
+        self.labels: list[list[str]] = []
+        self.existing_labels: set[str] = set()
+        self.calls: list[list[str]] = []
+        self.errors: dict[tuple[str, ...], Exception] = {}
+
+    def attached(self, arguments: list[str]) -> int:
+        self.calls.append(arguments)
+        if arguments[:3] == ["gh", "auth", "login"]:
+            self.logins.append(arguments)
+            return 0
+        raise AssertionError(f"unexpected command: {arguments}")
+
+    def run(self, arguments: list[str], **kwargs: object) -> str:
+        self.calls.append(arguments)
+        if arguments[:3] == ["gh", "auth", "status"]:
+            if isinstance(self.auth_status, Exception):
+                raise self.auth_status
+            return "logged in"
+        if arguments[:3] == ["gh", "label", "create"]:
+            self.labels.append(arguments)
+            name = arguments[3]
+            slug = arguments[arguments.index("--repo") + 1]
+            failure = self.errors.get((name, slug))
+            if isinstance(failure, Exception):
+                raise failure
+            if name in self.existing_labels:
+                raise GitError(f"gh failed: label already exists: {name}")
+            return ""
+        if arguments[:2] == ["gh", "api"]:
+            # `GitHub.current_user` asks for the login behind the `gh` session.
+            return '{"login": "octocat"}'
+        if arguments[1:] == ["--version"]:
+            # The doctor's local checks ask each tool for its version.
+            return f"{arguments[0]} version 1.2.3\n"
+        raise AssertionError(f"unexpected command: {arguments}")
+
+
 class FakeGitHub:
     def __init__(self) -> None:
         self.account = UserAccount(IDENTITY)

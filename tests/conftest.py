@@ -8,7 +8,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, commit_file, git
+from helpers import ISSUE_URL, FakeAgentRuns, FakeGH, FakeGitHub, commit_file, git
 
 from wonka import agent, environment, workspace
 from wonka import settings as settings_module
@@ -59,6 +59,10 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # The CLI loads the .env of the working directory and ~/.wonka/.env, so
+    # the home folder points at the test's own temporary folder.
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
     # The CLI loads the .env of the working directory, so none may be found.
     settings = tmp_path / "settings"
     settings.mkdir()
@@ -78,6 +82,27 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+
+
+@pytest.fixture
+def home_config(tmp_path: Path) -> Path:
+    """The `~/.wonka/config.toml` that `wonka setup` writes."""
+    return tmp_path / "home" / ".wonka" / "config.toml"
+
+
+@pytest.fixture
+def fake_gh(monkeypatch: pytest.MonkeyPatch) -> FakeGH:
+    """Replace `gh`, `git`, and `uv` calls with a recording fake for setup tests.
+
+    The doctor's local checks ask each tool for its version and the GitHub
+    identity check asks who is signed in, so the fake answers them all and
+    the setup tests see one checklist with no failure.
+    """
+    fake = FakeGH()
+    monkeypatch.setattr(process, "run", fake.run)
+    monkeypatch.setattr(process, "attached", fake.attached)
+    monkeypatch.setattr("wonka.git.github.run", fake.run)
+    return fake
 
 
 @pytest.fixture

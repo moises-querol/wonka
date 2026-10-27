@@ -542,13 +542,16 @@ def _pytest_locked(lock: bytes) -> str:
     return "uv.lock is valid TOML and contains pytest"
 
 
-def run(args: argparse.Namespace) -> int:
-    """Run all local checks and, with a URL, all read-only repository checks."""
-    reference = _parse_reference(args.url) if args.url else None
-    checklist = Checklist()
+def local_checks(
+    checklist: Checklist, dotenv: str
+) -> tuple[Account | None, dict[str, ModelSettings]]:
+    """Run every check that needs no repository and no model request.
+
+    `wonka setup` ends with these too. Returns the GitHub account and each
+    role's model, for the repository checks and model probes that follow.
+    """
     _remember_provider_secrets(checklist)
-    logger.debug("doctor: starting read-only diagnostics")
-    _environment(checklist, args.dotenv)
+    _environment(checklist, dotenv)
     loaded = _configuration(checklist)
     _remember_provider_secrets(checklist, loaded)
     _retired_settings(checklist)
@@ -557,7 +560,15 @@ def run(args: argparse.Namespace) -> int:
     account = _identity(checklist)
     _workspace(checklist, loaded)
     _prompts(checklist, loaded)
-    models = _models(checklist)
+    return account, _models(checklist)
+
+
+def run(args: argparse.Namespace) -> int:
+    """Run all local checks and, with a URL, all read-only repository checks."""
+    reference = _parse_reference(args.url) if args.url else None
+    checklist = Checklist()
+    logger.debug("doctor: starting read-only diagnostics")
+    account, models = local_checks(checklist, args.dotenv)
     if args.models:
         _model_probes(checklist, models)
     if reference is not None:

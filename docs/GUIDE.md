@@ -218,7 +218,8 @@ their comments, CI failures, and conflicts handled, since finishing them is
 what frees a place. `implement` ignores the limit.
 
 Run it from cron, wrapped in `flock` so calls do not overlap. Cron starts in
-your home folder, so keep `.env` there:
+your home folder, where no project `.env` is found, so keep the keys in
+`~/.wonka/.env`, which is read from any folder:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work acme/widgets >> /home/ubuntu/wonka-work.log 2>&1
@@ -298,6 +299,47 @@ wonka clean --purge   # delete those issues' whole folders, logs included
 
 `clean` keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone.
+
+### Setting up
+
+```bash
+wonka setup
+```
+
+The guided first run asks, in order, for the GitHub login (it offers
+`gh auth login`, or a GitHub App's ID and key file), the provider (by name or
+number) and model, the provider's key, when pull requests stay drafts
+(`until-green`, `always`, or `never`), and the label for `wonka work`. It
+writes them to the config file, `~/.wonka/config.toml` or the one `WONKA_CONFIG`
+names, starting it from `config.example.toml` when there is none, and the key
+to `~/.wonka/.env`, starting it from `.env.example` and keeping it readable by
+you alone (mode 0600). Keys never go in the config file. Then it offers
+`gh label create` on the repositories you name and ends by running the local
+`wonka doctor` checks. Instead of `gh auth login`, `GH_TOKEN` in a `.env` can
+hold a classic token with the `repo` scope.
+
+Running setup again shows each current value as the default, and an empty
+answer keeps it. It changes only the settings you answer differently, each on
+its own line, and keeps everything else in the file. A changed setting or key
+is written only once you confirm it.
+
+```bash
+wonka setup --non-interactive --provider anthropic --model claude-opus-5-5 \
+  --label wonka --draft until-green
+```
+
+writes the same files without prompting, taking the key from the environment
+variable the provider names, here `ANTHROPIC_API_KEY`. It replaces what the
+files hold without asking, so a server can run it again, and exits 1 naming
+each missing value.
+
+`plan`, `implement`, `work`, and `serve` run on a terminal offer to run setup when the
+config file, the model's key, or a GitHub login is missing, then go on.
+`~/.wonka/.env` is read after the `.env` found from the folder you run Wonka
+in, so a nearer `.env` or a value already in the environment wins over it.
+A variable left empty there, as `.env.example` leaves every key, does not.
+`install.sh` runs `wonka setup` at the end on a terminal; without one it
+prints one line telling you to run it yourself.
 
 ### Diagnosing setup and repository access
 

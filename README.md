@@ -53,43 +53,18 @@ This installs the `wonka` command; check it worked with `wonka --version`.
 Update it later with `uv tool upgrade wonka-factory`. Wonka needs Python 3.11
 or later, which uv provides when the system has none.
 
-Wonka reads secrets from a `.env` file in the folder you run it in, or the
-nearest parent folder. Start from the template, in that folder:
-
-```bash
-curl -fsSL -o .env https://raw.githubusercontent.com/moises-querol/wonka/main/.env.example
-```
-
-Settings live in `~/.wonka/config.toml`; the
-[example config](https://github.com/moises-querol/wonka/blob/main/config.example.toml) lists every one with
-its default.
-
 ## Set up
 
-**1. Choose a model.** Name it in `~/.wonka/config.toml`:
-
-```toml
-[roles]
-default = "anthropic:claude-opus-5-5"
-```
-
-and put its provider's key in `.env`:
-
 ```bash
-ANTHROPIC_API_KEY=sk-ant-...
+wonka setup
 ```
 
-Other providers work the same way, with `OPENAI_API_KEY`, `MOONSHOT_API_KEY`,
-`DEEPSEEK_API_KEY`, or `MIMO_API_KEY`. Wonka reads `.env` from the folder you run it in or the
-nearest parent folder, so run it from the folder that holds `.env`.
-
-**2. Sign in to GitHub.**
-
-```bash
-gh auth login
-```
-
-Or set `GH_TOKEN` in `.env` to a classic token with the `repo` scope.
+It asks for your model and its key, the label for `wonka work`, and when pull
+requests stay drafts, then writes `~/.wonka/config.toml` and `~/.wonka/.env`.
+It offers `gh auth login` and creating the label on your repositories, and
+ends with the `wonka doctor` checks. Other commands offer to run it when setup
+is missing. On a server without a terminal, run
+`wonka setup --non-interactive` with the answers as options.
 
 ## Your first issue
 
@@ -143,6 +118,7 @@ Comment `/wonka apply` to have the plan implemented, or `/wonka plan
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
+| `wonka setup [--non-interactive]` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
 | `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
@@ -168,8 +144,7 @@ make install
 
 `make install` checks for git, the GitHub CLI, make, curl, and uv, installs
 what is missing with apt, dnf, or Homebrew (without make, run
-`./install.sh`), installs the checkout's `wonka` command, and creates `.env`
-and `~/.wonka/config.toml` from their templates when missing. `make
+`./install.sh`), and installs the checkout's `wonka` command. `make
 reinstall` replaces the installed command with the checkout's current code,
 and `make update` pulls the latest code first.
 

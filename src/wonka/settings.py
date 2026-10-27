@@ -10,6 +10,8 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 from wonka import bot
 from wonka.config import (
     ROLES,
@@ -44,6 +46,27 @@ RETIRED = {
 
 def config_path() -> Path:
     return Path(os.getenv("WONKA_CONFIG") or "~/.wonka/config.toml").expanduser()
+
+
+def home_env_path() -> Path:
+    """Return `~/.wonka/.env`, where `wonka setup` writes the provider keys.
+
+    Wonka loads it after the nearer `.env`, so a nearer file or a variable of
+    the environment still wins.
+    """
+    return Path("~/.wonka/.env").expanduser()
+
+
+def load_home_env() -> None:
+    """Load `~/.wonka/.env` without replacing a value the environment holds.
+
+    The environment and the nearer `.env` are read first and win; a variable
+    they leave empty, as `.env.example` leaves every key, takes the home
+    file's value. An empty entry of the home file sets nothing.
+    """
+    for name, value in dotenv_values(home_env_path()).items():
+        if value and not os.getenv(name):
+            os.environ[name] = value
 
 
 def validate_command_settings() -> None:
