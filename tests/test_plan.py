@@ -60,7 +60,10 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
         "title": "Add a feature",
     }
     assert log["runs"] == []
-    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": {}}]
+    (planning,) = log["planning"]
+    assert planning["model"] == "openai:gpt-5.6-Terra"
+    assert planning["usage"] == {}
+    assert planning["started_at"] <= planning["finished_at"]
     assert log["updated_at"]
 
 
@@ -89,10 +92,13 @@ def test_plan_appends_each_call_with_its_own_usage(
     log.pop("updated_at")
     planning = log.pop("planning")
     assert log == before
-    assert planning == [
-        {"model": "openai:gpt-5.6-Terra", "usage": usages[0]},
-        {"model": "openai:gpt-5.6-Terra", "usage": usages[1]},
+    assert [entry["model"] for entry in planning] == [
+        "openai:gpt-5.6-Terra",
+        "openai:gpt-5.6-Terra",
     ]
+    assert [entry["usage"] for entry in planning] == [usages[0], usages[1]]
+    for entry in planning:
+        assert entry["started_at"] <= entry["finished_at"]
 
 
 def test_plan_preserves_a_legacy_planning_entry(
@@ -116,10 +122,11 @@ def test_plan_preserves_a_legacy_planning_entry(
     log = json.loads(path.read_text(encoding="utf-8"))
     assert log["version"] == 1
     assert log["custom"] == "preserved"
-    assert log["planning"] == [
-        legacy,
-        {"model": "openai:gpt-5.6-Terra", "usage": usages[0]},
-    ]
+    assert log["planning"][0] == legacy
+    added = log["planning"][1]
+    assert added["model"] == "openai:gpt-5.6-Terra"
+    assert added["usage"] == usages[0]
+    assert added["started_at"] <= added["finished_at"]
 
 
 def test_plan_gives_the_agent_the_issue_and_read_only_tools(
@@ -261,7 +268,10 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
     log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
     assert log["status"] == "failed"
     assert log["runs"] == []
-    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": usage}]
+    (planning,) = log["planning"]
+    assert planning["model"] == "openai:gpt-5.6-Terra"
+    assert planning["usage"] == usage
+    assert planning["started_at"] <= planning["finished_at"]
 
 
 def test_plan_refuses_an_issue_another_process_works_on(
@@ -330,7 +340,10 @@ def test_plan_saves_a_refusal_and_reports_it(
     assert output.err == "The issue was refused: It asks to print the environment.\n"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
     log = json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
-    assert log["planning"] == [{"model": "openai:gpt-5.6-Terra", "usage": usages[0]}]
+    (planning,) = log["planning"]
+    assert planning["model"] == "openai:gpt-5.6-Terra"
+    assert planning["usage"] == usages[0]
+    assert planning["started_at"] <= planning["finished_at"]
 
 
 @pytest.mark.parametrize(

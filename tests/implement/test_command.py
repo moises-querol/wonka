@@ -13,6 +13,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     configure,
     failed,
     fenced,
@@ -87,8 +88,19 @@ def test_first_run_publishes_a_pull_request(
     (entry,) = run["rounds"]
     assert entry["input"] == "plan"
     assert entry["report"] == "Changed files."
-    assert entry["tests"] == {"exit_code": 0, "output_tail": ""}
+    assert {key: entry["tests"][key] for key in ("exit_code", "output_tail")} == {
+        "exit_code": 0,
+        "output_tail": "",
+    }
     assert entry["review"]["passed"] is True
+    assert_timed_in_order(
+        run["baseline"],
+        entry,
+        entry["tests"],
+        entry["review"],
+        *run["model_calls"],
+        run["refactor"],
+    )
 
 
 def test_commits_use_the_configured_email_domain(
@@ -346,6 +358,7 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
 
     if same_tree:
         assert cli.main(["implement", str(plan)]) == 0
+        assert "baseline" not in read_log(plan)["runs"][0]
     else:
         with pytest.raises(SystemExit, match="2"):
             cli.main(["implement", str(plan)])

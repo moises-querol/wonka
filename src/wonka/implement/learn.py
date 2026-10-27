@@ -85,12 +85,12 @@ def _compile(work: Work, compilation: Compilation) -> None:
         + prompts.fence("lessons", "\n".join(compilation.kept), kind="kept"),
         work.guidelines,
     ]
-    text, usage = complete(
-        model=ModelFactory.create(work.models["lessons"]),
-        system_prompt=prompts.load("compile_lessons.md"),
-        request="\n\n".join(piece for piece in pieces if piece),
-    )
-    work.record_model_call("lessons", usage)
+    with work.model_call("lessons") as call:
+        text, call["usage"] = complete(
+            model=ModelFactory.create(work.models["lessons"]),
+            system_prompt=prompts.load("compile_lessons.md"),
+            request="\n\n".join(piece for piece in pieces if piece),
+        )
     compiled = work.lessons.compile(compilation, text)
     path = work.lessons.path(compilation.kind)
     if not compiled:
@@ -118,12 +118,12 @@ def _learn(work: Work, kind: LessonKind, runs: list[Run]) -> list[str]:
             file=sys.stderr,
         )
         return []
-    text, usage = complete(
-        model=ModelFactory.create(work.models["lessons"]),
-        system_prompt=prompts.load("lessons.md"),
-        request=_request(work, kind, runs),
-    )
-    work.record_model_call("lessons", usage)
+    with work.model_call("lessons") as call:
+        text, call["usage"] = complete(
+            model=ModelFactory.create(work.models["lessons"]),
+            system_prompt=prompts.load("lessons.md"),
+            request=_request(work, kind, runs),
+        )
     return work.lessons.add(kind, text, work.log.data["issue"]["number"])
 
 

@@ -8,6 +8,7 @@ import pytest
 from helpers import (
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     configure,
     failed,
     fenced,
@@ -56,7 +57,11 @@ def test_failing_tests_start_another_round(
         ]
     }
     first_round, second_round = read_log(plan)["runs"][0]["rounds"]
-    assert first_round["tests"] == {"exit_code": 1, "output_tail": "E   assert broken"}
+    assert {key: first_round["tests"][key] for key in ("exit_code", "output_tail")} == {
+        "exit_code": 1,
+        "output_tail": "E   assert broken",
+    }
+    assert_timed_in_order(first_round, first_round["tests"], second_round)
     assert first_round["review"] is None
     assert second_round["input"] == "test_failures"
     assert second_round["review"]["passed"] is True
@@ -195,7 +200,10 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
     assert cli.main(["implement", str(plan)]) == 0
 
     assert "step limit" in (plan.parent / "report.md").read_text()
-    assert read_log(plan)["status"] == "pr_open"
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    (entry,) = log["runs"][0]["rounds"]
+    assert_timed_in_order(entry, entry["tests"])
 
 
 def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
@@ -336,3 +344,48 @@ def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
     log = read_log(plan)
     assert log["runs"][0]["outcome"] == "failed"
     assert log["status"] == "failed"
+
+
+def _strip_step_times(value: object) -> None:
+    """Remove the step times a log written before they existed would lack."""
+    if isinstance(value, list):
+        for item in value:
+            _strip_step_times(item)
+    elif isinstance(value, dict):
+        if "run" not in value:
+            value.pop("started_at", None)
+            value.pop("finished_at", None)
+        for item in value.values():
+            _strip_step_times(item)
+
+
+def test_a_log_without_step_times_is_resumed_shown_and_cleaned_as_before(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[implement]\nmax_rounds = 1\n")
+    suite_results.append(failed("first failure"))
+    agent_runs.script = [writes("feature.py")]
+    assert cli.main(["implement", str(plan)]) == 1
+    path = plan.parent / "log.json"
+    log = json.loads(path.read_text(encoding="utf-8"))
+    _strip_step_times(log)
+    path.write_text(json.dumps(log), encoding="utf-8")
+    assert "started_at" not in json.dumps(log["runs"][0]["rounds"])
+
+    agent_runs.forget()
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+    assert cli.main(["implement", str(plan)]) == 0
+    capsys.readouterr()
+
+    history = json.loads(fenced(agent_runs.requests[0], "audit_log"))
+    assert [(item["run"], item["input"]) for item in history["rounds"]] == [(1, "plan")]
+    assert read_log(plan)["status"] == "pr_open"
+    assert cli.main(["status"]) == 0
+    assert capsys.readouterr().out.split()[:2] == ["acme/widgets#42", "pr_open"]
+    github.pull_request_states[7] = "merged"
+    assert cli.main(["clean"]) == 0
+    assert read_log(plan)["status"] == "merged"

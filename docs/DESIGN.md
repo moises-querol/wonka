@@ -331,7 +331,14 @@ another `version`, or JSON that is not an object, is rejected.
   "addressed_comments": [
     {"kind": "review_comment", "id": 1, "updated_at": "...", "action": "addressed"}
   ],
-  "planning": [{"model": "anthropic:claude-opus-5-5", "usage": {}}],
+  "planning": [
+    {
+      "model": "anthropic:claude-opus-5-5",
+      "usage": {},
+      "started_at": "...",
+      "finished_at": "..."
+    }
+  ],
   "runs": [
     {
       "run": 1,
@@ -339,14 +346,23 @@ another `version`, or JSON that is not an object, is rejected.
       "started_at": "...",
       "finished_at": "...",
       "outcome": "published",
+      "baseline": {"started_at": "...", "finished_at": "..."},
       "model_calls": [
-        {"purpose": "pull_request", "model": "anthropic:claude-opus-5-5", "usage": {}}
+        {
+          "purpose": "pull_request",
+          "model": "anthropic:claude-opus-5-5",
+          "usage": {},
+          "started_at": "...",
+          "finished_at": "..."
+        }
       ],
       "refactor": {
         "round": "refactor",
         "model": "anthropic:claude-opus-5-5",
         "outcome": "applied",
-        "report": "..."
+        "report": "...",
+        "started_at": "...",
+        "finished_at": "..."
       },
       "lessons": [
         {"kind": "implement", "lesson": "- Always run `ruff format`. (#42)"}
@@ -358,14 +374,23 @@ another `version`, or JSON that is not an object, is rejected.
           "model": "anthropic:claude-opus-5-5",
           "tool_calls": [{"tool": "write_file", "path": "src/app.py"}],
           "usage": {},
+          "started_at": "...",
+          "finished_at": "...",
           "report": "...",
-          "tests": {"exit_code": 0, "output_tail": ""},
+          "tests": {
+            "exit_code": 0,
+            "output_tail": "",
+            "started_at": "...",
+            "finished_at": "..."
+          },
           "review": {
             "model": "ollama:qwen3-coder",
             "passed": true,
             "criteria": [],
             "tool_calls": [],
-            "usage": {}
+            "usage": {},
+            "started_at": "...",
+            "finished_at": "..."
           }
         }
       ]
@@ -399,6 +424,13 @@ another `version`, or JSON that is not an object, is rejected.
   `triage`, `pull_request`, `commit`, `reply`, and `lessons`.
 - A run's `lessons` lists the lessons it learned, with their kind. It is
   absent when the run learned none.
+- `started_at` and `finished_at` are UTC times. A run records its own; so do
+  each `planning` entry, a round's implementation agent, each `tests` and
+  `review`, the refactor agent, each rebase attempt, and each entry of
+  `model_calls`. A run's `baseline` holds the times of the baseline test run,
+  and is absent when the baseline was skipped. A step that raised still
+  records its finish; a step a call died in keeps its start and no finish.
+  Logs written before steps had times lack them and load unchanged.
 - `tool_calls` summarise each call by tool and arguments, without file
   contents. A review's `record_criterion` calls are one entry with their
   number in `calls`, since its `criteria` hold the verdicts. `usage` is token
@@ -425,7 +457,8 @@ another `version`, or JSON that is not an object, is rejected.
 The log is also the agents' memory. Every implementation and review agent
 receives the audit log: the rounds of all runs as JSON, each run's rebase
 attempts listed before its rounds and its refactor step after them, with tool
-calls, reports, test results, and review verdicts, but without token usage.
+calls, reports, test results, and review verdicts, but without token usage
+or step times.
 Only the latest review keeps every verdict; earlier reviews keep only the
 verdicts they found unmet. When it exceeds 30,000 characters the oldest rounds are dropped; the latest
 round is always kept.

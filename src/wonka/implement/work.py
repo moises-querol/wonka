@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from wonka import agent, prompts
@@ -13,7 +14,14 @@ from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import command_timeout
 from wonka.tools import repository_tools
-from wonka.workspace import AgentEntry, IssueLog, IssueWorkspace, audit_log
+from wonka.workspace import (
+    AgentEntry,
+    IssueLog,
+    IssueWorkspace,
+    ModelCall,
+    audit_log,
+    record_times,
+)
 
 
 @dataclass(frozen=True)
@@ -46,29 +54,40 @@ class Work:
         """Return the implementation agent's latest report."""
         return self.workspace.report.read_text(encoding="utf-8")
 
-    def record_model_call(self, role: str, usage: dict[str, object]) -> None:
-        """Add a model call made outside the agents to the current run."""
-        self.log.data["runs"][-1]["model_calls"].append(
-            {"purpose": role, "model": self.models[role].label, "usage": usage}
-        )
-        self.log.save()
+    @contextmanager
+    def model_call(self, role: str) -> Iterator[ModelCall]:
+        """Log a model call made outside the agents in the current run.
+
+        The block sets the call's `usage`; its start and finish are recorded
+        as `record_times` does.
+        """
+        call: ModelCall = {
+            "purpose": role,
+            "model": self.models[role].label,
+            "usage": {},
+        }
+        self.log.data["runs"][-1]["model_calls"].append(call)
+        with record_times(call, self.log.save):
+            yield call
 
     def run_agent(self, role: str, name: str, request: str, entry: AgentEntry) -> str:
         """Run the agent of `role` on the clone, logging its progress in `entry`.
 
         Its system prompt is `<role>.md`. Raises `StepLimitError` as
-        `agent.run_agent` does.
+        `agent.run_agent` does. `entry` records when the agent started and
+        finished, as `record_times` does.
         """
         model = self.models[role]
-        return agent.run_agent(
-            name=name,
-            model=ModelFactory.create(model),
-            system_prompt=prompts.load(f"{role}.md"),
-            tools=repository_tools(self.repository.path, command_timeout()),
-            request=request,
-            max_steps=model.max_agent_steps,
-            on_progress=lambda progress: self.record(entry, progress),
-        )
+        with record_times(entry, self.log.save):
+            return agent.run_agent(
+                name=name,
+                model=ModelFactory.create(model),
+                system_prompt=prompts.load(f"{role}.md"),
+                tools=repository_tools(self.repository.path, command_timeout()),
+                request=request,
+                max_steps=model.max_agent_steps,
+                on_progress=lambda progress: self.record(entry, progress),
+            )
 
     def record(self, entry: AgentEntry, progress: AgentProgress) -> None:
         """Write an agent's tool calls and token usage so far to the log."""

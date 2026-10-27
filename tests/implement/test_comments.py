@@ -10,6 +10,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     fenced,
     git,
     publish_first,
@@ -86,12 +87,14 @@ def test_new_review_comments_are_addressed_and_answered_once(
     assert log["runs"][1]["trigger"] == "pr_comments"
     assert len(agent_runs.created) == 2
     assert "refactor" not in log["runs"][1]
-    assert [call["purpose"] for call in log["runs"][1]["model_calls"]] == [
+    model_calls = log["runs"][1]["model_calls"]
+    assert [call["purpose"] for call in model_calls] == [
         "triage",
         "commit",
         "reply",
         "lessons",
     ]
+    assert_timed_in_order(*model_calls)
     history = json.loads(fenced(request, "audit_log"))
     assert [(item["round"], item["report"]) for item in history["rounds"]] == [
         (1, "Changed files."),

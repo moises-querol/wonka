@@ -3,13 +3,14 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
 from helpers import ISSUE_URL, FakeAgentRuns, FakeGitHub, commit_file, git
 
-from wonka import agent, environment
+from wonka import agent, environment, workspace
 from wonka import settings as settings_module
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
@@ -42,6 +43,18 @@ def no_real_gh(monkeypatch: pytest.MonkeyPatch) -> None:
         return real_run(arguments, *args, **kwargs)  # type: ignore[call-overload]
 
     monkeypatch.setattr(process.subprocess, "run", guarded)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make each time the log records a second later than the one before."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    ticks = iter(range(1_000_000))
+    monkeypatch.setattr(
+        workspace,
+        "_now",
+        lambda: (start + timedelta(seconds=next(ticks))).isoformat(),
+    )
 
 
 @pytest.fixture(autouse=True)

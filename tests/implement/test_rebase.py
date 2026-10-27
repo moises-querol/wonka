@@ -9,6 +9,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     configure,
     fenced,
     git,
@@ -74,6 +75,7 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
         (step["files"], step["attempt"], step["resolved"], step["report"])
         for step in run["rebase"]
     ] == [(["feature.py"], 1, True, "Kept both values.")]
+    assert_timed_in_order(*run["rebase"], *run["rounds"])
     assert "refactor" not in run
 
 

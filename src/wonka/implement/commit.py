@@ -70,12 +70,12 @@ def commit_message(work: Work, kind: str, report: str) -> str:
             + prompts.fence("report", report),
         ]
     )
-    text, usage = complete(
-        model=ModelFactory.create(work.models["commit"]),
-        system_prompt=prompts.load("commit.md"),
-        request=request,
-    )
-    work.record_model_call("commit", usage)
+    with work.model_call("commit") as call:
+        text, call["usage"] = complete(
+            model=ModelFactory.create(work.models["commit"]),
+            system_prompt=prompts.load("commit.md"),
+            request=request,
+        )
     message = text.strip()
     if usable_subject(message.partition("\n")[0].strip(), guidelines):
         return message

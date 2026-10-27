@@ -41,7 +41,7 @@ from wonka.settings import (
     prefix,
     trust,
 )
-from wonka.workspace import IssueLog, IssueWorkspace
+from wonka.workspace import IssueLog, IssueWorkspace, StepTimes, record_times
 
 _MAX_BRANCH_SLUG_CHARS = 50
 logger = logging.getLogger(__name__)
@@ -54,21 +54,28 @@ def branch_name(number: int, title: str) -> str:
     return f"{prefix()}{number}-{slug or 'issue'}"
 
 
-def _check_baseline(workspace: IssueWorkspace, repository: Repository) -> None:
+def _check_baseline(
+    workspace: IssueWorkspace, repository: Repository
+) -> StepTimes | None:
     """Run the tests before any change, unless they passed on the same files.
 
     The clone does not differ from the base branch here, so the outcome
     depends only on that branch's files, its lock file among them; a pass is
-    remembered by their tree for every issue of the repository.
+    remembered by their tree for every issue of the repository. Returns the
+    run's times, or None when it was skipped.
     """
     tree = repository.base_tree()
     record = workspace.baseline
     if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
         logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
-        return
+        return None
     logger.info("baseline: running the tests before any change")
-    check_baseline(repository.path, command_timeout())
+    times: StepTimes = {}
+    # No run exists yet to save the times into; the next one keeps them.
+    with record_times(times, lambda: None):
+        check_baseline(repository.path, command_timeout())
     record.write_text(f"{tree}\n", encoding="utf-8")
+    return times
 
 
 def plan_hash(plan: str) -> str:
@@ -251,10 +258,11 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
             github, repository, reference.slug, pull_request, log, comments, ci
         )
         return 0
+    baseline = None
     if not repository.changed_files():
-        _check_baseline(workspace, repository)
+        baseline = _check_baseline(workspace, repository)
 
-    run = log.begin_run(trigger)
+    run = log.begin_run(trigger, baseline)
     count_run(log, trigger, comments.actionable, max_bot_runs())
     run["model_calls"] = comments.model_calls
     if ci.failed:

@@ -7,6 +7,7 @@ from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     configure,
     read_log,
     verdict,
@@ -117,10 +118,13 @@ def test_each_step_of_implement_uses_its_role(
     assert run["refactor"]["outcome"] == "applied"
     assert run["refactor"]["model"] == CODER
     assert run["refactor"]["review"]["model"] == LOCAL
-    assert run["model_calls"] == [
-        {"purpose": "pull_request", "model": CODER, "usage": {}},
-        {"purpose": "commit", "model": CHEAP, "usage": {}},
+    model_calls = run["model_calls"]
+    assert [(call["purpose"], call["model"]) for call in model_calls] == [
+        ("pull_request", CODER),
+        ("commit", CHEAP),
     ]
+    assert [call["usage"] for call in model_calls] == [{}, {}]
+    assert_timed_in_order(*model_calls)
 
     agent_runs.forget()
     used.clear()
