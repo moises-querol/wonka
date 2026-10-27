@@ -175,13 +175,14 @@ def test_moonshot_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert create()["base_url"] == "https://api.moonshot.cn/v1"
 
 
-def test_settings_of_default_apply_to_every_model(
+def test_wonka_model_may_name_a_profile_with_its_tuning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3")
+    monkeypatch.setenv("WONKA_MODEL", "slow")
     configure(
-        '[default]\nreasoning_effort = "low"\ntimeout_seconds = 600\n'
-        "max_agent_steps = 60\n"
+        '[profiles.slow]\nprovider = "ollama"\nmodel = "qwen3"\n'
+        'reasoning_effort = "low"\ntimeout_seconds = 600\n'
+        "[max_agent_steps]\ndefault = 60\n"
     )
 
     found = settings.model_settings(["implement"])["implement"]

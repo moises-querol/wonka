@@ -304,7 +304,10 @@ def _models(checklist: Checklist) -> dict[str, ModelSettings]:
 
 def _role_detail(role: str, model: ModelSettings) -> str:
     """Describe a role's model and settings; roles with the same text share a line."""
-    parts = [model.label, f"effort {model.reasoning_effort or 'not sent'}"]
+    name = model.label
+    if model.profile and model.profile != model.label:
+        name = f"profile {model.profile} ({model.label})"
+    parts = [name, f"effort {model.reasoning_effort or 'not sent'}"]
     if role not in SINGLE_CALL_ROLES:
         parts.append(f"{model.max_agent_steps} steps")
     variable = model.provider.api_key_env

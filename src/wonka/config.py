@@ -1,11 +1,11 @@
-"""The config file: providers, models, roles, and the settings of the commands."""
+"""The config file: providers, profiles, roles, and the settings of the commands."""
 
 from __future__ import annotations
 
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -28,16 +28,26 @@ ROLES = (
 SINGLE_CALL_ROLES = ("triage", "pull_request", "commit", "reply", "lessons")
 # Endings that keep a variable out of the environment of a clone's code.
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
-_SECTIONS = {"providers", "models", "default", "roles", "github", "implement", "paths"}
+_SECTIONS = {
+    "providers",
+    "profiles",
+    "roles",
+    "max_agent_steps",
+    "github",
+    "implement",
+    "paths",
+}
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
-_SETTING_FIELDS = {
+_PROFILE_FIELDS = {
+    "provider",
+    "model",
     "reasoning_effort",
     "timeout_seconds",
-    "max_agent_steps",
     "max_retries",
+    "efforts",
 }
-_MODEL_FIELDS = {"provider", "model", "efforts", *_SETTING_FIELDS}
-_ROLE_FIELDS = {"model", *_SETTING_FIELDS}
+# The step limit of a role that neither [max_agent_steps] nor its default sets.
+DEFAULT_STEPS = 20
 _GITHUB_FIELDS = {
     "label",
     "branch_prefix",
@@ -67,44 +77,27 @@ class ConfigError(ValueError):
 
 
 @dataclass(frozen=True)
-class Overrides:
-    """Settings that replace the ones of `[default]`; None means not set.
+class Profile:
+    """A model on a provider and its tuning, under the name the config gives it.
 
-    A `reasoning_effort` of False leaves the field out of requests.
+    A `reasoning_effort` of False leaves the field out of requests. `efforts`
+    are the model's own names for levels of EFFORTS, over its provider's.
     """
 
-    reasoning_effort: str | Literal[False] | None = None
-    timeout_seconds: int | None = None
-    max_agent_steps: int | None = None
-    max_retries: int | None = None
-
-
-DEFAULTS = Overrides(
-    reasoning_effort="medium", timeout_seconds=120, max_agent_steps=20, max_retries=0
-)
-
-
-@dataclass(frozen=True)
-class ModelChoice:
-    """A model on a provider, with the settings the config gives it."""
-
+    name: str
     provider: Provider
     model: str
-    overrides: Overrides = Overrides()
+    reasoning_effort: str | Literal[False] = "medium"
+    timeout_seconds: int = 120
+    max_retries: int = 0
     efforts: Mapping[str, str] = field(default_factory=dict)
-    """The model's own names for levels of EFFORTS, over its provider's."""
 
-    def effort(self, effort: str) -> str:
-        """Translate one of EFFORTS into what this model is sent."""
-        return self.efforts.get(effort) or self.provider.effort(effort)
-
-
-@dataclass(frozen=True)
-class Role:
-    """What the config says about one agent role."""
-
-    model: ModelChoice | None = None
-    overrides: Overrides = Overrides()
+    def effort(self) -> str | None:
+        """Return what this model is sent for its effort, or None for nothing."""
+        level = self.reasoning_effort
+        if level is False:
+            return None
+        return self.efforts.get(level) or self.provider.effort(level)
 
 
 @dataclass(frozen=True)
@@ -174,30 +167,39 @@ class Paths:
 
 @dataclass(frozen=True)
 class Config:
+    """The parsed config file.
+
+    `roles` maps a role, or `default` for the roles not listed, to the
+    profile it runs; `max_agent_steps` maps a role, or `default`, to its step
+    limit.
+    """
+
     providers: Mapping[str, Provider] = field(default_factory=builtin_providers)
-    models: Mapping[str, ModelChoice] = field(default_factory=dict)
-    default: ModelChoice | None = None
-    defaults: Overrides = DEFAULTS
-    roles: Mapping[str, Role] = field(default_factory=dict)
+    profiles: Mapping[str, Profile] = field(default_factory=dict)
+    roles: Mapping[str, Profile] = field(default_factory=dict)
+    max_agent_steps: Mapping[str, int] = field(
+        default_factory=lambda: {"default": DEFAULT_STEPS}
+    )
     github: GitHubSettings = GitHubSettings()
     implement: ImplementSettings = ImplementSettings()
     paths: Paths = field(default_factory=Paths)
 
-    def find(self, reference: str) -> ModelChoice | None:
-        """Look up a named model, or `<provider>:<model>` with a known provider.
+    def find(self, reference: str) -> Profile | None:
+        """Look up a profile, or `<provider>:<model>` with a known provider.
 
         A provider's name matches exactly, else in lower case, so `OLLAMA:`
-        still means Ollama as it always did.
+        still means Ollama as it always did. `<provider>:<model>` runs with
+        the built-in tuning.
         """
-        if reference in self.models:
-            return self.models[reference]
+        if reference in self.profiles:
+            return self.profiles[reference]
         prefix, separator, model = reference.partition(":")
         provider = self.providers.get(prefix) or self.providers.get(prefix.lower())
         if separator and model and provider:
-            return ModelChoice(provider, model)
+            return Profile(f"{provider.name}:{model}", provider, model)
         return None
 
-    def choose(self, reference: str) -> ModelChoice:
+    def choose(self, reference: str) -> Profile:
         """Resolve a model name from the environment, guessing its provider last.
 
         Names starting with `claude` go to Anthropic, `mimo-` to Xiaomi MiMo,
@@ -218,7 +220,13 @@ class Config:
             provider = "deepseek"
         else:
             provider = "openai"
-        return ModelChoice(self.providers[provider], reference)
+        chosen = self.providers[provider]
+        return Profile(f"{chosen.name}:{reference}", chosen, reference)
+
+    def steps(self, role: str) -> int:
+        """Return a role's step limit."""
+        limits = self.max_agent_steps
+        return limits.get(role) or limits.get("default", DEFAULT_STEPS)
 
 
 def load_config(path: Path, required: bool) -> Config:
@@ -246,41 +254,68 @@ class _Parser:
         return ConfigError(f"{self.path}: {problem}")
 
     def parse(self, data: dict[str, object]) -> Config:
+        self.retired(data)
         self.fields("the file", data, _SECTIONS)
         providers = builtin_providers()
         for name, table in self.tables("providers", data).items():
             providers[name] = self.provider(providers.get(name), name, table)
-        models = {
-            name: self.model(providers, name, table)
-            for name, table in self.tables("models", data).items()
+        profiles = {
+            name: self.profile(providers, name, table)
+            for name, table in self.tables("profiles", data).items()
         }
-        config = Config(providers=providers, models=models)
-        default = self.table("[default]", data.get("default", {}))
-        self.fields("[default]", default, {"model", *_SETTING_FIELDS})
-        given = self.overrides("[default]", default)
-        roles = {
-            name: self.role(config, name, table)
-            for name, table in self.tables("roles", data).items()
-        }
+        config = Config(providers=providers, profiles=profiles)
         return Config(
             providers=providers,
-            models=models,
-            default=self.reference(config, "[default]", default.get("model")),
-            defaults=replace(
-                DEFAULTS,
-                **{
-                    name: value
-                    for name, value in vars(given).items()
-                    if value is not None
-                },
+            profiles=profiles,
+            roles=self.roles(config, self.table("[roles]", data.get("roles", {}))),
+            max_agent_steps=self.steps(
+                self.table("[max_agent_steps]", data.get("max_agent_steps", {}))
             ),
-            roles=roles,
             github=self.github(self.table("[github]", data.get("github", {}))),
             implement=self.implement(
                 self.table("[implement]", data.get("implement", {}))
             ),
             paths=self.paths(self.table("[paths]", data.get("paths", {}))),
         )
+
+    def retired(self, data: dict[str, object]) -> None:
+        """Refuse the sections profiles replaced, saying where they go now."""
+        models = data.get("models")
+        if models is not None:
+            names = list(models) if isinstance(models, dict) else []
+            old, new = (
+                (f"[models.{names[0]}]", f"[profiles.{names[0]}]")
+                if names
+                else ("[models]", "[profiles]")
+            )
+            raise self.fail(
+                f"`{old}` is now `{new}`: rename every [models.<name>] table "
+                "to [profiles.<name>]."
+            )
+        if "default" in data:
+            raise self.fail(
+                "`[default]` is gone: its `model` is now `default` in [roles], "
+                "its `max_agent_steps` is `default` in [max_agent_steps], and "
+                "reasoning_effort, timeout_seconds, and max_retries belong in "
+                "a [profiles.<name>] table."
+            )
+        roles = data.get("roles")
+        tables = roles.items() if isinstance(roles, dict) else []
+        for role, table in tables:
+            if not isinstance(table, dict):
+                continue
+            moves = [f"`[roles.{role}]` is now one line in [roles]: `{role} = ...`"]
+            for name in table:
+                if name == "model":
+                    moves.append("its `model` is that line's profile or model")
+                elif name == "max_agent_steps":
+                    moves.append(f"`max_agent_steps` is `{role}` in [max_agent_steps]")
+                else:
+                    moves.append(
+                        f"`{name}` in [roles.{role}] belongs in the profile that "
+                        f"{role} uses"
+                    )
+            raise self.fail("; ".join(moves) + ".")
 
     def provider(
         self, builtin: Provider | None, name: str, table: dict[str, object]
@@ -316,21 +351,31 @@ class _Parser:
             builtin.max_output_tokens if builtin else None,
         )
 
-    def model(
+    def profile(
         self, providers: Mapping[str, Provider], name: str, table: dict[str, object]
-    ) -> ModelChoice:
-        where = f"[models.{name}]"
+    ) -> Profile:
+        where = f"[profiles.{name}]"
         if ":" in name:
-            raise self.fail(f"{where}: a model's name may not contain ':'.")
-        self.fields(where, table, _MODEL_FIELDS)
+            raise self.fail(f"{where}: a profile's name may not contain ':'.")
+        self.fields(where, table, _PROFILE_FIELDS)
         provider = self.required(where, "provider", table.get("provider"))
         model = self.required(where, "model", table.get("model"))
         if provider not in providers:
             raise self.fail(f"{where} uses unknown provider {provider!r}.")
-        return ModelChoice(
+        effort = table.get("reasoning_effort", "medium")
+        if effort is not False and effort not in EFFORTS:
+            raise self.fail(
+                f"{where} has reasoning_effort {effort!r}; use one of "
+                f"{', '.join(EFFORTS)}, or false to leave it out of requests."
+            )
+        defaults = Profile(name, providers[provider], model)
+        return Profile(
+            name,
             providers[provider],
             model,
-            self.overrides(where, table),
+            effort,
+            self.positive(where, "timeout_seconds", table) or defaults.timeout_seconds,
+            self.count(where, "max_retries", table) or defaults.max_retries,
             self.efforts(where, table.get("efforts", {})),
         )
 
@@ -348,19 +393,46 @@ class _Parser:
             for level, name in efforts.items()
         }
 
-    def role(self, config: Config, name: str, table: dict[str, object]) -> Role:
-        where = f"[roles.{name}]"
-        if name not in ROLES:
-            raise self.fail(f"Unknown role {where}; roles are {', '.join(ROLES)}.")
-        self.fields(where, table, _ROLE_FIELDS)
-        if name in SINGLE_CALL_ROLES and "max_agent_steps" in table:
+    def roles(self, config: Config, table: dict[str, object]) -> dict[str, Profile]:
+        """Read which profile runs each role, and the default of the others."""
+        keys = ("default", *ROLES)
+        unknown = sorted(set(table) - set(keys))
+        if unknown:
             raise self.fail(
-                f"{where} makes a single model call and takes no max_agent_steps."
+                f"[roles] has unknown role(s) {', '.join(unknown)}; roles are "
+                f"{', '.join(keys)}."
             )
-        return Role(
-            self.reference(config, where, table.get("model")),
-            self.overrides(where, table),
-        )
+        roles: dict[str, Profile] = {}
+        for role, value in table.items():
+            reference = self.required("[roles]", role, value)
+            found = config.find(reference)
+            if found is None:
+                raise self.fail(
+                    f"[roles] {role} names {reference!r}, which is neither a "
+                    "profile nor <provider>:<model> with a known provider."
+                )
+            roles[role] = found
+        return roles
+
+    def steps(self, table: dict[str, object]) -> dict[str, int]:
+        """Read each role's step limit, and the default of the others."""
+        keys = ("default", *ROLES)
+        unknown = sorted(set(table) - set(keys))
+        if unknown:
+            raise self.fail(
+                f"[max_agent_steps] has unknown role(s) {', '.join(unknown)}; "
+                f"roles are {', '.join(keys)}."
+            )
+        single = sorted(set(table) & set(SINGLE_CALL_ROLES))
+        if single:
+            raise self.fail(
+                f"[max_agent_steps] sets {', '.join(single)}, which make(s) a "
+                "single model call and take(s) no step limit."
+            )
+        limits = {"default": DEFAULT_STEPS}
+        for role in table:
+            limits[role] = self.positive("[max_agent_steps]", role, table) or 0
+        return limits
 
     def github(self, table: dict[str, object]) -> GitHubSettings:
         self.fields("[github]", table, _GITHUB_FIELDS)
@@ -482,35 +554,6 @@ class _Parser:
         if value is None:
             return None
         return (self.path.parent / Path(value).expanduser()).resolve()
-
-    def reference(
-        self, config: Config, where: str, value: object
-    ) -> ModelChoice | None:
-        """Resolve a model the file names; it is never guessed."""
-        reference = self.string(where, "model", value)
-        if reference is None:
-            return None
-        found = config.find(reference)
-        if found is None:
-            raise self.fail(
-                f"{where} names model {reference!r}, which is neither a named "
-                "model nor <provider>:<model> with a known provider."
-            )
-        return found
-
-    def overrides(self, where: str, table: dict[str, object]) -> Overrides:
-        effort = table.get("reasoning_effort")
-        if effort is not None and effort is not False and effort not in EFFORTS:
-            raise self.fail(
-                f"{where} has reasoning_effort {effort!r}; use one of "
-                f"{', '.join(EFFORTS)}, or false to leave it out of requests."
-            )
-        return Overrides(
-            reasoning_effort=effort,
-            timeout_seconds=self.positive(where, "timeout_seconds", table),
-            max_agent_steps=self.positive(where, "max_agent_steps", table),
-            max_retries=self.count(where, "max_retries", table),
-        )
 
     def tables(self, name: str, data: dict[str, object]) -> dict[str, dict]:
         tables = self.table(f"[{name}]", data.get(name, {}))

@@ -7,7 +7,7 @@ import logging
 import os
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from langchain_anthropic import ChatAnthropic
@@ -112,7 +112,8 @@ class ModelSettings:
     """Everything one agent or model call needs to know about its model.
 
     `reasoning_effort` is the provider's own name for the level, or None to
-    leave the field out of requests.
+    leave the field out of requests. `profile` names where the settings came
+    from, for people to read.
     """
 
     provider: Provider
@@ -121,6 +122,7 @@ class ModelSettings:
     timeout: int
     max_agent_steps: int
     max_retries: int = 0
+    profile: str = field(default="", compare=False)
 
     @property
     def label(self) -> str:

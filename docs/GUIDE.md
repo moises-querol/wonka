@@ -241,7 +241,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 Checks local setup: `git`, `gh`, and `uv`, `.env` and the config file, the
 GitHub identity, the workspace, prompt overrides, retired variables still set,
-and each role's model, effort, step limit, and key. With a URL it also checks
+and each role's profile, model, effort, step limit, and key. With a URL it also checks
 read access to the repository: issue and comments, pull requests, check runs,
 clone access, and that `uv.lock` includes pytest. `--models` sends one small
 request per model to prove the key, the model name, and tool calling work.
@@ -261,9 +261,9 @@ anything is cloned.
 
 ### Model
 
-`WONKA_MODEL` replaces the model of every role without its own, for a one-off
-run: `WONKA_MODEL=kimi-k2.6 wonka work acme/widgets`. There, a bare model
-name picks its provider:
+`WONKA_MODEL` replaces `default` in `[roles]` for a one-off run, so it runs
+every role the file does not list: `WONKA_MODEL=kimi-k2.6 wonka work
+acme/widgets`. There, a bare model name picks its provider:
 
 | Model name | Provider | Key |
 | --- | --- | --- |
@@ -274,14 +274,26 @@ name picks its provider:
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
-`WONKA_MODEL` also takes a named model or `<provider>:<model>`. Inside the
-config file, a model is always a named model or `<provider>:<model>`, never
+`WONKA_MODEL` also takes a profile or `<provider>:<model>`. Inside the
+config file, a model is always a profile or `<provider>:<model>`, never
 guessed, so a typo is an error.
 
 #### Config file
 
-Describe other servers (OpenRouter, vLLM, a company gateway) as providers, and
-give models their own settings as named models:
+Three sections choose the models, each answering one question:
+
+- `[profiles.<name>]`: a model and its tuning, with `provider`, `model`,
+  `reasoning_effort`, `timeout_seconds`, `max_retries`, and `efforts`. Two
+  profiles may run the same model with different tuning. A field a profile
+  leaves out takes the built-in value: effort `medium`, 120 seconds, no
+  retries.
+- `[roles]`: the profile each role runs, one line per role, or
+  `<provider>:<model>` with the built-in tuning. `default` covers every role
+  not listed; without it, `gpt-5.6-Terra`.
+- `[max_agent_steps]`: the step limit of each role, with `default` for the
+  roles not listed (20).
+
+Describe other servers (OpenRouter, vLLM, a company gateway) as providers:
 
 ```toml
 [providers.openrouter]
@@ -289,19 +301,33 @@ api = "openai-chat"                        # or openai-responses, anthropic
 base_url = "https://openrouter.ai/api/v1"  # required for openai-chat
 api_key_env = "OPENROUTER_API_KEY"         # must end in _KEY, _TOKEN, or _SECRET
 
-[models.coder]
+[profiles.opus-high]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "high"
 
-[models.local]
+[profiles.opus-low]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "low"
+
+[profiles.local]
 provider = "openrouter"
 model = "qwen/qwen3-coder"
 reasoning_effort = false                   # leave the field out of requests
 timeout_seconds = 600
+max_retries = 3
 
-[default]
-model = "coder"
+[roles]
+default = "opus-low"
+plan = "opus-high"
+review = "local"
+triage = "anthropic:claude-haiku-5-5"
+
+[max_agent_steps]
+default = 20
+implement = 60
+refactor = 60
 ```
 
 The key itself never goes in the file. `anthropic`, `openai`, `mimo`,
@@ -313,46 +339,37 @@ the fields it sets, so `[providers.moonshot]` with
 or `max` for every provider. Anthropic, Moonshot, and DeepSeek get their
 nearest level, rounding up (Kimi K3 and DeepSeek V4 accept only `low`, `high`,
 and `max`). A
-model's `efforts` table renames levels for that model only, such as
+profile's `efforts` table renames levels for that profile only, such as
 `efforts = { xhigh = "high", max = "high" }`.
 
 #### Roles
 
-Each agent has a role, named after its prompt. A `[roles.<role>]`
-table picks its model and may change its settings:
+Each agent has a role, named after its prompt: `plan`, `implement`, `review`,
+`refactor`, `rebase`, `triage`, `pull_request`, `commit`, `reply`, and
+`lessons`. A role cannot change its profile's tuning: to run a role at another
+effort, define another profile and point the role at it. `triage`,
+`pull_request`, `commit`, `reply`, and `lessons` make a single call and take
+no step limit. `plan` checks the plan role's key at start, and `implement`
+and `work` check every role's key. `wonka doctor` lists each role with its
+profile, model, effort, and step limit.
 
-```toml
-[roles.plan]
-reasoning_effort = "high"
-
-[roles.implement]
-max_agent_steps = 60
-
-[roles.refactor]
-max_agent_steps = 60
-
-[roles.review]
-model = "local"
-
-[roles.triage]
-model = "anthropic:claude-haiku-5-5"
-```
-
-A role without `model` uses `WONKA_MODEL`, else `[default]` `model`, else
-`gpt-5.6-Terra`. Each setting comes from the role, then its model, then
-`[default]`. `triage`, `pull_request`, `commit`, `reply`, and `lessons` make a
-single call and take no `max_agent_steps`. `plan` checks the plan role's key
-at start, and `implement` and `work` check every role's key.
+Configs from before profiles fail to load with a message that says where each
+old setting goes: `[models.<name>]` is now `[profiles.<name>]`; `[default]`
+`model` is `default` in `[roles]` and its `max_agent_steps` is `default` in
+`[max_agent_steps]`; a `[roles.<role>]` table is one line in `[roles]`, its
+`max_agent_steps` goes to `[max_agent_steps]`, and its other settings go in
+the profile the role uses.
 
 ### Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `[default]` `model` | `gpt-5.6-Terra` | Model of roles without their own |
-| `[default]` `reasoning_effort` | `medium` | Effort of models and roles that set none; `false` leaves it out |
-| `[default]` `max_agent_steps` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
-| `[default]` `timeout_seconds` | `120` | Time limit of one model request |
-| `[default]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
+| `[roles]` `default` | `gpt-5.6-Terra` | Profile, or `<provider>:<model>`, of the roles not listed |
+| `[roles]` `<role>` | `default` | Profile, or `<provider>:<model>`, the role runs |
+| `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
+| `[profiles.<name>]` `timeout_seconds` | `120` | Time limit of one model request |
+| `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
+| `[max_agent_steps]` `default`, `<role>` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
 | `[implement]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
@@ -393,10 +410,16 @@ the repository being worked on.
 ### Local models with Ollama
 
 ```toml
-[default]
-model = "ollama:qwen3"
+[profiles.qwen]
+provider = "ollama"
+model = "qwen3"
 timeout_seconds = 600
-max_agent_steps = 60
+
+[roles]
+default = "qwen"
+
+[max_agent_steps]
+default = 60
 ```
 
 Wonka uses Ollama's OpenAI-compatible endpoint at `http://localhost:11434/v1`
@@ -519,8 +542,8 @@ Pushing needs git credentials, for example after `gh auth setup-git`. Finish
 and push the rebase first: Wonka aborts a rebase in progress and would replay
 an unpushed one.
 
-**An agent ran out of steps.** Raise `max_agent_steps` for its role, such as
-`[roles.plan]`, and run the command again.
+**An agent ran out of steps.** Raise its role's limit in `[max_agent_steps]`,
+such as `plan = 40`, and run the command again.
 
 **The call was interrupted, or the provider failed or timed out.** Ctrl+C
 stops any command with exit code 130. Run the same command again; it

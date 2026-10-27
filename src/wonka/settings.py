@@ -16,7 +16,6 @@ from wonka.config import (
     Config,
     DraftMode,
     ResolveThreads,
-    Role,
     load_config,
 )
 from wonka.git import Account, GitHubApp, Trust, UpdateMethod, UserAccount
@@ -25,10 +24,10 @@ from wonka.models import ModelSettings
 DEFAULT_MODEL = "gpt-5.6-Terra"
 # Variables that the config file replaced, and where their values go now.
 RETIRED = {
-    "WONKA_REVIEW_MODEL": "model in [roles.review]",
-    "WONKA_REASONING_EFFORT": "reasoning_effort in [default]",
-    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [default]",
-    "WONKA_MAX_AGENT_STEPS": "max_agent_steps in [default]",
+    "WONKA_REVIEW_MODEL": "review in [roles]",
+    "WONKA_REASONING_EFFORT": "reasoning_effort in [profiles.<name>]",
+    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [profiles.<name>]",
+    "WONKA_MAX_AGENT_STEPS": "default in [max_agent_steps]",
     "WONKA_MAX_ROUNDS": "max_rounds in [implement]",
     "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [implement]",
     "WONKA_LABEL": "label in [github]",
@@ -70,33 +69,26 @@ def check_retired_variables() -> None:
 
 
 def _role_settings(config: Config, role: str) -> ModelSettings:
-    """Resolve a role's model, then each setting from role, model, `[default]`.
+    """Resolve the profile a role runs and its step limit.
 
-    A role without a model of its own uses `WONKA_MODEL`, else `[default]`.
+    A role not listed in `[roles]` runs `WONKA_MODEL`, else `default` in
+    `[roles]`, else DEFAULT_MODEL.
     """
-    entry = config.roles.get(role, Role())
-    if entry.model:
-        choice = entry.model
-    elif main_model := os.getenv("WONKA_MODEL"):
-        choice = config.choose(main_model)
-    else:
-        choice = config.default or config.choose(DEFAULT_MODEL)
-    layers = (entry.overrides, choice.overrides, config.defaults)
-    effort = next(
-        layer.reasoning_effort for layer in layers if layer.reasoning_effort is not None
-    )
-    timeout = next(layer.timeout_seconds for layer in layers if layer.timeout_seconds)
-    steps = next(layer.max_agent_steps for layer in layers if layer.max_agent_steps)
-    retries = next(
-        layer.max_retries for layer in layers if layer.max_retries is not None
-    )
+    profile = config.roles.get(role)
+    if profile is None:
+        main_model = os.getenv("WONKA_MODEL")
+        if main_model:
+            profile = config.choose(main_model)
+        else:
+            profile = config.roles.get("default") or config.choose(DEFAULT_MODEL)
     return ModelSettings(
-        provider=choice.provider,
-        model=choice.model,
-        reasoning_effort=choice.effort(effort) if isinstance(effort, str) else None,
-        timeout=timeout,
-        max_agent_steps=steps,
-        max_retries=retries,
+        provider=profile.provider,
+        model=profile.model,
+        reasoning_effort=profile.effort(),
+        timeout=profile.timeout_seconds,
+        max_agent_steps=config.steps(role),
+        max_retries=profile.max_retries,
+        profile=profile.name,
     )
 
 

@@ -58,8 +58,8 @@ Wonka needs Python 3.11 or later, which uv provides when the system has none.
 **1. Choose a model.** Name it in `~/.wonka/config.toml`:
 
 ```toml
-[default]
-model = "anthropic:claude-opus-5-5"
+[roles]
+default = "anthropic:claude-opus-5-5"
 ```
 
 and put its provider's key in `.env`:

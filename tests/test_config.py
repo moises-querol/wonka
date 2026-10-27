@@ -31,51 +31,50 @@ api_key_env = "OPENROUTER_API_KEY"
 api = "openai-chat"
 base_url = "http://gpu-box:8000/v1"
 
-[models.coder]
+[profiles.coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "high"
 
-[models.local]
+[profiles.local]
 provider = "gpu-box"
 model = "qwen3-coder"
 reasoning_effort = false
 timeout_seconds = 600
 
-[default]
-model = "coder"
+[roles]
+default = "coder"
 """
 
 ROLES_EXAMPLE = """
-[models.coder]
+[profiles.coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "medium"
 
-[models.local]
+[profiles.coder-high]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "high"
+
+[profiles.local]
 provider = "ollama"
 model = "qwen3-coder"
 timeout_seconds = 600
 
-[models.cheap]
+[profiles.cheap]
 provider = "anthropic"
 model = "claude-haiku-5-5"
 
-[default]
-model = "coder"
+[roles]
+default = "coder"
+plan = "coder-high"
+review = "local"
+triage = "cheap"
+reply = "openai:gpt-5.6-Terra"
 
-[roles.plan]
-reasoning_effort = "high"
-
-[roles.review]
-model = "local"
-max_agent_steps = 60
-
-[roles.triage]
-model = "cheap"
-
-[roles.reply]
-model = "openai:gpt-5.6-Terra"
+[max_agent_steps]
+review = 60
 """
 
 ANTHROPIC = Provider("anthropic", "anthropic", api_key_env="ANTHROPIC_API_KEY")
@@ -172,32 +171,32 @@ def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
     assert resolve().provider == replace(builtin, base_url=base_url)
 
 
-def test_a_named_model_without_settings_uses_those_of_default(
+def test_a_profile_leaves_out_what_the_built_in_tuning_gives(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(
-        '[models.plain]\nprovider = "openai"\nmodel = "gpt-5"\n'
-        '[default]\nreasoning_effort = "low"\ntimeout_seconds = 300\n'
-        "max_agent_steps = 40\n",
-        encoding="utf-8",
+        '[profiles.plain]\nprovider = "openai"\nmodel = "gpt-5"\n', encoding="utf-8"
     )
     monkeypatch.setenv("WONKA_MODEL", "plain")
 
-    assert resolve() == ModelSettings(OPENAI, "gpt-5", "low", 300, 40)
+    assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 20, 0)
 
 
-def test_a_model_retries_unless_its_role_turns_retries_off(
-    config_file: Path,
-) -> None:
+def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> None:
     config_file.write_text(
-        '[models.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
-        'max_retries = 5\n[default]\nmodel = "kimi"\n'
-        "[roles.commit]\nmax_retries = 0\n",
+        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'reasoning_effort = "low"\ntimeout_seconds = 300\nmax_retries = 5\n'
+        '[roles]\ncommit = "kimi"\n',
         encoding="utf-8",
     )
 
-    assert resolve("plan").max_retries == 5
-    assert resolve("commit").max_retries == 0
+    found = resolve("commit")
+
+    assert found == ModelSettings(
+        builtin_providers()["moonshot"], "kimi-k3.1-pro", "low", 300, 20, 5
+    )
+    assert found.profile == "kimi"
+    assert resolve("plan").max_retries == 0
 
 
 def test_models_make_no_retries_by_default(config_file: Path) -> None:
@@ -223,8 +222,8 @@ def test_each_provider_is_sent_its_own_name_for_every_level(
     resolved = []
     for level in levels:
         config_file.write_text(
-            f'[models.m]\nprovider = "{provider}"\nmodel = "x"\n'
-            f'reasoning_effort = "{level}"\n[default]\nmodel = "m"\n',
+            f'[profiles.m]\nprovider = "{provider}"\nmodel = "x"\n'
+            f'reasoning_effort = "{level}"\n[roles]\ndefault = "m"\n',
             encoding="utf-8",
         )
         resolved.append(resolve().reasoning_effort)
@@ -232,14 +231,15 @@ def test_each_provider_is_sent_its_own_name_for_every_level(
     assert resolved == sent
 
 
-def test_a_model_renames_levels_for_itself_only(config_file: Path) -> None:
+def test_a_profile_renames_levels_for_itself_only(config_file: Path) -> None:
     config_file.write_text(
-        '[models.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
-        'efforts = { xhigh = "high", none = "off" }\n'
-        '[models.other]\nprovider = "moonshot"\nmodel = "kimi-k3"\n'
-        '[default]\nmodel = "kimi"\nreasoning_effort = "xhigh"\n'
-        '[roles.review]\nreasoning_effort = "none"\n'
-        '[roles.commit]\nmodel = "other"\n',
+        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'reasoning_effort = "xhigh"\nefforts = { xhigh = "high", none = "off" }\n'
+        '[profiles.kimi-off]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'reasoning_effort = "none"\nefforts = { none = "off" }\n'
+        '[profiles.other]\nprovider = "moonshot"\nmodel = "kimi-k3"\n'
+        'reasoning_effort = "xhigh"\n'
+        '[roles]\ndefault = "kimi"\nreview = "kimi-off"\ncommit = "other"\n',
         encoding="utf-8",
     )
 
@@ -254,6 +254,7 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     found = settings.model_settings()
 
     coder = ModelSettings(ANTHROPIC, "claude-opus-5-5", "medium", 120, 20)
+    assert found["plan"].profile == "coder-high"
     assert found == {
         "plan": ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 20),
         "implement": coder,
@@ -268,32 +269,34 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     }
 
 
-def test_settings_come_from_role_then_model_then_default(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
+def test_step_limits_come_from_the_role_then_default_then_twenty(
+    config_file: Path,
 ) -> None:
+    config_file.write_text("[max_agent_steps]\nimplement = 80\n", encoding="utf-8")
+    assert (resolve("implement").max_agent_steps, resolve("plan").max_agent_steps) == (
+        80,
+        20,
+    )
+
     config_file.write_text(
-        '[models.slow]\nprovider = "ollama"\nmodel = "big"\n'
-        'max_agent_steps = 50\ntimeout_seconds = 500\nreasoning_effort = "low"\n'
-        '[default]\nmodel = "slow"\nmax_agent_steps = 30\ntimeout_seconds = 100\n'
-        'reasoning_effort = "high"\n'
-        "[roles.implement]\nmax_agent_steps = 80\ntimeout_seconds = 900\n"
-        "reasoning_effort = false\n",
-        encoding="utf-8",
+        "[max_agent_steps]\ndefault = 30\nimplement = 80\n", encoding="utf-8"
+    )
+    assert (resolve("implement").max_agent_steps, resolve("plan").max_agent_steps) == (
+        80,
+        30,
     )
 
-    implement, plan = resolve("implement"), resolve("plan")
-    assert (implement.max_agent_steps, implement.timeout) == (80, 900)
-    assert implement.reasoning_effort is None
-    assert (plan.max_agent_steps, plan.timeout, plan.reasoning_effort) == (
-        50,
-        500,
-        "low",
+
+def test_without_a_default_role_the_default_model_is_used(config_file: Path) -> None:
+    config_file.write_text(
+        '[roles]\nplan = "anthropic:claude-opus-5-5"\n', encoding="utf-8"
     )
-    monkeypatch.setenv("WONKA_MODEL", "ollama:other")
-    assert (resolve("plan").max_agent_steps, resolve("plan").timeout) == (30, 100)
+
+    assert resolve("implement").label == "openai:gpt-5.6-Terra"
+    assert resolve("plan").label == "anthropic:claude-opus-5-5"
 
 
-def test_wonka_model_replaces_only_roles_without_their_own_model(
+def test_wonka_model_replaces_only_roles_without_their_own_profile(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
@@ -302,7 +305,7 @@ def test_wonka_model_replaces_only_roles_without_their_own_model(
     found = settings.model_settings()
 
     assert {role: found[role].label for role in ROLES} == {
-        "plan": "ollama:qwen3:8b",
+        "plan": "anthropic:claude-opus-5-5",
         "implement": "ollama:qwen3:8b",
         "review": "ollama:qwen3-coder",
         "refactor": "ollama:qwen3:8b",
@@ -438,9 +441,12 @@ def test_a_missing_wonka_config_file_is_an_error(
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
-        ("[models\n", "invalid TOML"),
+        ("[profiles\n", "invalid TOML"),
         ("[other]\n", "unknown field(s): other"),
-        ('[default]\nmodel = "gpt-5"\nextra = 1\n', "unknown field(s): extra"),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nextra = 1\n',
+            "unknown field(s): extra",
+        ),
         (
             '[providers.x]\napi = "anthropic"\napi_key = "sk-1"\n',
             "keys never go in the file",
@@ -451,38 +457,66 @@ def test_a_missing_wonka_config_file_is_an_error(
             '[providers.x]\napi = "anthropic"\napi_key_env = "MY_CREDENTIAL"\n',
             "must end in _KEY, _TOKEN, or _SECRET",
         ),
-        ('[models.m]\nmodel = "gpt-5"\n', "needs `provider`"),
-        ('[models.m]\nprovider = "openai"\n', "needs `model`"),
+        ('[profiles.m]\nmodel = "gpt-5"\n', "needs `provider`"),
+        ('[profiles.m]\nprovider = "openai"\n', "needs `model`"),
         (
-            '[models.m]\nprovider = "nowhere"\nmodel = "x"\n',
+            '[profiles.m]\nprovider = "nowhere"\nmodel = "x"\n',
             "unknown provider 'nowhere'",
         ),
-        ('[models."a:b"]\nprovider = "openai"\nmodel = "x"\n', "may not contain ':'"),
-        ('[default]\nmodel = "gpt-5"\n', "names model 'gpt-5'"),
-        ('[default]\nmodel = "nowhere:gpt-5"\n', "names model 'nowhere:gpt-5'"),
-        ("[roles.planning]\n", "Unknown role [roles.planning]"),
-        ("[roles.plan]\ntemperature = 1\n", "unknown field(s): temperature"),
-        ('[roles.plan]\nmodel = "ghost"\n', "names model 'ghost'"),
-        ("[roles.triage]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
-        ("[roles.pull_request]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
-        ("[roles.reply]\nmax_agent_steps = 5\n", "takes no max_agent_steps"),
-        ("[roles.plan]\nmax_agent_steps = 0\n", "positive integer"),
-        ("[roles.plan]\nmax_retries = -1\n", "0 or more"),
-        ("[roles.plan]\nmax_retries = true\n", "0 or more"),
-        ("[roles.plan]\nreasoning_effort = true\n", "reasoning_effort"),
         (
-            '[roles.plan]\nreasoning_effort = "turbo"\n',
+            '[profiles."a:b"]\nprovider = "openai"\nmodel = "x"\n',
+            "may not contain ':'",
+        ),
+        ('[roles]\ndefault = "gpt-5"\n', "[roles] default names 'gpt-5'"),
+        ('[roles]\nplan = "nowhere:gpt-5"\n', "[roles] plan names 'nowhere:gpt-5'"),
+        ('[roles]\nplanning = "openai:x"\n', "[roles] has unknown role(s) planning"),
+        ("[roles]\nplan = 3\n", "needs `plan` as a non-empty string"),
+        ("[max_agent_steps]\nplanning = 5\n", "unknown role(s) planning"),
+        ("[max_agent_steps]\ntriage = 5\n", "take(s) no step limit"),
+        ("[max_agent_steps]\nplan = 0\n", "positive integer"),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nmax_retries = -1\n',
+            "0 or more",
+        ),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nreasoning_effort = true\n',
+            "reasoning_effort",
+        ),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\n'
+            'reasoning_effort = "turbo"\n',
             "use one of none, minimal, low, medium, high, xhigh, max, or false",
         ),
         (
-            '[models.m]\nprovider = "openai"\nmodel = "x"\nefforts = { ultra = "y" }\n',
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\n'
+            'efforts = { ultra = "y" }\n',
             "renames unknown level(s) ultra",
         ),
         (
-            '[models.m]\nprovider = "openai"\nmodel = "x"\nefforts = { max = 1 }\n',
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nefforts = { max = 1 }\n',
             "needs `max` as a non-empty string",
         ),
-        ("[default]\ntimeout_seconds = 0\n", "positive integer"),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\ntimeout_seconds = 0\n',
+            "positive integer",
+        ),
+        (
+            '[models.kimi]\nprovider = "moonshot"\nmodel = "k"\n',
+            "`[models.kimi]` is now `[profiles.kimi]`",
+        ),
+        (
+            '[default]\nmodel = "openai:x"\n',
+            "`[default]` is gone: its `model` is now `default` in [roles]",
+        ),
+        (
+            '[roles.review]\nreasoning_effort = "high"\n',
+            "`reasoning_effort` in [roles.review] belongs in the profile that "
+            "review uses",
+        ),
+        (
+            '[roles.plan]\nmodel = "openai:x"\nmax_agent_steps = 9\n',
+            "`max_agent_steps` is `plan` in [max_agent_steps]",
+        ),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
@@ -545,8 +579,8 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
     ("section", "setting"),
     [
         ("implement", "max_rounds"),
-        ("default", "max_agent_steps"),
-        ("default", "timeout_seconds"),
+        ("max_agent_steps", "default"),
+        ("max_agent_steps", "implement"),
         ("implement", "command_timeout_seconds"),
     ],
 )
@@ -569,8 +603,8 @@ def test_every_limit_rejects_invalid_toml_values(
     ("section", "setting"),
     [
         ("implement", "max_rounds"),
-        ("default", "max_agent_steps"),
-        ("default", "timeout_seconds"),
+        ("max_agent_steps", "default"),
+        ("max_agent_steps", "implement"),
         ("implement", "command_timeout_seconds"),
     ],
 )

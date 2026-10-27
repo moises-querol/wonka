@@ -161,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
         _fail(
             parser,
             "The agent used all of its steps before finishing. Raise "
-            "max_agent_steps in the config file to allow more.",
+            "its role's limit in [max_agent_steps] in the config file to allow "
+            "more.",
         )
     except (AppError, GitError, OSError, ValueError) as error:
         _fail(parser, str(error))

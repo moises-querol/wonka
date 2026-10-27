@@ -253,7 +253,8 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
     assert printed(output.out) == []
     assert output.err == (
         "wonka: error: The agent used all of its steps before finishing. "
-        "Raise max_agent_steps in the config file to allow more.\n"
+        "Raise its role's limit in [max_agent_steps] in the config file to allow "
+        "more.\n"
     )
     folder = _folder(tmp_path)
     assert not (folder / "plan.md").exists()

@@ -88,38 +88,47 @@ builds the LangChain chat model for one `ModelSettings`, choosing the client
 by the provider's API, with retries disabled. Adding a provider is a table in
 the config file, not code.
 
-`config.py` parses and validates the config file into providers, named
-models, the `[default]` model, and roles. Every error names the file and the
-problem. A model name is resolved in this order:
+`config.py` parses and validates the config file into providers, profiles,
+roles, and step limits. Every error names the file and the problem. A model
+reference is resolved in this order:
 
-1. A named model from the file.
+1. A profile from the file.
 2. `<provider>:<model>`, when the part before the first `:` is a known
    provider; the rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`.
+   It runs with the built-in tuning.
 3. Only for `WONKA_MODEL`, the guess Wonka always
    made: `claude*` to `anthropic`, `mimo-*` to `mimo`, `kimi-*` and
    `moonshot-*` to `moonshot`, `deepseek-*` to `deepseek`, anything else to
    `openai`. Names inside the file are never guessed.
 
-`config.py` parses the file into a frozen `Config`: providers, models, roles,
-`[default]`, and the typed sections `[github]` (`GitHubSettings`: label,
+`config.py` parses the file into a frozen `Config`: providers, `profiles`
+(each a `Profile`: its name, provider, model, effort, timeout, retries, and
+`efforts`, with the built-in values `medium`, 120, and 0 for the fields it
+leaves out), `roles` (a role or `default` to its `Profile`), `max_agent_steps`
+(a role or `default` to its limit, `default` 20 when unset), and the typed
+sections `[github]` (`GitHubSettings`: label,
 branch prefix, draft mode, whether to squash, skipped checks, trusted
 associations and logins, the bot run limit, `AppCredentials` or none, and the
 commit email domain, which the file may not
 set with an App), `[implement]` (`ImplementSettings`), and `[paths]`
 (`Paths`). Every value is checked there, so the rest of Wonka trusts the
 types. A provider of a built-in name keeps the fields it leaves out, and a
-relative path is relative to the file's folder. `settings.py` reads the file
+relative path is relative to the file's folder. The sections profiles
+replaced, `[models]`, `[default]`, and `[roles.<role>]` tables, are refused
+with a message naming the old section and where its settings go now.
+`settings.py` reads the file
 for each accessor (`max_rounds()`, `prefix()`, and so on) and refuses the
 variables that held these settings before, naming where each one went.
-`model_settings` resolves each role's `ModelSettings`: the role's model is
-the role's own `model`, else `WONKA_MODEL`, else `[default]`, else
-`gpt-5.6-Terra`. Each of `reasoning_effort`, `timeout_seconds`,
-`max_agent_steps`, and `max_retries` is taken from the role, then the model,
-then `[default]`, whose built-in values are `medium`, 120, 20, and 0.
+`model_settings` resolves each role's `ModelSettings` from one profile: the
+role's line in `[roles]`, else `WONKA_MODEL`, else `default` in `[roles]`,
+else `gpt-5.6-Terra`. Every tuning setting comes from that profile alone, so
+no setting outlives a move to another profile; the step limit is the role's
+in `[max_agent_steps]`, else its `default`. `ModelSettings.profile` keeps the
+profile's name for `wonka doctor`.
 `reasoning_effort` takes the OpenAI-compatible levels, `models.EFFORTS`
 (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), for every
 provider. `model_settings` sends the model its own name for the level:
-`ModelChoice.effort` takes the named model's `efforts` first, then
+`Profile.effort` takes the profile's `efforts` first, then
 `Provider.effort`, which renames the levels the provider's own `efforts` (the
 built-in Moonshot and DeepSeek ones) or its API (Anthropic) lack, each to the nearest one
 they have, rounding up. `ModelSettings.reasoning_effort` holds the result.

@@ -83,16 +83,31 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
 def test_roles_with_their_own_settings_get_their_own_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[roles.implement]\nmax_agent_steps = 60\nreasoning_effort = "high"\n')
+    configure(
+        '[profiles.deep]\nprovider = "openai"\nmodel = "gpt-5.6-Terra"\n'
+        'reasoning_effort = "high"\n[roles]\nimplement = "deep"\n'
+        "[max_agent_steps]\nimplement = 60\n"
+    )
 
     assert cli.main(["doctor"]) == 0
 
     output = capsys.readouterr().out
     assert lines(output, "model role implement") == [
-        "[PASS] model role implement: openai:gpt-5.6-Terra, effort high, 60 steps; "
-        "OPENAI_API_KEY is set"
+        "[PASS] model role implement: profile deep (openai:gpt-5.6-Terra), "
+        "effort high, 60 steps; OPENAI_API_KEY is set"
     ]
     assert lines(output, "model roles plan, review, refactor, rebase")
+
+
+def test_doctor_passes_with_the_example_config_file(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    example = Path(__file__).parents[1] / "config.example.toml"
+    monkeypatch.setenv("WONKA_CONFIG", str(example))
+
+    assert cli.main(["doctor"]) == 0
+
+    assert "[FAIL]" not in capsys.readouterr().out
 
 
 def test_a_clean_run_prints_only_checks_a_summary_and_the_url_hint(

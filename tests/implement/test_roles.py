@@ -18,39 +18,36 @@ from wonka.git import Comment
 from wonka.models import ModelFactory, ModelSettings
 
 CONFIG = """
-[models.coder]
+[profiles.coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "medium"
 
-[models.local]
+[profiles.coder-high]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "high"
+
+[profiles.local]
 provider = "ollama"
 model = "qwen3-coder"
 timeout_seconds = 600
 
-[models.cheap]
+[profiles.cheap]
 provider = "anthropic"
 model = "claude-haiku-5-5"
 
-[default]
-model = "coder"
+[roles]
+default = "coder"
+plan = "coder-high"
+review = "local"
+triage = "cheap"
+commit = "cheap"
+reply = "openai:gpt-5.6-Terra"
 
-[roles.plan]
-reasoning_effort = "high"
-max_agent_steps = 30
-
-[roles.review]
-model = "local"
-max_agent_steps = 60
-
-[roles.triage]
-model = "cheap"
-
-[roles.commit]
-model = "cheap"
-
-[roles.reply]
-model = "openai:gpt-5.6-Terra"
+[max_agent_steps]
+plan = 30
+review = 60
 """
 CODER = "anthropic:claude-opus-5-5"
 LOCAL = "ollama:qwen3-coder"
