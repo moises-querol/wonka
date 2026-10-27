@@ -190,6 +190,11 @@ class FakeGitHub:
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
         self.thread_replies: list[tuple[int, int, str]] = []
+        self.on_issue: list[Comment] = []
+        self.on_pull_request: list[Comment] = []
+        self.posted: dict[int, tuple[int, str]] = {}
+        self.edits: list[tuple[int, str]] = []
+        self.reactions: list[tuple[int, str]] = []
         self.threads: list[ReviewThread] = []
         self.resolved: list[str] = []
         self.write_failures: dict[str, GitError] = {}
@@ -209,7 +214,7 @@ class FakeGitHub:
         self.issue_comment_reads += 1
         if "comments" in self.read_failures:
             raise self.read_failures["comments"]
-        return tuple(self.comments)
+        return (*self.comments, *self.on_issue)
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
         if "pull_requests" in self.read_failures:
@@ -267,12 +272,34 @@ class FakeGitHub:
         return self.pull_request_states.get(number, "open")
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
-        return tuple(self.comments)
+        return (*self.comments, *self.on_pull_request)
 
-    def add_comment(self, slug: str, number: int, body: str) -> None:
+    def add_comment(self, slug: str, number: int, body: str) -> int:
         if "comment" in self.write_failures:
             raise self.write_failures["comment"]
         self.replies.append((number, body))
+        comment_id = 9000 + len(self.posted)
+        self.posted[comment_id] = (number, body)
+        return comment_id
+
+    def edit_comment(self, slug: str, comment_id: int, body: str) -> None:
+        if "edit" in self.write_failures:
+            raise self.write_failures["edit"]
+        assert comment_id in self.posted
+        self.edits.append((comment_id, body))
+
+    def react(self, slug: str, comment_id: int, reaction: str) -> None:
+        self.reactions.append((comment_id, reaction))
+
+    def status(self) -> str:
+        """The latest text of Wonka's status comment."""
+        (comment_id,) = [
+            identifier
+            for identifier, (_, body) in self.posted.items()
+            if "<!-- wonka:status -->" in body
+        ]
+        edits = [body for identifier, body in self.edits if identifier == comment_id]
+        return edits[-1] if edits else self.posted[comment_id][1]
 
     def reply_in_thread(
         self, slug: str, number: int, comment_id: int, body: str

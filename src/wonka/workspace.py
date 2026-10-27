@@ -110,6 +110,7 @@ class Run(TypedDict):
     ci_failures: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
     error: NotRequired[str]
+    failure: NotRequired[str]
 
 
 class IssueDetails(TypedDict):
@@ -135,6 +136,15 @@ class Planning(TypedDict):
     usage: Usage
 
 
+class HandledCommand(TypedDict):
+    """A `/wonka` comment `work` acted on, or answered, once."""
+
+    kind: str
+    id: int
+    command: str
+    outcome: Literal["done", "refused"]
+
+
 class LogFields(TypedDict, total=False):
     """The top-level state of an issue that a command may change."""
 
@@ -152,6 +162,12 @@ class LogFields(TypedDict, total=False):
     planning: list[Planning]
     bot_runs: int
     bot_stop: Literal["stopped", "announced"]
+    status_comment_id: int
+    approved_plan_sha256: str
+    retry_after_run: int
+    stopped: bool
+    notice: str
+    commands: list[HandledCommand]
 
 
 class Log(LogFields):
@@ -161,6 +177,18 @@ class Log(LogFields):
     repository: str
     issue: IssueDetails
     runs: list[Run]
+
+
+def new_log(slug: str, issue: IssueDetails) -> Log:
+    """Start the log of an issue no command has worked on yet."""
+    return {
+        "version": LOG_VERSION,
+        "repository": slug,
+        "issue": issue,
+        "branch": None,
+        "status": "new",
+        "runs": [],
+    }
 
 
 def _now() -> str:
@@ -396,6 +424,10 @@ class IssueLog:
 
     def save(self) -> None:
         self.workspace.write_log(self.data)
+
+    def reload(self) -> None:
+        """Read the log again after another command of this process wrote it."""
+        self.data = IssueLog.load(self.workspace).data
 
     def set(self, **fields: Unpack[LogFields]) -> None:
         """Change top-level state, such as `status` or `branch`."""

@@ -12,17 +12,21 @@ from langchain_core.exceptions import ModelTimeoutError
 
 from wonka import bot
 from wonka.agent import StepLimitError
-from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
-from wonka.implement.command import implement_plan, plan_hash
-from wonka.plan.command import plan_issue, refusal
+from wonka.git import Comment, GitError, GitHub, IssueReference, LabelledIssue
+from wonka.implement.command import implement_held, plan_hash
+from wonka.plan.command import plan_held, refusal
 from wonka.settings import (
     github_account,
     label,
     max_open_pull_requests,
     prefix,
+    require_approval,
+    trust,
     workspace_root,
 )
-from wonka.workspace import IssueWorkspace
+from wonka.work.commands import take_commands
+from wonka.work.status import Situation, last_failure, publish
+from wonka.workspace import IssueLog, IssueWorkspace, Log, new_log
 
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # Failures that concern one issue, so the next issue may still succeed. Others,
@@ -40,48 +44,120 @@ def _parse_slug(text: str) -> str:
     return f"{match['owner']}/{match['repository']}"
 
 
-def _attention_reason(workspace: IssueWorkspace) -> str | None:
-    """Say why the issue waits for an edited plan or an `implement` call made
-    by hand, or return None when `work` may try again.
+def _attention_reason(log: Log, plan: str) -> str | None:
+    """Say why the issue waits for a person, or return None when `work` may
+    try again.
 
     Another run with the same plan would most likely end the same way after
     a run that used all its rounds, or after several that ended unfinished.
+    An edited plan, an `implement` call made by hand, or `/wonka apply` since
+    the last run lets `work` try again.
     """
-    log = workspace.read_log()
-    if log is None or not log["runs"]:
+    runs = log["runs"]
+    if not runs or log.get("retry_after_run") == len(runs):
         return None
-    runs = reversed(log["runs"])
-    unfinished = sum(1 for _ in takewhile(lambda r: r["outcome"] != "published", runs))
-    if log["runs"][-1]["outcome"] == "failed":
+    unfinished = sum(
+        1 for _ in takewhile(lambda r: r["outcome"] != "published", reversed(runs))
+    )
+    if runs[-1]["outcome"] == "failed":
         reason = "The last run failed"
     elif unfinished >= _UNFINISHED_RUN_LIMIT:
         reason = f"The last {unfinished} runs ended unfinished"
     else:
         return None
-    plan = workspace.plan.read_text(encoding="utf-8")
     return reason if log.get("plan_sha256") == plan_hash(plan) else None
 
 
-def _work_on(reference: IssueReference) -> int:
-    """Take the issue's next step: plan it first if needed, then implement."""
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+def _open_log(
+    github: GitHub, reference: IssueReference, workspace: IssueWorkspace
+) -> IssueLog:
+    """Return the issue's log, starting one the first time `work` takes it."""
+    if workspace.read_log() is None:
+        issue = github.issue_details(reference)
+        workspace.write_log(
+            new_log(
+                reference.slug,
+                {
+                    "url": reference.url,
+                    "number": reference.number,
+                    "title": issue.title,
+                },
+            )
+        )
+    return IssueLog.load(workspace)
+
+
+def _next_step(
+    reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
+) -> tuple[Situation, int]:
+    """Take the issue's next step: plan it if needed, then implement.
+
+    With `[github]` `require_approval`, a plan is implemented only once its
+    hash is the one `/wonka apply` approved, or the one a run implemented.
+    """
+    if log.data.get("stopped"):
+        print("Stopped by `/wonka stop`; comment `/wonka apply` to resume.")
+        return "stopped", 0
     if not workspace.plan.is_file():
         logger.debug("issue #%d: no plan yet", reference.number)
-        plan_issue(reference)
-    reason = refusal(workspace.plan.read_text(encoding="utf-8"))
+        plan_held(reference)
+        log.reload()
+    plan = workspace.plan.read_text(encoding="utf-8")
+    reason = refusal(plan)
     if reason is not None:
         print(
             f"The issue was refused: {reason} Edit {workspace.plan} to plan it anyway."
         )
-        return 0
-    attention = _attention_reason(workspace)
+        return "refused", 0
+    digest = plan_hash(plan)
+    approved = (log.data.get("approved_plan_sha256"), log.data.get("plan_sha256"))
+    if require_approval() and digest not in approved:
+        print(f"Waiting for `/wonka apply` on the plan {workspace.plan}.")
+        return "approval", 0
+    attention = _attention_reason(log.data, plan)
     if attention is not None:
         print(
-            f"{attention} and the plan is unchanged. Edit "
-            f"{workspace.plan} or run `wonka implement` on it to try again."
+            f"{attention} and the plan is unchanged. Edit {workspace.plan}, run "
+            "`wonka implement` on it, or comment `/wonka apply` to try again."
         )
-        return 0
-    return implement_plan(workspace.plan)
+        return "attention", 0
+    log.set(approved_plan_sha256=digest)
+    code = implement_held(workspace.plan)
+    log.reload()
+    return ("attention" if _attention_reason(log.data, plan) else "working"), code
+
+
+def _plan_text(workspace: IssueWorkspace) -> str | None:
+    path = workspace.plan
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def _work_on(github: GitHub, reference: IssueReference) -> int:
+    """Act on the issue's commands, take its next step, and show its status."""
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    with workspace.lock():
+        log = _open_log(github, reference, workspace)
+
+        def replan(guidance: Comment | None) -> None:
+            plan_held(reference, guidance)
+
+        take_commands(github, reference, workspace, log, trust(), replan)
+        try:
+            situation, code = _next_step(reference, workspace, log)
+        except _ISSUE_FAILURES as error:
+            log.reload()
+            failure = str(error) or type(error).__name__
+            publish(github, reference, log, _plan_text(workspace), "error", failure)
+            raise
+        publish(
+            github,
+            reference,
+            log,
+            _plan_text(workspace),
+            situation,
+            last_failure(log),
+        )
+        return code
 
 
 def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
@@ -181,7 +257,7 @@ def run(args: argparse.Namespace) -> int:
                     "as many as [github] max_open_pull_requests allows."
                 )
                 continue
-            failures += _work_on(reference) != 0
+            failures += _work_on(github, reference) != 0
             _announce_bot_stop(github, reference)
             if limit and _has_open_pull_request(reference):
                 in_review.add(reference.number)

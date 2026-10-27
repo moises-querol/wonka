@@ -31,6 +31,7 @@ MAX_LOG_CHARS = 4000
 # A JSON object from GitHub's API, read field by field where it is parsed.
 JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
+Reaction = Literal["eyes", "+1", "confused"]
 
 
 @dataclass(frozen=True)
@@ -445,15 +446,40 @@ class GitHub:
             if payload.get("state") == "open"
         )
 
-    def add_comment(self, slug: str, number: int, body: str) -> None:
-        """Add a conversation comment to an issue or pull request."""
+    def add_comment(self, slug: str, number: int, body: str) -> int:
+        """Add a conversation comment to an issue or pull request; return its id."""
+        payload = json.loads(
+            self._api(
+                slug,
+                "--method",
+                "POST",
+                f"repos/{slug}/issues/{number}/comments",
+                "--raw-field",
+                f"body={body}",
+            )
+        )
+        return int(payload["id"])
+
+    def edit_comment(self, slug: str, comment_id: int, body: str) -> None:
+        """Replace the text of a conversation comment, which notifies no one."""
+        self._api(
+            slug,
+            "--method",
+            "PATCH",
+            f"repos/{slug}/issues/comments/{comment_id}",
+            "--raw-field",
+            f"body={body}",
+        )
+
+    def react(self, slug: str, comment_id: int, reaction: Reaction) -> None:
+        """Add a reaction, such as `eyes` or `+1`, to a conversation comment."""
         self._api(
             slug,
             "--method",
             "POST",
-            f"repos/{slug}/issues/{number}/comments",
+            f"repos/{slug}/issues/comments/{comment_id}/reactions",
             "--raw-field",
-            f"body={body}",
+            f"content={reaction}",
         )
 
     def remove_label(self, slug: str, number: int, label: str) -> None:

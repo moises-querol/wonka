@@ -189,7 +189,9 @@ classes; agents have no access to it.
   or create a pull request (a draft by default), turn one into a draft or mark
   it ready for review (through GraphQL, which the REST API lacks), read a pull
   request's
-  conversation comments, file comments, and review summaries, reply in the
+  conversation comments, file comments, and review summaries, edit a
+  conversation comment and add a reaction to one (through the issue comment
+  endpoints, which serve a pull request's conversation too), reply in the
   thread of a file comment, read the review threads and resolve one (both
   through GraphQL, since REST does not show threads), and read the
   check runs of a commit. It reads a single pull request's state with one GET;
@@ -216,8 +218,9 @@ classes; agents have no access to it.
   `MEMBER`, and `COLLABORATOR`, since anyone has a wider role on a public
   repository), or whose login, in any case, is in `trusted_logins`. The git
   layer reads no settings; `settings.trust()` builds the value and the
-  callers pass it in. Untrusted comments, and comments carrying Wonka's reply
-  marker whoever posted them, never reach a model.
+  callers pass it in. Untrusted comments, comments carrying Wonka's reply
+  marker whoever posted them, and `/wonka` commands never reach a model; only
+  a `/wonka plan` command's guidance does, fenced as a comment.
 - `Comment.bot` is true when GitHub types the author as `Bot`. GitHub App
   logins end in `[bot]`, which a user login cannot, so a listed bot login
   cannot be taken by a person.
@@ -370,7 +373,7 @@ another `version`, or JSON that is not an object, is rejected.
 }
 ```
 
-- `status` is `planned`, `rebasing`, `implementing`, `testing`, `reviewing`,
+- `status` is `new` (a log `work` started before planning), `planned`, `rebasing`, `implementing`, `testing`, `reviewing`,
   `refactoring`, `publishing`, `failed`, `pr_open`, `merged`, or `closed`.
 - A run's `rebase` lists one entry per attempt of the rebase agent: the
   commit, its subject, the conflicted files, the attempt number, the model,
@@ -406,6 +409,15 @@ another `version`, or JSON that is not an object, is rejected.
   `bot_stop` is `stopped` once it reached `[github]` `max_bot_runs`, then
   `announced` once `work` took the label off and said so. Both clear when the
   count resets.
+- `status_comment_id` is the comment `work` edits to show the issue's
+  status, and `notice` names the last thing a notice asked a person to act
+  on, so each is asked about once. `approved_plan_sha256` is the plan `/wonka
+  apply` approved, or that `work` last implemented. `retry_after_run` is the
+  number of runs when `/wonka apply` came, which lets `work` try again after
+  a run that did not finish. `stopped` is set by `/wonka stop` and cleared by
+  `/wonka apply`. `commands` lists the `/wonka` comments acted on, each with
+  its kind, id, name, and whether it was `done` or `refused`. A run that did
+  not finish keeps its last failure in `failure`.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
   edited review comments, and records whether each was `addressed` or
   `skipped`; `criteria` and the last round's `tests` say what is still open.
@@ -507,8 +519,8 @@ Setup, on every call that continues:
    installs the lock file as committed and never rewrites it, so installing
    leaves no change in the clone that would be taken for work in progress.
 5. Look up the branch's open pull request and read its comments. Keep those
-   that are trusted, do not carry Wonka's reply marker, and are not in
-   `addressed_comments` with the same edit time. While `bot_stop` is set,
+   that are trusted, do not carry Wonka's reply marker, are not `/wonka`
+   commands, and are not in `addressed_comments` with the same edit time. While `bot_stop` is set,
    bots' comments are left out too, and so stay new for later.
 6. Triage the kept comments with one model call that answers `act` or `skip`
    per comment. Skipped comments, which ask for nothing, are recorded in
@@ -818,17 +830,42 @@ Input: a repository as `<owner>/<repository>`.
    the open pull requests are listed once per call, and those whose branch is
    `<prefix><number>-...` mark their issue as in review. An issue not in
    review is skipped, printing `Waiting:`, while that many are; one whose
-   call leaves an open pull request in its log joins them. Otherwise take its
-   next step:
-   - Without a `plan.md`, run `plan`, then `implement` on the new plan. The
-     plan is not reviewed in between.
+   call leaves an open pull request in its log joins them. Otherwise, holding
+   the issue's lock for the whole step (so it calls the unlocked forms of
+   `plan` and `implement`, `plan_held` and `implement_held`):
+   - Start the issue's log, with status `new`, the first time `work` takes it.
+   - Carry out its new commands (`work/commands.py`): conversation comments,
+     on the issue and on its open pull request, whose first line starts with
+     `/wonka`, from an author whose association is in `[github]`
+     `trusted_associations`, without Wonka's marker, and not yet in
+     `commands`. They run in the order they were written: 👀, then 👍, or 😕
+     with a reply saying why. `apply` records the plan's hash as
+     `approved_plan_sha256`, sets `retry_after_run`, and clears `stopped`;
+     `plan` plans again at once, with the rest of the comment fenced as
+     guidance at the end of the planning request, and clears the approval;
+     `stop` sets `stopped`; `help` and unknown commands reply with the
+     commands. A `/wonka` line in a file comment or a review summary gets one
+     reply in the conversation and is recorded as `refused`.
+   - When `stopped`, skip the issue and say so.
+   - Without a `plan.md`, run `plan`.
    - When the plan refuses the issue, skip it and print the reason, until a
-     person replaces `plan.md`.
+     person replaces `plan.md` or comments `/wonka plan`.
+   - With `[github]` `require_approval` (the default), skip the issue until
+     the plan's hash is `approved_plan_sha256` or the `plan_sha256` a run
+     implemented. A plan edited since needs a new `/wonka apply`.
    - When the last run ran out of rounds and `plan.md` still has the hash that
      run recorded, skip the issue and say so. Another call would most likely
-     fail the same way. Editing the plan, or running `implement` by hand,
-     makes the issue eligible again.
-   - Otherwise run `implement`, which decides whether there is anything to do.
+     fail the same way. Editing the plan, running `implement` by hand, or
+     `/wonka apply` (while no run came after it) makes the issue eligible
+     again.
+   - Otherwise record the plan's hash as `approved_plan_sha256` and run
+     `implement`, which decides whether there is anything to do.
+   - Show the outcome in the status comment (`work/status.py`), posting it
+     with the marker `<!-- wonka:status -->` the first time and editing it
+     after. When a person has to act (a plan to approve, a refused plan, a
+     run that did not finish, or a failure of the step), also post a notice
+     unless `notice` shows the same was asked before. Failures to post or
+     edit are printed and the step goes on.
 
    When the issue's log then has `bot_stop` `stopped`, take the issue's label
    off, comment once on the pull request with the reason and how to continue,

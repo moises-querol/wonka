@@ -117,6 +117,11 @@ def draft_mode() -> DraftMode:
     return config().github.draft
 
 
+def require_approval() -> bool:
+    """Return whether `work` waits for `/wonka apply` before implementing a plan."""
+    return config().github.require_approval
+
+
 def squash_on_ready() -> bool:
     """Return whether Wonka's commits are squashed when a draft is marked ready."""
     return config().github.squash

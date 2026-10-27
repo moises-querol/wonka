@@ -83,7 +83,7 @@ def _signed(text: str, name: str) -> str:
     return f"{bot.sign(text, name)}\n\n{REPLY_MARKER}"
 
 
-def _try(action: str, call: Callable[..., None], *arguments: object) -> None:
+def _try(action: str, call: Callable[..., object], *arguments: object) -> None:
     """Make a GitHub call whose failure is printed rather than raised."""
     try:
         call(*arguments)

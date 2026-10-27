@@ -275,6 +275,8 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         unfinished = Unfinished(conflict) if conflict else run_rounds(work, trigger)
         # Stalled work is published as a draft for a person to finish, unless
         # there is nothing to show.
+        if unfinished:
+            run["failure"] = unfinished.failure
         if unfinished and not (
             unfinished.stalled and (pull_request or repository.changed_files())
         ):
@@ -324,6 +326,12 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
 
 def implement_plan(plan_path: Path) -> int:
     """Carry the issue of a plan as far as it can go in one call."""
+    with IssueWorkspace(plan_path.resolve().parent).lock():
+        return implement_held(plan_path)
+
+
+def implement_held(plan_path: Path) -> int:
+    """Implement as `implement_plan` does, for a caller that holds the lock."""
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
     reason = refusal(plan)
@@ -333,9 +341,7 @@ def implement_plan(plan_path: Path) -> int:
             "plan to implement it."
         )
     workspace = IssueWorkspace(plan_path.parent)
-    log = IssueLog.load(workspace)
-    with workspace.lock():
-        return _implement(workspace, log, plan)
+    return _implement(workspace, IssueLog.load(workspace), plan)
 
 
 def run(args: argparse.Namespace) -> int:

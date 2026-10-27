@@ -357,11 +357,31 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
         "repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, "@file"))
     }
 
-    GitHub(ACCOUNT).add_comment("acme/widgets", 7, "@file")
+    assert GitHub(ACCOUNT).add_comment("acme/widgets", 7, "@file") == 9
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
     assert call[call.index("--raw-field") + 1] == "body=@file"
+
+
+def test_edit_comment_patches_the_issue_comment(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/comments/9": "{}"}
+
+    GitHub(ACCOUNT).edit_comment("acme/widgets", 9, "@status")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "PATCH"
+    assert call[call.index("--raw-field") + 1] == "body=@status"
+
+
+def test_react_adds_a_reaction_to_the_issue_comment(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/comments/9/reactions": "{}"}
+
+    GitHub(ACCOUNT).react("acme/widgets", 9, "eyes")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert call[call.index("--raw-field") + 1] == "content=eyes"
 
 
 def test_remove_label_deletes_it_by_its_encoded_name(gh: FakeGh) -> None:

@@ -6,12 +6,19 @@ import argparse
 import logging
 import sys
 from pathlib import Path
-from typing import cast
 
 from wonka import prompts
 from wonka.agent import AgentProgress, run_agent
-from wonka.bot import REPLY_MARKER
-from wonka.git import Account, GitHub, Issue, IssueReference, Repository, Trust
+from wonka.bot import REPLY_MARKER, is_command
+from wonka.git import (
+    Account,
+    Comment,
+    GitHub,
+    Issue,
+    IssueReference,
+    Repository,
+    Trust,
+)
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
@@ -24,17 +31,24 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.tools import reading_tools
-from wonka.workspace import LOG_VERSION, IssueDetails, IssueWorkspace, Log, Planning
+from wonka.workspace import IssueDetails, IssueWorkspace, Log, Planning, new_log
 
 logger = logging.getLogger(__name__)
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
 
 
-def _issue_text(issue: Issue, guidelines: str, lessons: Lessons, trusted: Trust) -> str:
+def _issue_text(
+    issue: Issue,
+    guidelines: str,
+    lessons: Lessons,
+    trusted: Trust,
+    guidance: Comment | None = None,
+) -> str:
     """Render the issue, its trusted comments, the guidelines, and the lessons.
 
-    Wonka's own comments are left out, whoever posted them.
+    Wonka's own comments and `/wonka` commands are left out, whoever posted
+    them; the guidance of a `/wonka plan` command comes last.
     """
     pieces = [
         f"Issue: {issue.reference.url}",
@@ -44,8 +58,15 @@ def _issue_text(issue: Issue, guidelines: str, lessons: Lessons, trusted: Trust)
     pieces.extend(
         prompts.fence("comment", comment.body, author=comment.author)
         for comment in issue.comments
-        if trusted.trusts(comment) and REPLY_MARKER not in comment.body
+        if trusted.trusts(comment)
+        and REPLY_MARKER not in comment.body
+        and not is_command(comment.body)
     )
+    if guidance is not None:
+        pieces.append(
+            "Guidance for this plan, from a person who may approve it:\n"
+            + prompts.fence("comment", guidance.body, author=guidance.author)
+        )
     pieces.append(guidelines)
     pieces.append(lessons.section("implement", "review"))
     return "\n\n".join(piece for piece in pieces if piece)
@@ -85,37 +106,47 @@ def _prepare_repository(
 def _save_log(
     workspace: IssueWorkspace, issue: Issue, model: ModelSettings
 ) -> tuple[Log, Planning, bool]:
-    """Start one planning entry and say whether this created the issue's log."""
+    """Start one planning entry and say whether the issue had no run yet."""
     details: IssueDetails = {
         "url": issue.reference.url,
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log = workspace.read_log()
-    created = log is None
-    if log is None:
-        log = cast(
-            Log,
-            {
-                "version": LOG_VERSION,
-                "repository": issue.reference.slug,
-                "issue": details,
-                "branch": None,
-                "status": "failed",
-                "runs": [],
-            },
-        )
+    log = workspace.read_log() or new_log(issue.reference.slug, details)
+    unplanned = not log["runs"]
+    if log.get("status") == "new":
+        # Until the plan is written, a failed planning is what the log shows.
+        log["status"] = "failed"
     log["issue"] = details
     entry: Planning = {"model": model.label, "usage": {}}
     log["planning"] = [*log.get("planning", []), entry]
     workspace.write_log(log)
-    return log, entry, created
+    return log, entry, unplanned
 
 
-def plan_issue(reference: IssueReference) -> Path:
-    """Write the issue's plan into its folder and return the plan's path."""
+def plan_issue(reference: IssueReference, guidance: Comment | None = None) -> Path:
+    """Write the issue's plan into its folder and return the plan's path.
+
+    `guidance` is a person's `/wonka plan` comment for the planning agent.
+    """
     account = github_account()
     issue = GitHub(account).issue(reference)
+    with IssueWorkspace.for_issue(workspace_root(), reference).lock():
+        return _write_plan(reference, issue, account, guidance)
+
+
+def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Path:
+    """Plan the issue as `plan_issue` does, for a caller that holds its lock."""
+    account = github_account()
+    return _write_plan(reference, GitHub(account).issue(reference), account, guidance)
+
+
+def _write_plan(
+    reference: IssueReference,
+    issue: Issue,
+    account: Account,
+    guidance: Comment | None,
+) -> Path:
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.info(
         "issue #%d %r with %d comments; workspace %s",
@@ -124,36 +155,36 @@ def plan_issue(reference: IssueReference) -> Path:
         len(issue.comments),
         workspace.root,
     )
-    with workspace.lock():
-        repository = _prepare_repository(workspace, reference, account)
-        model = model_settings(["plan"])["plan"]
-        log, entry, created = _save_log(workspace, issue, model)
+    repository = _prepare_repository(workspace, reference, account)
+    model = model_settings(["plan"])["plan"]
+    log, entry, unplanned = _save_log(workspace, issue, model)
 
-        def save_progress(progress: AgentProgress) -> None:
-            entry["usage"] = progress.usage
-            workspace.write_log(log)
+    def save_progress(progress: AgentProgress) -> None:
+        entry["usage"] = progress.usage
+        workspace.write_log(log)
 
-        plan = run_agent(
-            name="planning",
-            model=ModelFactory.create(model),
-            system_prompt=prompts.load("plan.md"),
-            tools=reading_tools(repository.path),
-            request=_issue_text(
-                issue,
-                guidelines_section(repository),
-                Lessons(workspace.lessons),
-                trust(),
-            ),
-            max_steps=model.max_agent_steps,
-            on_progress=save_progress,
-        )
-        if not plan.strip():
-            raise ValueError("The model returned an empty plan.")
-        workspace.plan.write_text(plan, encoding="utf-8")
-        logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
-        if created:
-            log["status"] = "planned"
-            workspace.write_log(log)
+    plan = run_agent(
+        name="planning",
+        model=ModelFactory.create(model),
+        system_prompt=prompts.load("plan.md"),
+        tools=reading_tools(repository.path),
+        request=_issue_text(
+            issue,
+            guidelines_section(repository),
+            Lessons(workspace.lessons),
+            trust(),
+            guidance,
+        ),
+        max_steps=model.max_agent_steps,
+        on_progress=save_progress,
+    )
+    if not plan.strip():
+        raise ValueError("The model returned an empty plan.")
+    workspace.plan.write_text(plan, encoding="utf-8")
+    logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
+    if unplanned:
+        log["status"] = "planned"
+        workspace.write_log(log)
     return workspace.plan
 
 

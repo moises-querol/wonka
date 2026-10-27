@@ -167,18 +167,48 @@ valid lessons, or has too many, changes nothing.
 ### Work on every labelled issue
 
 `work` takes the open issues labelled `wonka` (`[github]` `label`), oldest
-first, and gives each its next step: an issue without a plan is planned and implemented
-right away, without a review of the plan, so label an issue only when it is
+first, and gives each its next step. A new issue is planned, and its plan
+waits for a person's approval before it is implemented. With `[github]`
+`require_approval = false`, a new issue is planned and implemented in the
+same call, without a review of the plan, so label an issue only when it is
 ready. A GitHub "blocked by" relationship makes an issue wait while any of its
 blockers is open. Once every blocker is closed, whatever the reason, the next
 `work` call processes it normally. A failure to read its blockers fails only
 that issue. An issue whose last run failed, whose last two runs ended
-unfinished, or whose plan is refused, is skipped until you edit its plan or run
-`implement` yourself; until then `work` ignores its new pull request comments,
+unfinished, or whose plan is refused, is skipped until you edit its plan, run
+`implement` yourself, or comment `/wonka apply`; until then `work` ignores its new pull request comments,
 CI failures, and conflicts too. When bots are stopped on an issue's pull
 request, `work` also takes the issue's label off and says so once on the pull
 request; add the label back and comment to continue. One failed issue does not
 stop the others; `work` exits 1 if any failed.
+
+On each issue it takes, `work` keeps one comment up to date, which it edits
+in place: the issue's status, the plan (collapsed), each acceptance criterion
+as met or unmet, the pull request once one is open, the end of the last
+failure, and the command to run next. Editing a comment notifies no one, so
+when you have to act (a plan to approve, a run that did not finish, a refused
+issue, or a failure such as a failing baseline) Wonka also posts a short new
+comment saying so, once each time.
+
+Steer an issue with commands, written as the first line of a comment on the
+issue or in its pull request's conversation:
+
+| Command | Effect |
+| --- | --- |
+| `/wonka apply` | Approves the plan shown in the status comment; the next `work` call implements it. Run it again to try again after a run that did not finish |
+| `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance; clears any approval |
+| `/wonka stop` | `work` skips the issue until a later `/wonka apply` |
+| `/wonka help` | Replies with the list of commands |
+
+Only the repository roles in `[github]` `trusted_associations` may command;
+logins trusted only through `trusted_logins`, such as review bots, cannot.
+Wonka reacts with 👀 when it picks up a command, then 👍 when it carried it
+out, or 😕 with a reply saying why not. Commands take effect at the next
+`work` call, so with cron at the next tick. A `/wonka` line in a comment on a
+file or in a review summary is not acted on; Wonka replies once in the
+conversation that commands go there. No `/wonka` comment ever reaches a model,
+in `work` or in `implement`. An approved plan stays approved until `plan.md`
+changes; editing it by hand needs a new `/wonka apply`.
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
 Wonka's pull requests open in the repository, draft or ready. At the limit, an
@@ -378,6 +408,7 @@ the profile the role uses.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
+| `[github]` `require_approval` | `true` | `work` implements a new plan only after `/wonka apply`; `false` implements it in the same call |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
@@ -431,9 +462,10 @@ context, for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
 
 ### Tokens and commit identity
 
-A fine-grained token works except for CI checks, which it cannot read: Wonka
-then skips fixing failed checks and, under `until-green`, leaves the pull
-request a draft.
+A token needs Issues read and write, for `work`'s status comment, notices,
+replies, and reactions. A fine-grained token works except for CI checks, which
+it cannot read: Wonka then skips fixing failed checks and, under
+`until-green`, leaves the pull request a draft.
 
 Commits are authored as `wonka[bot]` and pull requests and replies are signed
 `— wonka[bot]`, but GitHub shows the token's owner as the one who pushed and

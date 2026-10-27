@@ -33,7 +33,13 @@ def labelled(
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
 ) -> Path:
-    """Issue 42 carries the label; return where its plan goes."""
+    """Issue 42 carries the label; return where its plan goes.
+
+    `work` implements a plan right away, as it did before plan approval. The
+    config file ends in `[github]`, so a test adds its settings without the
+    header.
+    """
+    configure("[github]\nrequire_approval = false\n")
     github.labelled = [LabelledIssue(ISSUE)]
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
 
@@ -200,7 +206,8 @@ def test_work_skips_an_issue_after_two_unfinished_runs_in_a_row(
     if unfinished:
         assert output[1] == (
             f"The last {unfinished} runs ended unfinished and the plan is unchanged. "
-            f"Edit {labelled} or run `wonka implement` on it to try again."
+            f"Edit {labelled}, run `wonka implement` on it, or comment "
+            "`/wonka apply` to try again."
         )
     else:
         assert output[1] == f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
@@ -248,7 +255,7 @@ def test_work_starts_no_issue_while_the_open_pull_requests_are_at_the_limit(
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[github]\nmax_open_pull_requests = 1\n")
+    configure("max_open_pull_requests = 1\n")
     github.open_pull_requests = [
         PullRequest(5, "https://github.com/acme/widgets/pull/5", branch="other"),
         PullRequest(6, "https://github.com/acme/widgets/pull/6", branch="wonka/9-x"),
@@ -269,7 +276,7 @@ def test_work_goes_on_with_an_issue_whose_pull_request_is_open_at_the_limit(
 ) -> None:
     cli.main(["plan", ISSUE.url])
     publish_first(labelled, agent_runs)
-    configure("[github]\nmax_open_pull_requests = 1\n")
+    configure("max_open_pull_requests = 1\n")
     github.open_pull_requests = [
         PullRequest(7, PULL_REQUEST_URL, branch="wonka/42-add-a-feature")
     ]
@@ -288,7 +295,7 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[github]\nmax_open_pull_requests = 1\n")
+    configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
     agent_runs.script = [
