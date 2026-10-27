@@ -31,7 +31,14 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.tools import reading_tools
-from wonka.workspace import IssueDetails, IssueWorkspace, Log, Planning, new_log
+from wonka.workspace import (
+    IssueDetails,
+    IssueWorkspace,
+    Log,
+    Planning,
+    new_log,
+    record_times,
+)
 
 logger = logging.getLogger(__name__)
 # The first line of a plan that refuses its issue instead of planning it.
@@ -163,21 +170,22 @@ def _write_plan(
         entry["usage"] = progress.usage
         workspace.write_log(log)
 
-    plan = run_agent(
-        name="planning",
-        model=ModelFactory.create(model),
-        system_prompt=prompts.load("plan.md"),
-        tools=reading_tools(repository.path),
-        request=_issue_text(
-            issue,
-            guidelines_section(repository),
-            Lessons(workspace.lessons),
-            trust(),
-            guidance,
-        ),
-        max_steps=model.max_agent_steps,
-        on_progress=save_progress,
-    )
+    with record_times(entry, lambda: workspace.write_log(log)):
+        plan = run_agent(
+            name="planning",
+            model=ModelFactory.create(model),
+            system_prompt=prompts.load("plan.md"),
+            tools=reading_tools(repository.path),
+            request=_issue_text(
+                issue,
+                guidelines_section(repository),
+                Lessons(workspace.lessons),
+                trust(),
+                guidance,
+            ),
+            max_steps=model.max_agent_steps,
+            on_progress=save_progress,
+        )
     if not plan.strip():
         raise ValueError("The model returned an empty plan.")
     workspace.plan.write_text(plan, encoding="utf-8")

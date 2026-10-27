@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,13 +35,24 @@ ToolCall = dict[str, object]
 LessonKind = Literal["implement", "review"]
 
 
+class StepTimes(TypedDict):
+    """When a timed step started and finished, in the format of a run's times.
+
+    A step that ends with an error or at the step limit still records when it
+    finished; a step a call died in keeps its start and no finish.
+    """
+
+    started_at: NotRequired[str]
+    finished_at: NotRequired[str]
+
+
 class Criterion(TypedDict):
     criterion: str
     met: bool
     evidence: str
 
 
-class AgentEntry(TypedDict):
+class AgentEntry(StepTimes, TypedDict):
     """What an agent run writes as it goes: its tool calls and token usage."""
 
     tool_calls: list[ToolCall]
@@ -54,7 +65,7 @@ class Review(AgentEntry):
     criteria: list[Criterion]
 
 
-class Tests(TypedDict):
+class Tests(StepTimes, TypedDict):
     exit_code: int | None
     output_tail: str
 
@@ -86,7 +97,7 @@ class RebaseStep(AgentEntry):
     resolved: bool
 
 
-class ModelCall(TypedDict):
+class ModelCall(StepTimes, TypedDict):
     purpose: str
     model: str
     usage: Usage
@@ -105,6 +116,7 @@ class Run(TypedDict):
     outcome: str | None
     rounds: list[Round]
     model_calls: list[ModelCall]
+    baseline: NotRequired[StepTimes]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
     ci_failures: NotRequired[list[str]]
@@ -131,7 +143,7 @@ class AddressedComment(TypedDict):
     action: Literal["addressed", "skipped"]
 
 
-class Planning(TypedDict):
+class Planning(StepTimes, TypedDict):
     model: str
     usage: Usage
 
@@ -194,6 +206,26 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+@contextmanager
+def record_times(entry: StepTimes, save: Callable[[], None]) -> Iterator[None]:
+    """Record when the block's step starts and finishes in `entry`, saving each.
+
+    A step that raises an `Exception` still records its finish. A call killed
+    by any other `BaseException`, such as an interrupt, keeps its start and no
+    finish, as a run it killed keeps no `finished_at`.
+    """
+    entry["started_at"] = _now()
+    save()
+    try:
+        yield
+    except Exception:
+        entry["finished_at"] = _now()
+        save()
+        raise
+    entry["finished_at"] = _now()
+    save()
+
+
 def _is_running(process: int) -> bool:
     try:
         os.kill(process, 0)
@@ -205,12 +237,18 @@ def _is_running(process: int) -> bool:
 
 
 def _audit_round(entry: Round, latest_review: bool) -> dict[str, object]:
-    """Keep what a round did and how it ended; drop token usage.
+    """Keep what a round did and how it ended; drop token usage and times.
 
     Only the latest review keeps every verdict; an earlier one keeps those it
     found unmet, which say what was wrong then.
     """
     kept: dict[str, object] = {name: entry.get(name) for name in _ROUND_FIELDS}
+    tests = entry.get("tests")
+    if tests:
+        kept["tests"] = {
+            "exit_code": tests["exit_code"],
+            "output_tail": tests["output_tail"],
+        }
     if "outcome" in entry:
         kept["outcome"] = entry["outcome"]
     review = entry.get("review")
@@ -436,7 +474,8 @@ class IssueLog:
         self.data.update(cast(Log, fields))
         self.save()
 
-    def begin_run(self, trigger: str) -> Run:
+    def begin_run(self, trigger: str, baseline: StepTimes | None = None) -> Run:
+        """Start a run; `baseline` holds the times of the tests run before it."""
         runs = self.data["runs"]
         run: Run = {
             "run": len(runs) + 1,
@@ -447,6 +486,8 @@ class IssueLog:
             "rounds": [],
             "model_calls": [],
         }
+        if baseline is not None:
+            run["baseline"] = baseline
         runs.append(run)
         logger.info("run %d: started because of %s", run["run"], trigger)
         self.save()

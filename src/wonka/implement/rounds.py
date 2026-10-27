@@ -15,7 +15,7 @@ from wonka.implement.review import review
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
-from wonka.workspace import Criterion, Review, Round, Tests
+from wonka.workspace import Criterion, Review, Round, Tests, record_times
 
 OUTPUT_TAIL_CHARS = 4000
 logger = logging.getLogger(__name__)
@@ -99,28 +99,28 @@ def _implement(work: Work, reason: str) -> Round:
     return entry
 
 
-def _run_tests(work: Work) -> Tests:
-    """Run the full test suite; keep the end of the output when it fails."""
-    try:
-        result = run_pytest(work.repository.path, command_timeout())
-    except subprocess.TimeoutExpired:
-        logger.debug("tests: timed out")
-        return {
-            "exit_code": None,
-            "output_tail": (
+def _run_tests(work: Work, entry: Round) -> Tests:
+    """Run the full test suite into the round; keep the output's end on failure."""
+    tests: Tests = {"exit_code": None, "output_tail": ""}
+    entry["tests"] = tests
+    with record_times(tests, work.log.save):
+        try:
+            result = run_pytest(work.repository.path, command_timeout())
+        except subprocess.TimeoutExpired:
+            logger.debug("tests: timed out")
+            tests["output_tail"] = (
                 f"pytest did not finish within {command_timeout()} seconds."
-            ),
-        }
-    output = f"{result.stdout}{result.stderr}"
-    logger.debug(
-        "tests: exit code %d; %s",
-        result.returncode,
-        (output.strip().splitlines() or ["no output"])[-1],
-    )
-    return {
-        "exit_code": result.returncode,
-        "output_tail": output[-OUTPUT_TAIL_CHARS:] if result.returncode else "",
-    }
+            )
+            return tests
+        output = f"{result.stdout}{result.stderr}"
+        logger.debug(
+            "tests: exit code %d; %s",
+            result.returncode,
+            (output.strip().splitlines() or ["no output"])[-1],
+        )
+        tests["exit_code"] = result.returncode
+        tests["output_tail"] = output[-OUTPUT_TAIL_CHARS:] if result.returncode else ""
+    return tests
 
 
 def _review(work: Work, entry: Round) -> list[Criterion]:
@@ -138,16 +138,17 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
     def progress(update: AgentProgress) -> None:
         work.record(outcome, update)
 
-    verdicts = review(
-        model=ModelFactory.create(model),
-        repository=work.repository,
-        plan=work.plan,
-        guidelines=work.guidelines,
-        lessons=work.lessons.section("review"),
-        history=work.history(),
-        max_steps=model.max_agent_steps,
-        on_progress=progress,
-    )
+    with record_times(outcome, work.log.save):
+        verdicts = review(
+            model=ModelFactory.create(model),
+            repository=work.repository,
+            plan=work.plan,
+            guidelines=work.guidelines,
+            lessons=work.lessons.section("review"),
+            history=work.history(),
+            max_steps=model.max_agent_steps,
+            on_progress=progress,
+        )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
     logger.debug(
         "review: %d of %d criteria met", len(verdicts) - len(unmet), len(verdicts)
@@ -170,8 +171,7 @@ def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
     and no criterion is returned.
     """
     work.log.set(status="testing")
-    result = _run_tests(work)
-    entry["tests"] = result
+    result = _run_tests(work, entry)
     if result["exit_code"] != 0:
         return result, []
     work.log.set(status="reviewing")

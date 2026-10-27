@@ -9,6 +9,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     Step,
+    assert_timed_in_order,
     configure,
     failed,
     fenced,
@@ -247,6 +248,13 @@ def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
     assert len(lines) == 22
     archive = path.with_name("implement.archive.md").read_text().splitlines()
     assert len(archive) == 20
+    calls = [
+        call
+        for call in read_log(plan)["runs"][0]["model_calls"]
+        if call["purpose"] == "lessons"
+    ]
+    assert len(calls) == 2
+    assert_timed_in_order(*calls)
 
 
 def test_failed_ci_checks_teach_an_implement_lesson(

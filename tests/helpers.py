@@ -397,6 +397,14 @@ def read_log(plan: Path) -> Any:
     return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
 
 
+def assert_timed_in_order(*steps: Any) -> None:
+    """Check each step records its start and finish, one step after another."""
+    times = [
+        time for step in steps for time in (step["started_at"], step["finished_at"])
+    ]
+    assert times == sorted(times), times
+
+
 def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
     assert cli.main(["implement", str(plan)]) == 0

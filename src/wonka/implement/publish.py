@@ -101,16 +101,16 @@ def commit_work(
             raise ValueError(
                 "The agent changed nothing, so there is no pull request to open."
             )
-        title, body, usage = pull_request_text(
-            model=ModelFactory.create(work.models["pull_request"]),
-            issue=work.log.data["issue"],
-            plan=work.plan,
-            report=work.report(),
-            changed_files=repository.changed_files(),
-            template=repository.pull_request_template(),
-            guidelines=work.guidelines,
-        )
-        work.record_model_call("pull_request", usage)
+        with work.model_call("pull_request") as call:
+            title, body, call["usage"] = pull_request_text(
+                model=ModelFactory.create(work.models["pull_request"]),
+                issue=work.log.data["issue"],
+                plan=work.plan,
+                report=work.report(),
+                changed_files=repository.changed_files(),
+                template=repository.pull_request_template(),
+                guidelines=work.guidelines,
+            )
         target = PullRequestText(title, body)
     else:
         target = pull_request
@@ -170,11 +170,11 @@ def publish(
         work.log.set(draft_state="draft" if draft else "ready")
         return created
     if work.comments:
-        replies, usage = reply_texts(
-            model=ModelFactory.create(work.models["reply"]),
-            comments=work.comments,
-            report=work.report(),
-        )
-        work.record_model_call("reply", usage)
+        with work.model_call("reply") as call:
+            replies, call["usage"] = reply_texts(
+                model=ModelFactory.create(work.models["reply"]),
+                comments=work.comments,
+                report=work.report(),
+            )
         answer(github, slug, target, replies)
     return target

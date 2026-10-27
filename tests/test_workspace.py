@@ -8,7 +8,15 @@ from typing import cast
 import pytest
 
 from wonka.git import IssueReference
-from wonka.workspace import LOG_VERSION, IssueLog, IssueWorkspace, Log, audit_log
+from wonka.workspace import (
+    LOG_VERSION,
+    IssueLog,
+    IssueWorkspace,
+    Log,
+    StepTimes,
+    audit_log,
+    record_times,
+)
 
 
 def _log(tmp_path: Path) -> IssueLog:
@@ -263,3 +271,96 @@ def test_audit_log_drops_the_oldest_rounds_when_it_is_too_long() -> None:
     latest = json.loads(audit_log(log, max_chars=10))
     assert [item["round"] for item in latest["rounds"]] == [3]
     assert "usage" not in latest["rounds"][0]
+
+
+def test_a_step_records_its_finish_when_it_returns_or_raises() -> None:
+    saved: list[StepTimes] = []
+    returned: StepTimes = {}
+    raised: StepTimes = {}
+
+    with record_times(returned, lambda: saved.append(returned.copy())):
+        pass
+    with pytest.raises(ValueError, match="failed"), record_times(raised, lambda: None):
+        raise ValueError("the model failed")
+
+    assert saved == [
+        {"started_at": "2026-01-01T00:00:00+00:00"},
+        {
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T00:00:01+00:00",
+        },
+    ]
+    assert raised == {
+        "started_at": "2026-01-01T00:00:02+00:00",
+        "finished_at": "2026-01-01T00:00:03+00:00",
+    }
+
+
+def test_a_step_a_call_died_in_keeps_its_start_and_no_finish() -> None:
+    entry: StepTimes = {}
+
+    with pytest.raises(KeyboardInterrupt), record_times(entry, lambda: None):
+        raise KeyboardInterrupt
+
+    assert entry == {"started_at": "2026-01-01T00:00:00+00:00"}
+
+
+def test_the_audit_log_carries_no_step_times() -> None:
+    times = {"started_at": "t0", "finished_at": "t1"}
+    log = cast(
+        Log,
+        {
+            "runs": [
+                {
+                    "run": 1,
+                    "trigger": "conflicts",
+                    **times,
+                    "rebase": [
+                        {
+                            "commit": "abc",
+                            "subject": "feat: x",
+                            "files": ["a.py"],
+                            "attempt": 1,
+                            "tool_calls": [],
+                            "report": "Merged.",
+                            "resolved": True,
+                            **times,
+                        }
+                    ],
+                    "rounds": [
+                        {
+                            "round": 1,
+                            "input": "plan",
+                            "tool_calls": [],
+                            "report": "Done.",
+                            "tests": {"exit_code": 0, "output_tail": "", **times},
+                            "review": {
+                                "tool_calls": [],
+                                "criteria": [],
+                                "passed": True,
+                                **times,
+                            },
+                            **times,
+                        }
+                    ],
+                    "refactor": {
+                        "round": "refactor",
+                        "input": "refactor",
+                        "outcome": "nothing",
+                        "tests": None,
+                        "review": None,
+                        **times,
+                    },
+                    "model_calls": [{"purpose": "commit", **times}],
+                }
+            ]
+        },
+    )
+
+    history = audit_log(log)
+
+    assert "_at" not in history
+    assert json.loads(history)["rounds"][1]["tests"] == {
+        "exit_code": 0,
+        "output_tail": "",
+    }

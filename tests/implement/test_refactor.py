@@ -9,6 +9,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     FakeGitHub,
+    assert_timed_in_order,
     failed,
     fenced,
     git,
@@ -68,6 +69,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     assert entry["report"] == "Split the function."
     assert entry["tests"]["exit_code"] == 0
     assert entry["review"]["passed"] is True
+    assert_timed_in_order(entry, entry["tests"], entry["review"])
     history = json.loads(audit_log(log))
     assert [(item["round"], item.get("outcome")) for item in history["rounds"]] == [
         (1, None),
