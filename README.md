@@ -1,7 +1,7 @@
 # Wonka
 
 <p align="center">
-  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
+  <img src="https://raw.githubusercontent.com/moises-querol/wonka/main/assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="300">
 </p>
 
 Wonka turns your GitHub issues into reviewed pull requests. Give it an issue,
@@ -32,7 +32,10 @@ it comes back and fixes them.
   access to it; forks and GitHub Enterprise are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
   DeepSeek, or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
-- Linux or macOS. The installer sets up git, the GitHub CLI, and uv for you.
+- Linux or macOS, with [git](https://git-scm.com/downloads), the
+  [GitHub CLI](https://cli.github.com/) (`gh`), and
+  [uv](https://docs.astral.sh/uv/getting-started/installation/). Install them
+  yourself; the `wonka-factory` package does not.
 
 Wonka runs the repository's tests on your machine, so use it only on
 repositories and issues you trust.
@@ -40,18 +43,23 @@ repositories and issues you trust.
 ## Install
 
 ```bash
-git clone https://github.com/moises-querol/wonka.git
-cd wonka
-make install
+uv tool install wonka-factory
 ```
 
-This installs the `wonka` command and creates two files for you to fill in:
-`.env` for secrets and `~/.wonka/config.toml` for settings. Check it worked
-with `wonka --help`. To update later, run `make update`.
+This installs the `wonka` command; check it worked with `wonka --version`.
+Update it later with `uv tool upgrade wonka-factory`. Wonka needs Python 3.11
+or later, which uv provides when the system has none.
 
-The installer checks for git, the GitHub CLI, make, curl, and uv, and installs
-what is missing with apt, dnf, or Homebrew; without make, run `./install.sh`.
-Wonka needs Python 3.11 or later, which uv provides when the system has none.
+Wonka reads secrets from a `.env` file in the folder you run it in, or the
+nearest parent folder. Start from the template, in that folder:
+
+```bash
+curl -fsSL -o .env https://raw.githubusercontent.com/moises-querol/wonka/main/.env.example
+```
+
+Settings live in `~/.wonka/config.toml`; the
+[example config](https://github.com/moises-querol/wonka/blob/main/config.example.toml) lists every one with
+its default.
 
 ## Set up
 
@@ -70,7 +78,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 Other providers work the same way, with `OPENAI_API_KEY`, `MOONSHOT_API_KEY`,
 `DEEPSEEK_API_KEY`, or `MIMO_API_KEY`. Wonka reads `.env` from the folder you run it in or the
-nearest parent folder, so run it from the Wonka checkout to start with.
+nearest parent folder, so run it from the folder that holds `.env`.
 
 **2. Sign in to GitHub.**
 
@@ -135,12 +143,28 @@ Add `--debug` to `plan`, `implement`, `work`, or `doctor` for the full log.
 
 ## Learn more
 
-- [User guide](docs/GUIDE.md): roles and settings, lessons, running
+- [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md): roles and settings, lessons, running
   unattended, other providers, a GitHub App, safety, and what to do when
   something goes wrong.
-- [Design](docs/DESIGN.md): how Wonka works inside, for contributors.
+- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md): how Wonka works inside, for
+  contributors.
 
 ## Development
+
+Work from a checkout:
+
+```bash
+git clone https://github.com/moises-querol/wonka.git
+cd wonka
+make install
+```
+
+`make install` checks for git, the GitHub CLI, make, curl, and uv, installs
+what is missing with apt, dnf, or Homebrew (without make, run
+`./install.sh`), installs the checkout's `wonka` command, and creates `.env`
+and `~/.wonka/config.toml` from their templates when missing. `make
+reinstall` replaces the installed command with the checkout's current code,
+and `make update` pulls the latest code first.
 
 ```bash
 make test       # uv run pytest -n auto
@@ -157,4 +181,4 @@ request titles follow the Conventional Commits summary in `AGENTS.md`.
 
 ## License
 
-Wonka is released under the [MIT License](LICENSE).
+Wonka is released under the [MIT License](https://github.com/moises-querol/wonka/blob/main/LICENSE).

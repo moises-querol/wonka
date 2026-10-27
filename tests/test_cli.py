@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -347,3 +348,16 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
         cli.main(["doctor", url, "--models"])
 
     assert "Not a GitHub repository URL" in capsys.readouterr().err
+
+
+def test_version_prints_the_version_of_the_installed_package(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["--version"])
+
+    assert raised.value.code == 0
+    assert capsys.readouterr().out == f"wonka {project['version']}\n"

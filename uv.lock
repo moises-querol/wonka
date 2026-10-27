@@ -1707,7 +1707,7 @@ wheels = [
 ]
 
 [[package]]
-name = "wonka"
+name = "wonka-factory"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

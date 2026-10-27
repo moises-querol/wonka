@@ -22,6 +22,26 @@ jobs:
       - name: Test
         run: make test
 
+  package:
+    # Builds the distributions as a release would, then runs the wheel alone.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+      - name: Build
+        run: uv build --no-sources
+      - name: Check the metadata
+        run: uvx twine check --strict dist/*
+      - name: Run the installed wheel without the project
+        run: |
+          wheel=$(ls dist/*.whl)
+          uv run --isolated --no-project --with "$wheel" wonka --version
+          uv run --isolated --no-project --with "$wheel" wonka --help
+
   terraform:
     runs-on: ubuntu-latest
     steps:

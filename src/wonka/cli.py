@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import sys
+from importlib.metadata import version
 from typing import NoReturn
 
 from dotenv import find_dotenv, load_dotenv
@@ -62,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     dotenv = find_dotenv(usecwd=True)
     load_dotenv(dotenv)
     parser = argparse.ArgumentParser(prog="wonka")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('wonka-factory')}"
+    )
     debug = argparse.ArgumentParser(add_help=False)
     debug.add_argument(
         "--debug",

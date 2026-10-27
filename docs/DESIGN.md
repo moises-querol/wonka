@@ -71,6 +71,7 @@ src/wonka/
 tests/              # one test file per module, implement/ in its own folder;
                     # fakes in conftest.py and helpers.py
 docs/               # GUIDE.md for users, DESIGN.md for contributors
+.github/workflows/  # ci.yml checks every change; publish.yml releases to PyPI
 terraform/          # one EC2 instance for running Wonka unattended
 install.sh          # installs the dependencies, then the wonka command
 config.example.toml # every setting, with its default
@@ -1000,6 +1001,33 @@ matches, each of at most 200 characters. Every cut is stated in the result.
 
 A call that is refused or fails returns a message starting with `Error:` to
 the agent instead of raising, so one wrong path does not end the run.
+
+## Release boundary
+
+Releases go to PyPI as `wonka-factory` through `.github/workflows/publish.yml`,
+which only a pushed `v*` tag starts. Its `build` job checks that the tag is
+`v` plus the version in `pyproject.toml`, builds the sdist and wheel with
+`uv build --no-sources`, and uploads `dist/` as an artifact; nothing else
+builds. `publish-to-testpypi` and then `publish-to-pypi` download that
+artifact and upload it with `pypa/gh-action-pypi-publish`, which attaches
+PEP 740 attestations, so PyPI gets exactly the files TestPyPI got.
+
+- Uploads use Trusted Publishing: PyPI trusts an OIDC token GitHub mints for
+  this workflow and environment, so the repository stores no PyPI token and
+  no step reads a secret.
+- The workflow's default permission is `contents: read`; only the two
+  publish jobs get `id-token: write`, and they run no code from the
+  repository, only the download and upload actions.
+- Each checkout sets `persist-credentials: false`, so no token stays in the
+  build's git config.
+- `publish-to-pypi` runs in the `pypi` environment, whose required reviewers
+  approve every release after TestPyPI took it.
+
+The `package` job of `ci.yml` builds the same way on every pull request,
+checks the metadata with `twine check --strict`, and runs `wonka --version`
+and `wonka --help` from the wheel alone, so a file missing from it, such as a
+prompt, fails before a release. `wonka --version` reads the installed
+package's metadata.
 
 ## Webhook boundary
 
