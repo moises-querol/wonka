@@ -48,6 +48,7 @@ _GITHUB_FIELDS = {
     "trusted_associations",
     "trusted_logins",
     "max_bot_runs",
+    "resolve_threads",
     "app_id",
     "app_key_file",
     "commit_email_domain",
@@ -56,6 +57,7 @@ _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]
 _IMPLEMENT_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
+ResolveThreads = Literal["bots", "always", "never"]
 
 
 class ConfigError(ValueError):
@@ -125,6 +127,8 @@ class GitHubSettings:
     `trusted_associations` or whose login is in `trusted_logins`, in lower
     case. After `max_bot_runs` runs in a row started only by bots' comments,
     bots' comments on the pull request are ignored.
+    `resolve_threads` says whose threads Wonka resolves once it changed code
+    for them: `bots`, `always`, or `never`.
     Without `app`, Wonka acts as the owner of the `gh` token, and its commits
     use an address at `commit_email_domain` when one is set.
     """
@@ -138,6 +142,7 @@ class GitHubSettings:
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
     trusted_logins: tuple[str, ...] = ()
     max_bot_runs: int = 3
+    resolve_threads: ResolveThreads = "bots"
     app: AppCredentials | None = None
     commit_email_domain: str | None = None
 
@@ -360,6 +365,15 @@ class _Parser:
                 f"[github] has draft {given!r}; use one of "
                 f"{', '.join(get_args(DraftMode))}."
             )
+        given = table.get("resolve_threads", defaults.resolve_threads)
+        resolve = next(
+            (value for value in get_args(ResolveThreads) if value == given), None
+        )
+        if resolve is None:
+            raise self.fail(
+                f"[github] has resolve_threads {given!r}; use one of "
+                f"{', '.join(get_args(ResolveThreads))}."
+            )
         squash = table.get("squash", defaults.squash)
         if not isinstance(squash, bool):
             raise self.fail("[github] needs `squash` as true or false.")
@@ -414,6 +428,7 @@ class _Parser:
             ),
             max_bot_runs=self.positive("[github]", "max_bot_runs", table)
             or defaults.max_bot_runs,
+            resolve_threads=resolve,
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,
         )

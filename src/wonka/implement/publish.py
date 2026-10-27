@@ -11,10 +11,9 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import bot, prompts
 from wonka.agent import complete
-from wonka.bot import REPLY_MARKER
-from wonka.git import Comment, GitHub, PullRequest
-from wonka.implement.comments import comments_text
+from wonka.git import GitHub, PullRequest
 from wonka.implement.commit import commit_message, usable_subject
+from wonka.implement.replies import answer, reply_texts
 from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import draft_mode
@@ -79,21 +78,6 @@ def pull_request_text(
     if not _closes(number, body):
         body = f"{body}\n\nCloses #{number}".strip()
     return title, body, usage
-
-
-def reply_text(
-    *, model: BaseChatModel, comments: Sequence[Comment], report: str, name: str
-) -> tuple[str, dict[str, object]]:
-    """Write one short reply covering the review comments just addressed."""
-    text, usage = complete(
-        model=model,
-        system_prompt=prompts.load("reply.md"),
-        request=(
-            f"Review comments:\n{comments_text(comments)}\n\n"
-            "Summary of the changes made for them:\n" + prompts.fence("report", report)
-        ),
-    )
-    return f"{bot.sign(text.strip(), name)}\n\n{REPLY_MARKER}", usage
 
 
 @dataclass(frozen=True)
@@ -186,13 +170,11 @@ def publish(
         work.log.set(draft_state="draft" if draft else "ready")
         return created
     if work.comments:
-        reply, usage = reply_text(
+        replies, usage = reply_texts(
             model=ModelFactory.create(work.models["reply"]),
             comments=work.comments,
             report=work.report(),
-            name=github.account.name(),
         )
         work.record_model_call("reply", usage)
-        logger.debug("reply: posting on pull request #%d", target.number)
-        github.add_comment(slug, target.number, reply)
+        answer(github, slug, target, replies)
     return target

@@ -14,6 +14,7 @@ from wonka.git.github import (
     LabelledIssue,
     PullRequest,
     RepositoryReference,
+    ReviewThread,
     Trust,
 )
 from wonka.git.process import GitError, default_branch
@@ -36,6 +37,7 @@ __all__ = [
     "PullRequest",
     "Repository",
     "RepositoryReference",
+    "ReviewThread",
     "Trust",
     "UserAccount",
     "default_branch",

@@ -54,7 +54,7 @@ Run the same command again whenever something changed:
 | --- | --- |
 | Nothing changed | Prints the pull request URL |
 | Every check passed on Wonka's commit | Marks the draft ready for review |
-| New or edited comments | Addresses those that ask for something, pushes, and replies once |
+| New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
 | The default branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
@@ -73,6 +73,13 @@ every push and Wonka pushes in answer, so after `[github]` `max_bot_runs`
 pull request until it addresses a person's comment or you edit the plan.
 People's comments, CI failures, and conflicts are still handled meanwhile.
 Lessons are learned only from people's comments.
+
+Once it changed code for a comment on a file, Wonka resolves that comment's
+thread when a bot started it, since bots track their own threads; people
+resolve their own. `[github]` `resolve_threads = "always"` resolves every
+thread Wonka changed code for, and `"never"` only replies. A thread whose
+comment Wonka declined stays open. Resolving needs Pull requests read and
+write access; without it Wonka prints the failure and goes on.
 
 ### Watching a run
 
@@ -339,6 +346,7 @@ at start, and `implement` and `work` check every role's key.
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |
+| `[github]` `resolve_threads` | `bots` | Threads Wonka resolves after changing code for them: `bots`, `always`, or `never` |
 | `[github]` `max_bot_runs` | `3` | Runs in a row started only by bots' comments, after which bots are ignored on that pull request |
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |

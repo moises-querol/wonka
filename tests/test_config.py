@@ -481,6 +481,10 @@ def test_a_missing_wonka_config_file_is_an_error(
         ),
         ('[github]\ntrusted_logins = "bot"\n', "list of strings"),
         ("[github]\nmax_bot_runs = 0\n", "`max_bot_runs` as a positive integer"),
+        (
+            '[github]\nresolve_threads = "mine"\n',
+            "has resolve_threads 'mine'; use one of bots, always, never",
+        ),
         ("[github]\nother = 1\n", "unknown field(s): other"),
         ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
         ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),

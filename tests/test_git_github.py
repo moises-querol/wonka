@@ -15,6 +15,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
     RepositoryReference,
+    ReviewThread,
     Trust,
     UserAccount,
     default_branch,
@@ -389,6 +390,60 @@ def test_trust_takes_listed_roles_and_logins_in_any_case(
     comment = Comment(1, "conversation", author, association, "Hi.", "t1")
 
     assert trust.trusts(comment) is trusted
+
+
+def test_reply_in_thread_posts_to_the_comments_replies(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7/comments/5/replies": "{}"}
+
+    GitHub(ACCOUNT).reply_in_thread("acme/widgets", 7, 5, "@done")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert call[call.index("--raw-field") + 1] == "body=@done"
+
+
+def _threads_page(*threads: dict[str, Any]) -> str:
+    return json.dumps(
+        {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": threads}}}}}
+    )
+
+
+def test_review_threads_reads_every_page_and_who_started_each(gh: FakeGh) -> None:
+    def thread(name: str, resolved: bool, *authors: tuple[int, str]) -> dict:
+        nodes = [
+            {"databaseId": identifier, "author": {"__typename": kind}}
+            for identifier, kind in authors
+        ]
+        return {"id": name, "isResolved": resolved, "comments": {"nodes": nodes}}
+
+    gh.responses = {
+        "graphql": _threads_page(thread("T1", False, (1, "User"), (3, "Bot")))
+        + _threads_page(thread("T2", True, (2, "Bot")), thread("T3", False))
+    }
+
+    threads = GitHub(ACCOUNT).review_threads("acme/widgets", 7)
+
+    assert threads == (
+        ReviewThread("T1", False, False, frozenset({1, 3})),
+        ReviewThread("T2", True, True, frozenset({2})),
+        ReviewThread("T3", False, False, frozenset()),
+    )
+    call = gh.calls[0]
+    assert "--paginate" in call
+    assert "number=7" in call
+    assert "owner=acme" in call
+
+
+def test_resolve_thread_runs_the_resolve_mutation(gh: FakeGh) -> None:
+    gh.responses = {"graphql": "{}"}
+
+    GitHub(ACCOUNT).resolve_thread(
+        "acme/widgets", ReviewThread("T1", False, False, frozenset())
+    )
+
+    call = gh.calls[0]
+    assert "id=T1" in call
+    assert any("resolveReviewThread" in argument for argument in call)
 
 
 def test_find_pull_request_filters_by_branch(gh: FakeGh) -> None:

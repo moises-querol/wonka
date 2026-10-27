@@ -64,9 +64,10 @@ def test_new_review_comments_are_addressed_and_answered_once(
         "fix: address review comments (#42)"
     )
     assert git(origin, "show", f"{BRANCH}:feature.py") == "RENAMED = 1"
-    assert github.replies == [
-        (7, f"Renamed it as asked.\n\n— wonka[bot]\n\n{REPLY_MARKER}")
+    assert github.thread_replies == [
+        (7, 1, f"Renamed it as asked.\n\n— wonka[bot]\n\n{REPLY_MARKER}")
     ]
+    assert github.replies == []
     assert [name for name, _ in agent_runs.model.calls] == [
         "pull_request.md",
         "triage.md",
@@ -100,7 +101,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
     agent_runs.forget()
     assert cli.main(["implement", str(plan)]) == 0
     assert agent_runs.requests == []
-    assert len(github.replies) == 1
+    assert len(github.thread_replies) == 1
 
 
 def test_an_edited_comment_is_addressed_again(

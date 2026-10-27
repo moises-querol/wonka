@@ -26,6 +26,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
     PullRequest,
+    ReviewThread,
     UserAccount,
 )
 from wonka.implement.review import SECURITY_CRITERION
@@ -54,7 +55,7 @@ class FakeModel:
     def __init__(self) -> None:
         self.answers = {
             "pull_request.md": "feat: add the feature\n\nAdds the feature.",
-            "reply.md": "Renamed it as asked.",
+            "reply.md": "1: changed\nRenamed it as asked.",
             # Without verdicts every comment is acted on.
             "triage.md": "",
             "lessons.md": "none",
@@ -188,6 +189,10 @@ class FakeGitHub:
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
+        self.thread_replies: list[tuple[int, int, str]] = []
+        self.threads: list[ReviewThread] = []
+        self.resolved: list[str] = []
+        self.write_failures: dict[str, GitError] = {}
         self.label_error: GitError | None = None
 
     def current_user(self) -> str:
@@ -265,7 +270,26 @@ class FakeGitHub:
         return tuple(self.comments)
 
     def add_comment(self, slug: str, number: int, body: str) -> None:
+        if "comment" in self.write_failures:
+            raise self.write_failures["comment"]
         self.replies.append((number, body))
+
+    def reply_in_thread(
+        self, slug: str, number: int, comment_id: int, body: str
+    ) -> None:
+        if "thread_reply" in self.write_failures:
+            raise self.write_failures["thread_reply"]
+        self.thread_replies.append((number, comment_id, body))
+
+    def review_threads(self, slug: str, number: int) -> tuple[ReviewThread, ...]:
+        if "threads" in self.write_failures:
+            raise self.write_failures["threads"]
+        return tuple(self.threads)
+
+    def resolve_thread(self, slug: str, thread: ReviewThread) -> None:
+        if "resolve" in self.write_failures:
+            raise self.write_failures["resolve"]
+        self.resolved.append(thread.id)
 
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
         self.checked_commits.append(commit)

@@ -107,7 +107,8 @@ class Comment:
     """A comment on an issue or pull request.
 
     `kind` is `conversation`, `review_comment` (attached to a file), or
-    `review`. Identifiers are unique only within one kind.
+    `review`. Identifiers are unique only within one kind. `in_reply_to` is
+    the first comment of the thread a reply on a file belongs to.
     """
 
     id: int
@@ -119,6 +120,7 @@ class Comment:
     path: str | None = None
     line: int | None = None
     bot: bool = False
+    in_reply_to: int | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +138,20 @@ class Trust:
             comment.association in self.associations
             or comment.author.lower() in self.logins
         )
+
+
+@dataclass(frozen=True)
+class ReviewThread:
+    """A thread of comments on a file of a pull request.
+
+    `bot` says whether a bot started it, and `comments` holds the ids of the
+    comments in it.
+    """
+
+    id: str
+    resolved: bool
+    bot: bool
+    comments: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -205,6 +221,7 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
         path=payload.get("path"),
         line=payload.get("line"),
         bot=user.get("type") == "Bot",
+        in_reply_to=payload.get("in_reply_to_id"),
     )
 
 
@@ -253,21 +270,59 @@ def _log_excerpt(text: str) -> str:
     return text[max(0, end - MAX_LOG_CHARS) : end].strip()
 
 
-def _pages(text: str, key: str | None = None) -> list[JsonObject]:
-    """Join the JSON arrays `gh api --paginate` prints one after another.
-
-    With a `key`, every page is an object that holds its array under it.
-    """
+def _documents(text: str) -> list[Any]:
+    """Read the JSON documents `gh api --paginate` prints one after another."""
     decoder = json.JSONDecoder()
-    items: list[JsonObject] = []
+    documents: list[Any] = []
     position = 0
     while position < len(text):
         if text[position].isspace():
             position += 1
             continue
-        page, position = decoder.raw_decode(text, position)
-        items.extend(page[key] if key else page)
-    return items
+        document, position = decoder.raw_decode(text, position)
+        documents.append(document)
+    return documents
+
+
+def _pages(text: str, key: str | None = None) -> list[JsonObject]:
+    """Join the JSON arrays `gh api --paginate` prints one after another.
+
+    With a `key`, every page is an object that holds its array under it.
+    """
+    return [item for page in _documents(text) for item in (page[key] if key else page)]
+
+
+def _review_thread(payload: JsonObject) -> ReviewThread:
+    comments = (payload.get("comments") or {}).get("nodes") or []
+    first = (comments[0].get("author") or {}) if comments else {}
+    return ReviewThread(
+        id=str(payload["id"]),
+        resolved=bool(payload.get("isResolved")),
+        bot=first.get("__typename") == "Bot",
+        comments=frozenset(
+            int(comment["databaseId"])
+            for comment in comments
+            if comment.get("databaseId") is not None
+        ),
+    )
+
+
+_REVIEW_THREADS = """
+query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        nodes {
+          id
+          isResolved
+          comments(first: 100) { nodes { databaseId author { __typename } } }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
 
 
 class GitHub:
@@ -409,6 +464,60 @@ class GitHub:
             "--method",
             "DELETE",
             f"repos/{slug}/issues/{number}/labels/{name}",
+        )
+
+    def reply_in_thread(
+        self, slug: str, number: int, comment_id: int, body: str
+    ) -> None:
+        """Reply in the thread of a comment on a file of a pull request."""
+        self._api(
+            slug,
+            "--method",
+            "POST",
+            f"repos/{slug}/pulls/{number}/comments/{comment_id}/replies",
+            "--raw-field",
+            f"body={body}",
+        )
+
+    def review_threads(self, slug: str, number: int) -> tuple[ReviewThread, ...]:
+        """Read a pull request's threads of comments on files.
+
+        REST does not show threads, so this goes through GraphQL.
+        """
+        owner, name = slug.split("/", 1)
+        pages = _documents(
+            self._api(
+                slug,
+                "graphql",
+                "--paginate",
+                "--raw-field",
+                f"query={_REVIEW_THREADS}",
+                "--raw-field",
+                f"owner={owner}",
+                "--raw-field",
+                f"name={name}",
+                "--field",
+                f"number={number}",
+            )
+        )
+        return tuple(
+            _review_thread(thread)
+            for page in pages
+            for thread in page["data"]["repository"]["pullRequest"]["reviewThreads"][
+                "nodes"
+            ]
+        )
+
+    def resolve_thread(self, slug: str, thread: ReviewThread) -> None:
+        """Mark a thread of comments on a file as resolved."""
+        self._api(
+            slug,
+            "graphql",
+            "--raw-field",
+            "query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) "
+            "{ thread { id } } }",
+            "--raw-field",
+            f"id={thread.id}",
         )
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:

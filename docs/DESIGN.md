@@ -160,11 +160,14 @@ classes; agents have no access to it.
   what to look at, and `abort_rebase` undoes it. A rebase that fails before it
   starts, or stops without conflicted files, is reported with git's own message.
   Opening an existing clone aborts a rebase left in it by an interrupted call.
-- `GitHub` wraps `gh api`: read an issue with its comments, add a comment, find
+- `GitHub` wraps `gh api`: read an issue with its comments, add a comment,
+  take a label off an issue, find
   or create a pull request (a draft by default), turn one into a draft or mark
   it ready for review (through GraphQL, which the REST API lacks), read a pull
   request's
-  conversation comments, file comments, and review summaries, and read the
+  conversation comments, file comments, and review summaries, reply in the
+  thread of a file comment, read the review threads and resolve one (both
+  through GraphQL, since REST does not show threads), and read the
   check runs of a commit. It reads a single pull request's state with one GET;
   a non-null `merged_at` means merged, otherwise the API's open or closed state
   is used. For a failed GitHub Actions job it also reads the
@@ -653,9 +656,24 @@ Publish:
   open one, as a draft unless `draft` is `never`, and record its
   `draft_state`. A sentence about the refactor commit is added to its
   description when one was applied.
-- After addressing comments, one model call writes a short reply that is
-  posted as a single conversation comment ending in a hidden marker, and the
-  comments are added to `addressed_comments`.
+- After addressing comments, `implement/replies.py` makes one model call with
+  the comments numbered. It answers each number with `changed` or `declined`
+  and a reply; a number it leaves out is declined with a plain reply. After
+  the push, each file comment (`review_comment`) gets its reply in its own
+  thread, through the thread's first comment (`in_reply_to`), since GitHub
+  takes replies only there. Conversation comments and review summaries have
+  no thread, so their replies are joined into one conversation comment, which
+  is not posted when every comment was on a file. Every reply is signed and
+  ends in the hidden marker, so it is never read back, while someone else's
+  later reply in the thread is.
+- Then, unless `[github]` `resolve_threads` is `never`, the pull request's
+  review threads are read, each with the ids of its comments and whether a
+  bot (an author GitHub types `Bot`) started it. The thread of each comment
+  answered `changed` is resolved when it is not resolved yet and the setting
+  is `always`, or `bots` (the default) and a bot started it. A declined
+  comment's thread stays open. A reply, the thread read, or a resolution that
+  fails is printed and the run goes on; the comments are added to
+  `addressed_comments` either way, so they are not taken up again.
 - After a run that was given failed checks, record their commit as
   `ci_reviewed_commit`. No reply is posted for them.
 

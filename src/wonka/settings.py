@@ -11,7 +11,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from wonka import bot
-from wonka.config import ROLES, Config, DraftMode, Role, load_config
+from wonka.config import (
+    ROLES,
+    Config,
+    DraftMode,
+    ResolveThreads,
+    Role,
+    load_config,
+)
 from wonka.git import Account, GitHubApp, Trust, UserAccount
 from wonka.models import ModelSettings
 
@@ -147,6 +154,11 @@ def trust() -> Trust:
     return Trust(
         frozenset(github.trusted_associations), frozenset(github.trusted_logins)
     )
+
+
+def resolve_threads() -> ResolveThreads:
+    """Return whose threads Wonka resolves after changing code for them."""
+    return config().github.resolve_threads
 
 
 def max_bot_runs() -> int:
