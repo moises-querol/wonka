@@ -44,9 +44,11 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   whatever the issue names.
 - Update `docs/DESIGN.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
-- State each fact in one of `README.md`, `docs/GUIDE.md`, or `docs/DESIGN.md`,
-  never in two, and do not link to sections of another document, so a change
-  is edited in one place.
+- Update `CONTRIBUTING.md` when the development setup or a `make` target
+  changes.
+- State each fact in one of `README.md`, `docs/GUIDE.md`, `docs/DESIGN.md`, or
+  `CONTRIBUTING.md`, never in two, and do not link to sections of another
+  document, so a change is edited in one place.
 - Keep command examples accurate and runnable.
 - Add a new page under `docs/` to the `nav` in `mkdocs.yml`, and check the
   site with `make docs`, which fails on a link to a missing page or heading.
