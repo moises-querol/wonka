@@ -33,6 +33,7 @@ from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import (
     base_branch,
+    branch_update,
     command_timeout,
     github_account,
     max_bot_runs,
@@ -76,12 +77,13 @@ def plan_hash(plan: str) -> str:
 
 
 def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
-    """Switch to the issue's up-to-date branch and rebase it onto the base one.
+    """Switch to the issue's up-to-date branch and update it with the base one.
 
-    Returns whether the rebase applied; one that conflicts is left for the run
-    to resolve. A branch that already exists for the issue under Wonka's prefix
-    is reused, even when the issue was renamed since. Branches outside the
-    prefix belong to someone else and are never touched.
+    The update rebases or merges, as `[github]` `branch_update` says. Returns
+    whether it applied; one that conflicts is left for the run to resolve. A
+    branch that already exists for the issue under Wonka's prefix is reused,
+    even when the issue was renamed since. Branches outside the prefix belong
+    to someone else and are never touched.
     """
     issue = log.data["issue"]
     repository.fetch()
@@ -94,7 +96,7 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
     logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch, log.data.get("head_commit"))
     log.set(branch=branch)
-    return repository.rebase_onto_base()
+    return repository.update_onto_base(branch_update())
 
 
 def _prepare_repository(

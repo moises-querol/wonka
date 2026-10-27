@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from wonka.git.process import CREDENTIALS, GitError, execute, run
 
@@ -29,6 +30,8 @@ _REBASE_STATE = ("rebase-merge", "rebase-apply")
 # The lines git puts around each side of a conflict.
 _CONFLICT_MARKER = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.MULTILINE)
 Credentials = Callable[[], dict[str, str]]
+# How a branch behind its base catches up: replayed onto it, or merged with it.
+UpdateMethod = Literal["rebase", "merge"]
 logger = logging.getLogger(__name__)
 
 
@@ -42,7 +45,11 @@ class Identity:
 
 @dataclass(frozen=True)
 class Conflict:
-    """Where a rebase stopped: the commit it replays and the files that conflict."""
+    """Where an update stopped and the files that conflict.
+
+    For a rebase, `commit` is the commit it replays; for a merge, the base
+    branch's commit being merged.
+    """
 
     commit: str
     subject: str
@@ -111,15 +118,16 @@ class Repository:
     ) -> Repository:
         """Return the clone at a path, cloning the repository there when missing.
 
-        A rebase that an interrupted call left in an existing clone is aborted
-        first, which restores the branch and the work in progress it had.
+        A rebase or merge that an interrupted call left in an existing clone is
+        aborted first, which restores the branch and the work in progress it
+        had.
         """
         repository = cls(path, timeout, identity, credentials, base)
         if not repository.exists():
             return cls.clone(url, path, timeout, identity, credentials, base)
-        if repository._rebase_in_progress():
-            logger.debug("rebase: aborting one left behind by an interrupted call")
-            repository.abort_rebase()
+        if repository._rebase_in_progress() or repository._merge_in_progress():
+            logger.debug("update: aborting one left behind by an interrupted call")
+            repository.abort_update()
         return repository
 
     def exists(self) -> bool:
@@ -223,31 +231,46 @@ class Repository:
         self.fetch()
         self._update(self.base_branch())
 
-    def rebase_onto_base(self) -> bool:
-        """Rebase the current branch onto the remote base branch.
+    def update_onto_base(self, method: UpdateMethod = "rebase") -> bool:
+        """Bring the current branch up to date with the remote base branch.
 
-        Returns whether it applied. A rebase that conflicts is aborted, which
+        Returns whether it applied. An update that conflicts is aborted, which
         leaves the branch as it was.
         """
         self.fetch()
-        if self.start_rebase() is None:
+        if self.start_update(method) is None:
             return True
-        self.abort_rebase()
+        self.abort_update()
         return False
 
-    def start_rebase(self) -> Conflict | None:
-        """Start rebasing onto the fetched base branch; return where it stops.
+    def start_update(self, method: UpdateMethod = "rebase") -> Conflict | None:
+        """Start rebasing onto, or merging, the fetched base branch.
 
-        Returns None when every commit applied.
+        Returns where it stops, or None when it is done. A merge is committed
+        under the identity, as a merge commit unless it fast-forwards.
         """
-        return self._stop(self._rebase_command(self._remote_base()))
+        if method == "rebase":
+            return self._stop(self._rebase_command(self._remote_base()))
+        return self._stop(
+            execute(
+                ["git", "merge", "--no-edit", "--autostash", self._remote_base()],
+                cwd=self.path,
+                timeout=self.timeout,
+                environment=self._environment(author=True),
+            )
+        )
 
-    def continue_rebase(self) -> Conflict | None:
-        """Stage the resolved files and replay the rest; return where it stops.
+    def continue_update(self) -> Conflict | None:
+        """Stage the resolved files and go on; return where it stops next.
 
-        A commit that the resolution left with no changes of its own is
-        dropped, as git would ask a person to do.
+        A merge is committed and has nothing left. A rebase replays the rest,
+        dropping a commit the resolution left with no changes of its own, as
+        git would ask a person to do.
         """
+        if self._merge_in_progress():
+            self._git("add", "--all")
+            self._git("-c", "core.editor=true", "merge", "--continue", author=True)
+            return None
         self._git("add", "--all")
         nothing_staged = self._succeeds("diff", "--cached", "--quiet")
         action = "--skip" if nothing_staged else "--continue"
@@ -260,9 +283,9 @@ class Repository:
             )
         )
 
-    def abort_rebase(self) -> None:
-        """Stop a rebase in progress and return the branch to where it was."""
-        self._git("rebase", "--abort")
+    def abort_update(self) -> None:
+        """Stop a rebase or merge in progress and return the branch to where it was."""
+        self._git("merge" if self._merge_in_progress() else "rebase", "--abort")
 
     def conflict_markers(self, files: Sequence[str]) -> list[str]:
         """Return the files that still hold conflict markers.
@@ -285,12 +308,18 @@ class Repository:
     def base_changes(self, files: Sequence[str]) -> str:
         """Return what the base branch changed in files since the branch left it.
 
-        Meant for a rebase in progress, which records the commit the branch was
-        at before it started.
+        Meant for an update in progress: a rebase records the commit the branch
+        was at before it started, and a merge has the branch at HEAD.
         """
-        return self._git(
-            "diff", f"{self._rebase_origin()}...{self._remote_base()}", "--", *files
-        )
+        start = "HEAD" if self._merge_in_progress() else self._rebase_origin()
+        return self._git("diff", f"{start}...{self._remote_base()}", "--", *files)
+
+    def branch_changes(self, files: Sequence[str]) -> str:
+        """Return what the branch changed in files since it left the base branch.
+
+        Meant for a merge in progress.
+        """
+        return self._git("diff", "MERGE_HEAD...HEAD", "--", *files)
 
     def push(self) -> None:
         """Push the current branch and track it on the remote.
@@ -464,40 +493,48 @@ class Repository:
         return self._succeeds("show-ref", "--verify", "--quiet", reference)
 
     def _rebase(self, upstream: str) -> None:
-        if self._stop(self._rebase_command(upstream)) is None:
+        """Replay the branch on its own remote, keeping merge commits it has."""
+        if self._stop(self._rebase_command(upstream, "--rebase-merges")) is None:
             return
-        self.abort_rebase()
+        self.abort_update()
         raise GitError(
             f"Could not rebase {self.current_branch()} onto {upstream}. "
             "Resolve the conflicts in the clone and run the command again."
         )
 
-    def _rebase_command(self, upstream: str) -> subprocess.CompletedProcess[str]:
+    def _rebase_command(
+        self, upstream: str, *options: str
+    ) -> subprocess.CompletedProcess[str]:
         return execute(
-            ["git", "rebase", "--autostash", upstream],
+            ["git", "rebase", "--autostash", *options, upstream],
             cwd=self.path,
             timeout=self.timeout,
             environment=self._environment(),
         )
 
     def _stop(self, result: subprocess.CompletedProcess[str]) -> Conflict | None:
-        """Return the conflict a rebase command stopped on, or None if it finished.
+        """Return the conflict an update stopped on, or None if it finished.
 
-        A rebase that failed to start, or stopped for any other reason, raises.
+        An update that failed to start, or stopped for any other reason, raises.
         """
         if not result.returncode:
             return None
         detail = result.stderr.strip() or result.stdout.strip()
-        if not self._rebase_in_progress():
+        merging = self._merge_in_progress()
+        if not (merging or self._rebase_in_progress()):
             raise GitError(f"git failed: {detail}")
         names = self._git("diff", "--name-only", "--diff-filter=U", "-z").split("\0")
         files = tuple(name for name in names if name)
         if not files:
-            self.abort_rebase()
+            self.abort_update()
             raise GitError(f"git failed: {detail}")
-        commit = self._git("rev-parse", "REBASE_HEAD").strip()
-        subject = self._git("log", "-1", "--format=%s", commit).strip()
-        logger.debug("rebase: %s conflicts in %s", commit[:12], ", ".join(files))
+        if merging:
+            commit = self._git("rev-parse", "MERGE_HEAD").strip()
+            subject = f"Merge {self.base_branch()} into {self.current_branch()}"
+        else:
+            commit = self._git("rev-parse", "REBASE_HEAD").strip()
+            subject = self._git("log", "-1", "--format=%s", commit).strip()
+        logger.debug("update: %s conflicts in %s", commit[:12], ", ".join(files))
         return Conflict(commit, subject, files)
 
     def _rebase_origin(self) -> str:
@@ -510,3 +547,6 @@ class Repository:
 
     def _rebase_in_progress(self) -> bool:
         return any((self.path / ".git" / name).exists() for name in _REBASE_STATE)
+
+    def _merge_in_progress(self) -> bool:
+        return (self.path / ".git" / "MERGE_HEAD").exists()

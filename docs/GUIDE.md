@@ -55,6 +55,16 @@ review stay separate on top, so reviewers see what changed since they looked.
 A branch holding someone else's commit is not squashed. Set `[github]`
 `squash = false` to keep every commit.
 
+When the base branch moves ahead, Wonka rebases the branch onto it and
+force-pushes the result. With `[github]` `branch_update = "merge"` it merges
+the base branch into the branch instead, with a merge commit under its own
+name, and pushes without force, so commits others pulled or reviewed stay as
+they were. With `squash = false` too, the branch's history is never
+rewritten; with `squash` on, it is force-pushed only once, when Wonka first
+marks it ready. Switching from `merge` back to `rebase` replays the branch's
+commits one by one, which may bring back conflicts that the merge commits had
+resolved.
+
 Run the same command again whenever something changed:
 
 | Situation | What happens |
@@ -347,6 +357,7 @@ at start, and `implement` and `work` check every role's key.
 | `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
+| `[github]` `branch_update` | `rebase` | How a branch behind the base branch catches up: `rebase` or `merge` |
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
@@ -480,8 +491,9 @@ request to have Wonka try again, edit `plan.md`, or finish the work yourself.
 It stays a draft until a later run finishes the work or you mark it ready.
 
 **The branch conflicts with the base branch.** Wonka resolves conflicts one
-commit at a time, with up to `max_rounds` attempts each. When it cannot, it
-undoes the rebase and pushes nothing. Run `implement` again, or resolve it in
+commit at a time, or all at once for a merge, with up to `max_rounds`
+attempts each. When it cannot, it undoes the rebase or merge and pushes
+nothing. Run `implement` again, or resolve it in
 the clone, push, and then run `implement`:
 
 ```bash
@@ -491,6 +503,16 @@ git rebase origin/HEAD   # origin/<base_branch> when it is set
 git add <files>
 git rebase --continue
 git push --force-with-lease
+```
+
+With `branch_update = "merge"`, merge instead:
+
+```bash
+git merge origin/HEAD   # origin/<base_branch> when it is set
+# fix the conflicting files, then
+git add <files>
+git commit --no-edit
+git push
 ```
 
 Pushing needs git credentials, for example after `gh auth setup-git`. Finish

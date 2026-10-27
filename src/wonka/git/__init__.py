@@ -18,7 +18,7 @@ from wonka.git.github import (
     Trust,
 )
 from wonka.git.process import GitError, default_branch, remote_has_branch
-from wonka.git.repository import Conflict, Identity, Repository
+from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
 
 __all__ = [
     "ASSOCIATIONS",
@@ -39,6 +39,7 @@ __all__ = [
     "RepositoryReference",
     "ReviewThread",
     "Trust",
+    "UpdateMethod",
     "UserAccount",
     "default_branch",
     "remote_has_branch",

@@ -14,6 +14,7 @@ max_retries = 0                  # retries of a request refused as busy (429, 5x
 [github]
 label = "wonka"                  # label of the issues `wonka work` takes on
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
+branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
 # The branch work starts from and pull requests target; unset, the default branch:
 # base_branch = "develop"
 draft = "until-green"            # until-green, always, or never

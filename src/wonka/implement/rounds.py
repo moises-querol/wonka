@@ -42,9 +42,9 @@ _REASONS = {
     ),
     "conflicts": (
         "The plan is implemented and its pull request is open. The branch was "
-        "just rebased onto the base branch and its conflicts resolved; the "
-        "audit log shows how. Fix what the merge broke, so the work still does "
-        "what the plan says, and change nothing else."
+        "just brought up to date with the base branch and its conflicts "
+        "resolved; the audit log shows how. Fix what resolving them broke, so "
+        "the work still does what the plan says, and change nothing else."
     ),
     "test_failures": (
         "The full test suite fails after the previous round. Fix the failures; "

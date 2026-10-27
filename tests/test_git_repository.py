@@ -172,7 +172,7 @@ def test_a_rebased_branch_is_pushed_with_force_and_only_then(
     repository.push()
     push_to_origin("remote.py", "REMOTE = 1\n")
     second = repository.head_commit()
-    repository.rebase_onto_base()
+    repository.update_onto_base()
     repository.push()
 
     plain = ["push", "--set-upstream", "origin", "42-add-a-feature"]
@@ -193,7 +193,7 @@ def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
     commit_file(repository.path, "feature.py", "FEATURE = 1\n")
     repository.push()
     push_to_origin("remote.py", "REMOTE = 1\n")
-    repository.rebase_onto_base()
+    repository.update_onto_base()
     push_to_origin("theirs.py", "THEIRS = 1\n", branch="42-add-a-feature")
     theirs = git(origin, "rev-parse", "42-add-a-feature")
 
@@ -203,18 +203,18 @@ def test_a_forced_push_is_refused_when_the_remote_branch_moved_since_the_fetch(
     assert git(origin, "rev-parse", "42-add-a-feature") == theirs
 
 
-def test_rebase_onto_base_leaves_an_up_to_date_branch_unchanged(
+def test_update_onto_base_leaves_an_up_to_date_branch_unchanged(
     repository: Repository,
 ) -> None:
     repository.create_branch("42-add-a-feature")
     before = repository.head_commit()
 
-    repository.rebase_onto_base()
+    repository.update_onto_base()
 
     assert repository.head_commit() == before
 
 
-def test_a_rebase_onto_base_that_conflicts_is_aborted(
+def test_a_update_onto_base_that_conflicts_is_aborted(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -222,7 +222,7 @@ def test_a_rebase_onto_base_that_conflicts_is_aborted(
     before = repository.head_commit()
     push_to_origin("app.py", "answer = 2\n")
 
-    assert repository.rebase_onto_base() is False
+    assert repository.update_onto_base() is False
 
     assert repository.head_commit() == before
     assert repository.current_branch() == "42-add-a-feature"
@@ -266,7 +266,7 @@ def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
     first, second, _ = conflicting_branch(repository, push_to_origin)
     app = repository.path / "app.py"
 
-    conflict = repository.start_rebase()
+    conflict = repository.start_update()
 
     assert conflict is not None
     assert (conflict.commit, conflict.subject, conflict.files) == (
@@ -280,14 +280,14 @@ def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
     app.write_text("answer = 3\n", encoding="utf-8")
     assert repository.conflict_markers(["app.py"]) == []
 
-    conflict = repository.continue_rebase()
+    conflict = repository.continue_update()
 
     assert conflict is not None
     assert conflict.commit == second
     assert "+answer = 2" in repository.base_changes(conflict.files)
     app.write_text("answer = 3\nextra = True\n", encoding="utf-8")
 
-    assert repository.continue_rebase() is None
+    assert repository.continue_update() is None
     assert app.read_text(encoding="utf-8") == "answer = 3\nextra = True\n"
     assert (repository.path / "feature.py").is_file()
     assert repository.commits_ahead() == 3
@@ -297,12 +297,12 @@ def test_a_commit_the_resolution_empties_is_dropped(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     conflicting_branch(repository, push_to_origin)
-    repository.start_rebase()
+    repository.start_update()
     (repository.path / "app.py").write_text("answer = 2\n", encoding="utf-8")
-    repository.continue_rebase()
+    repository.continue_update()
     (repository.path / "app.py").write_text("answer = 2\n", encoding="utf-8")
 
-    assert repository.continue_rebase() is None
+    assert repository.continue_update() is None
 
     assert repository.commits_ahead() == 1
     assert (repository.path / "feature.py").is_file()
@@ -313,9 +313,9 @@ def test_aborting_a_rebase_returns_the_branch_to_where_it_was(
 ) -> None:
     conflicting_branch(repository, push_to_origin)
     before = repository.head_commit()
-    repository.start_rebase()
+    repository.start_update()
 
-    repository.abort_rebase()
+    repository.abort_update()
 
     assert repository.head_commit() == before
     assert not repository.has_changes()
@@ -349,7 +349,7 @@ def test_opening_a_clone_aborts_a_rebase_left_behind(
     assert opened.current_branch() == "42-add-a-feature"
     assert opened.head_commit() == before
     assert (repository.path / "notes.txt").read_text() == "in progress\n"
-    assert "rebase: aborting one left behind by an interrupted call" in caplog.text
+    assert "update: aborting one left behind by an interrupted call" in caplog.text
     opened.checkout("main")
     opened.pull()
 
@@ -401,7 +401,7 @@ def test_an_identity_signs_new_commits_and_recommits_rebased_ones(
     signed.commit("feat: add robot")
     push_to_origin("remote.py", "")
 
-    signed.rebase_onto_base()
+    signed.update_onto_base()
 
     log = git(signed.path, "log", "--format=%s: %an <%ae> / %cn", "origin/main..HEAD")
     assert log.splitlines() == [
@@ -490,7 +490,7 @@ def test_switch_to_branch_keeps_its_own_push_rebased_onto_a_newer_default(
 ) -> None:
     pushed = _push_feature(repository)
     push_to_origin("remote.py", "REMOTE = 1\n")
-    assert repository.rebase_onto_base()
+    assert repository.update_onto_base()
     rebased = repository.head_commit()
 
     repository.switch_to_branch("42-add-a-feature", pushed)
@@ -580,3 +580,95 @@ def test_missing_program_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(GitError, match="git is not installed"):
         process.run(["git", "--version"], timeout=5)
+
+
+def _parents(repository: Repository, commit: str = "HEAD") -> list[str]:
+    return git(repository.path, "log", "-1", "--format=%P", commit).split()
+
+
+def test_a_merge_update_ends_in_a_merge_commit_pushed_without_force(
+    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    repository.push()
+    pushed = repository.head_commit()
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+
+    assert repository.update_onto_base("merge")
+
+    upstream = git(origin, "rev-parse", "main")
+    assert _parents(repository) == [pushed, upstream]
+    repository.push()
+    remote = git(origin, "rev-parse", "42-add-a-feature")
+    assert remote == repository.head_commit()
+    git(origin, "merge-base", "--is-ancestor", pushed, remote)
+
+
+def test_a_conflicting_merge_stops_once_and_is_committed_when_resolved(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    *_, head = conflicting_branch(repository, push_to_origin)
+    app = repository.path / "app.py"
+
+    conflict = repository.start_update("merge")
+
+    assert conflict is not None
+    assert conflict.files == ("app.py",)
+    assert conflict.subject == "Merge main into 42-add-a-feature"
+    assert "+answer = 2" in repository.base_changes(conflict.files)
+    assert "+extra = True" in repository.branch_changes(conflict.files)
+    app.write_text("answer = 3\nextra = True\n", encoding="utf-8")
+
+    assert repository.continue_update() is None
+
+    assert _parents(repository)[0] == head
+    assert app.read_text(encoding="utf-8") == "answer = 3\nextra = True\n"
+    assert not repository.has_changes()
+
+
+def test_aborting_a_merge_returns_the_branch_to_where_it_was(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    conflicting_branch(repository, push_to_origin)
+    before = repository.head_commit()
+
+    assert repository.update_onto_base("merge") is False
+
+    assert repository.head_commit() == before
+    assert not (repository.path / ".git" / "MERGE_HEAD").exists()
+
+
+def test_opening_a_clone_aborts_a_merge_left_in_it(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    conflicting_branch(repository, push_to_origin)
+    before = repository.head_commit()
+    repository.start_update("merge")
+
+    opened = Repository.open_or_clone("unused", repository.path)
+
+    assert opened.head_commit() == before
+    assert not (repository.path / ".git" / "MERGE_HEAD").exists()
+
+
+def test_pulling_keeps_a_merge_commit_not_pushed_yet(
+    repository: Repository, origin: Path, tmp_path: Path
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    repository.push()
+    other = tmp_path / "other"
+    git(tmp_path, "clone", str(origin), str(other))
+    commit_file(other, "upstream.py", "UPSTREAM = 1\n")
+    git(other, "push", "origin", "main")
+    git(other, "switch", "42-add-a-feature")
+    commit_file(other, "review.py", "REVIEW = 1\n")
+    git(other, "push", "origin", "42-add-a-feature")
+    assert repository.update_onto_base("merge")
+
+    repository.pull()
+
+    assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "1"
+    for name in ("feature.py", "upstream.py", "review.py"):
+        assert (repository.path / name).is_file()

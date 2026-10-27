@@ -150,16 +150,22 @@ classes; agents have no access to it.
   changed files, and count of commits ahead always compare with the remote
   base branch, so callers never build a git reference. Clones are blobless
   (`--filter=blob:none`), so they are fast but keep full history.
-  `rebase_onto_base` aborts a rebase that conflicts and returns `False`; a
-  rebase onto the branch's own remote, when pulling, is aborted and reported as
-  a conflict. To resolve conflicts, `start_rebase` and `continue_rebase` return
-  the `Conflict` the rebase stopped on (the commit it replays, its subject, and
-  the conflicted files) or `None` once it is done; `continue_rebase` stages
-  every change first and drops a commit the resolution left empty.
-  `conflict_markers`, `commit_patch`, and `base_changes` tell the resolution
-  what to look at, and `abort_rebase` undoes it. A rebase that fails before it
-  starts, or stops without conflicted files, is reported with git's own message.
-  Opening an existing clone aborts a rebase left in it by an interrupted call.
+  `update_onto_base` brings the branch up to date with the base branch by one
+  of the `UpdateMethod`s, `rebase` or `merge`, aborts an update that conflicts,
+  and returns `False`. Pulling the branch's own remote rebases with
+  `--rebase-merges`, so a merge commit not pushed yet is kept, and a conflict
+  there is aborted and reported. To resolve conflicts, `start_update` and
+  `continue_update` return the `Conflict` the update stopped on (the commit a
+  rebase replays or the base commit a merge brings in, a subject, and the
+  conflicted files) or `None` once it is done; `continue_update` stages every
+  change first, then commits a merge, or replays the rest of a rebase and
+  drops a commit the resolution left empty. `conflict_markers`,
+  `commit_patch`, `branch_changes`, and `base_changes` tell the resolution
+  what to look at, and `abort_update` undoes a rebase or a merge. An update
+  that fails before it starts, or stops without conflicted files, is reported
+  with git's own message. Opening an existing clone aborts a rebase or merge
+  left in it by an interrupted call. `UpdateMethod` lives in the git layer,
+  and the config imports it.
 - The base branch is the branch work starts from and pull requests target:
   `[github]` `base_branch`, or the remote's default branch when it is unset.
   `Repository` takes it when it is built, so every operation relative to it
@@ -463,9 +469,9 @@ No recorded pull request means no state lookup.
 
 Setup, on every call that continues:
 
-1. Take the issue's lock and open or clone the repository. A rebase that an
-   interrupted call left in the clone (`.git/rebase-merge` or
-   `.git/rebase-apply`) is aborted with `git rebase --abort` before any other
+1. Take the issue's lock and open or clone the repository. A rebase or merge
+   that an interrupted call left in the clone (`.git/rebase-merge`,
+   `.git/rebase-apply`, or `.git/MERGE_HEAD`) is aborted before any other
    git command changes the clone, which restores the branch and its work in
    progress. When the last run has a `refactor` entry without an outcome, that call died during its
    refactor: discard the uncommitted changes, mark the entry `reverted`, and
@@ -481,9 +487,12 @@ Setup, on every call that continues:
    the local branch may be that work rebased onto the base branch by a
    call that pushed nothing, which replaying onto the old commits would set in
    conflict with itself.
-3. Rebase the branch onto the base branch. A rebase that conflicts is
-   aborted, which leaves the branch as it was, and the run resolves it (see
-   Rebase below).
+3. Update the branch with the base branch, as `[github]` `branch_update`
+   says: rebase it onto the base branch (`rebase`, the default), or merge the
+   base branch into it (`merge`) with a merge commit made under Wonka's
+   identity. An update that conflicts is aborted, which leaves the branch as
+   it was, and the run resolves it (see Rebase below). A merge keeps the
+   commit pushed before as an ancestor, so the next push needs no force.
 4. Run `uv sync --frozen` when the clone has a `uv.lock`. It runs on every
    call, because the rebase may have brought new dependencies. `--frozen`
    installs the lock file as committed and never rewrites it, so installing
@@ -541,23 +550,32 @@ in the rounds, adds `-n auto` when the environment that runs the clone's
 tests has pytest-xdist.
 
 Rebase, in any run whose branch conflicts with the base branch, before
-the rounds (`implement/rebase.py`):
+the rounds (`implement/rebase.py`). One module and one prompt serve both
+update methods, and no role but `rebase`; they differ only in the git
+operations and a few lines of the request:
 
-1. Start the rebase again. For each commit it stops on, run the rebase agent
-   with the repository tools. Its request carries the conflicted files, the
-   commit's message and patch, what the base branch changed in those files
-   since the branch left it, the plan, the guidelines, and the lessons of both
+1. Start the update again. For each stop, every commit a rebase stops on or
+   the one stop of a merge, run the rebase agent with the repository tools.
+   Its request carries what the update does, which side of the markers is
+   the branch and which the base branch (a merge orders them the opposite way
+   from a rebase), the conflicted files, the branch's side of the changes
+   (the replayed commit's message and patch, or what the branch changed in
+   the conflicted files since it left the base branch), what the base branch
+   changed in those files since the branch left it, the plan, the
+   guidelines, and the lessons of both
    kinds. Its
    prompt keeps what both sides meant, the base branch's behavior when they
    cannot both hold, and nothing outside the conflicts.
 2. When no conflicted file holds a conflict marker any more, continue the
-   rebase. Otherwise give the same commit another attempt, telling the agent
+   update: a rebase replays the next commits, a merge is committed and is
+   done. Otherwise give the same stop another attempt, telling the agent
    which files still hold markers, up to `max_rounds` attempts. Wonka
    runs every git command; the agent only edits files.
-3. When a commit still holds markers after the last attempt, abort the rebase,
+3. When a stop still holds markers after the last attempt, abort the update,
    which restores the branch, and fail the run as when the rounds run out,
-   naming the commit and its files.
-4. Once every commit is replayed, run `uv sync --frozen` again, since the
+   naming the commit, or `Merge <base> into <branch>`, and its files. Each
+   attempt is recorded in the run's `rebase` entries, and so in the audit log.
+4. Once the update is done, run `uv sync --frozen` again, since the
    base branch may have brought new dependencies, and go on to the rounds.
    Their tests and review check the merged result; for the `conflicts`
    trigger, round 1 asks the implementer to fix what the merge broke and

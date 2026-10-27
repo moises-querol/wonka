@@ -52,12 +52,12 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
     assert fenced(rebase_request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(rebase_request, "diff")
     assert (
-        "any change of the commit you had to adapt or drop.\n"
+        "any change of the branch you had to adapt or drop.\n"
         in agent_runs.created[0]["system_prompt"]
     )
     assert round_request.startswith(
         "The plan is implemented and its pull request is open. The branch was "
-        "just rebased"
+        "just brought up to date with the base branch"
     )
     history = json.loads(fenced(round_request, "audit_log"))
     assert {key: history["rounds"][-1][key] for key in ("run", "round", "report")} == {
@@ -148,3 +148,60 @@ def test_conflicts_are_resolved_before_review_comments_are_addressed(
     assert run["trigger"] == "pr_comments"
     assert run["rebase"][0]["resolved"] is True
     assert len(github.replies) == 1
+
+
+def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
+    conflicted: Path, agent_runs: FakeAgentRuns, origin: Path
+) -> None:
+    configure('[github]\nbranch_update = "merge"\n')
+    pushed = git(origin, "rev-parse", BRANCH)
+    upstream = git(origin, "rev-parse", "main")
+    agent_runs.script = [
+        writes("feature.py", RESOLVED, "Kept both values."),
+        lambda tools: "Nothing broke.",
+        verdict(),
+    ]
+
+    assert cli.main(["implement", str(conflicted)]) == 0
+
+    request = agent_runs.requests[0]
+    assert request.startswith("Merging main, the base branch, into the branch")
+    assert (
+        "the side after `<<<<<<<` is the branch, and the side before `>>>>>>>` is main."
+    ) in request
+    assert "What the branch changed in those files:" in request
+    remote = git(origin, "rev-parse", BRANCH)
+    git(origin, "merge-base", "--is-ancestor", pushed, remote)
+    merges = git(origin, "log", "--merges", "--format=%P", f"main..{BRANCH}")
+    assert merges.split() == [pushed, upstream]
+    assert git(origin, "show", f"{BRANCH}:feature.py") == RESOLVED.strip()
+    run = read_log(conflicted)["runs"][1]
+    assert run["rebase"][0]["subject"] == f"Merge main into {BRANCH}"
+    history = json.loads(fenced(agent_runs.requests[1], "audit_log"))
+    assert history["rounds"][-1]["subject"] == f"Merge main into {BRANCH}"
+
+
+def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
+    conflicted: Path,
+    agent_runs: FakeAgentRuns,
+    origin: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nbranch_update = "merge"\n[implement]\nmax_rounds = 2\n')
+    pushed = git(origin, "rev-parse", BRANCH)
+    agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
+
+    assert cli.main(["implement", str(conflicted)]) == 1
+
+    assert (
+        f"The conflicts of 'Merge main into {BRANCH}' with main are still "
+        "unresolved in: feature.py."
+    ) in capsys.readouterr().err
+    assert git(origin, "rev-parse", BRANCH) == pushed
+    clone = conflicted.parent / "repo"
+    assert not (clone / ".git" / "MERGE_HEAD").exists()
+    assert (clone / "feature.py").read_text() == "VALUE = 1\n"
+    assert [step["resolved"] for step in read_log(conflicted)["runs"][1]["rebase"]] == [
+        False,
+        False,
+    ]

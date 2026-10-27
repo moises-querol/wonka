@@ -19,7 +19,7 @@ from wonka.config import (
     Role,
     load_config,
 )
-from wonka.git import Account, GitHubApp, Trust, UserAccount
+from wonka.git import Account, GitHubApp, Trust, UpdateMethod, UserAccount
 from wonka.models import ModelSettings
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
@@ -146,6 +146,11 @@ def prefix() -> str:
 def base_branch() -> str | None:
     """Return the branch work starts from, or None for the default branch."""
     return config().github.base_branch
+
+
+def branch_update() -> UpdateMethod:
+    """Return how a branch behind the base branch catches up with it."""
+    return config().github.branch_update
 
 
 def skipped_checks() -> tuple[str, ...]:

@@ -372,6 +372,16 @@ def test_owners_members_and_collaborators_are_trusted_by_default(
     assert settings.max_bot_runs() == 3
 
 
+def test_branches_catch_up_by_rebase_unless_the_file_says_merge(
+    config_file: Path,
+) -> None:
+    config_file.write_text("", encoding="utf-8")
+    assert settings.branch_update() == "rebase"
+
+    config_file.write_text('[github]\nbranch_update = "merge"\n', encoding="utf-8")
+    assert settings.branch_update() == "merge"
+
+
 def test_the_base_branch_comes_from_the_file(config_file: Path) -> None:
     config_file.write_text('[github]\nbase_branch = "develop"\n', encoding="utf-8")
 
@@ -493,6 +503,10 @@ def test_a_missing_wonka_config_file_is_an_error(
         ),
         ("[github]\nother = 1\n", "unknown field(s): other"),
         ('[github]\nbase_branch = ""\n', "needs `base_branch` as a non-empty string"),
+        (
+            '[github]\nbranch_update = "squash"\n',
+            "has branch_update 'squash'; use one of rebase, merge",
+        ),
         ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
         ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),
         ('[github]\ncommit_email_domain = "acme.com>"\n', "use a domain"),

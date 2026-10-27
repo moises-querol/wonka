@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, get_args
 
-from wonka.git import ASSOCIATIONS
+from wonka.git import ASSOCIATIONS, UpdateMethod
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
 
 ROLES = (
@@ -42,6 +42,7 @@ _GITHUB_FIELDS = {
     "label",
     "branch_prefix",
     "base_branch",
+    "branch_update",
     "draft",
     "squash",
     "max_open_pull_requests",
@@ -119,7 +120,8 @@ class GitHubSettings:
     """Which issues Wonka takes, the branches it owns, and who it acts as.
 
     `base_branch` is the branch work starts from and pull requests target;
-    None means the repository's default branch.
+    None means the repository's default branch. `branch_update` is how a
+    branch behind it catches up: `rebase` or `merge`.
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
@@ -139,6 +141,7 @@ class GitHubSettings:
     label: str = "wonka"
     branch_prefix: str = "wonka/"
     base_branch: str | None = None
+    branch_update: UpdateMethod = "rebase"
     draft: DraftMode = "until-green"
     squash: bool = True
     max_open_pull_requests: int | None = None
@@ -369,6 +372,15 @@ class _Parser:
                 f"[github] has draft {given!r}; use one of "
                 f"{', '.join(get_args(DraftMode))}."
             )
+        given = table.get("branch_update", defaults.branch_update)
+        update = next(
+            (value for value in get_args(UpdateMethod) if value == given), None
+        )
+        if update is None:
+            raise self.fail(
+                f"[github] has branch_update {given!r}; use one of "
+                f"{', '.join(get_args(UpdateMethod))}."
+            )
         given = table.get("resolve_threads", defaults.resolve_threads)
         resolve = next(
             (value for value in get_args(ResolveThreads) if value == given), None
@@ -422,6 +434,7 @@ class _Parser:
             base_branch=self.string(
                 "[github]", "base_branch", table.get("base_branch")
             ),
+            branch_update=update,
             draft=draft,
             squash=squash,
             max_open_pull_requests=self.positive(
