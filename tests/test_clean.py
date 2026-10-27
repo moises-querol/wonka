@@ -69,9 +69,9 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     assert cli.main(["status", "--all"]) == 0
 
     assert github.state_lookups == [("acme/widgets", 7)]
-    assert capsys.readouterr().out == (
-        "Nothing to delete.\nacme/widgets#42 merged https://example/pr\n"
-    )
+    output = capsys.readouterr().out.splitlines()
+    assert output[0] == "Nothing to delete."
+    assert output[2].split()[:3] == ["acme/widgets#42", "merged", "https://example/pr"]
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])

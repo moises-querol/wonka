@@ -137,7 +137,9 @@ jq '[.. | objects | select(has("input_tokens"))]
   ~/.wonka/workspace/<owner>/<repository>/<number>/log.json
 ```
 
-`wonka clean` keeps the logs, so this works after merging.
+`wonka status` shows the same totals for each issue, in its `INPUT` and
+`OUTPUT` columns.
+`wonka clean` keeps the logs, so both work after merging.
 
 ### Lessons
 
@@ -312,7 +314,7 @@ Deleting an issue's folder starts that issue from scratch. Deleting
 `baseline` makes the next `apply` run the tests before any change again.
 
 ```bash
-wonka status          # unfinished issues, their status, and pull request; offline
+wonka status          # unfinished issues: status, pull request, last update, tokens; offline
 wonka status --all    # also the issues whose pull request is merged or closed
 wonka clean           # delete the clones of issues whose pull request is merged or closed
 wonka clean --purge   # delete those issues' whole folders, logs included

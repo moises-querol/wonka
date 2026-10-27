@@ -385,7 +385,8 @@ def test_a_log_without_step_times_is_resumed_shown_and_cleaned_as_before(
     assert [(item["run"], item["input"]) for item in history["rounds"]] == [(1, "plan")]
     assert read_log(plan)["status"] == "pr_open"
     assert cli.main(["status"]) == 0
-    assert capsys.readouterr().out.split()[:2] == ["acme/widgets#42", "pr_open"]
+    rows = capsys.readouterr().out.splitlines()
+    assert rows[1].split()[:2] == ["acme/widgets#42", "pr_open"]
     github.pull_request_states[7] = "merged"
     assert cli.main(["clean"]) == 0
     assert read_log(plan)["status"] == "merged"
