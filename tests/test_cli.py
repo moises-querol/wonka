@@ -40,7 +40,7 @@ def test_cli_names_the_missing_provider_key(
     )
 
 
-@pytest.mark.parametrize("command", ["plan", "implement", "work"])
+@pytest.mark.parametrize("command", ["plan", "apply", "work"])
 def test_invalid_host_stops_before_github_or_model_work(
     command: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -57,7 +57,7 @@ def test_invalid_host_stops_before_github_or_model_work(
     monkeypatch.setattr(cli.work_command, "run", unexpected)
     arguments = {
         "plan": ["plan", ISSUE_URL],
-        "implement": ["implement", "plan.md"],
+        "apply": ["apply", "plan.md"],
         "work": ["work", "acme/widgets"],
     }
 

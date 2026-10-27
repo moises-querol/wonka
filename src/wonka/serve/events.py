@@ -61,7 +61,7 @@ class Router:
             for entry in log.get("commands", [])
         ):
             return False
-        place = _issue(reference.slug, payload["issue"]["number"])
+        place = self._issue(reference.slug, payload["issue"]["number"])
         return any(
             comment.id == identifier and is_cancel(comment, trust())
             for comment in self.github.issue_comments(place)

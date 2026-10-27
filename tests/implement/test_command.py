@@ -116,7 +116,7 @@ def test_an_enterprise_plan_resumes_through_its_stored_host_url(
     agent_runs.script = [writes("feature.py"), verdict()]
     configure('[github]\nurl = "https://ghe.example.com"\n')
 
-    assert cli.main(["implement", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "pr_open"
 
