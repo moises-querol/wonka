@@ -29,6 +29,43 @@ make tf-check   # check the Terraform files without AWS credentials
 make docs       # build the documentation site into site/, failing on broken links
 ```
 
+## Release a version
+
+Wonka is published to PyPI as `wonka-factory`; the import package and the
+command stay `wonka`. To release:
+
+1. Bump the version, such as `uv version --bump patch` (or `minor`, `major`).
+2. Commit, tag `v<version>`, and push the tag:
+
+   ```bash
+   git commit -am "chore: release $(uv version --short)"
+   git tag "v$(uv version --short)"
+   git push origin main "v$(uv version --short)"
+   ```
+
+3. `.github/workflows/publish.yml` builds the distributions, uploads them to
+   TestPyPI, and waits. Approve the `pypi` deployment on the run's page to
+   upload the same files to PyPI.
+
+A tag that does not match the version in `pyproject.toml` fails the build
+and publishes nothing.
+
+### One-time release setup
+
+Only a maintainer can do this, in the PyPI, TestPyPI, and GitHub settings:
+
+1. On PyPI, under **Your account → Publishing → Add a new pending
+   publisher**, add a GitHub publisher for the project `wonka-factory`:
+   owner `moises-querol`, repository `wonka`, workflow `publish.yml`,
+   environment `pypi`.
+2. On TestPyPI, add the same pending publisher with environment `testpypi`.
+3. In the repository's **Settings → Environments**, create `testpypi`, and
+   `pypi` with **Required reviewers** set to the maintainers who approve
+   releases.
+
+The first upload turns each pending publisher into the project's trusted
+publisher. No PyPI token is stored anywhere.
+
 ## Issues, commits, and pull requests
 
 Issues and pull requests use the templates in [`.github/`](.github/). Code
