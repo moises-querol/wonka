@@ -15,8 +15,6 @@ approve the plan it writes, and it writes the code and tests, checks its own
 work, and opens a pull request for you to review. When you leave comments or
 CI fails, it comes back and fixes them.
 
-Wonka is early software (0.1); expect its commands and settings to change.
-
 ## What Wonka does for you
 
 - **Plans before it codes.** You get a written plan with acceptance criteria,
