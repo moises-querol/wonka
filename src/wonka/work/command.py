@@ -229,6 +229,60 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
 
 
+def _take(
+    github: GitHub, issue: LabelledIssue, limit: int | None, in_review: set[int]
+) -> bool:
+    """Take one issue's next step unless it waits; return whether it failed.
+
+    `in_review` holds the issues whose pull request is open; an issue that
+    opens one joins it.
+    """
+    reference = issue.reference
+    print(f"Issue {reference.url}", flush=True)
+    try:
+        blockers = _open_blockers(github, issue)
+        if blockers:
+            displayed = [
+                _display_blocker(blocker, reference.slug) for blocker in blockers
+            ]
+            print(f"Issue is blocked by: {', '.join(displayed)}")
+            return False
+        if limit and reference.number not in in_review and len(in_review) >= limit:
+            print(
+                f"Waiting: {len(in_review)} of Wonka's pull requests are open, "
+                "as many as [github] max_open_pull_requests allows."
+            )
+            return False
+        failed = _work_on(github, reference) != 0
+        _announce_bot_stop(github, reference)
+        if limit and _has_open_pull_request(reference):
+            in_review.add(reference.number)
+        return failed
+    except _ISSUE_FAILURES as error:
+        print(str(error) or type(error).__name__, file=sys.stderr)
+        return True
+
+
+def step(github: GitHub, reference: IssueReference) -> bool:
+    """Take one issue's next step as `work` does; return whether it failed.
+
+    Its blockers are always looked up, since no listing counted them.
+    """
+    limit = max_open_pull_requests()
+    in_review = _issues_in_review(github, reference.slug) if limit else set()
+    return _take(github, LabelledIssue(reference, total_blocked_by=1), limit, in_review)
+
+
+def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
+    """Return the labelled issues of a repository whose pull request is open."""
+    in_review = _issues_in_review(github, slug)
+    return [
+        issue.reference
+        for issue in github.labelled_issues(slug, label())
+        if issue.reference.number in in_review
+    ]
+
+
 def run(args: argparse.Namespace) -> int:
     slug = _parse_slug(args.repository)
     github = GitHub(github_account())
@@ -239,29 +293,5 @@ def run(args: argparse.Namespace) -> int:
     limit = max_open_pull_requests()
     # Issues with an open pull request go on at the limit, as they bring it down.
     in_review = _issues_in_review(github, slug) if limit else set()
-    failures = 0
-    for issue in issues:
-        reference = issue.reference
-        print(f"Issue {reference.url}", flush=True)
-        try:
-            blockers = _open_blockers(github, issue)
-            if blockers:
-                displayed = [
-                    _display_blocker(blocker, reference.slug) for blocker in blockers
-                ]
-                print(f"Issue is blocked by: {', '.join(displayed)}")
-                continue
-            if limit and reference.number not in in_review and len(in_review) >= limit:
-                print(
-                    f"Waiting: {len(in_review)} of Wonka's pull requests are open, "
-                    "as many as [github] max_open_pull_requests allows."
-                )
-                continue
-            failures += _work_on(github, reference) != 0
-            _announce_bot_stop(github, reference)
-            if limit and _has_open_pull_request(reference):
-                in_review.add(reference.number)
-        except _ISSUE_FAILURES as error:
-            print(str(error) or type(error).__name__, file=sys.stderr)
-            failures += 1
+    failures = sum(_take(github, issue, limit, in_review) for issue in issues)
     return 1 if failures else 0

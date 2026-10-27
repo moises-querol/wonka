@@ -1,0 +1,159 @@
+"""Receive GitHub webhook deliveries and take the next steps they call for."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+from collections.abc import Callable
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import cast
+
+from wonka.git import GitError, GitHub, IssueReference
+from wonka.serve.events import Router, signed
+from wonka.settings import base_branch, github_account, label, prefix, serve_address
+from wonka.work.command import issues_in_review, step
+
+PATH = "/webhook"
+
+
+class StepQueue:
+    """The issues waiting for their next step, taken one at a time in order.
+
+    An issue already waiting is not added again, so a burst of deliveries
+    starts one step; one added while its step runs gets exactly one more.
+    """
+
+    def __init__(self, take: Callable[[IssueReference], object]) -> None:
+        self.take = take
+        self.waiting: list[IssueReference] = []
+        self.condition = threading.Condition()
+
+    def add(self, reference: IssueReference) -> bool:
+        """Queue an issue's next step; return False when one already waits."""
+        with self.condition:
+            if reference in self.waiting:
+                return False
+            self.waiting.append(reference)
+            self.condition.notify()
+            return True
+
+    def run_next(self) -> None:
+        """Wait for the next issue and take its step; a failure is printed."""
+        with self.condition:
+            while not self.waiting:
+                self.condition.wait()
+            reference = self.waiting.pop(0)
+        try:
+            self.take(reference)
+        except Exception as error:  # a failed step must not stop the server
+            print(
+                f"{reference.url}: the step failed: {error or type(error).__name__}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    def run_forever(self) -> None:
+        while True:
+            self.run_next()
+
+
+class Receiver:
+    """Checks each delivery and queues the steps it calls for."""
+
+    def __init__(self, secret: str, router: Router, queue: StepQueue) -> None:
+        self.secret = secret
+        self.router = router
+        self.queue = queue
+
+    def deliver(self, event: str, signature: str, body: bytes) -> HTTPStatus:
+        """Answer one delivery and print one line about it on stderr."""
+        if not signed(self.secret, body, signature):
+            self.report(event, "refused: missing or wrong signature")
+            return HTTPStatus.UNAUTHORIZED
+        try:
+            payload = json.loads(body)
+            references = self.router.route(event, payload)
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            self.report(event, f"ignored: unreadable payload ({error})")
+            return HTTPStatus.BAD_REQUEST
+        except GitError as error:
+            self.report(event, f"not queued: {error}")
+            return HTTPStatus.BAD_GATEWAY
+        if not references:
+            self.report(event, "no step")
+            return HTTPStatus.NO_CONTENT
+        outcomes = [
+            f"{reference.slug}#{reference.number} "
+            + ("queued" if self.queue.add(reference) else "already waiting")
+            for reference in references
+        ]
+        self.report(event, ", ".join(outcomes))
+        return HTTPStatus.ACCEPTED
+
+    @staticmethod
+    def report(event: str, outcome: str) -> None:
+        print(f"{event or 'unnamed event'}: {outcome}", file=sys.stderr, flush=True)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        if self.path != PATH:
+            self._answer(HTTPStatus.NOT_FOUND)
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        status = cast(_Server, self.server).receiver.deliver(
+            self.headers.get("X-GitHub-Event", ""),
+            self.headers.get("X-Hub-Signature-256", ""),
+            self.rfile.read(length),
+        )
+        self._answer(status)
+
+    def _answer(self, status: HTTPStatus) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Leave each delivery's one line to the receiver."""
+
+
+class _Server(ThreadingHTTPServer):
+    def __init__(self, address: tuple[str, int], receiver: Receiver) -> None:
+        super().__init__(address, _Handler)
+        self.receiver = receiver
+
+
+def listen(address: tuple[str, int], receiver: Receiver) -> ThreadingHTTPServer:
+    """Open the server, without serving yet."""
+    return _Server(address, receiver)
+
+
+def run(args: argparse.Namespace) -> int:
+    secret = os.getenv("WONKA_WEBHOOK_SECRET")
+    if not secret:
+        print(
+            "wonka serve needs WONKA_WEBHOOK_SECRET, the secret of the GitHub "
+            "webhook, in the environment or .env.",
+            file=sys.stderr,
+        )
+        return 1
+    github = GitHub(github_account())
+    router = Router(
+        github,
+        label(),
+        prefix(),
+        base_branch(),
+        lambda slug: issues_in_review(github, slug),
+    )
+    queue = StepQueue(lambda reference: step(github, reference))
+    threading.Thread(target=queue.run_forever, daemon=True).start()
+    host, port = serve_address()
+    server = listen((host, port), Receiver(secret, router, queue))
+    print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
+    with server:
+        server.serve_forever()
+    return 0

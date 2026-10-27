@@ -28,6 +28,7 @@ from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
 from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
+from wonka.serve import command as serve_command
 from wonka.settings import model_settings, validate_command_settings
 from wonka.status import command as status_command
 from wonka.work import command as work_command
@@ -79,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         "repository", help="<owner>/<repository> whose labelled issues to work on"
     )
     work.set_defaults(handler=work_command.run)
+    serve = commands.add_parser("serve", parents=[debug])
+    serve.set_defaults(handler=serve_command.run)
     doctor = commands.add_parser("doctor", parents=[debug])
     doctor.add_argument(
         "url", nargs="?", help="GitHub issue or repository URL to diagnose"
@@ -102,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
         # Local inspection and cleaning need no model. `plan` uses the plan
-        # role only; `implement` and `work` use them all. Doctor reports
+        # role only; `implement`, `work`, and `serve` use them all. Doctor reports
         # configuration failures as checklist lines instead of aborting here.
         if args.command not in ("status", "clean", "doctor"):
             validate_command_settings()

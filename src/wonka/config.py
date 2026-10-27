@@ -36,6 +36,7 @@ _SECTIONS = {
     "github",
     "implement",
     "paths",
+    "serve",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -67,6 +68,8 @@ _GITHUB_FIELDS = {
     "commit_email_domain",
 }
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
+_SERVE_FIELDS = {"address"}
+_ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
 _IMPLEMENT_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
@@ -152,6 +155,14 @@ class GitHubSettings:
 
 
 @dataclass(frozen=True)
+class ServeSettings:
+    """Where `wonka serve` listens for GitHub's webhook deliveries."""
+
+    host: str = "127.0.0.1"
+    port: int = 8080
+
+
+@dataclass(frozen=True)
 class ImplementSettings:
     max_rounds: int = 5
     command_timeout_seconds: int = 300
@@ -187,6 +198,7 @@ class Config:
     github: GitHubSettings = GitHubSettings()
     implement: ImplementSettings = ImplementSettings()
     paths: Paths = field(default_factory=Paths)
+    serve: ServeSettings = ServeSettings()
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
@@ -280,6 +292,7 @@ class _Parser:
                 self.table("[implement]", data.get("implement", {}))
             ),
             paths=self.paths(self.table("[paths]", data.get("paths", {}))),
+            serve=self.serve(self.table("[serve]", data.get("serve", {}))),
         )
 
     def retired(self, data: dict[str, object]) -> None:
@@ -544,6 +557,19 @@ class _Parser:
             )
             or defaults.command_timeout_seconds,
         )
+
+    def serve(self, table: dict[str, object]) -> ServeSettings:
+        self.fields("[serve]", table, _SERVE_FIELDS)
+        address = self.string("[serve]", "address", table.get("address"))
+        if address is None:
+            return ServeSettings()
+        match = _ADDRESS.fullmatch(address)
+        if not match or not 0 < int(match["port"]) < 65536:
+            raise self.fail(
+                f"[serve] has address {address!r}; use <host>:<port>, such as "
+                "127.0.0.1:8080."
+            )
+        return ServeSettings(match["host"].strip("[]"), int(match["port"]))
 
     def paths(self, table: dict[str, object]) -> Paths:
         self.fields("[paths]", table, _PATH_FIELDS)

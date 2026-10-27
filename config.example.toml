@@ -51,6 +51,9 @@ resolve_threads = "bots"         # threads resolved once code changed for them: 
 max_rounds = 5                   # implement, test, and review rounds per call
 command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
 
+[serve]
+address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
+
 [paths]
 # Relative paths are relative to the folder of this file.
 workspace = "~/.wonka/workspace" # one sub-folder per issue

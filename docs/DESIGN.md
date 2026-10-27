@@ -65,7 +65,7 @@ src/wonka/
   cli.py settings.py config.py models.py  # commands, settings, config file, model clients
   agent.py tools.py environment.py        # agents, their tools, running the clone's code
   workspace.py lessons.py guidelines.py   # issue folders and logs, lessons, guidelines
-  plan/ implement/ work/ status/ clean/ doctor/  # one package per command
+  plan/ implement/ work/ serve/ status/ clean/ doctor/  # one package per command
   git/                                    # git and gh: clones, GitHub API, identity
   prompts/                                # packaged prompts and the fencing of untrusted text
 tests/              # one test file per module, implement/ in its own folder;
@@ -886,6 +886,42 @@ Input: a repository as `<owner>/<repository>`.
 `implement` print for it. It keeps no state of its own: what each issue needs
 comes from its folder.
 
+## `serve`
+
+`serve/command.py` runs a `ThreadingHTTPServer` from the standard library on
+`[serve]` `address`, a `StepQueue`, and one worker thread. It needs
+`WONKA_WEBHOOK_SECRET` and exits 1 before listening without it.
+
+1. `Receiver.deliver` answers `POST /webhook`. `serve/events.py` checks
+   `X-Hub-Signature-256` against the body's HMAC-SHA256 under the secret,
+   comparing in constant time; a missing or wrong signature gets 401 and
+   nothing else is read. A body that is not the JSON GitHub sends gets 400.
+2. `Router.route` reads only the event's name and, from the payload, the
+   repository's `full_name` and default branch, the action, the label's name,
+   issue and pull request numbers, issue labels, head branches, and commits:
+
+   | Event | Read from the payload | Issues |
+   | --- | --- | --- |
+   | `issues` | action `labeled`, the label's name, the issue's number | The issue, when the label is `[github]` `label` |
+   | `issue_comment` on an issue | action `created` or `edited`, the issue's number and labels | The issue, when it carries the label |
+   | `issue_comment` on a pull request | the action and the pull request's number; its head branch is read from GitHub | The issue the branch names |
+   | `pull_request_review`, `pull_request_review_comment` | the action, unless `deleted`, and the head branch | The issue the branch names |
+   | `check_suite` | action `completed`, its head commit, and each pull request's head branch and commit | The issue of a pull request whose head is that commit |
+   | `push` | `ref` and the default branch | With `ref` the base branch, the labelled issues with an open pull request, from GitHub |
+
+   A branch names an issue when it is `<branch_prefix><number>-...`. Any
+   other event, or one that concerns no issue, gets 204.
+3. Each issue is added to the queue unless it is already waiting there, and
+   the delivery gets 202 at once. One line on stderr names the event and, per
+   issue, whether its step was queued or already waiting.
+4. The worker takes the waiting issues one at a time, in order, and runs
+   `work.command.step`: the same blockers, open pull request limit, command,
+   plan, approval, implement, status comment, and bot stop as one issue of
+   `work`, with the blockers always looked up. An issue added while its step
+   runs waits for exactly one more. A step's failures are printed as `work`
+   prints them, and any other exception is printed too, so the server goes
+   on.
+
 ## `status` and `clean`
 
 `status` takes no input. It lists every discovered issue workspace in path order,
@@ -964,6 +1000,17 @@ matches, each of at most 200 characters. Every cut is stated in the result.
 
 A call that is refused or fails returns a message starting with `Error:` to
 the agent instead of raising, so one wrong path does not end the run.
+
+## Webhook boundary
+
+- `wonka serve` acts only on deliveries signed with `WONKA_WEBHOOK_SECRET`,
+  which ends in `_SECRET` and so is withheld from the code under test. The
+  signature is checked before the body is parsed.
+- A signed payload is still treated as untrusted: it only chooses which
+  issues get a step. The step reads the issue, its comments, and its pull
+  request from GitHub, so a delivery cannot put text in front of a model.
+- `serve` speaks plain HTTP on a loopback address by default; TLS and a
+  public URL belong to a proxy or tunnel in front of it.
 
 ## Agent and tool boundaries
 

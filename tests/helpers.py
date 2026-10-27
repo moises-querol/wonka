@@ -267,6 +267,12 @@ class FakeGitHub:
         assert self.pull_request is not None
         self.pull_request = replace(self.pull_request, draft=draft)
 
+    def read_pull_request(self, slug: str, number: int) -> PullRequest:
+        found = [item for item in self.open_pull_requests if item.number == number]
+        if not found:
+            raise GitError(f"gh failed: HTTP 404: pull request {number}")
+        return found[0]
+
     def pull_request_state(self, slug: str, number: int) -> str:
         self.state_lookups.append((slug, number))
         return self.pull_request_states.get(number, "open")

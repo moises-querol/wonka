@@ -126,6 +126,7 @@ The `work` command honors GitHub issue dependencies.
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka implement <plan.md>` | Implements a plan, or follows up on its pull request |
 | `wonka work <owner>/<repository>` | Plans and implements every open issue labelled `wonka` |
+| `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |
 | `wonka doctor [issue-or-repository-url] [--models]` | Checks local setup and repository access without cloning or running repository code |

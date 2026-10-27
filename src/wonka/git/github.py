@@ -563,6 +563,14 @@ class GitHub:
         )
         return _pull_request(found[0]) if found else None
 
+    def read_pull_request(self, slug: str, number: int) -> PullRequest:
+        """Read one pull request, open or not."""
+        return _pull_request(
+            json.loads(
+                self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
+            )
+        )
+
     def pull_request_state(self, slug: str, number: int) -> PullRequestState:
         """Return whether a pull request is open, closed, or merged."""
         payload = json.loads(

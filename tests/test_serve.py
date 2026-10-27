@@ -1,0 +1,361 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import http.client
+import json
+import threading
+from http import HTTPStatus
+from typing import Any
+
+import pytest
+from helpers import FakeGitHub, configure, verdict, writes
+
+from wonka import cli, settings
+from wonka.git import IssueReference, LabelledIssue, PullRequest
+from wonka.serve import command as serve_command
+from wonka.serve.command import Receiver, StepQueue, listen
+from wonka.serve.events import Router
+from wonka.work.command import step
+
+SECRET = "hush"
+REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
+ISSUE = IssueReference("acme", "widgets", 42)
+
+
+def signature(body: bytes, secret: str = SECRET) -> str:
+    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return f"sha256={digest}"
+
+
+class Steps:
+    """Records the issues whose steps the queue took, and can fail one."""
+
+    def __init__(self) -> None:
+        self.taken: list[IssueReference] = []
+        self.failing: set[int] = set()
+
+    def __call__(self, reference: IssueReference) -> None:
+        self.taken.append(reference)
+        if reference.number in self.failing:
+            raise RuntimeError("the model is down")
+
+
+@pytest.fixture
+def steps() -> Steps:
+    return Steps()
+
+
+@pytest.fixture
+def receiver(github: FakeGitHub, steps: Steps) -> Receiver:
+    github.open_pull_requests = [
+        PullRequest(7, "https://github.com/acme/widgets/pull/7", branch="wonka/42-x"),
+        PullRequest(8, "https://github.com/acme/widgets/pull/8", branch="feature/9"),
+    ]
+    github.labelled = [
+        LabelledIssue(ISSUE),
+        LabelledIssue(IssueReference("acme", "widgets", 43)),
+    ]
+
+    def in_review(slug: str) -> list[IssueReference]:
+        return [ISSUE]
+
+    router = Router(github, "wonka", "wonka/", None, in_review)  # type: ignore[arg-type]
+    return Receiver(SECRET, router, StepQueue(steps))
+
+
+def comment(number: int, label: str, action: str = "created") -> dict[str, Any]:
+    """An `issue_comment` payload on an issue with one label."""
+    return {"action": action, "issue": {"number": number, "labels": [{"name": label}]}}
+
+
+def deliver(receiver: Receiver, event: str, payload: dict[str, Any]) -> HTTPStatus:
+    body = json.dumps({"repository": REPOSITORY, **payload}).encode()
+    return receiver.deliver(event, signature(body), body)
+
+
+def waiting(receiver: Receiver) -> list[int]:
+    return [reference.number for reference in receiver.queue.waiting]
+
+
+def test_serve_without_the_secret_stops_before_listening(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("WONKA_WEBHOOK_SECRET", raising=False)
+
+    def no_server(*args: object) -> None:
+        raise AssertionError("serve listened")
+
+    monkeypatch.setattr(serve_command, "listen", no_server)
+
+    assert cli.main(["serve"]) == 1
+
+    assert "WONKA_WEBHOOK_SECRET" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("sent", ["", signature(b"{}", "wrong")])
+def test_a_delivery_without_the_right_signature_is_refused(
+    receiver: Receiver, sent: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = json.dumps(
+        {
+            "repository": REPOSITORY,
+            "action": "labeled",
+            "label": {"name": "wonka"},
+            "issue": {"number": 42},
+        }
+    ).encode()
+
+    assert receiver.deliver("issues", sent, body) == HTTPStatus.UNAUTHORIZED
+
+    assert waiting(receiver) == []
+    assert capsys.readouterr().err == "issues: refused: missing or wrong signature\n"
+
+
+def test_a_labelled_issue_is_queued_and_answered_before_its_step(
+    receiver: Receiver, steps: Steps, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = deliver(
+        receiver,
+        "issues",
+        {"action": "labeled", "label": {"name": "wonka"}, "issue": {"number": 42}},
+    )
+
+    assert status == HTTPStatus.ACCEPTED
+    assert steps.taken == []
+    assert waiting(receiver) == [42]
+    assert capsys.readouterr().err == "issues: acme/widgets#42 queued\n"
+    receiver.queue.run_next()
+    assert steps.taken == [ISSUE]
+
+
+@pytest.mark.parametrize(
+    ("event", "payload", "queued"),
+    [
+        (
+            "issues",
+            {"action": "labeled", "label": {"name": "bug"}, "issue": {"number": 42}},
+            [],
+        ),
+        (
+            "issue_comment",
+            {
+                "action": "created",
+                "issue": {"number": 42, "labels": [{"name": "wonka"}]},
+            },
+            [42],
+        ),
+        (
+            "issue_comment",
+            {"action": "edited", "issue": {"number": 43, "labels": [{"name": "bug"}]}},
+            [],
+        ),
+        (
+            "issue_comment",
+            {
+                "action": "deleted",
+                "issue": {"number": 42, "labels": [{"name": "wonka"}]},
+            },
+            [],
+        ),
+        (
+            "issue_comment",
+            {"action": "created", "issue": {"number": 7, "pull_request": {}}},
+            [42],
+        ),
+        (
+            "issue_comment",
+            {"action": "created", "issue": {"number": 8, "pull_request": {}}},
+            [],
+        ),
+        (
+            "pull_request_review",
+            {"action": "submitted", "pull_request": {"head": {"ref": "wonka/42-x"}}},
+            [42],
+        ),
+        (
+            "pull_request_review_comment",
+            {"action": "created", "pull_request": {"head": {"ref": "wonka/42-x"}}},
+            [42],
+        ),
+        (
+            "pull_request_review_comment",
+            {"action": "created", "pull_request": {"head": {"ref": "feature/9"}}},
+            [],
+        ),
+        (
+            "check_suite",
+            {
+                "action": "completed",
+                "check_suite": {
+                    "head_sha": "abc",
+                    "pull_requests": [{"head": {"ref": "wonka/42-x", "sha": "abc"}}],
+                },
+            },
+            [42],
+        ),
+        (
+            "check_suite",
+            {
+                "action": "completed",
+                "check_suite": {
+                    "head_sha": "abc",
+                    "pull_requests": [{"head": {"ref": "wonka/42-x", "sha": "old"}}],
+                },
+            },
+            [],
+        ),
+        ("push", {"ref": "refs/heads/main"}, [42]),
+        ("push", {"ref": "refs/heads/wonka/42-x"}, []),
+        ("ping", {"zen": "Keep it simple."}, []),
+    ],
+)
+def test_events_queue_the_issues_they_concern(
+    receiver: Receiver, event: str, payload: dict[str, Any], queued: list[int]
+) -> None:
+    status = deliver(receiver, event, payload)
+
+    assert status == (HTTPStatus.ACCEPTED if queued else HTTPStatus.NO_CONTENT)
+    assert waiting(receiver) == queued
+
+
+def test_a_push_to_the_base_branch_is_the_one_that_counts(
+    receiver: Receiver,
+) -> None:
+    router = receiver.router
+    receiver.router = Router(
+        router.github, "wonka", "wonka/", "develop", router.in_review
+    )
+
+    assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == 204
+    assert deliver(receiver, "push", {"ref": "refs/heads/develop"}) == 202
+
+
+def test_deliveries_for_a_waiting_or_running_issue_add_one_more_step(
+    receiver: Receiver, steps: Steps, capsys: pytest.CaptureFixture[str]
+) -> None:
+    labelled = {
+        "action": "labeled",
+        "label": {"name": "wonka"},
+        "issue": {"number": 42},
+    }
+    for _ in range(3):
+        deliver(receiver, "issues", labelled)
+
+    assert waiting(receiver) == [42]
+    assert capsys.readouterr().err.splitlines() == [
+        "issues: acme/widgets#42 queued",
+        "issues: acme/widgets#42 already waiting",
+        "issues: acme/widgets#42 already waiting",
+    ]
+
+    def during_the_step(reference: IssueReference) -> None:
+        for _ in range(3):
+            deliver(receiver, "issues", labelled)
+        steps(reference)
+
+    receiver.queue.take = during_the_step
+    receiver.queue.run_next()
+
+    assert waiting(receiver) == [42]
+    receiver.queue.take = steps
+    receiver.queue.run_next()
+    assert steps.taken == [ISSUE, ISSUE]
+    assert waiting(receiver) == []
+
+
+def test_a_failed_step_is_reported_and_the_next_one_runs(
+    receiver: Receiver, steps: Steps, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps.failing = {42}
+    deliver(
+        receiver,
+        "issue_comment",
+        comment(42, "wonka"),
+    )
+    deliver(
+        receiver,
+        "issue_comment",
+        {"action": "created", "issue": {"number": 7, "pull_request": {}}},
+    )
+    deliver(
+        receiver,
+        "issue_comment",
+        comment(43, "wonka"),
+    )
+    capsys.readouterr()
+
+    receiver.queue.run_next()
+    receiver.queue.run_next()
+
+    assert "acme/widgets/issues/42: the step failed: the model is down" in (
+        capsys.readouterr().err
+    )
+    assert [reference.number for reference in steps.taken] == [42, 43]
+
+
+def test_an_unreadable_payload_is_refused(receiver: Receiver) -> None:
+    body = b"not json"
+
+    assert receiver.deliver("issues", signature(body), body) == 400
+    assert waiting(receiver) == []
+
+
+def test_the_server_answers_a_signed_delivery_on_the_loopback(
+    receiver: Receiver,
+) -> None:
+    server = listen(("127.0.0.1", 0), receiver)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    body = json.dumps(
+        {
+            "repository": REPOSITORY,
+            "action": "labeled",
+            "label": {"name": "wonka"},
+            "issue": {"number": 42},
+        }
+    ).encode()
+    port = server.server_address[1]
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request(
+            "POST",
+            "/webhook",
+            body,
+            {"X-GitHub-Event": "issues", "X-Hub-Signature-256": signature(body)},
+        )
+        assert connection.getresponse().status == 202
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+
+    assert waiting(receiver) == [42]
+
+
+def test_the_listening_address_comes_from_the_file() -> None:
+    assert settings.serve_address() == ("127.0.0.1", 8080)
+    configure('[serve]\naddress = "10.0.0.5:9000"\n')
+    assert settings.serve_address() == ("10.0.0.5", 9000)
+
+
+def test_a_queued_step_is_the_step_work_takes(
+    planned_issue: str,
+    github: FakeGitHub,
+    agent_runs: Any,
+    suite_results: Any,
+) -> None:
+    configure("[github]\nrequire_approval = false\n")
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+    queue = StepQueue(lambda reference: step(github, reference))  # type: ignore[arg-type]
+    queue.add(ISSUE)
+
+    queue.run_next()
+
+    assert len(github.created) == 1
+    assert "<!-- wonka:status -->" in github.status()

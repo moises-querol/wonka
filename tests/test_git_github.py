@@ -364,6 +364,22 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
     assert call[call.index("--raw-field") + 1] == "body=@file"
 
 
+def test_read_pull_request_reads_its_head_branch(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls/7": json.dumps(
+            {
+                "number": 7,
+                "html_url": "https://github.com/acme/widgets/pull/7",
+                "head": {"ref": "wonka/42-x", "sha": "abc"},
+            }
+        )
+    }
+
+    pull_request = GitHub(ACCOUNT).read_pull_request("acme/widgets", 7)
+
+    assert (pull_request.branch, pull_request.head_commit) == ("wonka/42-x", "abc")
+
+
 def test_edit_comment_patches_the_issue_comment(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/issues/comments/9": "{}"}
 

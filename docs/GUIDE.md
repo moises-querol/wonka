@@ -224,6 +224,42 @@ your home folder, so keep `.env` there:
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work acme/widgets >> /home/ubuntu/wonka-work.log 2>&1
 ```
 
+#### Act on webhooks
+
+`wonka serve` receives GitHub's webhook deliveries and takes the next step of
+each issue they concern, the same step `work` takes, so a new label, a review
+comment, a `/wonka` command, a finished CI run, or a push that makes a branch
+conflict is acted on at once instead of at the next cron tick.
+
+It listens on `[serve]` `address` (`127.0.0.1:8080`) for `POST /webhook` and
+serves no TLS, so put it behind a reverse proxy or a tunnel that GitHub can
+reach, such as `cloudflared tunnel --url http://127.0.0.1:8080`. Set
+`WONKA_WEBHOOK_SECRET` in the environment or `.env` to the webhook's secret;
+`serve` will not start without it, and refuses a delivery whose
+`X-Hub-Signature-256` does not match with 401.
+
+In the GitHub App's webhook settings, or a repository's **Settings →
+Webhooks**, set the URL to `https://<your host>/webhook`, the content type to
+`application/json`, the secret, and these events:
+
+| Event | Issue whose next step is taken |
+| --- | --- |
+| Issues (`labeled` with `[github]` `label`) | That issue |
+| Issue comments, on a labelled issue | That issue |
+| Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
+| Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
+| Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
+
+Every other delivery gets 204 and does nothing. A delivery is answered at
+once with 202, and its steps run afterwards, one at a time in the order they
+came; deliveries for an issue that is already waiting are merged, so a burst
+of comments starts one step. `serve` prints one line per delivery on stderr,
+and a step that fails is printed without stopping the server.
+
+`work` keeps working unchanged, so keep a cron entry, less often, to catch
+what arrived while `serve` was down. Both take the issue's lock, so they
+never work on the same issue at once.
+
 #### On a server
 
 `terraform/main.tf` creates one Ubuntu EC2 instance in `us-east-1` with no IAM
@@ -417,6 +453,7 @@ the profile the role uses.
 | `[github]` `max_bot_runs` | `3` | Runs in a row started only by bots' comments, after which bots are ignored on that pull request |
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |
+| `[serve]` `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 

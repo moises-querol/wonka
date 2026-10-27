@@ -183,6 +183,12 @@ def label() -> str:
     return config().github.label
 
 
+def serve_address() -> tuple[str, int]:
+    """Return the host and port `wonka serve` listens on."""
+    serve = config().serve
+    return serve.host, serve.port
+
+
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return config().paths.workspace

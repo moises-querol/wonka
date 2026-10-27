@@ -554,6 +554,8 @@ def test_a_missing_wonka_config_file_is_an_error(
             "commit_email_domain with a GitHub App",
         ),
         ("[implement]\nmax_rounds = 0\n", "positive integer"),
+        ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
+        ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
     ],
 )
