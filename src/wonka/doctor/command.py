@@ -338,7 +338,7 @@ def _role_detail(role: str, model: ModelSettings) -> str:
     return f"{', '.join(parts)}; {status}"
 
 
-def _model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
+def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
     distinct = {model.label: model for model in models.values()}
     for model in distinct.values():
         variable = model.provider.api_key_env
@@ -592,7 +592,7 @@ def run(args: argparse.Namespace) -> int:
     logger.debug("doctor: starting read-only diagnostics")
     account, models = local_checks(checklist, args.dotenv)
     if args.models:
-        _model_probes(checklist, models)
+        model_probes(checklist, models)
     if reference is not None:
         _repository(checklist, reference, account)
     logger.debug("doctor: finished with %d checks", len(checklist.results))

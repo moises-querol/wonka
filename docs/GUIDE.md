@@ -326,22 +326,35 @@ requests, issues without one, folders in use, and GitHub branches alone.
 wonka setup
 ```
 
-The guided first run asks, in order, for the GitHub login (it offers
-`gh auth login`, or a GitHub App's ID and key file), the provider (by name or
-number) and model, the provider's key, when pull requests stay drafts
-(`until-green`, `always`, or `never`), and the label for `wonka work`. It
-writes them to the config file, `~/.wonka/config.toml` or the one `WONKA_CONFIG`
-names, starting it from `config.example.toml` when there is none, and the key
-to `~/.wonka/.env`, starting it from `.env.example` and keeping it readable by
-you alone (mode 0600). Keys never go in the config file. Then it offers
-`gh label create` on the repositories you name and ends by running the local
-`wonka doctor` checks. Instead of `gh auth login`, `GH_TOKEN` in a `.env` can
-hold a classic token with the `repo` scope.
+The guided first run starts by naming the files it writes, then asks in four
+steps, with arrow-key menus that describe each choice:
+
+1. **GitHub login**: without one, it runs `gh auth login`, takes a GitHub
+   App's ID and key file, or leaves it for later. Instead of `gh auth login`,
+   `GH_TOKEN` in a `.env` can hold a classic token with the `repo` scope.
+2. **Model**: the provider, the model, and the provider's key, hidden as you
+   type. The key question says whether the key is already set.
+3. **Pull requests**: when they stay drafts (`until-green`, `always`, or
+   `never`), and the label for `wonka work`.
+4. **Repositories**: the ones to create the label on, ticked from the
+   repositories of `[github]` `repositories` and `org` (or your own), with
+   **Other…** to type more.
+
+Then it lists every change it will make and writes nothing until you confirm;
+Ctrl+C before then leaves every file as it was. The settings go to the config
+file, `~/.wonka/config.toml` or the one `WONKA_CONFIG` names, started from
+`config.example.toml` when there is none, and the key to `~/.wonka/.env`,
+started from `.env.example` and readable by you alone (mode 0600). Keys never
+go in the config file. It ends with the local `wonka doctor` checks, offers
+one small request to check the model and its key, and once all pass names the
+`wonka plan` command to run next.
 
 Running setup again shows each current value as the default, and an empty
 answer keeps it. It changes only the settings you answer differently, each on
-its own line, and keeps everything else in the file. A changed setting or key
-is written only once you confirm it.
+its own line, and keeps everything else in the file. When standard input or
+output is not a terminal, setup asks the same questions as plain lines: a
+choice by name or number, and repositories by number or name, separated by
+spaces.
 
 ```bash
 wonka setup --non-interactive --provider anthropic --model claude-opus-5-5 \

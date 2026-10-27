@@ -77,12 +77,13 @@ uv tool install git+https://github.com/moises-querol/wonka
 wonka setup
 ```
 
-`wonka setup` asks for your model and its key, the issue label, and when pull
-requests stay drafts, then writes `~/.wonka/config.toml` and `~/.wonka/.env`.
-It offers `gh auth login` and creating the label on your repositories, and
-ends with the `wonka doctor` checks; other commands offer to run it when setup
-is missing. Wonka needs Python 3.11 or later,
-which uv provides when the system has none. Update it with
+`wonka setup` walks you through four steps with arrow-key menus: the GitHub
+login, your model and its key, how pull requests open, and the repositories
+to create the issue label on. It shows what it will write to
+`~/.wonka/config.toml` and `~/.wonka/.env`, writes once you confirm, and ends
+with the `wonka doctor` checks. Other commands offer to run it when setup is
+missing. Wonka needs Python 3.11 or later, which uv provides when the system
+has none. Update it with
 `uv tool upgrade wonka-factory`.
 
 ### Try it on one issue

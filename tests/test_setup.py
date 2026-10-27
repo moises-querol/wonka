@@ -12,12 +12,15 @@ from pathlib import Path
 
 import pytest
 from helpers import FakeGH, printed
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 
 from wonka import cli
 from wonka.config import load_config
 from wonka.git import GitError, GitHubHost
 from wonka.models import builtin_providers
 from wonka.setup import command as setup
+from wonka.setup.prompts import Menus, Option
 
 NON_INTERACTIVE = [
     "setup",
@@ -83,7 +86,7 @@ def test_setup_writes_config_from_the_example_keeping_every_other_line(
 ) -> None:
     scripted(
         monkeypatch,
-        answers=["anthropic", "claude-opus-5-5", "always", "widgets", ""],
+        answers=["anthropic", "claude-opus-5-5", "always", "widgets", "", "", "no"],
         secrets=["sk-ant-secret"],
     )
 
@@ -113,7 +116,11 @@ def test_setup_writes_env_with_the_key_and_600_permissions(
     home_config: Path,
     home_env: Path,
 ) -> None:
-    scripted(monkeypatch, answers=["anthropic", "", "", "", ""], secrets=["sk-secret"])
+    scripted(
+        monkeypatch,
+        answers=["anthropic", "", "", "", "", "", "no"],
+        secrets=["sk-secret"],
+    )
 
     assert cli.main(["setup"]) == 0
 
@@ -130,7 +137,11 @@ def test_setup_writes_env_with_the_key_and_600_permissions(
 def test_the_doctor_checks_after_setup_see_the_key_it_wrote(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    scripted(monkeypatch, answers=["anthropic", "", "", "", ""], secrets=["sk-secret"])
+    scripted(
+        monkeypatch,
+        answers=["anthropic", "", "", "", "", "", "no"],
+        secrets=["sk-secret"],
+    )
 
     assert cli.main(["setup"]) == 0
 
@@ -143,7 +154,7 @@ def test_ollama_asks_for_no_key(
     monkeypatch: pytest.MonkeyPatch, home_env: Path
 ) -> None:
     questions = scripted(
-        monkeypatch, answers=["ollama", "qwen3", "always", "wonka", ""]
+        monkeypatch, answers=["ollama", "qwen3", "always", "wonka", "", "", "no"]
     )
 
     assert cli.main(["setup"]) == 0
@@ -156,7 +167,9 @@ def test_a_provider_is_chosen_by_number_and_a_wrong_answer_is_asked_again(
     monkeypatch: pytest.MonkeyPatch, home_config: Path
 ) -> None:
     ollama = str(list(builtin_providers()).index("ollama") + 1)
-    scripted(monkeypatch, answers=["llama", ollama, "", "sometimes", "", "", ""])
+    scripted(
+        monkeypatch, answers=["llama", ollama, "", "sometimes", "", "", "", "", "no"]
+    )
 
     assert cli.main(["setup"]) == 0
 
@@ -172,7 +185,7 @@ def test_setup_runs_gh_auth_login_on_the_terminal_only_without_a_login(
 ) -> None:
     fake_gh.auth_status = GitError("gh failed: not logged in")
     monkeypatch.delenv("GH_TOKEN", raising=False)
-    scripted(monkeypatch, answers=["yes", "ollama", "", "", "", ""])
+    scripted(monkeypatch, answers=["gh", "ollama", "", "", "", "", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -182,7 +195,7 @@ def test_setup_runs_gh_auth_login_on_the_terminal_only_without_a_login(
 def test_setup_does_not_offer_gh_auth_login_with_a_login(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
 ) -> None:
-    questions = scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+    questions = scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -193,7 +206,7 @@ def test_setup_does_not_offer_gh_auth_login_with_a_login(
 def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
 ) -> None:
-    scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
     assert cli.main(["setup"]) == 0
     home_config.write_text(
         home_config.read_text(encoding="utf-8").replace(
@@ -207,7 +220,7 @@ def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
     monkeypatch.setenv("GH_TOKEN", "ghp_dotcom")
     monkeypatch.delenv("GH_ENTERPRISE_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_ENTERPRISE_TOKEN", raising=False)
-    scripted(monkeypatch, answers=["yes", "", "", "", "", "acme/widgets", ""])
+    scripted(monkeypatch, answers=["gh", "", "", "", "", "acme/widgets", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -239,7 +252,7 @@ def test_setup_records_a_github_app_that_the_config_file_accepts(
     monkeypatch.delenv("GH_TOKEN", raising=False)
     scripted(
         monkeypatch,
-        answers=["no", "yes", "app", "123", "/keys/app.pem", "ollama", "", "", "", ""],
+        answers=["app", "123", "/keys/app.pem", "ollama", "", "", "", "", "", "no"],
     )
 
     cli.main(["setup"])
@@ -253,11 +266,11 @@ def test_setup_records_a_github_app_that_the_config_file_accepts(
 def test_setup_again_shows_current_values_and_keeps_them_when_empty(
     monkeypatch: pytest.MonkeyPatch, home_config: Path
 ) -> None:
-    scripted(monkeypatch, answers=["anthropic", "", "always", "widgets", ""])
+    scripted(monkeypatch, answers=["anthropic", "", "always", "widgets", "", "", "no"])
     assert cli.main(["setup"]) == 0
     before = lines(home_config)
 
-    questions = scripted(monkeypatch, answers=["", "", "", "", ""])
+    questions = scripted(monkeypatch, answers=["", "", "", "", "", "no"])
     assert cli.main(["setup"]) == 0
 
     assert lines(home_config) == before
@@ -275,7 +288,7 @@ def test_setup_again_changes_only_the_answers_that_differ(
         '# my notes\n[roles]\ndefault = "ollama:qwen3"\n\n[apply]\nmax_rounds = 9\n',
         encoding="utf-8",
     )
-    scripted(monkeypatch, answers=["", "", "", "widgets", "yes", ""])
+    scripted(monkeypatch, answers=["", "", "", "widgets", "", "yes", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -300,7 +313,7 @@ def test_setup_never_replaces_a_setting_or_env_entry_without_confirmation(
     home_env.write_text("ANTHROPIC_API_KEY=old\n")
     scripted(
         monkeypatch,
-        answers=["", "claude-opus-4", "", "", "no", "no", ""],
+        answers=["", "claude-opus-4", "", "", "", "no", "no"],
         secrets=["new"],
     )
 
@@ -319,7 +332,7 @@ def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
     fake_gh.errors[("wonka", "acme/other")] = GitError("gh failed: HTTP 422")
     scripted(
         monkeypatch,
-        answers=["ollama", "", "", "", "acme/widgets", "acme/other", ""],
+        answers=["ollama", "", "", "", "acme/widgets acme/other", "", "no"],
     )
 
     assert cli.main(["setup"]) == 0
@@ -336,7 +349,7 @@ def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
 def test_setup_ends_with_the_doctor_checks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -344,6 +357,122 @@ def test_setup_ends_with_the_doctor_checks(
     assert any(line.startswith("[PASS] config file: valid:") for line in output)
     assert "[PASS] git installation: git version 1.2.3" in output
     assert any(line.endswith(" passed, 0 failed, 0 not verified") for line in output)
+
+
+def test_setup_shows_every_change_before_writing_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+    home_env: Path,
+) -> None:
+    home_env.parent.mkdir(parents=True)
+    home_env.write_text("ANTHROPIC_API_KEY=old\n")
+    scripted(
+        monkeypatch,
+        answers=["anthropic", "", "", "widgets", "acme/widgets", "", "no"],
+        secrets=["new"],
+    )
+
+    assert cli.main(["setup"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    review = [
+        line.strip() for line in output[output.index("Setup will write:") + 1 :][:3]
+    ]
+    assert review == [
+        f"{home_config}: default = "
+        '"anthropic:claude-opus-5-5", label = "widgets", draft = "until-green"',
+        f"{home_env}: ANTHROPIC_API_KEY (replaces its current value)",
+        "label widgets on acme/widgets",
+    ]
+    assert "new" not in "\n".join(output)
+
+
+def test_ctrl_c_before_confirming_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake_gh: FakeGH,
+    home_config: Path,
+    home_env: Path,
+) -> None:
+    answers = iter(["anthropic", "", ""])
+
+    def ask(prompt: str) -> str:
+        answer = next(answers, None)
+        if answer is None:
+            raise KeyboardInterrupt
+        return answer
+
+    monkeypatch.setattr("builtins.input", ask)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: "sk-secret")
+
+    assert cli.main(["setup"]) == 130
+
+    assert "interrupted; nothing was written" in capsys.readouterr().err
+    assert not home_config.exists()
+    assert not home_env.exists()
+    assert fake_gh.labels == []
+
+
+def test_setup_offers_the_listed_repositories_for_the_label(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
+) -> None:
+    fake_gh.repositories = ["acme/widgets", "acme/gears"]
+    scripted(monkeypatch, answers=["ollama", "", "", "", "2 acme/other", "", "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert fake_gh.labels == [
+        ["gh", "label", "create", "wonka", "--repo", "acme/gears"],
+        ["gh", "label", "create", "wonka", "--repo", "acme/other"],
+    ]
+
+
+def test_the_key_question_says_whether_the_key_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-old")
+    questions = scripted(monkeypatch, answers=["anthropic", "", "", "", "", "", "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert "ANTHROPIC_API_KEY (set; empty keeps it, hidden as you type): " in questions
+
+
+def test_setup_checks_the_model_once_asked_then_names_the_next_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    probed: list[list[str]] = []
+    monkeypatch.setattr(
+        setup.doctor,
+        "model_probes",
+        lambda checklist, models: probed.append(
+            sorted({model.label for model in models.values()})
+        ),
+    )
+    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "yes"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert probed == [["ollama:qwen3"]]
+    output = printed(capsys.readouterr().out)
+    assert output[-1] == (
+        "Next: wonka plan https://github.com/<owner>/<repository>/issues/<number>"
+    )
+
+
+def test_menus_move_with_the_arrow_keys_and_accept_other_answers() -> None:
+    with create_pipe_input() as pipe:
+        menus = Menus(input=pipe, output=DummyOutput())
+        pipe.send_text("\x1b[B\r")
+        assert menus.select("Provider", [Option("a"), Option("b")], "a") == "b"
+
+        # Tick the first repository, then Other, and type one more.
+        pipe.send_text(" \x1b[B\x1b[B \r")
+        pipe.send_text("acme/third\r")
+        assert menus.choose_many(
+            "Repositories", ["acme/one", "acme/two"], setup.REPOSITORY
+        ) == ["acme/one", "acme/third"]
 
 
 def test_non_interactive_writes_the_files_and_runs_again_without_prompting(
@@ -430,7 +559,11 @@ def test_a_command_offers_setup_on_a_terminal_then_goes_on(
     monkeypatch.setattr(
         "wonka.cli.plan_command.run", lambda args: planned.append(args.issue) or 0
     )
-    scripted(monkeypatch, answers=["yes", "openai", "", "", "", ""], secrets=["sk-o"])
+    scripted(
+        monkeypatch,
+        answers=["yes", "openai", "", "", "", "", "", "no"],
+        secrets=["sk-o"],
+    )
 
     assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
 

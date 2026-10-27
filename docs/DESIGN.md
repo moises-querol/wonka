@@ -1204,7 +1204,9 @@ Each deleted path is printed, and `Nothing to delete.` when there are none.
 
 ## `setup`
 
-`setup/command.py` is the guided first run. It edits:
+`setup/command.py` is the guided first run, and `setup/prompts.py` asks its
+questions: `Menus`, built on `questionary`, on a terminal, and `Lines`, plain
+`input()` prompts, when standard input or output is piped. It edits:
 
 - the config file `settings.config_path()` names, started from the packaged
   `config.example.toml` when there is none;
@@ -1213,14 +1215,18 @@ Each deleted path is printed, and `Nothing to delete.` when there are none.
 
 It changes only the settings whose answers differ, one line each in place,
 keeping every other line and comment, and validates the result with
-`load_config` before replacing the file. On a terminal a changed setting or
-key waits for confirmation; with `--non-interactive` the options are the
-confirmation, so a server can run it again. Keys go only to `~/.wonka/.env`,
+`load_config` before replacing the file. Interactive setup asks every
+question first, then shows every change and writes only after one
+confirmation, so an interrupt leaves the files untouched; with
+`--non-interactive` the options are the confirmation, so a server can run it
+again. Keys go only to `~/.wonka/.env`,
 never to the config file or standard output.
 
 `gh auth login` runs through `process.attached`, on the terminal, because it
-prompts; `gh label create` runs through `process.run`. Setup ends with
-`doctor.local_checks`, the checks `wonka doctor` starts with. Both examples
+prompts; `gh repo list` and `gh label create` run through `process.run`.
+Setup ends with `doctor.local_checks`, the checks `wonka doctor` starts with,
+and on request `doctor.model_probes`, the request `wonka doctor --models`
+sends. Both examples
 ship inside the wheel's `wonka` package (`force-include`) and are read with
 `importlib.resources`.
 

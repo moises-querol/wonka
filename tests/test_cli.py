@@ -368,7 +368,7 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
         raise AssertionError("doctor did work before validating its URL")
 
     monkeypatch.setattr(cli.doctor_command, "_version", unexpected)
-    monkeypatch.setattr(cli.doctor_command, "_model_probes", unexpected)
+    monkeypatch.setattr(cli.doctor_command, "model_probes", unexpected)
     monkeypatch.setattr(cli.doctor_command, "_repository", unexpected)
 
     with pytest.raises(SystemExit, match="2"):

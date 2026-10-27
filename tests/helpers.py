@@ -168,7 +168,8 @@ class FakeGH:
     `logins` records `gh auth login` calls, and `labels` records
     `gh label create` calls; a name in `existing_labels` makes one fail with
     GitHub's "already exists" message, and an `(label, repository)` pair in
-    `errors` fails with that error's message.
+    `errors` fails with that error's message. `gh repo list` names
+    `repositories`.
     """
 
     def __init__(self) -> None:
@@ -178,6 +179,7 @@ class FakeGH:
         self.existing_labels: set[str] = set()
         self.calls: list[list[str]] = []
         self.errors: dict[tuple[str, ...], Exception] = {}
+        self.repositories: list[str] = []
 
     def attached(self, arguments: list[str]) -> int:
         self.calls.append(arguments)
@@ -202,6 +204,8 @@ class FakeGH:
             if name in self.existing_labels:
                 raise GitError(f"gh failed: label already exists: {name}")
             return ""
+        if arguments[:3] == ["gh", "repo", "list"]:
+            return "\n".join(self.repositories)
         if arguments[:2] == ["gh", "api"]:
             # `GitHub.current_user` asks for the login behind the `gh` session.
             return '{"login": "octocat"}'

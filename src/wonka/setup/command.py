@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
 import re
 import sys
-from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -20,6 +18,7 @@ from wonka.doctor import command as doctor
 from wonka.git import GITHUB_COM, GitHubHost, process
 from wonka.git.process import GitError
 from wonka.models import Provider, builtin_providers
+from wonka.setup.prompts import InputEndedError, Lines, Menus, Option, Prompts
 
 CONFIG_EXAMPLE = "config.example.toml"
 ENV_EXAMPLE = ".env.example"
@@ -33,6 +32,13 @@ SUGGESTED_MODELS = {
     "ollama": "qwen3",
 }
 DRAFT_MODES: tuple[str, ...] = get_args(DraftMode)
+DRAFT_DESCRIPTIONS = {
+    "until-green": "a draft until every check passes, then ready for review",
+    "always": "every pull request stays a draft",
+    "never": "opened ready for review",
+}
+REPOSITORY = r"[\w.-]+/[\w.-]+"
+STEPS = ("GitHub login", "Model", "Pull requests", "Repositories")
 
 
 class SetupError(ValueError):
@@ -50,6 +56,7 @@ class Answers:
     key: str = ""
     app_id: str = ""
     app_key_file: str = ""
+    repositories: tuple[str, ...] = ()  # to create the label on
 
     def settings(self) -> dict[tuple[str, str], str]:
         """Each `(table, name)` setting of the config file, as TOML values."""
@@ -137,39 +144,13 @@ def terminal() -> bool:
     return sys.stdin.isatty()
 
 
-def _ask(question: str, default: str = "") -> str:
-    """Read one answer; an empty answer keeps the value shown as its default."""
-    suffix = f" [{default}]" if default else ""
-    try:
-        return input(f"{question}{suffix}: ").strip() or default
-    except EOFError:
-        raise SetupError(
-            "Standard input ended before setup finished. Run `wonka setup` on a "
-            "terminal, or give the answers with --non-interactive."
-        ) from None
+def prompts() -> Prompts:
+    """Arrow-key menus on a terminal, plain lines when either end is piped."""
+    return Menus() if terminal() and sys.stdout.isatty() else Lines()
 
 
-def confirm(question: str) -> bool:
-    return _ask(f"{question} [yes/no]", "no").lower().startswith("y")
-
-
-def _choose(question: str, options: Sequence[str], default: str) -> str:
-    """Ask until the answer is one of `options`, by name or by number."""
-    print(", ".join(f"{index} {name}" for index, name in enumerate(options, 1)))
-    while True:
-        answer = _ask(question, default).lower()
-        if answer.isdigit() and 1 <= int(answer) <= len(options):
-            return options[int(answer) - 1]
-        if answer in options:
-            return answer
-        print(f"Choose one of: {', '.join(options)}.")
-
-
-def _ask_until(question: str, default: str, valid: re.Pattern[str]) -> str:
-    """Ask until the answer matches `valid`."""
-    while not valid.fullmatch(answer := _ask(question, default)):
-        print(f"{answer!r} is not valid here.")
-    return answer
+def confirm(question: str, default: bool = False) -> bool:
+    return prompts().confirm(question, default)
 
 
 def _set(text: str, table: str, name: str, value: str) -> str:
@@ -243,30 +224,28 @@ def _current(loaded: Config | None) -> dict[tuple[str, str], str]:
     return current
 
 
-def _write_config(
-    answers: Answers, path: Path, loaded: Config | None, interactive: bool
-) -> None:
-    """Write the config file, changing only the settings that differ.
-
-    A new file starts from the example, so it still documents every setting.
-    An existing one keeps all its other lines, and on a terminal it changes
-    only once the user confirms.
-    """
-    existing = path.read_text(encoding="utf-8") if path.is_file() else None
+def _config_changes(
+    answers: Answers, loaded: Config | None
+) -> dict[tuple[str, str], str]:
+    """The settings of `answers` that differ from what the config file holds."""
     current = _current(loaded)
-    changes = {
+    return {
         key: value
         for key, value in answers.settings().items()
         if current.get(key) != value
     }
-    if existing is not None and not changes:
+
+
+def _write_config(changes: dict[tuple[str, str], str], path: Path) -> None:
+    """Write `changes` to the config file, keeping all its other lines.
+
+    A new file starts from the example, so it still documents every setting.
+    """
+    if path.is_file() and not changes:
         print(f"{path} already holds these settings.")
         return
-    names = ", ".join(name for _, name in changes)
-    if existing is not None and interactive and not confirm(f"Set {names} in {path}?"):
-        print(f"Kept {path} unchanged.")
-        return
-    text = existing if existing is not None else example(CONFIG_EXAMPLE)
+    text = path.read_text(encoding="utf-8") if path.is_file() else None
+    text = text if text is not None else example(CONFIG_EXAMPLE)
     for (table, name), value in changes.items():
         text = _set(text, table, name, value)
     staged = _stage(path, text)
@@ -279,74 +258,176 @@ def _write_config(
     print(f"Wrote {path}.")
 
 
-def _write_env(path: Path, variable: str, key: str, interactive: bool) -> None:
-    """Set one variable in `~/.wonka/.env`, which only its owner can read.
+def _env_lines(path: Path, variable: str, key: str) -> list[str] | None:
+    """`~/.wonka/.env` with `variable` set to `key`, or None when it already is.
 
-    A new file starts from the example. The key is never printed, and on a
-    terminal an entry that already holds another value changes only once the
-    user confirms.
+    A new file starts from the example.
     """
     existing = path.read_text(encoding="utf-8") if path.is_file() else None
     lines = (existing if existing is not None else example(ENV_EXAMPLE)).splitlines()
     entry = f"{variable}={key}"
+    if entry in lines:
+        return None
     index = next(
         (i for i, line in enumerate(lines) if line.startswith(f"{variable}=")), None
     )
     if index is None:
         lines.append(entry)
-    elif lines[index] == entry:
-        print(f"{path} already sets {variable}.")
-        return
     else:
-        replacing = existing is not None and lines[index] != f"{variable}="
-        if replacing and interactive and not confirm(f"Replace {variable} in {path}?"):
-            print(f"Kept {variable} in {path} unchanged.")
-            return
         lines[index] = entry
+    return lines
+
+
+def _replaces_a_key(path: Path, variable: str) -> bool:
+    """Whether `path` already sets `variable` to a value."""
+    if not path.is_file():
+        return False
+    return any(
+        line.startswith(f"{variable}=") and line != f"{variable}="
+        for line in path.read_text(encoding="utf-8").splitlines()
+    )
+
+
+def _write_env(path: Path, variable: str, lines: list[str]) -> None:
+    """Write `~/.wonka/.env`, which only its owner can read; never print the key."""
     _stage(path, "\n".join(lines) + "\n", mode=0o600).replace(path)
     print(f"Wrote {variable} to {path}, readable by you alone.")
 
 
-def _ask_answers(loaded: Config | None) -> Answers:
+def _step(number: int) -> None:
+    print(f"\n[{number}/{len(STEPS)}] {STEPS[number - 1]}")
+
+
+def _listed_repositories(loaded: Config | None) -> list[str]:
+    """The repositories to offer for the label: configured ones, then gh's list.
+
+    `gh repo list` names the repositories of `[github]` `org`, or else your
+    own; it cannot list an Enterprise host's, and a failure lists none.
+    """
+    github = loaded.github if loaded is not None else None
+    listed = list(github.repositories) if github is not None else []
+    if github is None or not github.host.enterprise:
+        owner = [github.org] if github is not None and github.org else []
+        try:
+            output = process.run(
+                [
+                    "gh",
+                    "repo",
+                    "list",
+                    *owner,
+                    "--limit",
+                    "100",
+                    "--json",
+                    "nameWithOwner",
+                    "--jq",
+                    ".[].nameWithOwner",
+                ],
+                timeout=30,
+            )
+        except GitError:
+            output = ""
+        listed += output.split()
+    return list(dict.fromkeys(listed))
+
+
+def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     """Ask every question, showing what the config file holds as defaults."""
     app_id = app_key_file = ""
     host = _host(loaded)
-    if not github_login(host) and (loaded is None or loaded.github.app is None):
+    _step(1)
+    if loaded is not None and loaded.github.app is not None:
+        print(f"Signed in as GitHub App {loaded.github.app.app_id}.")
+    elif github_login(host):
+        print(f"Signed in to {host.hostname}.")
+    else:
         print(f"Wonka acts on {host.hostname} through `gh`, which has no login yet.")
-        if confirm("Run `gh auth login` now?"):
+        login = ask.select(
+            "How Wonka signs in",
+            [
+                Option("gh", "run `gh auth login` now"),
+                Option("app", "use a GitHub App of your own"),
+                Option("later", "skip; sign in before the first command"),
+            ],
+            "gh",
+        )
+        if login == "gh":
             if process.attached(["gh", "auth", "login", *_hostname(host)]):
                 print("`gh auth login` did not finish; run it yourself later.")
-        elif confirm("Use a GitHub App instead?"):
-            app_id = _ask_until("GitHub App ID", "", re.compile(r"[1-9][0-9]*"))
-            app_key_file = _ask("App private key file", "~/.wonka/app.pem")
+        elif login == "app":
+            app_id = ask.text("GitHub App ID", valid=r"[1-9][0-9]*")
+            app_key_file = ask.text("App private key file", "~/.wonka/app.pem")
 
+    _step(2)
     providers = builtin_providers()
     default = loaded.roles.get("default") if loaded is not None else None
-    name = _choose(
-        "Provider", list(providers), default.provider.name if default else "anthropic"
+    name = ask.select(
+        "Provider",
+        [
+            Option(
+                name,
+                f"{SUGGESTED_MODELS[name]}, "
+                + (f"key in {item.api_key_env}" if item.api_key_env else "no key"),
+            )
+            for name, item in providers.items()
+        ],
+        default.provider.name if default else "anthropic",
     )
     provider = providers[name]
     same = default is not None and default.provider.name == name
     suggested = default.model if default and same else SUGGESTED_MODELS[name]
-    model = _ask_until("Model", suggested, re.compile(r"\S+"))
+    model = ask.text("Model", suggested, valid=r"\S+")
 
     key = ""
-    if provider.api_key_env:
-        print(f"{provider.api_key_env} is read without echoing; empty keeps it as is.")
-        key = getpass.getpass(f"{provider.api_key_env}: ").strip()
+    if variable := provider.api_key_env:
+        state = "set; empty keeps it" if os.getenv(variable) else "not set"
+        key = ask.secret(f"{variable} ({state}, hidden as you type)")
 
+    _step(3)
     github = loaded.github if loaded is not None else None
-    draft = _choose(
+    draft = ask.select(
         "When pull requests stay drafts",
-        DRAFT_MODES,
+        [Option(mode, DRAFT_DESCRIPTIONS[mode]) for mode in DRAFT_MODES],
         github.draft if github else "until-green",
     )
-    label = _ask_until(
+    label = ask.text(
         "Label of the issues `wonka work` takes",
         github.label if github else "wonka",
-        re.compile(r"\S.*"),
+        valid=r"\S.*",
     )
-    return Answers(provider, model, label, draft, key, app_id, app_key_file)
+
+    _step(4)
+    repositories = ask.choose_many(
+        f"Repositories to create the label {label} on",
+        _listed_repositories(loaded),
+        REPOSITORY,
+    )
+    return Answers(
+        provider, model, label, draft, key, app_id, app_key_file, tuple(repositories)
+    )
+
+
+def _review(
+    path: Path,
+    changes: dict[tuple[str, str], str],
+    env: Path,
+    variable: str | None,
+    answers: Answers,
+) -> list[str]:
+    """One line for each file setup writes and each label it creates."""
+    review = []
+    if changes or not path.is_file():
+        assigned = ", ".join(
+            f"{name} = {value}" for (_, name), value in changes.items()
+        )
+        review.append(f"{path}: {assigned}")
+    if variable:
+        replacing = (
+            " (replaces its current value)" if _replaces_a_key(env, variable) else ""
+        )
+        review.append(f"{env}: {variable}{replacing}")
+    if answers.repositories:
+        review.append(f"label {answers.label} on {', '.join(answers.repositories)}")
+    return review
 
 
 def _given_answers(args: argparse.Namespace) -> Answers:
@@ -374,34 +455,61 @@ def _given_answers(args: argparse.Namespace) -> Answers:
 def run(args: argparse.Namespace) -> int:
     """Write the config and key files, then run the doctor's local checks.
 
-    Without `--non-interactive` it asks first. With it, the options are the
-    answers and replace what the files hold, so a server can run it again.
+    Without `--non-interactive` it asks every question, shows what it will
+    change, and writes only once you confirm; Ctrl+C before then writes
+    nothing. With it, the options are the answers and replace what the files
+    hold, so a server can run it again.
     """
     path = settings.config_path()
+    env = settings.home_env_path()
     loaded = load_config(path, required=True) if path.is_file() else None
     interactive = not args.non_interactive
+    ask = prompts()
     try:
-        answers = _ask_answers(loaded) if interactive else _given_answers(args)
-    except SetupError as error:
+        if interactive:
+            print(f"Wonka setup writes settings to {path} and keys to {env}.")
+        answers = _ask_answers(ask, loaded) if interactive else _given_answers(args)
+        changes = _config_changes(answers, loaded)
+        variable = answers.provider.api_key_env if answers.key else None
+        env_lines = _env_lines(env, variable, answers.key) if variable else None
+        review = _review(path, changes, env, variable if env_lines else None, answers)
+        write = not interactive
+        if interactive and not review:
+            print("\nNothing to change: the files already hold these answers.")
+        elif interactive:
+            print("\nSetup will write:")
+            print("\n".join(f"  {line}" for line in review))
+            write = ask.confirm("Write these changes?", default=True)
+            if not write:
+                print("Wrote nothing.")
+    except (SetupError, InputEndedError) as error:
         print(f"wonka setup: {error}", file=sys.stderr)
         return 1
-    _write_config(answers, path, loaded, interactive)
-    if answers.provider.api_key_env and answers.key:
-        _write_env(
-            settings.home_env_path(),
-            answers.provider.api_key_env,
-            answers.key,
-            interactive,
-        )
-        # The checks below and a command setup was offered from use the key.
-        settings.load_home_env()
-    if interactive:
-        slug = _ask("Repository to create the label on, empty to stop")
-        while slug:
+    except KeyboardInterrupt:
+        print("\nwonka setup: interrupted; nothing was written.", file=sys.stderr)
+        return 130
+    if write:
+        _write_config(changes, path)
+        if variable and env_lines is not None:
+            _write_env(env, variable, env_lines)
+            # The checks below and a command setup was offered from use the key.
+            settings.load_home_env()
+        elif variable:
+            print(f"{env} already sets {variable}.")
+        for slug in answers.repositories:
             print(create_label(slug, answers.label, _host(loaded)))
-            slug = _ask("Another repository, empty to stop")
-    print("Running the doctor's local checks.")
+    print("\nRunning the doctor's local checks.")
     checklist = doctor.Checklist()
-    doctor.local_checks(checklist, args.dotenv)
+    _, models = doctor.local_checks(checklist, args.dotenv)
+    if (
+        interactive
+        and not checklist.failed
+        and ask.confirm("Send one small request to check the model and key?", True)
+    ):
+        doctor.model_probes(checklist, models)
     print(checklist.summary())
+    if not checklist.failed and interactive:
+        print(
+            "\nNext: wonka plan https://github.com/<owner>/<repository>/issues/<number>"
+        )
     return int(checklist.failed)
