@@ -6,7 +6,7 @@ import re
 
 from wonka import prompts
 from wonka.agent import complete
-from wonka.implement.work import Work
+from wonka.apply.work import Work
 from wonka.models import ModelFactory
 
 MAX_SUBJECT_CHARS = 100

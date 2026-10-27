@@ -20,8 +20,8 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.agent import StepLimitError
-from wonka.implement import rounds
-from wonka.implement.review import SECURITY_CRITERION, acceptance_criteria
+from wonka.apply import rounds
+from wonka.apply.review import SECURITY_CRITERION, acceptance_criteria
 from wonka.workspace import audit_log
 
 

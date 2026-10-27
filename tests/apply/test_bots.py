@@ -40,7 +40,7 @@ def published(plan: Path, agent_runs: FakeAgentRuns) -> Path:
 def _answer(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, *comments: Comment
 ) -> int:
-    """Run `implement` once with the comments added, editing a file each time."""
+    """Run `apply` once with the comments added, editing a file each time."""
     github.comments.extend(comments)
     content = f"VALUE = {len(github.comments)}\n"
     agent_runs.script = [writes("feature.py", content), verdict()]

@@ -53,7 +53,7 @@ def test_invalid_host_stops_before_github_or_model_work(
 
     monkeypatch.setattr(cli, "model_settings", unexpected)
     monkeypatch.setattr(cli.plan_command, "run", unexpected)
-    monkeypatch.setattr(cli.implement_command, "run", unexpected)
+    monkeypatch.setattr(cli.apply_command, "run", unexpected)
     monkeypatch.setattr(cli.work_command, "run", unexpected)
     arguments = {
         "plan": ["plan", ISSUE_URL],

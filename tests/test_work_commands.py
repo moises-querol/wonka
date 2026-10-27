@@ -379,7 +379,7 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
     assert agent_runs.model.calls[-1][0] != "triage.md"
 
 
-def test_commands_never_reach_triage_from_implement(
+def test_commands_never_reach_triage_from_apply(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [

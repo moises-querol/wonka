@@ -8,9 +8,9 @@ from dataclasses import dataclass
 
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
+from wonka.apply.cancel import CancelledError
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
-from wonka.implement.cancel import CancelledError
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import command_timeout

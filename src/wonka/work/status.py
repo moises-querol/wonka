@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from wonka import bot
+from wonka.apply.review import acceptance_criteria
 from wonka.git import GitError, GitHub, IssueReference
-from wonka.implement.review import acceptance_criteria
 from wonka.workspace import IssueLog
 
 STATUS_MARKER = "<!-- wonka:status -->"

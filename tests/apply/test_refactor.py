@@ -22,7 +22,7 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
-from wonka.implement.publish import REFACTOR_NOTE
+from wonka.apply.publish import REFACTOR_NOTE
 from wonka.workspace import audit_log
 
 

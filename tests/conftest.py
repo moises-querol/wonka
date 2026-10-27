@@ -21,11 +21,11 @@ from helpers import (
 
 from wonka import agent, cli, environment, workspace
 from wonka import settings as settings_module
+from wonka.apply import command as apply_command
+from wonka.apply import rounds
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
 from wonka.git import Comment, Issue, IssueReference, process
-from wonka.implement import command as implement_command
-from wonka.implement import rounds
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.work import command as work_command
@@ -204,7 +204,7 @@ def planned_issue(
 @pytest.fixture
 def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub()
-    monkeypatch.setattr(implement_command, "GitHub", lambda account: fake)
+    monkeypatch.setattr(apply_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(doctor_command, "GitHub", lambda account: fake)

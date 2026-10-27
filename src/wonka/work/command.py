@@ -12,8 +12,8 @@ from langchain_core.exceptions import ModelTimeoutError
 
 from wonka import bot
 from wonka.agent import StepLimitError
+from wonka.apply.command import apply_held, plan_hash
 from wonka.git import Comment, GitError, GitHub, IssueReference, LabelledIssue
-from wonka.implement.command import implement_held, plan_hash
 from wonka.plan.command import plan_held, refusal
 from wonka.settings import (
     github_account,
@@ -125,7 +125,7 @@ def _next_step(
         )
         return "attention", 0
     log.set(approved_plan_sha256=digest)
-    code = implement_held(workspace.plan)
+    code = apply_held(workspace.plan)
     log.reload()
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code

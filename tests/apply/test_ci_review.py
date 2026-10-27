@@ -19,8 +19,8 @@ from helpers import (
 )
 
 from wonka import cli
+from wonka.apply.ci_review import MAX_LOGGED_CHECKS, checks_text
 from wonka.git import Check, Comment, GitError
-from wonka.implement.ci_review import MAX_LOGGED_CHECKS, checks_text
 
 LINT = Check(1, "lint", "completed", "failure", actions=True)
 TESTS = Check(2, "tests", "completed", "success", actions=True)

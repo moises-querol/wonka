@@ -91,7 +91,7 @@ def test_a_missing_base_branch_stops_plan_before_any_model(
     assert agent_runs.requests == []
 
 
-def test_a_missing_base_branch_stops_implement_before_any_model(
+def test_a_missing_base_branch_stops_apply_before_any_model(
     plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[github]\nbase_branch = "nope"\n')

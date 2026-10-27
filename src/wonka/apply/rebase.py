@@ -12,10 +12,10 @@ from collections.abc import Sequence
 
 from wonka import prompts
 from wonka.agent import StepLimitError
+from wonka.apply.cancel import CancelledError
+from wonka.apply.work import Work
 from wonka.environment import install_dependencies
 from wonka.git import Conflict, UpdateMethod
-from wonka.implement.cancel import CancelledError
-from wonka.implement.work import Work
 from wonka.settings import branch_update, command_timeout, max_rounds
 from wonka.workspace import RebaseStep
 

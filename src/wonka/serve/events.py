@@ -15,8 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from wonka.apply.cancel import is_cancel
 from wonka.git import GitHub, IssueReference
-from wonka.implement.cancel import is_cancel
 from wonka.settings import trust, workspace_root
 from wonka.workspace import IssueWorkspace
 

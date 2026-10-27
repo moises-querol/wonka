@@ -87,7 +87,7 @@ def test_planning_uses_the_plan_role(
     assert read_log(plan)["planning"][-1]["model"] == CODER
 
 
-def test_each_step_of_implement_uses_its_role(
+def test_each_step_of_apply_uses_its_role(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,

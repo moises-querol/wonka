@@ -60,27 +60,14 @@ Wonka does for its user, and how to install, configure, and run it, is in
 ## File layout
 
 ```text
-src/wonka/
-  cli.py settings.py config.py models.py  # commands, settings, config file, model clients
-  bot.py spinner.py                       # Wonka's name, marker, and commands; the progress spinner
-  agent.py tools.py environment.py        # agents, their tools, running the clone's code
-  workspace.py lessons.py guidelines.py   # issue folders and logs, lessons, guidelines
-  plan/ implement/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command;
-                                          # implement/ is `apply`'s
-  git/                                    # git and gh: clones, GitHub API, identity
-  prompts/                                # packaged prompts and the fencing of untrusted text
-tests/              # one test file per module, implement/ in its own folder;
-                    # fakes in conftest.py and helpers.py
-docs/               # index.md the site's home, GUIDE.md for users,
-                    # DESIGN.md for contributors
-mkdocs.yml          # the documentation site's pages and theme, built by Zensical
-.github/workflows/  # ci.yml checks every change; publish.yml releases to PyPI;
-                    # docs.yml builds the site, and deploys it to GitHub
-                    # Pages only from a public repository
+src/wonka/          # the package: the CLI, settings, models, agents, and workspace
+  plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  git/              # git and gh: clones, GitHub API, identity
+  prompts/          # packaged prompts and the fencing of untrusted text
+tests/              # the tests, with apply/ in its own folder
+docs/               # the guide, the design, and the site's home page
+.github/workflows/  # CI, the release to PyPI, and the documentation site
 terraform/          # one EC2 instance for running Wonka unattended
-install.sh          # installs the dependencies, then the wonka command
-config.example.toml # every setting, with its default
-.env.example       # every key variable, empty; `wonka setup` fills one in
 ```
 
 Every process that executes code from a clone (pytest, Ruff, `uv sync`, and
@@ -528,9 +515,6 @@ Input: the URL of a GitHub issue.
 
 ## `apply`
 
-The command lives in `src/wonka/implement/`, named after the agent that writes
-the code.
-
 Input: the `plan.md` in an issue's folder. The folder's `log.json`, written by
 `plan`, identifies the issue. A plan that refuses its issue is an error before
 anything else happens.
@@ -609,7 +593,7 @@ Wonka never waits for checks. Failed checks are part of the request of any
 run that has them, whatever its trigger, so comments and failures that arrive
 together are handled in one run.
 
-`implement/bots.py` limits the back and forth with review bots, which review
+`apply/bots.py` limits the back and forth with review bots, which review
 every push Wonka makes in answer to them. When a run starts, a `pr_comments`
 run whose comments are all bots' adds one to `bot_runs`; a run that addresses
 a person's comment, or a `plan_updated` run, resets it; other runs, such as
@@ -629,7 +613,7 @@ in the rounds, adds `-n auto` when the environment that runs the clone's
 tests has pytest-xdist.
 
 Rebase, in any run whose branch conflicts with the base branch, before
-the rounds (`implement/rebase.py`). One module and one prompt serve both
+the rounds (`apply/rebase.py`). One module and one prompt serve both
 update methods, and no role but `rebase`; they differ only in the git
 operations and a few lines of the request:
 
@@ -660,7 +644,7 @@ operations and a few lines of the request:
    trigger, round 1 asks the implementer to fix what the merge broke and
    change nothing else.
 
-Rounds, up to `[implement]` `max_rounds`. `implement/cancel.py` snapshots
+Rounds, up to `[implement]` `max_rounds`. `apply/cancel.py` snapshots
 conversation comment revisions on the issue and its pull request before
 triage and baseline checks.
 Checks before and after implementation rounds, between conflict attempts,
@@ -774,7 +758,7 @@ Publish:
   open one, as a draft unless `draft` is `never`, and record its
   `draft_state`. A sentence about the refactor commit is added to its
   description when one was applied.
-- After addressing comments, `implement/replies.py` makes one model call with
+- After addressing comments, `apply/replies.py` makes one model call with
   the comments numbered. It answers each number with `changed` or `declined`
   and a reply; a number it leaves out is declined with a plain reply. After
   the push, each file comment (`review_comment`) gets its reply in its own
@@ -807,7 +791,7 @@ When a run does not get that far:
 
 ## Drafts
 
-`implement/draft.py` decides whether the pull request is a draft, following
+`apply/draft.py` decides whether the pull request is a draft, following
 `[github]` `draft`, which the config parser checks before anything is cloned:
 
 - `until-green`, the default: Wonka manages the state as below.
@@ -845,7 +829,7 @@ code, and `review.md` for the review agent. A lesson is a line matching
 the files freely. Each lesson an agent receives reaches it inside a
 `<lessons kind="…">` fence.
 
-`implement/learn.py` runs after a run publishes. It looks at that run and the
+`apply/learn.py` runs after a run publishes. It looks at that run and the
 unpublished runs right before it, because a run whose rounds ran out shows
 what blocked it but not what fixed it:
 
@@ -914,7 +898,7 @@ workspace folders and lessons.
    review is skipped, printing `Waiting:`, while that many are; one whose
    call leaves an open pull request in its log joins them. Otherwise, holding
    the issue's lock for the whole step (so it calls the unlocked forms of
-   `plan` and `apply`, `plan_held` and `implement_held`):
+   `plan` and `apply`, `plan_held` and `apply_held`):
    - Start the issue's log, with status `new`, the first time `work` takes it.
    - Carry out its new commands (`work/commands.py`): conversation comments,
      on the issue and on its open pull request, whose first line starts with

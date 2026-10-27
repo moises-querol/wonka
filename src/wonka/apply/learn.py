@@ -8,10 +8,10 @@ from collections.abc import Sequence
 
 from wonka import prompts
 from wonka.agent import complete
+from wonka.apply.ci_review import checks_text
+from wonka.apply.comments import comments_text
+from wonka.apply.work import Work
 from wonka.git import Comment
-from wonka.implement.ci_review import checks_text
-from wonka.implement.comments import comments_text
-from wonka.implement.work import Work
 from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
 from wonka.workspace import LearnedLesson, LessonKind, Log, Round, Run, audit_log

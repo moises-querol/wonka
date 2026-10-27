@@ -8,11 +8,11 @@ from dataclasses import dataclass
 
 from wonka import prompts
 from wonka.agent import AgentProgress, StepLimitError
+from wonka.apply.ci_review import checks_text
+from wonka.apply.comments import comments_text
+from wonka.apply.review import review
+from wonka.apply.work import Work
 from wonka.environment import run_pytest
-from wonka.implement.ci_review import checks_text
-from wonka.implement.comments import comments_text
-from wonka.implement.review import review
-from wonka.implement.work import Work
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
 from wonka.workspace import Criterion, Review, Round, Tests, record_times

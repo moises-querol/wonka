@@ -27,10 +27,10 @@ from helpers import (
 )
 
 from wonka import cli, environment
+from wonka.apply import command as apply_command
+from wonka.apply.command import branch_name
+from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import Check, Comment
-from wonka.implement import command as implement_command
-from wonka.implement.command import branch_name
-from wonka.implement.review import SECURITY_CRITERION
 
 
 def test_first_run_publishes_a_pull_request(
@@ -317,7 +317,7 @@ def test_dependencies_are_installed_in_the_clone(
 ) -> None:
     installed: list[Path] = []
     monkeypatch.setattr(
-        implement_command,
+        apply_command,
         "install_dependencies",
         lambda repository, timeout: installed.append(repository),
     )
@@ -413,7 +413,7 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     agent_runs.model.calls.clear()
     github.pull_request_states[7] = "merged"
     monkeypatch.setattr(
-        implement_command,
+        apply_command,
         "_prepare_repository",
         lambda *args: pytest.fail("a merged pull request must not open a clone"),
     )
@@ -448,7 +448,7 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
     log_file.write_text(json.dumps(log), encoding="utf-8")
     agent_runs.model.calls.clear()
     monkeypatch.setattr(
-        implement_command,
+        apply_command,
         "_prepare_repository",
         lambda *args: pytest.fail("a merged pull request must not open a clone"),
     )
@@ -484,7 +484,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
     github.pull_request_states[7] = "closed"
     agent_runs.model.calls.clear()
     monkeypatch.setattr(
-        implement_command,
+        apply_command,
         "_prepare_repository",
         lambda *args: pytest.fail("a closed pull request must not open a clone"),
     )
@@ -565,7 +565,7 @@ def test_an_issue_without_a_pull_request_makes_no_state_lookup(
     assert read_log(plan)["status"] == "pr_open"
 
 
-def test_implement_requires_a_plan_made_by_wonka(
+def test_apply_requires_a_plan_made_by_wonka(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     plan = tmp_path / "plan.md"
@@ -577,7 +577,7 @@ def test_implement_requires_a_plan_made_by_wonka(
     assert "wonka plan <issue-url>" in capsys.readouterr().err
 
 
-def test_implement_refuses_an_issue_another_process_works_on(
+def test_apply_refuses_an_issue_another_process_works_on(
     plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (plan.parent / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
@@ -648,7 +648,7 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
     ]
 
 
-def test_implement_does_not_carry_out_a_plan_that_refuses_its_issue(
+def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,

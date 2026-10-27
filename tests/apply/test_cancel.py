@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 from helpers import FakeGitHub
 
+from wonka.apply.cancel import cancel_check
 from wonka.git import Comment, IssueReference, Trust
-from wonka.implement.cancel import cancel_check
 from wonka.workspace import IssueLog, IssueWorkspace
 
 

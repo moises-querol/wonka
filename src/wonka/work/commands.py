@@ -13,8 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from wonka import bot
+from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitHub, IssueReference, Reaction, Trust
-from wonka.implement.command import plan_hash
 from wonka.plan.command import refusal
 from wonka.work.status import post
 from wonka.workspace import HandledCommand, IssueLog, IssueWorkspace

@@ -22,8 +22,8 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli
+from wonka.apply.review import LESSONS_CRITERION, SECURITY_CRITERION
 from wonka.git import Check, Comment
-from wonka.implement.review import LESSONS_CRITERION, SECURITY_CRITERION
 from wonka.lessons import MAX_LESSONS
 
 FORMAT = "- Always run `ruff format` before finishing."

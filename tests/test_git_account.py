@@ -22,6 +22,7 @@ from helpers import (
 )
 
 from wonka import cli, settings
+from wonka.apply import command as apply_command
 from wonka.bot import IDENTITY
 from wonka.environment import subprocess_environment
 from wonka.git import (
@@ -34,7 +35,6 @@ from wonka.git import (
     UserAccount,
     repository,
 )
-from wonka.implement import command as implement_command
 from wonka.plan import command as plan_command
 
 NOW = 1_800_000_000.0
@@ -390,7 +390,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
 
     monkeypatch.setattr(repository, "run", recording_run)
     monkeypatch.setattr(
-        implement_command,
+        apply_command,
         "GitHub",
         lambda account: setattr(github, "account", account) or github,
     )

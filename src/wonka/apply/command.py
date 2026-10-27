@@ -10,6 +10,17 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from wonka.apply.bots import count_run, ignoring_bots, report_ignored
+from wonka.apply.cancel import CancelledError, cancel_check
+from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
+from wonka.apply.comments import CommentCheck, check_comments, mark_checked
+from wonka.apply.draft import hold, release
+from wonka.apply.learn import learn
+from wonka.apply.publish import commit_work, publish
+from wonka.apply.rebase import resolve_conflicts
+from wonka.apply.refactor import discard_unfinished, refactor
+from wonka.apply.rounds import Unfinished, run_rounds
+from wonka.apply.work import Work
 from wonka.environment import check_baseline, install_dependencies
 from wonka.git import (
     Account,
@@ -20,17 +31,6 @@ from wonka.git import (
     PullRequest,
     Repository,
 )
-from wonka.implement.bots import count_run, ignoring_bots, report_ignored
-from wonka.implement.cancel import CancelledError, cancel_check
-from wonka.implement.ci_review import CiReview, mark_reviewed, review_ci
-from wonka.implement.comments import CommentCheck, check_comments, mark_checked
-from wonka.implement.draft import hold, release
-from wonka.implement.learn import learn
-from wonka.implement.publish import commit_work, publish
-from wonka.implement.rebase import resolve_conflicts
-from wonka.implement.refactor import discard_unfinished, refactor
-from wonka.implement.rounds import Unfinished, run_rounds
-from wonka.implement.work import Work
 from wonka.plan.command import refusal
 from wonka.settings import (
     base_branch,
@@ -211,7 +211,7 @@ def _check_recorded_pull_request(
     return False, github
 
 
-def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
+def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     finished, github = _check_recorded_pull_request(reference, log)
     if finished:
@@ -345,14 +345,14 @@ def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     return 0
 
 
-def implement_plan(plan_path: Path) -> int:
+def apply_plan(plan_path: Path) -> int:
     """Carry the issue of a plan as far as it can go in one call."""
     with IssueWorkspace(plan_path.resolve().parent).lock():
-        return implement_held(plan_path)
+        return apply_held(plan_path)
 
 
-def implement_held(plan_path: Path) -> int:
-    """Implement as `implement_plan` does, for a caller that holds the lock."""
+def apply_held(plan_path: Path) -> int:
+    """Implement as `apply_plan` does, for a caller that holds the lock."""
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
     reason = refusal(plan)
@@ -362,8 +362,8 @@ def implement_held(plan_path: Path) -> int:
             "plan to implement it."
         )
     workspace = IssueWorkspace(plan_path.parent)
-    return _implement(workspace, IssueLog.load(workspace), plan)
+    return _apply(workspace, IssueLog.load(workspace), plan)
 
 
 def run(args: argparse.Namespace) -> int:
-    return implement_plan(Path(args.plan))
+    return apply_plan(Path(args.plan))

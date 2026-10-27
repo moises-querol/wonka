@@ -17,6 +17,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
+from wonka.apply.review import SECURITY_CRITERION
 from wonka.bot import IDENTITY
 from wonka.git import (
     GITHUB_COM,
@@ -30,7 +31,6 @@ from wonka.git import (
     ReviewThread,
     UserAccount,
 )
-from wonka.implement.review import SECURITY_CRITERION
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"

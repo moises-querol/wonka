@@ -669,7 +669,7 @@ def test_every_command_rejects_every_invalid_limit_before_any_work(
         raise AssertionError(f"{command} did repository or model work")
 
     monkeypatch.setattr(cli.plan_command, "run", unexpected)
-    monkeypatch.setattr(cli.implement_command, "run", unexpected)
+    monkeypatch.setattr(cli.apply_command, "run", unexpected)
     monkeypatch.setattr(cli.work_command, "run", unexpected)
     arguments = {
         "plan": ["plan", ISSUE_URL],

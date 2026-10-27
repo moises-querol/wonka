@@ -8,7 +8,7 @@ import pytest
 from helpers import config_file
 
 from wonka import prompts
-from wonka.implement.review import (
+from wonka.apply.review import (
     GUIDELINES_CRITERION,
     LESSONS_CRITERION,
     SECURITY_CRITERION,
@@ -72,7 +72,7 @@ def test_prompt_marks_its_input_untrusted_and_names_its_tools(name: str) -> None
         assert f"`{tool}" in prompt
 
 
-def test_plan_prompt_asks_for_the_sections_implement_relies_on() -> None:
+def test_plan_prompt_asks_for_the_sections_apply_relies_on() -> None:
     plan = prompts.load("plan.md")
 
     assert "## Steps" in plan

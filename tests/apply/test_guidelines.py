@@ -23,10 +23,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
 from wonka import cli
+from wonka.apply.publish import pull_request_text
+from wonka.apply.review import GUIDELINES_CRITERION
 from wonka.git import Comment, Repository
 from wonka.guidelines import MAX_GUIDELINES_CHARS, guidelines_section
-from wonka.implement.publish import pull_request_text
-from wonka.implement.review import GUIDELINES_CRITERION
 
 AGENTS = "Commit messages: `[widgets] <summary>`.\nEvery change needs a test."
 

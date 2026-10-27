@@ -6,11 +6,11 @@ import logging
 
 from wonka import prompts
 from wonka.agent import StepLimitError
+from wonka.apply.commit import commit_message
+from wonka.apply.review import diff_section
+from wonka.apply.rounds import test_and_review
+from wonka.apply.work import Work
 from wonka.git import Repository
-from wonka.implement.commit import commit_message
-from wonka.implement.review import diff_section
-from wonka.implement.rounds import test_and_review
-from wonka.implement.work import Work
 from wonka.workspace import Criterion, IssueLog, Refactor
 
 logger = logging.getLogger(__name__)

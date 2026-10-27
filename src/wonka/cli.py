@@ -23,11 +23,11 @@ from langchain_core.exceptions import (
 )
 
 from wonka.agent import StepLimitError
+from wonka.apply import command as apply_command
 from wonka.clean import command as clean_command
 from wonka.config import ROLES
 from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
-from wonka.implement import command as implement_command
 from wonka.models import builtin_providers
 from wonka.plan import command as plan_command
 from wonka.serve import command as serve_command
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.set_defaults(handler=plan_command.run)
     apply = commands.add_parser("apply", parents=[debug])
     apply.add_argument("plan", help="plan.md written by `wonka plan`")
-    apply.set_defaults(handler=implement_command.run)
+    apply.set_defaults(handler=apply_command.run)
     work = commands.add_parser("work", parents=[debug])
     work.add_argument(
         "repository",

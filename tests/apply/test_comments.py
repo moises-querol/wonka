@@ -21,9 +21,9 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
+from wonka.apply.comments import comments_text, triage
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment
-from wonka.implement.comments import comments_text, triage
 
 
 def test_new_review_comments_are_addressed_and_answered_once(
