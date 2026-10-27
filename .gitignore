@@ -8,6 +8,7 @@ coverage.json
 htmlcov/
 dist/
 build/
+site/
 *.egg-info/
 .env
 .env.*

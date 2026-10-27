@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install reinstall update test lint tf-check
+.PHONY: help install reinstall update test lint tf-check docs docs-serve
 
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
@@ -26,3 +26,9 @@ tf-check: ## Check the Terraform files without needing AWS credentials
 	terraform -chdir=terraform fmt -check
 	terraform -chdir=terraform init -backend=false
 	terraform -chdir=terraform validate
+
+docs: ## Build the documentation site into site/, failing on broken links
+	uvx zensical build --clean --strict
+
+docs-serve: ## Preview the documentation site locally
+	uvx zensical serve
