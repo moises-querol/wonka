@@ -150,11 +150,11 @@ see which version is installed.
 
 ## Learn more
 
-- [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md): roles and settings, lessons, running
-  unattended, other providers, a GitHub App, safety, and what to do when
-  something goes wrong.
-- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md): how Wonka works inside, for
-  contributors.
+- [User guide](https://moises-querol.github.io/wonka/GUIDE/): roles and
+  settings, lessons, running unattended, other providers, a GitHub App,
+  safety, and what to do when something goes wrong.
+- [Design](https://moises-querol.github.io/wonka/DESIGN/): how Wonka works
+  inside, for contributors.
 
 ## Development
 
@@ -177,6 +177,7 @@ and `make update` pulls the latest code first.
 make test       # uv run pytest -n auto
 make lint       # Ruff check and format check, then pyright, changing nothing
 make tf-check   # check the Terraform files without AWS credentials
+make docs       # build the documentation site, failing on broken links
 ```
 
 `uv run` creates and updates the development environment by itself, so tests

@@ -4,6 +4,7 @@ uv sync
 # Commands
 make test
 make lint    # what CI runs: ruff check, ruff format --check, and pyright
+make docs    # build the documentation site into site/
 
 # Code style
 - Python: PEP 8 with type hints.
@@ -52,6 +53,8 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   never in two, and do not link to sections of another document, so a change
   is edited in one place.
 - Keep command examples accurate and runnable.
+- Add a new page under `docs/` to the `nav` in `mkdocs.yml`, and check the
+  site with `make docs`, which fails on a link to a missing page or heading.
 
 # Security
 - Never commit .env files

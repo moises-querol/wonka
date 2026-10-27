@@ -3,8 +3,8 @@
 This document describes how Wonka is built: its modules, the steps each command
 takes, the limits placed on the agents, and how failures are handled. What
 Wonka does for its user, and how to install, configure, and run it, is in
-[README.md](../README.md) and the [user guide](GUIDE.md), and is not repeated
-here.
+[README.md](https://github.com/moises-querol/wonka#readme) and the
+[user guide](GUIDE.md), and is not repeated here.
 
 ## Principles
 
@@ -70,8 +70,11 @@ src/wonka/
   prompts/                                # packaged prompts and the fencing of untrusted text
 tests/              # one test file per module, implement/ in its own folder;
                     # fakes in conftest.py and helpers.py
-docs/               # GUIDE.md for users, DESIGN.md for contributors
-.github/workflows/  # ci.yml checks every change; publish.yml releases to PyPI
+docs/               # index.md the site's home, GUIDE.md for users,
+                    # DESIGN.md for contributors
+mkdocs.yml          # the documentation site's pages and theme, built by Zensical
+.github/workflows/  # ci.yml checks every change; publish.yml releases to PyPI;
+                    # docs.yml builds the site and deploys it to GitHub Pages
 terraform/          # one EC2 instance for running Wonka unattended
 install.sh          # installs the dependencies, then the wonka command
 config.example.toml # every setting, with its default

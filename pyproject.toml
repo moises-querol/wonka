@@ -50,6 +50,7 @@ dev = [
 Homepage = "https://github.com/moises-querol/wonka"
 Repository = "https://github.com/moises-querol/wonka"
 Issues = "https://github.com/moises-querol/wonka/issues"
+Documentation = "https://moises-querol.github.io/wonka/"
 
 [project.scripts]
 wonka = "wonka.cli:main"
