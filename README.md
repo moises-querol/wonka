@@ -127,10 +127,10 @@ see which version is installed.
 
 ## Learn more
 
-- [User guide](https://moises-querol.github.io/wonka/GUIDE/): roles and
+- [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md): roles and
   settings, lessons, running unattended, other providers, a GitHub App,
   safety, and what to do when something goes wrong.
-- [Design](https://moises-querol.github.io/wonka/DESIGN/): how Wonka works
+- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md): how Wonka works
   inside, for contributors.
 
 ## Development
