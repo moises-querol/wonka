@@ -1,0 +1,430 @@
+"""Tests for `wonka setup`: guided first-run configuration."""
+
+from __future__ import annotations
+
+import getpass
+import io
+import os
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+import pytest
+from helpers import FakeGH, printed
+
+from wonka import cli
+from wonka.config import load_config
+from wonka.git import GitError
+from wonka.models import builtin_providers
+from wonka.setup import command as setup
+
+NON_INTERACTIVE = [
+    "setup",
+    "--non-interactive",
+    "--provider",
+    "anthropic",
+    "--model",
+    "claude-opus-5-5",
+    "--label",
+    "widgets",
+    "--draft",
+    "always",
+]
+
+
+@pytest.fixture(autouse=True)
+def home_setup(fake_gh: FakeGH, monkeypatch: pytest.MonkeyPatch) -> FakeGH:
+    """Point setup at `~/.wonka/config.toml` and fake a signed-in `gh`."""
+    monkeypatch.delenv("WONKA_CONFIG")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    return fake_gh
+
+
+@pytest.fixture
+def home_env(tmp_path: Path) -> Path:
+    return tmp_path / "home" / ".wonka" / ".env"
+
+
+def scripted(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[str],
+    secrets: list[str] | None = None,
+) -> list[str]:
+    """Feed `answers` to `input()` and `secrets` to `getpass`; record prompts.
+
+    A question left without an answer fails the test at that question.
+    """
+    questions: list[str] = []
+    queue = list(answers)
+    secret_queue = list(secrets or [])
+
+    def ask(prompt: str) -> str:
+        questions.append(prompt)
+        if not queue:
+            raise AssertionError(f"setup asked {prompt!r} with no scripted answer left")
+        return queue.pop(0)
+
+    def secret(prompt: str) -> str:
+        questions.append(prompt)
+        return secret_queue.pop(0) if secret_queue else ""
+
+    monkeypatch.setattr("builtins.input", ask)
+    monkeypatch.setattr(getpass, "getpass", secret)
+    return questions
+
+
+def lines(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def test_setup_writes_config_from_the_example_keeping_every_other_line(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    scripted(
+        monkeypatch,
+        answers=["anthropic", "claude-opus-5-5", "always", "widgets", ""],
+        secrets=["sk-ant-secret"],
+    )
+
+    assert cli.main(["setup"]) == 0
+
+    edits = {
+        "# default =": (
+            '# default = "opus-high"',
+            'default = "anthropic:claude-opus-5-5"',
+        ),
+        "label =": ('"wonka"', '"widgets"'),
+        "draft =": ('"until-green"', '"always"'),
+    }
+    expected = []
+    for line in setup.example(setup.CONFIG_EXAMPLE).splitlines():
+        edit = next((edits.pop(k) for k in list(edits) if line.startswith(k)), None)
+        expected.append(line.replace(*edit, 1) if edit else line)
+    assert lines(home_config) == expected
+    loaded = load_config(home_config, required=True)
+    assert loaded.roles["default"].model == "claude-opus-5-5"
+    assert (loaded.github.label, loaded.github.draft) == ("widgets", "always")
+
+
+def test_setup_writes_env_with_the_key_and_600_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+    home_env: Path,
+) -> None:
+    scripted(monkeypatch, answers=["anthropic", "", "", "", ""], secrets=["sk-secret"])
+
+    assert cli.main(["setup"]) == 0
+
+    example = setup.example(setup.ENV_EXAMPLE).splitlines()
+    assert lines(home_env) == [
+        "ANTHROPIC_API_KEY=sk-secret" if line == "ANTHROPIC_API_KEY=" else line
+        for line in example
+    ]
+    assert home_env.stat().st_mode & 0o777 == 0o600
+    assert "sk-secret" not in capsys.readouterr().out
+    assert "sk-secret" not in home_config.read_text("utf-8")
+
+
+def test_the_doctor_checks_after_setup_see_the_key_it_wrote(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scripted(monkeypatch, answers=["anthropic", "", "", "", ""], secrets=["sk-secret"])
+
+    assert cli.main(["setup"]) == 0
+
+    output = capsys.readouterr().out
+    assert "ANTHROPIC_API_KEY is set" in output
+    assert "sk-secret" not in output
+
+
+def test_ollama_asks_for_no_key(
+    monkeypatch: pytest.MonkeyPatch, home_env: Path
+) -> None:
+    questions = scripted(
+        monkeypatch, answers=["ollama", "qwen3", "always", "wonka", ""]
+    )
+
+    assert cli.main(["setup"]) == 0
+
+    assert not any("KEY" in question for question in questions)
+    assert not home_env.exists()
+
+
+def test_a_provider_is_chosen_by_number_and_a_wrong_answer_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    ollama = str(list(builtin_providers()).index("ollama") + 1)
+    scripted(monkeypatch, answers=["llama", ollama, "", "sometimes", "", "", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    assert 'default = "ollama:qwen3"' in lines(home_config)
+
+
+def test_every_built_in_provider_has_a_suggested_model() -> None:
+    assert set(setup.SUGGESTED_MODELS) == set(builtin_providers())
+
+
+def test_setup_runs_gh_auth_login_on_the_terminal_only_without_a_login(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
+) -> None:
+    fake_gh.auth_status = GitError("gh failed: not logged in")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    scripted(monkeypatch, answers=["yes", "ollama", "", "", "", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    assert fake_gh.logins == [["gh", "auth", "login"]]
+
+
+def test_setup_does_not_offer_gh_auth_login_with_a_login(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
+) -> None:
+    questions = scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    assert fake_gh.logins == []
+    assert not any("gh auth login" in question for question in questions)
+
+
+def test_setup_records_a_github_app_that_the_config_file_accepts(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
+) -> None:
+    fake_gh.auth_status = GitError("gh failed: not logged in")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    scripted(
+        monkeypatch,
+        answers=["no", "yes", "app", "123", "/keys/app.pem", "ollama", "", "", "", ""],
+    )
+
+    cli.main(["setup"])
+
+    assert "app_id = 123" in lines(home_config)
+    app = load_config(home_config, required=True).github.app
+    assert app is not None
+    assert (app.app_id, app.key_file) == ("123", Path("/keys/app.pem"))
+
+
+def test_setup_again_shows_current_values_and_keeps_them_when_empty(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    scripted(monkeypatch, answers=["anthropic", "", "always", "widgets", ""])
+    assert cli.main(["setup"]) == 0
+    before = lines(home_config)
+
+    questions = scripted(monkeypatch, answers=["", "", "", "", ""])
+    assert cli.main(["setup"]) == 0
+
+    assert lines(home_config) == before
+    assert "Provider [anthropic]: " in questions
+    assert "Model [claude-opus-5-5]: " in questions
+    assert "When pull requests stay drafts [always]: " in questions
+    assert "Label of the issues `wonka work` takes [widgets]: " in questions
+
+
+def test_setup_again_changes_only_the_answers_that_differ(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    home_config.parent.mkdir(parents=True)
+    home_config.write_text(
+        '# my notes\n[roles]\ndefault = "ollama:qwen3"\n\n'
+        "[implement]\nmax_rounds = 9\n",
+        encoding="utf-8",
+    )
+    scripted(monkeypatch, answers=["", "", "", "widgets", "yes", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    assert lines(home_config) == [
+        "# my notes",
+        "[roles]",
+        'default = "ollama:qwen3"',
+        "",
+        "[implement]",
+        "max_rounds = 9",
+        "",
+        "[github]",
+        'label = "widgets"',
+    ]
+
+
+def test_setup_never_replaces_a_setting_or_env_entry_without_confirmation(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path, home_env: Path
+) -> None:
+    home_config.parent.mkdir(parents=True)
+    home_config.write_text('[roles]\ndefault = "anthropic:claude-opus-5-5"\n')
+    home_env.write_text("ANTHROPIC_API_KEY=old\n")
+    scripted(
+        monkeypatch,
+        answers=["", "claude-opus-4", "", "", "no", "no", ""],
+        secrets=["new"],
+    )
+
+    cli.main(["setup"])
+
+    assert lines(home_config) == ["[roles]", 'default = "anthropic:claude-opus-5-5"']
+    assert lines(home_env) == ["ANTHROPIC_API_KEY=old"]
+
+
+def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_gh: FakeGH,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_gh.existing_labels.add("wonka")
+    fake_gh.errors[("wonka", "acme/other")] = GitError("gh failed: HTTP 422")
+    scripted(
+        monkeypatch,
+        answers=["ollama", "", "", "", "acme/widgets", "acme/other", ""],
+    )
+
+    assert cli.main(["setup"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    assert fake_gh.labels == [
+        ["gh", "label", "create", "wonka", "--repo", "acme/widgets"],
+        ["gh", "label", "create", "wonka", "--repo", "acme/other"],
+    ]
+    assert "Label wonka already exists on acme/widgets." in output
+    assert "Could not create wonka on acme/other: gh failed: HTTP 422" in output
+
+
+def test_setup_ends_with_the_doctor_checks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    assert any(line.startswith("[PASS] config file: valid:") for line in output)
+    assert "[PASS] git installation: git version 1.2.3" in output
+    assert any(line.endswith(" passed, 0 failed, 0 not verified") for line in output)
+
+
+def test_non_interactive_writes_the_files_and_runs_again_without_prompting(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path, home_env: Path
+) -> None:
+    scripted(monkeypatch, answers=[])
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-first")
+    assert cli.main(NON_INTERACTIVE) == 0
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-second")
+    assert cli.main([*NON_INTERACTIVE[:-1], "never"]) == 0
+
+    written = lines(home_config)
+    assert 'default = "anthropic:claude-opus-5-5"' in written
+    assert any(line.startswith('label = "widgets"') for line in written)
+    assert any(line.startswith('draft = "never"') for line in written)
+    assert "ANTHROPIC_API_KEY=sk-second" in lines(home_env)
+
+
+def test_non_interactive_exits_1_naming_each_missing_value(
+    capsys: pytest.CaptureFixture[str], home_config: Path
+) -> None:
+    assert cli.main(["setup", "--non-interactive", "--provider", "anthropic"]) == 1
+
+    assert capsys.readouterr().err == (
+        "wonka setup: Missing values: --model, --label, --draft, ANTHROPIC_API_KEY.\n"
+    )
+    assert not home_config.exists()
+
+
+def test_input_that_ends_early_exits_1_without_writing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("ollama\n"))
+
+    assert cli.main(["setup"]) == 1
+
+    assert "Standard input ended before setup finished" in capsys.readouterr().err
+    assert not home_config.exists()
+
+
+def test_home_dotenv_is_read_after_the_nearer_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_env: Path
+) -> None:
+    home_env.parent.mkdir(parents=True)
+    home_env.write_text("WONKA_MODEL=ollama:from-home\nMOONSHOT_API_KEY=home\n")
+    (tmp_path / ".env").write_text("WONKA_MODEL=ollama:from-near\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
+    monkeypatch.setattr("wonka.cli.plan_command.run", lambda args: 0)
+
+    assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
+
+    assert os.environ["WONKA_MODEL"] == "ollama:from-near"
+    assert os.environ["MOONSHOT_API_KEY"] == "home"
+
+
+def test_an_empty_entry_of_the_nearer_dotenv_does_not_hide_the_home_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_env: Path
+) -> None:
+    home_env.parent.mkdir(parents=True)
+    home_env.write_text("MOONSHOT_API_KEY=home\nGH_TOKEN=\n")
+    # A .env copied from .env.example leaves every key empty.
+    (tmp_path / ".env").write_text("MOONSHOT_API_KEY=\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setattr("wonka.cli.plan_command.run", lambda args: 0)
+
+    assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
+
+    assert os.environ["MOONSHOT_API_KEY"] == "home"
+    assert "GH_TOKEN" not in os.environ
+
+
+def test_a_command_offers_setup_on_a_terminal_then_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr("wonka.setup.command.terminal", lambda: True)
+    planned: list[str] = []
+    monkeypatch.setattr(
+        "wonka.cli.plan_command.run", lambda args: planned.append(args.issue) or 0
+    )
+    scripted(monkeypatch, answers=["yes", "openai", "", "", "", ""], secrets=["sk-o"])
+
+    assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
+
+    assert planned == ["https://github.com/acme/widgets/issues/42"]
+    assert os.environ["OPENAI_API_KEY"] == "sk-o"
+
+
+def test_a_command_without_a_terminal_fails_with_the_usual_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr("wonka.setup.command.terminal", lambda: False)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", "https://github.com/acme/widgets/issues/42"])
+
+    assert "OPENAI_API_KEY is required" in capsys.readouterr().err
+
+
+def test_install_sh_runs_setup_on_a_terminal_and_skips_it_otherwise() -> None:
+    script = (Path(__file__).parent.parent / "install.sh").read_text("utf-8")
+    assert 'if [ -t 0 ]; then\n    "$(uv tool dir --bin)/wonka" setup' in script
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv to build the wheel")
+def test_the_wheel_ships_both_examples_in_the_package(tmp_path: Path) -> None:
+    root = Path(__file__).parent.parent
+    subprocess.run(
+        ["uv", "build", "--wheel", "--quiet", "--out-dir", str(tmp_path)],
+        cwd=root,
+        check=True,
+    )
+    (wheel,) = tmp_path.glob("*.whl")
+
+    with zipfile.ZipFile(wheel) as archive:
+        for name in (setup.CONFIG_EXAMPLE, setup.ENV_EXAMPLE):
+            packaged = archive.read(f"wonka/{name}").decode("utf-8")
+            assert packaged == (root / name).read_text("utf-8")

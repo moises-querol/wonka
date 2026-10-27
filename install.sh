@@ -66,15 +66,6 @@ else
 fi
 
 uv tool install .
-if [ ! -f .env ]; then
-    cp .env.example .env
-    echo "Created .env from .env.example; add your keys to it."
-fi
-if [ ! -f "$HOME/.wonka/config.toml" ]; then
-    mkdir -p "$HOME/.wonka"
-    cp config.example.toml "$HOME/.wonka/config.toml"
-    echo "Created ~/.wonka/config.toml from config.example.toml."
-fi
 
 if ! have wonka; then
     uv tool update-shell || true
@@ -84,4 +75,10 @@ if ! have wonka; then
 fi
 
 echo
-echo "Done. Next: add keys and GH_TOKEN to .env, choose a model in ~/.wonka/config.toml, then run: wonka --help"
+# By full path: a new install is on PATH only in a new shell.
+if [ -t 0 ]; then
+    "$(uv tool dir --bin)/wonka" setup || echo "Setup reported problems above; fix them and run: wonka setup"
+else
+    echo "Setup skipped: standard input is not a terminal. Run: wonka setup"
+fi
+echo "Done. Next: wonka --help"

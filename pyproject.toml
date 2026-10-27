@@ -83,3 +83,9 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, run git to prepare repositories, and use fake tokens and keys.
 "tests/**" = ["S101", "S105", "S106", "S603", "S607"]
+
+# The examples ship inside the `wonka` package, where `wonka setup` reads
+# them with `importlib.resources`.
+[tool.hatch.build.targets.wheel.force-include]
+"config.example.toml" = "wonka/config.example.toml"
+".env.example" = "wonka/.env.example"
