@@ -1,10 +1,5 @@
-# Setup
-uv sync
-
-# Commands
-make test
-make lint    # what CI runs: ruff check, ruff format --check, and pyright
-make docs    # build the documentation site into site/
+# Setup and commands
+See `CONTRIBUTING.md`.
 
 # Code style
 - Python: PEP 8 with type hints.
