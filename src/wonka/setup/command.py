@@ -57,6 +57,7 @@ class Answers:
     app_id: str = ""
     app_key_file: str = ""
     repositories: tuple[str, ...] = ()  # to create the label on
+    drop_app: bool = False  # sign in with `gh` instead of the configured App
 
     def settings(self) -> dict[tuple[str, str], str]:
         """Each `(table, name)` setting of the config file, as TOML values."""
@@ -187,6 +188,19 @@ def _set(text: str, table: str, name: str, value: str) -> str:
     return "".join(lines)
 
 
+def _unset(text: str, table: str, name: str) -> str:
+    """Comment out `name` in `[table]`, keeping the line to set it again."""
+    lines = text.splitlines(keepends=True)
+    inside = False
+    own = re.compile(rf"{re.escape(name)}\s*=")
+    for index, line in enumerate(lines):
+        if line.startswith("["):
+            inside = line.strip() == f"[{table}]"
+        elif inside and own.match(line):
+            lines[index] = f"# {line}"
+    return "".join(lines)
+
+
 def _stage(path: Path, text: str, mode: int | None = None) -> Path:
     """Write `text` to a sibling of `path`, to replace `path` in one step.
 
@@ -226,17 +240,23 @@ def _current(loaded: Config | None) -> dict[tuple[str, str], str]:
 
 def _config_changes(
     answers: Answers, loaded: Config | None
-) -> dict[tuple[str, str], str]:
-    """The settings of `answers` that differ from what the config file holds."""
+) -> dict[tuple[str, str], str | None]:
+    """The settings of `answers` that differ from what the config file holds.
+
+    None removes a setting: the App's, once the answers drop it.
+    """
     current = _current(loaded)
-    return {
+    changes: dict[tuple[str, str], str | None] = {
         key: value
         for key, value in answers.settings().items()
         if current.get(key) != value
     }
+    if answers.drop_app:
+        changes["github", "app_id"] = changes["github", "app_key_file"] = None
+    return changes
 
 
-def _write_config(changes: dict[tuple[str, str], str], path: Path) -> None:
+def _write_config(changes: dict[tuple[str, str], str | None], path: Path) -> None:
     """Write `changes` to the config file, keeping all its other lines.
 
     A new file starts from the example, so it still documents every setting.
@@ -247,7 +267,7 @@ def _write_config(changes: dict[tuple[str, str], str], path: Path) -> None:
     text = path.read_text(encoding="utf-8") if path.is_file() else None
     text = text if text is not None else example(CONFIG_EXAMPLE)
     for (table, name), value in changes.items():
-        text = _set(text, table, name, value)
+        text = _set(text, table, name, value) if value else _unset(text, table, name)
     staged = _stage(path, text)
     try:
         load_config(staged, required=True)
@@ -335,27 +355,37 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     app_id = app_key_file = ""
     host = _host(loaded)
     _step(1)
-    if loaded is not None and loaded.github.app is not None:
-        print(f"Signed in as GitHub App {loaded.github.app.app_id}.")
-    elif github_login(host):
-        print(f"Signed in to {host.hostname}.")
-    else:
-        print(f"Wonka acts on {host.hostname} through `gh`, which has no login yet.")
-        login = ask.select(
-            "How Wonka signs in",
-            [
-                Option("gh", "run `gh auth login` now"),
-                Option("app", "use a GitHub App of your own"),
-                Option("later", "skip; sign in before the first command"),
-            ],
+    app = loaded.github.app if loaded is not None else None
+    signed_in = github_login(host)
+    options = [
+        Option(
             "gh",
+            f"your `gh` login on {host.hostname}"
+            if signed_in
+            else "run `gh auth login` now",
+        ),
+        Option(
+            "app",
+            f"GitHub App {app.app_id}, its own bot account"
+            if app is not None
+            else "a GitHub App, its own bot account",
+        ),
+    ]
+    if not signed_in and app is None:
+        options.append(Option("later", "skip; sign in before the first command"))
+    login = ask.select("How Wonka signs in", options, "app" if app else "gh")
+    if login == "app":
+        app_id = ask.text(
+            "GitHub App ID", app.app_id if app else "", valid=r"[1-9][0-9]*"
         )
-        if login == "gh":
-            if process.attached(["gh", "auth", "login", *_hostname(host)]):
-                print("`gh auth login` did not finish; run it yourself later.")
-        elif login == "app":
-            app_id = ask.text("GitHub App ID", valid=r"[1-9][0-9]*")
-            app_key_file = ask.text("App private key file", "~/.wonka/app.pem")
+        app_key_file = ask.text(
+            "App private key file", str(app.key_file) if app else "~/.wonka/app.pem"
+        )
+        if not Path(app_key_file).expanduser().is_file():
+            print(f"{app_key_file} does not exist yet; save the App's key there.")
+    elif login == "gh" and not signed_in:
+        if process.attached(["gh", "auth", "login", *_hostname(host)]):
+            print("`gh auth login` did not finish; run it yourself later.")
 
     _step(2)
     providers = builtin_providers()
@@ -402,13 +432,21 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         REPOSITORY,
     )
     return Answers(
-        provider, model, label, draft, key, app_id, app_key_file, tuple(repositories)
+        provider,
+        model,
+        label,
+        draft,
+        key,
+        app_id,
+        app_key_file,
+        tuple(repositories),
+        drop_app=app is not None and login != "app",
     )
 
 
 def _review(
     path: Path,
-    changes: dict[tuple[str, str], str],
+    changes: dict[tuple[str, str], str | None],
     env: Path,
     variable: str | None,
     answers: Answers,
@@ -417,7 +455,8 @@ def _review(
     review = []
     if changes or not path.is_file():
         assigned = ", ".join(
-            f"{name} = {value}" for (_, name), value in changes.items()
+            f"{name} = {value}" if value else f"{name} removed"
+            for (_, name), value in changes.items()
         )
         review.append(f"{path}: {assigned}")
     if variable:

@@ -329,8 +329,10 @@ wonka setup
 The guided first run starts by naming the files it writes, then asks in four
 steps, with arrow-key menus that describe each choice:
 
-1. **GitHub login**: without one, it runs `gh auth login`, takes a GitHub
-   App's ID and key file, or leaves it for later. Instead of `gh auth login`,
+1. **GitHub login**: your `gh` login, or a GitHub App's ID and key file,
+   with the one the config file uses chosen first. Without a `gh` login it
+   runs `gh auth login`, or leaves the login for later. Choosing `gh` over a
+   configured App comments out `app_id` and `app_key_file`. Instead of `gh auth login`,
    `GH_TOKEN` in a `.env` can hold a classic token with the `repo` scope.
 2. **Model**: the provider, the model, and the provider's key, hidden as you
    type. The key question says whether the key is already set.

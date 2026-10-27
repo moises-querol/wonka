@@ -86,7 +86,7 @@ def test_setup_writes_config_from_the_example_keeping_every_other_line(
 ) -> None:
     scripted(
         monkeypatch,
-        answers=["anthropic", "claude-opus-5-5", "always", "widgets", "", "", "no"],
+        answers=["", "anthropic", "claude-opus-5-5", "always", "widgets", "", "", "no"],
         secrets=["sk-ant-secret"],
     )
 
@@ -118,7 +118,7 @@ def test_setup_writes_env_with_the_key_and_600_permissions(
 ) -> None:
     scripted(
         monkeypatch,
-        answers=["anthropic", "", "", "", "", "", "no"],
+        answers=["", "anthropic", "", "", "", "", "", "no"],
         secrets=["sk-secret"],
     )
 
@@ -139,7 +139,7 @@ def test_the_doctor_checks_after_setup_see_the_key_it_wrote(
 ) -> None:
     scripted(
         monkeypatch,
-        answers=["anthropic", "", "", "", "", "", "no"],
+        answers=["", "anthropic", "", "", "", "", "", "no"],
         secrets=["sk-secret"],
     )
 
@@ -154,7 +154,7 @@ def test_ollama_asks_for_no_key(
     monkeypatch: pytest.MonkeyPatch, home_env: Path
 ) -> None:
     questions = scripted(
-        monkeypatch, answers=["ollama", "qwen3", "always", "wonka", "", "", "no"]
+        monkeypatch, answers=["", "ollama", "qwen3", "always", "wonka", "", "", "no"]
     )
 
     assert cli.main(["setup"]) == 0
@@ -168,7 +168,8 @@ def test_a_provider_is_chosen_by_number_and_a_wrong_answer_is_asked_again(
 ) -> None:
     ollama = str(list(builtin_providers()).index("ollama") + 1)
     scripted(
-        monkeypatch, answers=["llama", ollama, "", "sometimes", "", "", "", "", "no"]
+        monkeypatch,
+        answers=["", "llama", ollama, "", "sometimes", "", "", "", "", "no"],
     )
 
     assert cli.main(["setup"]) == 0
@@ -195,7 +196,7 @@ def test_setup_runs_gh_auth_login_on_the_terminal_only_without_a_login(
 def test_setup_does_not_offer_gh_auth_login_with_a_login(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
 ) -> None:
-    questions = scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
+    questions = scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -206,7 +207,7 @@ def test_setup_does_not_offer_gh_auth_login_with_a_login(
 def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
 ) -> None:
-    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
     assert cli.main(["setup"]) == 0
     home_config.write_text(
         home_config.read_text(encoding="utf-8").replace(
@@ -263,14 +264,67 @@ def test_setup_records_a_github_app_that_the_config_file_accepts(
     assert (app.app_id, app.key_file) == ("123", Path("/keys/app.pem"))
 
 
+def test_a_signed_in_user_can_still_choose_a_github_app(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
+) -> None:
+    questions = scripted(
+        monkeypatch,
+        answers=["app", "123", "/keys/app.pem", "ollama", "", "", "", "", "", "no"],
+    )
+
+    cli.main(["setup"])
+
+    assert fake_gh.logins == []
+    assert "How Wonka signs in [gh]: " in questions
+    app = load_config(home_config, required=True).github.app
+    assert app is not None
+    assert app.app_id == "123"
+
+
+def test_choosing_the_gh_login_removes_the_configured_app(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    scripted(
+        monkeypatch,
+        answers=["app", "123", "/keys/app.pem", "ollama", "", "", "", "", "", "no"],
+    )
+    cli.main(["setup"])
+
+    questions = scripted(monkeypatch, answers=["gh", "", "", "", "", "", "", "no"])
+    cli.main(["setup"])
+
+    assert "How Wonka signs in [app]: " in questions
+    assert "# app_id = 123" in lines(home_config)
+    assert load_config(home_config, required=True).github.app is None
+
+
+def test_non_interactive_setup_keeps_the_configured_app(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    scripted(
+        monkeypatch,
+        answers=["app", "123", "/keys/app.pem", "ollama", "", "", "", "", "", "no"],
+    )
+    cli.main(["setup"])
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-first")
+
+    cli.main(NON_INTERACTIVE)
+
+    app = load_config(home_config, required=True).github.app
+    assert app is not None
+    assert app.app_id == "123"
+
+
 def test_setup_again_shows_current_values_and_keeps_them_when_empty(
     monkeypatch: pytest.MonkeyPatch, home_config: Path
 ) -> None:
-    scripted(monkeypatch, answers=["anthropic", "", "always", "widgets", "", "", "no"])
+    scripted(
+        monkeypatch, answers=["", "anthropic", "", "always", "widgets", "", "", "no"]
+    )
     assert cli.main(["setup"]) == 0
     before = lines(home_config)
 
-    questions = scripted(monkeypatch, answers=["", "", "", "", "", "no"])
+    questions = scripted(monkeypatch, answers=["", "", "", "", "", "", "no"])
     assert cli.main(["setup"]) == 0
 
     assert lines(home_config) == before
@@ -288,7 +342,7 @@ def test_setup_again_changes_only_the_answers_that_differ(
         '# my notes\n[roles]\ndefault = "ollama:qwen3"\n\n[apply]\nmax_rounds = 9\n',
         encoding="utf-8",
     )
-    scripted(monkeypatch, answers=["", "", "", "widgets", "", "yes", "no"])
+    scripted(monkeypatch, answers=["", "", "", "", "widgets", "", "yes", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -313,7 +367,7 @@ def test_setup_never_replaces_a_setting_or_env_entry_without_confirmation(
     home_env.write_text("ANTHROPIC_API_KEY=old\n")
     scripted(
         monkeypatch,
-        answers=["", "claude-opus-4", "", "", "", "no", "no"],
+        answers=["", "", "claude-opus-4", "", "", "", "no", "no"],
         secrets=["new"],
     )
 
@@ -332,7 +386,7 @@ def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
     fake_gh.errors[("wonka", "acme/other")] = GitError("gh failed: HTTP 422")
     scripted(
         monkeypatch,
-        answers=["ollama", "", "", "", "acme/widgets acme/other", "", "no"],
+        answers=["", "ollama", "", "", "", "acme/widgets acme/other", "", "no"],
     )
 
     assert cli.main(["setup"]) == 0
@@ -349,7 +403,7 @@ def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
 def test_setup_ends_with_the_doctor_checks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "no"])
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -369,7 +423,7 @@ def test_setup_shows_every_change_before_writing_it(
     home_env.write_text("ANTHROPIC_API_KEY=old\n")
     scripted(
         monkeypatch,
-        answers=["anthropic", "", "", "widgets", "acme/widgets", "", "no"],
+        answers=["", "anthropic", "", "", "widgets", "acme/widgets", "", "no"],
         secrets=["new"],
     )
 
@@ -395,7 +449,7 @@ def test_ctrl_c_before_confirming_writes_nothing(
     home_config: Path,
     home_env: Path,
 ) -> None:
-    answers = iter(["anthropic", "", ""])
+    answers = iter(["", "anthropic", "", ""])
 
     def ask(prompt: str) -> str:
         answer = next(answers, None)
@@ -418,7 +472,7 @@ def test_setup_offers_the_listed_repositories_for_the_label(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
 ) -> None:
     fake_gh.repositories = ["acme/widgets", "acme/gears"]
-    scripted(monkeypatch, answers=["ollama", "", "", "", "2 acme/other", "", "no"])
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "2 acme/other", "", "no"])
 
     assert cli.main(["setup"]) == 0
 
@@ -432,7 +486,9 @@ def test_the_key_question_says_whether_the_key_is_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-old")
-    questions = scripted(monkeypatch, answers=["anthropic", "", "", "", "", "", "no"])
+    questions = scripted(
+        monkeypatch, answers=["", "anthropic", "", "", "", "", "", "no"]
+    )
 
     assert cli.main(["setup"]) == 0
 
@@ -450,7 +506,7 @@ def test_setup_checks_the_model_once_asked_then_names_the_next_command(
             sorted({model.label for model in models.values()})
         ),
     )
-    scripted(monkeypatch, answers=["ollama", "", "", "", "", "", "yes"])
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "yes"])
 
     assert cli.main(["setup"]) == 0
 
@@ -561,7 +617,7 @@ def test_a_command_offers_setup_on_a_terminal_then_goes_on(
     )
     scripted(
         monkeypatch,
-        answers=["yes", "openai", "", "", "", "", "", "no"],
+        answers=["yes", "", "openai", "", "", "", "", "", "no"],
         secrets=["sk-o"],
     )
 
