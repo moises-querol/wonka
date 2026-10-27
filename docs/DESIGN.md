@@ -126,13 +126,14 @@ problem. A `Config` holds:
   of `url`, the `org` and `repositories` that `work` takes, the label, branch
   prefix, draft mode, squash, skipped checks, trusted associations and
   logins, the bot run limit, `AppCredentials` or none, and the commit email
-  domain, which may not be set with an App. `[implement]` becomes
-  `ImplementSettings` and `[paths]` becomes `Paths`; a relative path is
+  domain, which may not be set with an App. `[apply]` becomes
+  `ApplySettings` and `[paths]` becomes `Paths`; a relative path is
   relative to the file's folder.
 
-The sections profiles replaced, `[models]`, `[default]`, and `[roles.<role>]`
-tables, are refused with a message naming the old section and where its
-settings go now. `settings.py` reads the file for each accessor, such as
+Retired sections are refused with a message naming the old section and where
+its settings go now: `[models]`, `[default]`, and `[roles.<role>]` tables,
+which profiles replaced, and `[implement]`, now `[apply]`.
+`settings.py` reads the file for each accessor, such as
 `max_rounds()` or `prefix()`, and refuses the variables that held settings
 before the file existed, naming where each one went.
 
@@ -756,7 +757,7 @@ log.
 
 ### Run the rounds
 
-Up to `[implement]` `max_rounds` rounds, each a new conversation; the audit
+Up to `[apply]` `max_rounds` rounds, each a new conversation; the audit
 log and the clone carry the state within a call and across calls.
 
 1. **Implement.** Run the implementation agent with the repository tools. Its

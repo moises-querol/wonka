@@ -30,8 +30,8 @@ RETIRED = {
     "WONKA_REASONING_EFFORT": "reasoning_effort in [profiles.<name>]",
     "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [profiles.<name>]",
     "WONKA_MAX_AGENT_STEPS": "default in [max_agent_steps]",
-    "WONKA_MAX_ROUNDS": "max_rounds in [implement]",
-    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [implement]",
+    "WONKA_MAX_ROUNDS": "max_rounds in [apply]",
+    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [apply]",
     "WONKA_LABEL": "label in [github]",
     "WONKA_PREFIX": "branch_prefix in [github]",
     "WONKA_DRAFT": "draft in [github]",
@@ -138,7 +138,7 @@ def github_account() -> Account:
 
 def max_rounds() -> int:
     """Return the implement, test, and review rounds one `apply` call may take."""
-    return config().implement.max_rounds
+    return config().apply.max_rounds
 
 
 def draft_mode() -> DraftMode:
@@ -157,7 +157,7 @@ def squash_on_ready() -> bool:
 
 
 def command_timeout() -> int:
-    return config().implement.command_timeout_seconds
+    return config().apply.command_timeout_seconds
 
 
 def prefix() -> str:

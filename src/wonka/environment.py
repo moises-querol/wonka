@@ -154,7 +154,7 @@ def check_baseline(repository: Path, timeout: int) -> None:
     except subprocess.TimeoutExpired as error:
         raise ValueError(
             f"The repository's tests did not finish within {timeout} seconds "
-            "before any change. Raise command_timeout_seconds in [implement] of "
+            "before any change. Raise command_timeout_seconds in [apply] of "
             "the config file."
         ) from error
     if result.returncode in (0, _NO_TESTS_COLLECTED):

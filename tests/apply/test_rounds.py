@@ -94,7 +94,7 @@ def test_a_failing_suite_gets_no_review(
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("E   broken"))
     reviews: list[object] = []
     monkeypatch.setattr(rounds, "review", lambda **kwargs: reviews.append(kwargs))
@@ -155,7 +155,7 @@ def test_a_review_without_verdicts_does_not_pass(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), lambda tools: "Looks fine."]
 
     assert cli.main(["apply", str(plan)]) == 1
@@ -174,7 +174,7 @@ def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log
         verdict()(tools)
         raise StepLimitError("out of steps")
 
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), records_one_then_runs_out]
 
     assert cli.main(["apply", str(plan)]) == 1
@@ -254,7 +254,7 @@ def test_a_review_that_skips_a_required_criterion_does_not_pass(
         return "Reviewed."
 
     plan.write_text(PLAN_WITH_CRITERIA)
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), judges_one_criterion]
 
     assert cli.main(["apply", str(plan)]) == 1
@@ -366,7 +366,7 @@ def test_a_log_without_step_times_is_resumed_shown_and_cleaned_as_before(
     suite_results: list[CompletedProcess[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("first failure"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["apply", str(plan)]) == 1

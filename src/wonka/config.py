@@ -34,7 +34,7 @@ _SECTIONS = {
     "roles",
     "max_agent_steps",
     "github",
-    "implement",
+    "apply",
     "paths",
     "serve",
 }
@@ -75,7 +75,7 @@ _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
-_IMPLEMENT_FIELDS = {"max_rounds", "command_timeout_seconds"}
+_APPLY_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
 ResolveThreads = Literal["bots", "always", "never"]
@@ -173,7 +173,7 @@ class ServeSettings:
 
 
 @dataclass(frozen=True)
-class ImplementSettings:
+class ApplySettings:
     max_rounds: int = 5
     command_timeout_seconds: int = 300
 
@@ -206,7 +206,7 @@ class Config:
         default_factory=lambda: {"default": DEFAULT_STEPS}
     )
     github: GitHubSettings = GitHubSettings()
-    implement: ImplementSettings = ImplementSettings()
+    apply: ApplySettings = ApplySettings()
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
 
@@ -298,15 +298,18 @@ class _Parser:
                 self.table("[max_agent_steps]", data.get("max_agent_steps", {}))
             ),
             github=self.github(self.table("[github]", data.get("github", {}))),
-            implement=self.implement(
-                self.table("[implement]", data.get("implement", {}))
-            ),
+            apply=self.apply(self.table("[apply]", data.get("apply", {}))),
             paths=self.paths(self.table("[paths]", data.get("paths", {}))),
             serve=self.serve(self.table("[serve]", data.get("serve", {}))),
         )
 
     def retired(self, data: dict[str, object]) -> None:
-        """Refuse the sections profiles replaced, saying where they go now."""
+        """Refuse retired sections, saying where their settings go now."""
+        if "implement" in data:
+            raise self.fail(
+                "`[implement]` is now `[apply]`: rename the section; its "
+                "max_rounds and command_timeout_seconds keep their names."
+            )
         models = data.get("models")
         if models is not None:
             names = list(models) if isinstance(models, dict) else []
@@ -576,14 +579,14 @@ class _Parser:
             commit_email_domain=domain,
         )
 
-    def implement(self, table: dict[str, object]) -> ImplementSettings:
-        self.fields("[implement]", table, _IMPLEMENT_FIELDS)
-        defaults = ImplementSettings()
-        return ImplementSettings(
-            max_rounds=self.positive("[implement]", "max_rounds", table)
+    def apply(self, table: dict[str, object]) -> ApplySettings:
+        self.fields("[apply]", table, _APPLY_FIELDS)
+        defaults = ApplySettings()
+        return ApplySettings(
+            max_rounds=self.positive("[apply]", "max_rounds", table)
             or defaults.max_rounds,
             command_timeout_seconds=self.positive(
-                "[implement]", "command_timeout_seconds", table
+                "[apply]", "command_timeout_seconds", table
             )
             or defaults.command_timeout_seconds,
         )

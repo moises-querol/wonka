@@ -163,7 +163,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 2\n")
+    configure("[apply]\nmax_rounds = 2\n")
     suite_results.extend([failed("first failure"), failed("second failure")])
     agent_runs.script = [writes("feature.py"), writes("feature.py", "VALUE = 2\n")]
 
@@ -390,7 +390,7 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("not yet"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["apply", str(plan)]) == 1

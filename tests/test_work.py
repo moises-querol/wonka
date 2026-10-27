@@ -322,7 +322,7 @@ def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("still broken"))
     agent_runs.script = [lambda tools: "# Plan\n", writes("feature.py")]
     assert cli.main(["work", "acme/widgets"]) == 1

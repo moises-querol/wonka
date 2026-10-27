@@ -110,7 +110,7 @@ def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("first failure"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["apply", str(plan)]) == 1

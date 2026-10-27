@@ -272,8 +272,7 @@ def test_setup_again_changes_only_the_answers_that_differ(
 ) -> None:
     home_config.parent.mkdir(parents=True)
     home_config.write_text(
-        '# my notes\n[roles]\ndefault = "ollama:qwen3"\n\n'
-        "[implement]\nmax_rounds = 9\n",
+        '# my notes\n[roles]\ndefault = "ollama:qwen3"\n\n[apply]\nmax_rounds = 9\n',
         encoding="utf-8",
     )
     scripted(monkeypatch, answers=["", "", "", "widgets", "yes", ""])
@@ -285,7 +284,7 @@ def test_setup_again_changes_only_the_answers_that_differ(
         "[roles]",
         'default = "ollama:qwen3"',
         "",
-        "[implement]",
+        "[apply]",
         "max_rounds = 9",
         "",
         "[github]",

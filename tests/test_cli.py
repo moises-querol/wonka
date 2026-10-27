@@ -297,7 +297,7 @@ def test_variables_the_config_file_replaced_stop_the_cli(
 
     error = " ".join(capsys.readouterr().err.split())
     assert "WONKA_REVIEW_MODEL is now review in [roles]" in error
-    assert "WONKA_MAX_ROUNDS is now max_rounds in [implement]" in error
+    assert "WONKA_MAX_ROUNDS is now max_rounds in [apply]" in error
 
 
 def test_an_empty_retired_variable_is_ignored(

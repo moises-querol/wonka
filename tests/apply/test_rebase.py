@@ -108,7 +108,7 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 2\n")
+    configure("[apply]\nmax_rounds = 2\n")
     pushed = git(origin, "rev-parse", BRANCH)
     agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
 
@@ -190,7 +190,7 @@ def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
     origin: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[github]\nbranch_update = "merge"\n[implement]\nmax_rounds = 2\n')
+    configure('[github]\nbranch_update = "merge"\n[apply]\nmax_rounds = 2\n')
     pushed = git(origin, "rev-parse", BRANCH)
     agent_runs.script = [lambda tools: "Tried.", lambda tools: "Tried again."]
 

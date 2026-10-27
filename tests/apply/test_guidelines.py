@@ -138,7 +138,7 @@ def test_lessons_are_learned_against_the_guidelines(
 def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
     plan: Path, agent_runs: FakeAgentRuns, guided: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    configure("[implement]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 1

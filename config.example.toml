@@ -52,7 +52,7 @@ resolve_threads = "bots"         # threads resolved once code changed for them: 
 # Without an App, commit as wonka-bot@<domain> instead of wonka-bot@noreply.invalid:
 # commit_email_domain = "acme.com"
 
-[implement]
+[apply]
 max_rounds = 5                   # implement, test, and review rounds per call
 command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
 

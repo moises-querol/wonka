@@ -486,7 +486,8 @@ old setting goes: `[models.<name>]` is now `[profiles.<name>]`; `[default]`
 `model` is `default` in `[roles]` and its `max_agent_steps` is `default` in
 `[max_agent_steps]`; a `[roles.<role>]` table is one line in `[roles]`, its
 `max_agent_steps` goes to `[max_agent_steps]`, and its other settings go in
-the profile the role uses.
+the profile the role uses. `[implement]` is now `[apply]`, with the same
+settings.
 
 ### Settings
 
@@ -498,8 +499,8 @@ the profile the role uses.
 | `[profiles.<name>]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
 | `[max_agent_steps]` `default`, `<role>` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
-| `[implement]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
-| `[implement]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
+| `[apply]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
+| `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `url` | `https://github.com` | Web address of the GitHub host issues and repositories live on |
 | `[github]` `org` | Unset | Organisation or user whose repositories `wonka work` takes when given none |
 | `[github]` `repositories` | Unset | `<owner>/<repository>` list `wonka work` takes when given none; wins over `org` |

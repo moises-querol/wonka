@@ -11,10 +11,10 @@ from wonka import cli, settings
 from wonka.config import (
     ROLES,
     AppCredentials,
+    ApplySettings,
     Config,
     ConfigError,
     GitHubSettings,
-    ImplementSettings,
     Paths,
     load_config,
 )
@@ -366,7 +366,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
     config_file.write_text(
         '[github]\nlabel = "ready"\nbranch_prefix = "bot/"\ndraft = "never"\n'
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
-        "[implement]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
+        "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
         '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
         encoding="utf-8",
     )
@@ -380,7 +380,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
-    assert loaded.implement == ImplementSettings(2, 60)
+    assert loaded.apply == ApplySettings(2, 60)
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
     )
@@ -445,7 +445,7 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
 
     loaded = settings.config()
 
-    assert (loaded.github, loaded.implement) == (GitHubSettings(), ImplementSettings())
+    assert (loaded.github, loaded.apply) == (GitHubSettings(), ApplySettings())
     assert loaded.paths.workspace == Path("~/.wonka/workspace").expanduser()
 
 
@@ -545,6 +545,7 @@ def test_a_missing_wonka_config_file_is_an_error(
             '[models.kimi]\nprovider = "moonshot"\nmodel = "k"\n',
             "`[models.kimi]` is now `[profiles.kimi]`",
         ),
+        ("[implement]\nmax_rounds = 2\n", "`[implement]` is now `[apply]`"),
         (
             '[default]\nmodel = "openai:x"\n',
             "`[default]` is gone: its `model` is now `default` in [roles]",
@@ -594,7 +595,7 @@ def test_a_missing_wonka_config_file_is_an_error(
             'commit_email_domain = "acme.com"\n',
             "commit_email_domain with a GitHub App",
         ),
-        ("[implement]\nmax_rounds = 0\n", "positive integer"),
+        ("[apply]\nmax_rounds = 0\n", "positive integer"),
         ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
         ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
@@ -625,10 +626,10 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
 @pytest.mark.parametrize(
     ("section", "setting"),
     [
-        ("implement", "max_rounds"),
+        ("apply", "max_rounds"),
         ("max_agent_steps", "default"),
         ("max_agent_steps", "implement"),
-        ("implement", "command_timeout_seconds"),
+        ("apply", "command_timeout_seconds"),
     ],
 )
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", '"one"', "true"])
@@ -649,10 +650,10 @@ def test_every_limit_rejects_invalid_toml_values(
 @pytest.mark.parametrize(
     ("section", "setting"),
     [
-        ("implement", "max_rounds"),
+        ("apply", "max_rounds"),
         ("max_agent_steps", "default"),
         ("max_agent_steps", "implement"),
-        ("implement", "command_timeout_seconds"),
+        ("apply", "command_timeout_seconds"),
     ],
 )
 def test_every_command_rejects_every_invalid_limit_before_any_work(

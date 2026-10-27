@@ -264,7 +264,7 @@ def test_apply_retries_an_issue_whose_rounds_ran_out(
     suite_results: list[CompletedProcess[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[github]\nrequire_approval = false\n[implement]\nmax_rounds = 1\n")
+    configure("[github]\nrequire_approval = false\n[apply]\nmax_rounds = 1\n")
     agent_runs.script = [lambda tools: PLAN, writes("feature.py")]
     suite_results.append(failed("FAILED test_feature - still broken"))
 

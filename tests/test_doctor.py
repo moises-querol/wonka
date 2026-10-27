@@ -274,7 +274,7 @@ def test_identity_and_debug_output_redact_every_known_secret(
 def test_config_errors_keep_the_normal_filename_and_text(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[implement]\nmax_rounds = 0\n")
+    configure("[apply]\nmax_rounds = 0\n")
 
     with pytest.raises(ValueError, match="positive integer") as caught:
         load_config(config_file(), required=True)
@@ -331,7 +331,7 @@ def test_valid_retired_limit_still_requires_migration(
     assert cli.main(["doctor"]) == 1
     result = lines(capsys.readouterr().out, "WONKA_MAX_ROUNDS")[0]
     assert "retired variable is set" in result
-    assert "max_rounds in [implement]" in result
+    assert "max_rounds in [apply]" in result
 
 
 def test_workspace_write_failure_is_actionable(
