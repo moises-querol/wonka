@@ -95,9 +95,6 @@ def _next_step(
     With `[github]` `require_approval`, a plan is implemented only once its
     hash is the one `/wonka apply` approved, or the one a run implemented.
     """
-    if log.data.get("stopped"):
-        print("Stopped by `/wonka stop`; comment `/wonka apply` to resume.")
-        return "stopped", 0
     if not workspace.plan.is_file():
         logger.debug("issue #%d: no plan yet", reference.number)
         plan_held(reference)

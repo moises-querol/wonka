@@ -179,8 +179,9 @@ unfinished, or whose plan is refused, is skipped until you edit its plan, run
 `implement` yourself, or comment `/wonka apply`; until then `work` ignores its new pull request comments,
 CI failures, and conflicts too. When bots are stopped on an issue's pull
 request, `work` also takes the issue's label off and says so once on the pull
-request; add the label back and comment to continue. One failed issue does not
-stop the others; `work` exits 1 if any failed.
+request; add the label back and comment to continue. To pause an issue, take
+its label off; add it back to resume. One failed issue does not stop the
+others; `work` exits 1 if any failed.
 
 On each issue it takes, `work` keeps one comment up to date, which it edits
 in place: the issue's status, the plan (collapsed), each acceptance criterion
@@ -197,7 +198,6 @@ issue or in its pull request's conversation:
 | --- | --- |
 | `/wonka apply` | Approves the plan shown in the status comment; the next `work` call implements it. Run it again to try again after a run that did not finish |
 | `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance; clears any approval |
-| `/wonka stop` | `work` skips the issue until a later `/wonka apply` |
 | `/wonka help` | Replies with the list of commands |
 
 Only the repository roles in `[github]` `trusted_associations` may command;

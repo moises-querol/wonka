@@ -415,8 +415,7 @@ another `version`, or JSON that is not an object, is rejected.
   on, so each is asked about once. `approved_plan_sha256` is the plan `/wonka
   apply` approved, or that `work` last implemented. `retry_after_run` is the
   number of runs when `/wonka apply` came, which lets `work` try again after
-  a run that did not finish. `stopped` is set by `/wonka stop` and cleared by
-  `/wonka apply`. `commands` lists the `/wonka` comments acted on, each with
+  a run that did not finish. `commands` lists the `/wonka` comments acted on, each with
   its kind, id, name, and whether it was `done` or `refused`. A run that did
   not finish keeps its last failure in `failure`.
 - `plan_sha256` detects an edited plan; `addressed_comments` detects new or
@@ -841,13 +840,12 @@ Input: a repository as `<owner>/<repository>`.
      `trusted_associations`, without Wonka's marker, and not yet in
      `commands`. They run in the order they were written: 👀, then 👍, or 😕
      with a reply saying why. `apply` records the plan's hash as
-     `approved_plan_sha256`, sets `retry_after_run`, and clears `stopped`;
+     `approved_plan_sha256` and sets `retry_after_run`;
      `plan` plans again at once, with the rest of the comment fenced as
      guidance at the end of the planning request, and clears the approval;
-     `stop` sets `stopped`; `help` and unknown commands reply with the
+     `help` and unknown commands reply with the
      commands. A `/wonka` line in a file comment or a review summary gets one
      reply in the conversation and is recorded as `refused`.
-   - When `stopped`, skip the issue and say so.
    - Without a `plan.md`, run `plan`.
    - When the plan refuses the issue, skip it and print the reason, until a
      person replaces `plan.md` or comments `/wonka plan`.

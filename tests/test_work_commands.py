@@ -154,30 +154,6 @@ def test_planning_again_takes_the_guidance_and_clears_the_approval(
     assert github.created == []
 
 
-def test_a_stopped_issue_is_skipped_until_it_is_applied(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    work()
-    github.on_issue = [command(101, "/wonka stop")]
-    capsys.readouterr()
-
-    assert work() == 0
-    assert work() == 0
-
-    assert capsys.readouterr().out.count("Stopped by `/wonka stop`") == 2
-    assert "### Wonka: Stopped by `/wonka stop`" in github.status()
-    github.on_issue.append(command(102, "/wonka apply"))
-    implements(agent_runs)
-
-    assert work() == 0
-
-    assert len(github.created) == 1
-    assert read_log(labelled)["stopped"] is False
-
-
 def test_apply_retries_an_issue_whose_rounds_ran_out(
     labelled: Path,
     agent_runs: FakeAgentRuns,
@@ -211,7 +187,7 @@ def test_apply_retries_an_issue_whose_rounds_ran_out(
 @pytest.mark.parametrize(
     ("body", "reaction", "reply"),
     [
-        ("/wonka help", "+1", "| `/wonka stop` |"),
+        ("/wonka help", "+1", "| `/wonka apply` |"),
         ("/wonka frobnicate", "confused", "Unknown command `/wonka frobnicate`."),
     ],
 )
@@ -237,9 +213,9 @@ def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
 ) -> None:
     configure('[github]\ntrusted_logins = ["rabbit[bot]"]\n')
     github.on_issue = [
-        command(101, "/wonka stop", "CONTRIBUTOR"),
-        command(102, "/wonka stop", "NONE", author="rabbit[bot]"),
-        command(103, f"/wonka stop\n{REPLY_MARKER}"),
+        command(101, "/wonka apply", "CONTRIBUTOR"),
+        command(102, "/wonka apply", "NONE", author="rabbit[bot]"),
+        command(103, f"/wonka apply\n{REPLY_MARKER}"),
         command(104, "/wonka help", "MEMBER"),
     ]
 
@@ -248,7 +224,7 @@ def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
 
     assert github.reactions == [(104, "eyes"), (104, "+1")]
     assert [entry["id"] for entry in read_log(labelled)["commands"]] == [104]
-    assert "stopped" not in read_log(labelled)
+    assert "approved_plan_sha256" not in read_log(labelled)
 
 
 @pytest.fixture
@@ -266,20 +242,20 @@ def in_review(labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> 
 def test_commands_in_the_pull_requests_conversation_count_too(
     in_review: Path, github: FakeGitHub
 ) -> None:
-    github.on_pull_request = [command(201, "/wonka stop")]
+    github.on_pull_request = [command(201, "/wonka help")]
 
     assert work() == 0
 
     assert github.reactions == [(201, "eyes"), (201, "+1")]
-    assert read_log(in_review)["stopped"] is True
+    assert [entry["id"] for entry in read_log(in_review)["commands"]][-1] == 201
 
 
 def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.on_pull_request = [
-        command(5, "/wonka stop", kind="review_comment"),
-        command(6, "/wonka stop", kind="review"),
+        command(5, "/wonka apply", kind="review_comment"),
+        command(6, "/wonka apply", kind="review"),
     ]
 
     work()
@@ -293,7 +269,6 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
     assert [number for number, _ in pointers] == [7, 7]
     assert github.reactions == []
     log = read_log(in_review)
-    assert not log["stopped"]
     assert [(entry["kind"], entry["outcome"]) for entry in log["commands"][1:]] == [
         ("review_comment", "refused"),
         ("review", "refused"),

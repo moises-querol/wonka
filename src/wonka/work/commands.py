@@ -32,7 +32,6 @@ HELP = "\n".join(
         "that did not finish |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance; clears any approval |",
-        "| `/wonka stop` | `work` skips the issue until a later `/wonka apply` |",
         "| `/wonka help` | Replies with this list |",
     ]
 )
@@ -170,10 +169,7 @@ class _Commander:
             self.log.reload()
             self.log.data.pop("approved_plan_sha256", None)
             self.log.data.pop("retry_after_run", None)
-            self.log.set(stopped=False)
-            return None
-        if command.name == "stop":
-            self.log.set(stopped=True)
+            self.log.save()
             return None
         if command.name == "help":
             self.reply(command, HELP)
@@ -193,7 +189,6 @@ class _Commander:
         self.log.set(
             approved_plan_sha256=plan_hash(plan),
             retry_after_run=len(self.log.data["runs"]),
-            stopped=False,
         )
         return None
 
