@@ -18,11 +18,13 @@ from wonka.git.github import (
     ReviewThread,
     Trust,
 )
+from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.process import GitError, default_branch, remote_has_branch
 from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
 
 __all__ = [
     "ASSOCIATIONS",
+    "GITHUB_COM",
     "Account",
     "AppError",
     "Check",
@@ -31,6 +33,7 @@ __all__ = [
     "GitError",
     "GitHub",
     "GitHubApp",
+    "GitHubHost",
     "Identity",
     "Issue",
     "IssueReference",

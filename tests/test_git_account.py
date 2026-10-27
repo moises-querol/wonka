@@ -22,12 +22,14 @@ from helpers import (
 )
 
 from wonka import cli, settings
+from wonka.bot import IDENTITY
 from wonka.environment import subprocess_environment
 from wonka.git import (
     Account,
     AppError,
     GitHub,
     GitHubApp,
+    GitHubHost,
     Identity,
     UserAccount,
     repository,
@@ -53,6 +55,8 @@ class FakeApi:
 
     def __init__(self, clock: FakeClock) -> None:
         self.clock = clock
+        self.base_url = "https://api.github.com"
+        self.urls: list[str] = []
         self.requests: list[tuple[str, str, dict[str, str], object]] = []
         self.issued: list[str] = []
         self.answers: dict[tuple[str, str], tuple[int, object]] = {
@@ -64,7 +68,9 @@ class FakeApi:
     def __call__(
         self, method: str, url: str, headers: dict[str, str], body: bytes | None
     ) -> tuple[int, object]:
-        path = url.removeprefix("https://api.github.com")
+        assert url.startswith(self.base_url)
+        self.urls.append(url)
+        path = url.removeprefix(self.base_url)
         self.requests.append(
             (method, path, headers, json.loads(body) if body else None)
         )
@@ -142,6 +148,82 @@ def test_tokens_are_limited_to_one_repository_and_requested_with_a_jwt(
         options={"verify_iat": False, "verify_exp": False},
     )
     assert claims == {"iss": "123", "iat": NOW - 60, "exp": NOW + 540}
+
+
+def test_an_owner_token_only_reads_issues_of_the_organisation_installation(
+    app: GitHubApp, api: FakeApi
+) -> None:
+    api.answers[("GET", "/orgs/acme/installation")] = (200, {"id": 5})
+
+    assert app.environment("acme") == {"GH_TOKEN": "ghs_secret0"}
+
+    method, path, _, body = api.requests[-1]
+    assert (method, path, body) == (
+        "POST",
+        "/app/installations/5/access_tokens",
+        {"permissions": {"issues": "read"}},
+    )
+
+
+def test_an_owner_token_falls_back_to_the_user_installation(
+    app: GitHubApp, api: FakeApi
+) -> None:
+    api.answers[("GET", "/users/octocat/installation")] = (200, {"id": 5})
+
+    assert app.environment("octocat") == {"GH_TOKEN": "ghs_secret0"}
+
+
+def test_an_app_not_installed_for_the_owner_is_named(app: GitHubApp) -> None:
+    with pytest.raises(AppError) as raised:
+        app.environment("acme")
+
+    assert "not installed on acme" in str(raised.value)
+    assert "https://github.com/apps/wonka-test/installations/new" in str(raised.value)
+
+
+def test_enterprise_user_environment_targets_the_host() -> None:
+    account = UserAccount(IDENTITY, GitHubHost("https://ghe.example.com"))
+
+    assert account.environment("acme/widgets") == {"GH_HOST": "ghe.example.com"}
+
+
+def test_enterprise_app_uses_its_api_token_email_and_installation_url(
+    key_file: Path, api: FakeApi, clock: FakeClock
+) -> None:
+    host = GitHubHost("https://octocorp.ghe.com")
+    api.base_url = "https://api.octocorp.ghe.com"
+    app = GitHubApp("123", key_file, transport=api, clock=clock, host=host)
+
+    assert app.environment("acme/widgets") == {
+        "GH_HOST": "octocorp.ghe.com",
+        "GH_ENTERPRISE_TOKEN": "ghs_secret0",
+    }
+    assert api.urls[-1] == (
+        "https://api.octocorp.ghe.com/app/installations/5/access_tokens"
+    )
+    assert app.identity("acme/widgets") == Identity(
+        APP_NAME, f"99+{APP_NAME}@users.noreply.octocorp.ghe.com"
+    )
+    with pytest.raises(AppError) as raised:
+        app.environment("other/gadgets")
+    assert "https://octocorp.ghe.com/apps/wonka-test/installations/new" in str(
+        raised.value
+    )
+
+
+def test_enterprise_app_uses_the_ghes_api_path(
+    key_file: Path, api: FakeApi, clock: FakeClock
+) -> None:
+    host = GitHubHost("https://ghe.example.com")
+    api.base_url = "https://ghe.example.com/api/v3"
+    app = GitHubApp("123", key_file, transport=api, clock=clock, host=host)
+
+    app.environment("acme/widgets")
+
+    assert api.urls[0] == "https://ghe.example.com/api/v3/app"
+    assert api.urls[-1] == (
+        "https://ghe.example.com/api/v3/app/installations/5/access_tokens"
+    )
 
 
 def test_a_token_is_reused_until_five_minutes_before_it_expires(

@@ -22,8 +22,15 @@ from helpers import (
 
 from wonka import cli
 from wonka.git import GitError, IssueReference, LabelledIssue, PullRequest
+from wonka.work import command as work_command
 
 ISSUE = IssueReference("acme", "widgets", 42)
+
+
+@pytest.fixture(autouse=True)
+def fake_github(github: FakeGitHub) -> FakeGitHub:
+    """Keep every work CLI test independent of the developer's GitHub login."""
+    return github
 
 
 @pytest.fixture
@@ -42,6 +49,171 @@ def labelled(
     configure("[github]\nrequire_approval = false\n")
     github.labelled = [LabelledIssue(ISSUE)]
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+
+
+def test_no_selection_names_both_settings(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["work"]) == 1
+
+    error = capsys.readouterr().err
+    assert "[github] repositories" in error
+    assert "[github] org" in error
+    assert github.listed == []
+    assert github.searched == []
+
+
+def test_explicit_repository_precedes_both_settings(github: FakeGitHub) -> None:
+    configure('[github]\nrepositories = ["other/gadgets"]\norg = "acme"\n')
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.listed == [("acme/widgets", "wonka")]
+    assert github.searched == []
+
+
+def test_repositories_precede_the_organisation_in_their_order(
+    github: FakeGitHub,
+) -> None:
+    configure(
+        '[github]\nrepositories = ["other/gadgets", "acme/widgets"]\norg = "acme"\n'
+    )
+
+    assert cli.main(["work"]) == 0
+
+    assert github.listed == [("other/gadgets", "wonka"), ("acme/widgets", "wonka")]
+    assert github.searched == []
+
+
+def test_a_malformed_repositories_entry_stops_before_any_repository_work(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[github]\nrepositories = ["acme/widgets", "not-a-repository"]\n')
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["work"])
+
+    error = capsys.readouterr().err
+    assert "[github] repositories has 'not-a-repository'" in error
+    assert github.listed == []
+
+
+def test_no_issue_in_any_selected_repository_prints_one_message(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[github]\nrepositories = ["acme/widgets", "other/gadgets"]\n')
+    github.labelled = []
+
+    assert cli.main(["work"]) == 0
+
+    assert printed(capsys.readouterr().out) == ["No open issues labelled 'wonka'."]
+
+
+def test_organisation_search_groups_sorts_and_keeps_blockers_lazy(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    configure('[github]\norg = "acme"\n')
+    older = IssueReference("acme", "widgets", 8)
+    same_time_lower = IssueReference("acme", "widgets", 2)
+    github.labelled = [
+        LabelledIssue(ISSUE, created_at="2026-10-15T00:00:00Z"),
+        LabelledIssue(IssueReference("acme", "gadgets", 5)),
+        LabelledIssue(older, created_at="2026-10-14T00:00:00Z"),
+        LabelledIssue(same_time_lower, created_at="2026-10-14T00:00:00Z"),
+    ]
+
+    assert cli.main(["work"]) == 0
+
+    assert github.searched == [("acme", "wonka")]
+    assert github.listed == []
+    assert github.blocking_lookups == []
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {IssueReference('acme', 'gadgets', 5).url}",
+        f"Issue {same_time_lower.url}",
+        f"Issue {older.url}",
+        f"Issue {ISSUE.url}",
+    ]
+
+
+def test_empty_selection_prints_one_message_without_agent_work(
+    github: FakeGitHub, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert printed(capsys.readouterr().out) == [
+        "No open issues labelled 'wonka' in acme/widgets."
+    ]
+    assert agent_runs.requests == []
+
+
+def test_repository_listing_failure_does_not_stop_later_work(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    configure('[github]\nrepositories = ["acme/broken", "acme/widgets"]\n')
+    github.listing_errors["acme/broken"] = GitError("listing failed")
+    github.by_repository["acme/widgets"] = [LabelledIssue(ISSUE)]
+
+    assert cli.main(["work"]) == 1
+
+    output = capsys.readouterr()
+    assert "listing failed" in output.err
+    assert github.listed == [("acme/broken", "wonka"), ("acme/widgets", "wonka")]
+    assert printed(output.out) == [f"Issue {ISSUE.url}"]
+
+
+def test_organisation_search_failure_is_reported(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\norg = "acme"\n')
+    github.search_error = GitError("search failed")
+
+    assert cli.main(["work"]) == 1
+
+    output = capsys.readouterr()
+    assert "search failed" in output.err
+    assert "No open issues" not in output.out
+
+
+def test_each_selected_repository_keeps_its_workspace_and_lessons(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    configure('[github]\nrepositories = ["acme/widgets", "other/gadgets"]\n')
+    github.by_repository = {
+        "acme/widgets": [LabelledIssue(ISSUE)],
+        "other/gadgets": [LabelledIssue(IssueReference("other", "gadgets", 9))],
+    }
+    seen: list[tuple[IssueReference, Path]] = []
+    monkeypatch.setattr(
+        work_command,
+        "_work_on",
+        lambda github, reference: (
+            seen.append((reference, work_command.workspace_root())) or 0
+        ),
+    )
+
+    assert cli.main(["work"]) == 0
+
+    assert [reference for reference, _root in seen] == [
+        ISSUE,
+        IssueReference("other", "gadgets", 9),
+    ]
+    for owner, name, number in (("acme", "widgets", 42), ("other", "gadgets", 9)):
+        slug = f"{owner}/{name}"
+        workspace = work_command.IssueWorkspace.for_issue(
+            tmp_path / "workspace", IssueReference(owner, name, number)
+        )
+        assert workspace.root == tmp_path / "workspace" / Path(slug) / str(number)
+        assert workspace.lessons == tmp_path / "workspace" / Path(slug) / "lessons"
 
 
 def test_work_plans_and_implements_a_new_issue(
@@ -287,6 +459,43 @@ def test_work_goes_on_with_an_issue_whose_pull_request_is_open_at_the_limit(
     assert f"Nothing to do. Pull request: {PULL_REQUEST_URL}" in (
         capsys.readouterr().out
     )
+
+
+def test_the_limit_counts_each_repositorys_own_pull_requests(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure(
+        '[github]\nrepositories = ["acme/widgets", "other/gadgets"]\n'
+        "max_open_pull_requests = 1\n"
+    )
+    gadget = IssueReference("other", "gadgets", 9)
+    github.by_repository = {
+        "acme/widgets": [LabelledIssue(ISSUE)],
+        "other/gadgets": [LabelledIssue(gadget)],
+    }
+    github.pull_requests_by_repository = {
+        "acme/widgets": [
+            PullRequest(6, "https://github.com/acme/widgets/pull/6", branch="wonka/9-x")
+        ],
+        "other/gadgets": [],
+    }
+    worked: list[IssueReference] = []
+    monkeypatch.setattr(
+        work_command,
+        "_work_on",
+        lambda github, reference: worked.append(reference) or 0,
+    )
+
+    assert cli.main(["work"]) == 0
+
+    assert worked == [gadget]
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {ISSUE.url}",
+        WAITING,
+        f"Issue {gadget.url}",
+    ]
 
 
 def test_a_pull_request_opened_by_work_counts_toward_the_limit(

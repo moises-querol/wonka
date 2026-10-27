@@ -3,12 +3,21 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, FakeGH, FakeGitHub, commit_file, git
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    FakeGH,
+    FakeGitHub,
+    commit_file,
+    configure,
+    git,
+)
 
 from wonka import agent, environment, workspace
 from wonka import settings as settings_module
@@ -67,7 +76,14 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     settings = tmp_path / "settings"
     settings.mkdir()
     monkeypatch.chdir(settings)
-    for name in ("WONKA_MODEL", *settings_module.RETIRED):
+    for name in (
+        "WONKA_MODEL",
+        "GH_HOST",
+        "GH_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        *settings_module.RETIRED,
+    ):
         monkeypatch.delenv(name, raising=False)
     config = settings / "config.toml"
     config.write_text(
@@ -162,19 +178,27 @@ def planned_issue(
     agent_runs: FakeAgentRuns,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> str:
     """Serve one issue from a fake GitHub and a local remote; return its URL."""
+
+    if host := getattr(request, "param", None):
+        configure(f'[github]\nurl = "{host}"\n')
+    url = f"{settings_module.github_host().web_url}/acme/widgets/issues/42"
+    configured_issue = replace(
+        issue, reference=IssueReference.parse(url, settings_module.github_host())
+    )
 
     class FakeGitHub:
         def __init__(self, account: object) -> None:
             pass
 
         def issue(self, reference: IssueReference) -> Issue:
-            return issue
+            return configured_issue
 
     monkeypatch.setattr(plan_command, "GitHub", FakeGitHub)
     monkeypatch.setattr(IssueReference, "clone_url", property(lambda self: str(origin)))
-    return ISSUE_URL
+    return url
 
 
 @pytest.fixture

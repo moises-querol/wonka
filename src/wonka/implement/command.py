@@ -36,6 +36,7 @@ from wonka.settings import (
     branch_update,
     command_timeout,
     github_account,
+    github_host,
     max_bot_runs,
     model_settings,
     prefix,
@@ -210,7 +211,7 @@ def _check_recorded_pull_request(
 
 
 def _implement(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
-    reference = IssueReference.parse(log.data["issue"]["url"])
+    reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     finished, github = _check_recorded_pull_request(reference, log)
     if finished:
         return 0

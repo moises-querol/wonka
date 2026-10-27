@@ -177,6 +177,55 @@ def test_one_missing_tool_does_not_stop_later_checks(
     assert ", lessons: " in output
 
 
+def test_enterprise_identity_guidance_and_token_source(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nurl = "https://ghe.example.com"\n')
+    monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "enterprise-secret")
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert "octocat (GH_ENTERPRISE_TOKEN)" in output
+    assert "gh auth login --hostname <host>" not in output
+
+
+def test_enterprise_identity_failure_suggests_host_login(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nurl = "https://ghe.example.com"\n')
+    diagnostics.read_failures["identity"] = GitError("not signed in")
+
+    assert cli.main(["doctor"]) == 1
+    assert "gh auth login --hostname <host>" in capsys.readouterr().out
+
+
+def test_enterprise_repository_urls_and_ls_remote_environment(
+    diagnostics: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nurl = "https://ghe.example.com"\n')
+    calls: list[tuple[str, dict[str, str] | None]] = []
+
+    def remote(url: str, *, environment: dict[str, str] | None = None) -> str:
+        calls.append((url, environment))
+        return "main"
+
+    monkeypatch.setattr(doctor, "default_branch", remote)
+
+    assert cli.main(["doctor", "https://ghe.example.com/acme/widgets/issues/42"]) == 0
+
+    assert calls == [
+        ("https://ghe.example.com/acme/widgets.git", {"GH_HOST": "ghe.example.com"})
+    ]
+    assert "read issue #42" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("token", "source"), [("gh-secret", "GH_TOKEN"), (None, "gh auth login")]
 )
@@ -202,9 +251,12 @@ def test_identity_and_debug_output_redact_every_known_secret(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("GH_TOKEN", "gh-secret-value")
+    monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "enterprise-secret-value")
+    monkeypatch.setenv("GITHUB_ENTERPRISE_TOKEN", "github-enterprise-secret-value")
     monkeypatch.setenv("OPENAI_API_KEY", "provider-secret-value")
     diagnostics.read_failures["identity"] = GitError(
-        "rejected gh-secret-value and provider-secret-value"
+        "rejected gh-secret-value, enterprise-secret-value, "
+        "github-enterprise-secret-value and provider-secret-value"
     )
 
     assert cli.main(["doctor", "--debug"]) == 1
@@ -212,6 +264,7 @@ def test_identity_and_debug_output_redact_every_known_secret(
     output = capsys.readouterr()
     combined = output.out + output.err
     assert "gh-secret-value" not in combined
+    assert "enterprise-secret-value" not in combined
     assert "provider-secret-value" not in combined
     assert "<redacted>" in "\n".join(printed(output.out))
     assert any("<redacted>" in step for step in steps(output.out))

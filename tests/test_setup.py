@@ -15,7 +15,7 @@ from helpers import FakeGH, printed
 
 from wonka import cli
 from wonka.config import load_config
-from wonka.git import GitError
+from wonka.git import GitError, GitHubHost
 from wonka.models import builtin_providers
 from wonka.setup import command as setup
 
@@ -188,6 +188,48 @@ def test_setup_does_not_offer_gh_auth_login_with_a_login(
 
     assert fake_gh.logins == []
     assert not any("gh auth login" in question for question in questions)
+
+
+def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
+) -> None:
+    scripted(monkeypatch, answers=["ollama", "", "", "", ""])
+    assert cli.main(["setup"]) == 0
+    home_config.write_text(
+        home_config.read_text(encoding="utf-8").replace(
+            'url = "https://github.com"', 'url = "https://ghe.example.com"'
+        ),
+        encoding="utf-8",
+    )
+    fake_gh.auth_status = GitError("gh failed: not logged in")
+    fake_gh.calls.clear()
+    # A github.com token is no login on the Enterprise host.
+    monkeypatch.setenv("GH_TOKEN", "ghp_dotcom")
+    monkeypatch.delenv("GH_ENTERPRISE_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_ENTERPRISE_TOKEN", raising=False)
+    scripted(monkeypatch, answers=["yes", "", "", "", "", "acme/widgets", ""])
+
+    assert cli.main(["setup"]) == 0
+
+    assert ["gh", "auth", "status", "--hostname", "ghe.example.com"] in fake_gh.calls
+    assert fake_gh.logins == [["gh", "auth", "login", "--hostname", "ghe.example.com"]]
+    assert fake_gh.labels == [
+        ["gh", "label", "create", "wonka", "--repo", "ghe.example.com/acme/widgets"]
+    ]
+
+
+def test_an_enterprise_token_is_a_login_on_an_enterprise_host(
+    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
+) -> None:
+    fake_gh.auth_status = GitError("gh failed: not logged in")
+    host = GitHubHost("https://ghe.example.com")
+    monkeypatch.delenv("GH_ENTERPRISE_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_ENTERPRISE_TOKEN", "ghe_token")
+
+    assert setup.github_login(host)
+
+    monkeypatch.delenv("GITHUB_ENTERPRISE_TOKEN")
+    assert not setup.github_login(host)
 
 
 def test_setup_records_a_github_app_that_the_config_file_accepts(

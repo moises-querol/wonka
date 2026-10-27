@@ -20,7 +20,7 @@ from wonka.config import (
     ResolveThreads,
     load_config,
 )
-from wonka.git import Account, GitHubApp, Trust, UpdateMethod, UserAccount
+from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
 from wonka.models import ModelSettings
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
@@ -75,6 +75,11 @@ def validate_command_settings() -> None:
     config()
 
 
+def github_host() -> GitHubHost:
+    """Return the GitHub host of `[github]` `url`, github.com by default."""
+    return config().github.host
+
+
 def config() -> Config:
     """Read the config file named by `WONKA_CONFIG`, or the default one if any."""
     return load_config(config_path(), required=bool(os.getenv("WONKA_CONFIG")))
@@ -125,9 +130,10 @@ def github_account() -> Account:
     """Return the GitHub App of `[github]` when it names one, else the user."""
     github = config().github
     app = github.app
+    host = github_host()
     if app is None:
-        return UserAccount(bot.identity(github.commit_email_domain))
-    return GitHubApp(app.app_id, app.key_file)
+        return UserAccount(bot.identity(github.commit_email_domain), host)
+    return GitHubApp(app.app_id, app.key_file, host=host)
 
 
 def max_rounds() -> int:
@@ -204,6 +210,16 @@ def max_open_pull_requests() -> int | None:
 def label() -> str:
     """Return the label that marks the issues `work` takes on."""
     return config().github.label
+
+
+def organisation() -> str | None:
+    """Return the owner whose issues `work` searches without a repository."""
+    return config().github.org
+
+
+def repositories() -> tuple[str, ...]:
+    """Return the repositories `work` takes without one given, in order."""
+    return config().github.repositories
 
 
 def serve_address() -> tuple[str, int]:

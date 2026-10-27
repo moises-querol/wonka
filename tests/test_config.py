@@ -92,6 +92,47 @@ def resolve(role: str = "plan") -> ModelSettings:
     return settings.model_settings([role])[role]
 
 
+def test_without_host_and_work_settings_github_com_and_no_selection() -> None:
+    assert settings.github_host().web_url == "https://github.com"
+    assert settings.organisation() is None
+    assert settings.repositories() == ()
+
+
+def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
+    config_file.write_text(
+        '[github]\nurl = "https://ghe.example.com/"\norg = "acme"\n'
+        'repositories = ["acme/widgets", "other/gadgets"]\n',
+        encoding="utf-8",
+    )
+
+    assert settings.github_host().web_url == "https://ghe.example.com"
+    assert settings.github_host().api_url == "https://ghe.example.com/api/v3"
+    assert settings.organisation() == "acme"
+    assert settings.repositories() == ("acme/widgets", "other/gadgets")
+
+
+@pytest.mark.parametrize(
+    ("setting", "message"),
+    [
+        ('url = "http://ghe.example.com"', "[github] has url 'http://ghe.example.com'"),
+        ('url = "ghe.example.com"', "[github] has url 'ghe.example.com'"),
+        ('org = "acme corp"', "[github] has org 'acme corp'"),
+        ('repositories = ["acme"]', "[github] repositories has 'acme'"),
+        ('repositories = ["acme/a/b"]', "[github] repositories has 'acme/a/b'"),
+        ('repositories = "acme/widgets"', "[github] needs `repositories` as a list"),
+    ],
+)
+def test_bad_host_and_work_settings_name_the_setting(
+    config_file: Path, setting: str, message: str
+) -> None:
+    config_file.write_text(f"[github]\n{setting}\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as raised:
+        settings.config()
+
+    assert message in str(raised.value)
+
+
 def test_default_model_of_the_file_is_used(config_file: Path) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
 

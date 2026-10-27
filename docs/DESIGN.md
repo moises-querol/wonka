@@ -36,8 +36,9 @@ Wonka does for its user, and how to install, configure, and run it, is in
   `tomllib`, from `WONKA_CONFIG` or `~/.wonka/config.toml`. It is never read
   from a clone, since a clone's code is untrusted and the file decides which
   branches Wonka force-pushes. The environment holds only secrets,
-  `WONKA_CONFIG`, and the `WONKA_MODEL` override. `config.example.toml` states
-  every default, and a test keeps it equal to the code's.
+  `WONKA_CONFIG`, and the `WONKA_MODEL` override.
+  `config.example.toml` states every TOML default, and a test keeps it equal to
+  the code's.
 - uv for package management; pytest for tests; Ruff for lint and format;
   pyright, in standard mode, for the types of `src` and `tests`. The log's shape is
   described with `TypedDict`s in `workspace.py`, so a misspelt key or a
@@ -111,7 +112,8 @@ reference is resolved in this order:
 `efforts`, with the built-in values `medium`, 120, and 0 for the fields it
 leaves out), `roles` (a role or `default` to its `Profile`), `max_agent_steps`
 (a role or `default` to its limit, `default` 20 when unset), and the typed
-sections `[github]` (`GitHubSettings`: label,
+sections `[github]` (`GitHubSettings`: the `GitHubHost` of `url`, the `org`
+and `repositories` that `work` takes, label,
 branch prefix, draft mode, whether to squash, skipped checks, trusted
 associations and logins, the bot run limit, `AppCredentials` or none, and the
 commit email domain, which the file may not
@@ -208,13 +210,20 @@ classes; agents have no access to it.
 - The branch is pushed to the issue's own repository and the pull request is
   looked up and opened there. Forks are out of scope by decision: Wonka is for
   repositories its user can push to.
-- `IssueReference` parses `https://github.com/<owner>/<repository>/issues/<n>`.
-  `RepositoryReference` accepts the repository URL with an optional trailing
-  slash or `.git`. Only github.com is supported, and `.` or `..` are rejected
-  as owner or repository because both become folder names.
-- `GitHub` and `Repository` take the account Wonka acts as. Every `gh api`
-  call and every network git command adds the account's variables for that
-  repository to its environment; for the user's account there are none.
+- `GitHubHost` (`git/host.py`) holds one normalized HTTPS web URL, `[github]`
+  `url`, defaulting to github.com; one without `https`, with a port, or with
+  credentials fails loading the config file. Its API address is `https://api.github.com` for github.com,
+  `https://api.<subdomain>.ghe.com` for a `ghe.com` host, and
+  `<web-url>/api/v3` otherwise. One command, installation, and workspace remain
+  tied to that one host.
+- `IssueReference` and `RepositoryReference` accept only URLs on the configured
+  host and retain it when constructing issue and clone URLs, including URLs in
+  existing logs. `.` or `..` are rejected as owner or repository because both
+  become folder names.
+- `GitHub` and `Repository` take the account Wonka acts as. Every `gh api` call
+  and every network git command adds the account's variables for that
+  repository to its environment. Enterprise calls add `gh api --hostname`;
+  github.com arguments remain unchanged.
 - Network git commands use `gh auth git-credential` as the credential helper
   for that process only. No token is stored in the clone or passed as an
   argument, and prompts are disabled so a missing credential fails fast.
@@ -247,8 +256,8 @@ name that signs posts. `settings.github_account()` chooses it once per command:
 - `GitHubApp`, when `[github]` sets both `app_id` and `app_key_file`; one
   of them alone is an error in the file. GitHub then shows `<app-slug>[bot]` for
   everything, and commits are made as `<app-slug>[bot]` with the email
-  `<id>+<app-slug>[bot]@users.noreply.github.com`, which links them to the
-  App's bot account (`<id>` from
+  `<id>+<app-slug>[bot]@users.noreply.<host>`, which links them to the App's
+  bot account (`<id>` from
   `GET /users/<app-slug>[bot]`), and posts are signed `— <app-slug>[bot]`.
 
 In both cases the clone `implement` works in is opened with that identity. New
@@ -264,13 +273,19 @@ valid for nine minutes after that) with the private key, and makes three
 requests with it through `urllib`, never through `gh`, so the JWT is never a
 command argument: `GET /app` for the slug, `GET /repos/{owner}/{repo}/installation`,
 and `POST /app/installations/{id}/access_tokens` with `repositories` set to the
-one repository. The installation token is kept per repository and renewed when
+one repository. For `work`'s organisation search the installation is looked
+up with `GET /orgs/{owner}/installation`, then `GET /users/{owner}/installation`,
+and the token is limited to reading issues instead. The installation token is
+kept per repository or owner and renewed when
 less than five minutes remain, so a call longer than an hour keeps working.
 Requests from several threads share one token.
 
-The token reaches `gh` and git only as `GH_TOKEN` in the environment of each
-command, which overrides any `GH_TOKEN` or `gh` login of the user; `gh auth
-git-credential` hands it to git. It is never put in Wonka's own environment,
+On github.com the token reaches `gh` and git only as `GH_TOKEN`; on Enterprise
+it is `GH_ENTERPRISE_TOKEN` alongside `GH_HOST`. User accounts add no variables
+on github.com and only `GH_HOST` on Enterprise. These command-scoped variables
+override any user token or `gh` login; `gh auth git-credential` hands them to
+git. App REST requests use the host's derived API address, and the noreply
+commit email uses its hostname. The token is never put in Wonka's own environment,
 so `environment.py` cannot pass it to the code under test, and it never
 appears in arguments, the step log, `log.json`, or an error. Before
 anything is cloned, the command stops with a CLI error when:
@@ -279,7 +294,7 @@ anything is cloned, the command stops with a CLI error when:
 - the key file cannot be read or holds no private key;
 - GitHub rejects the ID and key (404 for an unknown App, 401 for a wrong key);
 - the App is not installed on the repository; the error links to
-  `https://github.com/apps/<app-slug>/installations/new`.
+  `<web-url>/apps/<app-slug>/installations/new`.
 
 ## Workspace
 
@@ -853,9 +868,23 @@ no call.
 
 ## `work`
 
-Input: a repository as `<owner>/<repository>`.
+Input: an optional repository, else `[github]` `repositories`, else `[github]`
+`org`; with none of them `work` exits 1 naming both settings. The config parser
+already rejected a `repositories` entry that is not `<owner>/<repository>`.
+Each repository is listed with its own request, in the order given; a failed
+listing is printed and counted as a failure, and the others go on. An organisation is covered by
+one paginated `search/issues` request for `org:<org> label:"<label>" is:issue
+is:open`, which also matches a user account. Wonka reads every page's `items`
+and leaves out pull requests. GitHub's search returns at most 1,000 results, so
+issues beyond that wait for a later call. The search also lags a newly added
+label by a few minutes. Its issues are grouped by repository, taken by name,
+and oldest first within each.
 
-1. List the repository's open issues that carry the `[github]` `label`, oldest first.
+Each repository then runs the steps below on its issues, and keeps its own
+workspace folders and lessons.
+
+1. List the selected repositories' open issues that carry the `[github]`
+   `label`, oldest first.
    Pull requests, which GitHub lists as issues too, are left out. The listing's
    dependency summary retains each issue's blocker count. The label is the
    only filter, so only people who can label issues decide what Wonka works on.
@@ -864,7 +893,7 @@ Input: a repository as `<owner>/<repository>`.
    the result at debug level. If any remain, print every open blocker, as an
    issue number in the same repository or a URL in another, and skip the issue
    without counting a failure. With `[github]` `max_open_pull_requests` set,
-   the open pull requests are listed once per call, and those whose branch is
+   the repository's open pull requests are listed once, and those whose branch is
    `<prefix><number>-...` mark their issue as in review. An issue not in
    review is skipped, printing `Waiting:`, while that many are; one whose
    call leaves an open pull request in its log joins them. Otherwise, holding
@@ -1138,7 +1167,9 @@ package's metadata.
   guidelines' commands. It drops
   every variable whose name ends in `_TOKEN`, `_KEY`, `_KEY_ID`, `_SECRET`,
   or `_PASSWORD`, so the GitHub token, provider keys, and cloud keys such as
-  `AWS_SECRET_ACCESS_KEY` are not inherited. It also drops `SSH_AUTH_SOCK`, so
+  `AWS_SECRET_ACCESS_KEY` are not inherited. This includes
+  `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`. It also drops
+  `SSH_AUTH_SOCK`, so
   that code cannot sign in with an SSH agent forwarded by `ssh -A`.
   Credentials stored in files, such as a `gh auth login` session or a GitHub
   App's key file, are still readable by that code. A GitHub App's key can act

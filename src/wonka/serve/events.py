@@ -51,7 +51,7 @@ class Router:
             label = payload.get("label") or {}
             if action != "labeled" or label.get("name") != self.label:
                 return []
-            return [_issue(slug, payload["issue"]["number"])]
+            return [self._issue(slug, payload["issue"]["number"])]
         if event == "issue_comment":
             return self._comment(slug, action, payload["issue"])
         if event in ("pull_request_review", "pull_request_review_comment"):
@@ -77,7 +77,7 @@ class Router:
             pull_request = self.github.read_pull_request(slug, number)
             return self._branch(slug, pull_request.branch)
         labels = {label.get("name") for label in issue.get("labels") or []}
-        return [_issue(slug, number)] if self.label in labels else []
+        return [self._issue(slug, number)] if self.label in labels else []
 
     def _checks(
         self, slug: str, action: object, suite: Payload
@@ -94,10 +94,14 @@ class Router:
                     found.append(reference)
         return found
 
+    def _issue(self, slug: str, number: object) -> IssueReference:
+        owner, repository = slug.split("/")
+        return IssueReference(owner, repository, int(str(number)), self.github.host)
+
     def _branch(self, slug: str, branch: str) -> list[IssueReference]:
         """The issue a branch under Wonka's prefix belongs to, if it is one."""
         match = re.match(rf"{re.escape(self.prefix)}(\d+)-", branch)
-        return [_issue(slug, match[1])] if match else []
+        return [self._issue(slug, match[1])] if match else []
 
 
 def _slug(payload: Payload) -> str | None:
@@ -106,8 +110,3 @@ def _slug(payload: Payload) -> str | None:
     if not match or {match["owner"], match["repository"]} & {".", ".."}:
         return None
     return match[0]
-
-
-def _issue(slug: str, number: object) -> IssueReference:
-    owner, repository = slug.split("/")
-    return IssueReference(owner, repository, int(str(number)))

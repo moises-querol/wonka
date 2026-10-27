@@ -129,6 +129,33 @@ def test_plan_preserves_a_legacy_planning_entry(
     assert added["started_at"] <= added["finished_at"]
 
 
+@pytest.mark.parametrize("planned_issue", ["https://ghe.example.com"], indirect=True)
+def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    origin: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert cli.main(["plan", planned_issue]) == 0
+
+    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    assert json.loads((plan.parent / "log.json").read_text())["issue"]["url"] == (
+        "https://ghe.example.com/acme/widgets/issues/42"
+    )
+
+
+def test_plan_rejects_a_github_com_url_when_enterprise_is_configured(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[github]\nurl = "https://ghe.example.com"\n')
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", ISSUE_URL])
+
+    assert "ghe.example.com" in capsys.readouterr().err
+
+
 def test_plan_gives_the_agent_the_issue_and_read_only_tools(
     planned_issue: str, agent_runs: FakeAgentRuns, tmp_path: Path
 ) -> None:

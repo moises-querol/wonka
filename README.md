@@ -30,9 +30,10 @@ it comes back and fixes them.
 
 ## What you need
 
-- A **repository on github.com** that uses **Python, uv, and pytest**: it has a
-  committed `uv.lock` that includes pytest, and its tests pass. You need push
-  access to it; forks and GitHub Enterprise are not supported.
+- A **repository on GitHub**, github.com or a GitHub Enterprise host, that
+  uses **Python, uv, and pytest**: it has a committed `uv.lock` that includes
+  pytest, and its tests pass. You need push access to it; forks are not
+  supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
   DeepSeek, or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
@@ -114,7 +115,7 @@ Comment `/wonka apply` to have the plan implemented, or `/wonka plan
 | --- | --- |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka implement <plan.md>` | Implements a plan, or follows up on its pull request |
-| `wonka work <owner>/<repository>` | Takes the next step of every open issue labelled `wonka`: plans it, implements it once approved, and follows up |
+| `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka`, in the repository or those the config file selects: plans it, implements it once approved, and follows up |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, taking the next step of each issue they concern |
 | `wonka status` | Lists the issues Wonka has worked on and how each stands |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, keeping their logs |

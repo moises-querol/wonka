@@ -98,7 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     implement.set_defaults(handler=implement_command.run)
     work = commands.add_parser("work", parents=[debug])
     work.add_argument(
-        "repository", help="<owner>/<repository> whose labelled issues to work on"
+        "repository",
+        nargs="?",
+        help=(
+            "<owner>/<repository> to work on; without it, [github] "
+            "repositories or org of the config file"
+        ),
     )
     work.set_defaults(handler=work_command.run)
     serve = commands.add_parser("serve", parents=[debug])
