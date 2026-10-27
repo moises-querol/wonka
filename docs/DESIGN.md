@@ -1198,7 +1198,8 @@ unusable log is named on its folder's line and does not stop the others.
    looked up again, and without `--purge` its folder is skipped once its clone
    is gone.
 4. Only `merged` and `closed` delete: the state is written to the log's
-   `status`, then `repo/` is deleted, keeping the log, plan, and report; with
+   `status`, keeping its `updated_at` so `status` shows when work last
+   happened, then `repo/` is deleted, keeping the log, plan, and report; with
    `--purge`, the whole folder. Open pull requests and lookup failures never
    delete.
 
