@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Set up a checkout of Wonka for development: check its dependencies, install
-# the missing ones, then install the checkout's wonka command. Users install
-# the published package instead, with `uv tool install wonka-factory`.
+# the missing ones, then install the checkout's wonka command and run
+# `wonka setup`. Users install it with `uv tool install` instead, as the README
+# shows.
 # Supports apt (Debian, Ubuntu), dnf (Fedora), and Homebrew. Distributions whose
 # repositories lack gh, such as Amazon Linux 2023, need GitHub's CLI repository
 # added first.

@@ -2,9 +2,9 @@
 .PHONY: help install reinstall update test lint tf-check docs docs-serve
 
 help: ## Show the available targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
 
-install: ## Install missing dependencies and the wonka command, and create .env if missing
+install: ## Install missing dependencies and the wonka command, then run wonka setup
 	./install.sh
 
 reinstall: ## Replace the installed wonka command with the checkout's current code
