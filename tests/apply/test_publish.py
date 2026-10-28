@@ -62,6 +62,7 @@ def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
     title, body, _ = pull_request_text(
         model=cast(BaseChatModel, agent_runs.model),
         issue={"url": ISSUE_URL, "number": 42, "title": "Add a feature"},
+        mention="#42",
         plan="Plan",
         report="Report",
         changed_files=["app.py"],

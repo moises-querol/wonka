@@ -25,7 +25,7 @@ from wonka.apply import command as apply_command
 from wonka.apply import rounds
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
-from wonka.git import Comment, Issue, IssueReference, process
+from wonka.git import Comment, Issue, IssueReference, RepositoryReference, process
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.work import command as work_command
@@ -197,7 +197,9 @@ def planned_issue(
             return configured_issue
 
     monkeypatch.setattr(plan_command, "GitHub", FakeGitHub)
-    monkeypatch.setattr(IssueReference, "clone_url", property(lambda self: str(origin)))
+    monkeypatch.setattr(
+        RepositoryReference, "clone_url", property(lambda self: str(origin))
+    )
     return url
 
 

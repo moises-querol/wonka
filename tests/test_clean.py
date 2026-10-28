@@ -24,7 +24,11 @@ def _status(folder: Path) -> str:
 
 
 def _log(folder: Path, pull_request: int | None = 7) -> None:
-    data: dict[str, object] = {"version": LOG_VERSION, "status": "pr_open"}
+    data: dict[str, object] = {
+        "version": LOG_VERSION,
+        "repository": "acme/widgets",
+        "status": "pr_open",
+    }
     if pull_request is not None:
         data["pull_request"] = {"number": pull_request, "url": "https://example/pr"}
     (folder / "log.json").write_text(json.dumps(data), encoding="utf-8")

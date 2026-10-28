@@ -55,6 +55,7 @@ _GITHUB_FIELDS = {
     "url",
     "org",
     "repositories",
+    "code_repositories",
     "label",
     "branch_prefix",
     "base_branch",
@@ -149,11 +150,14 @@ class GitHubSettings:
     use an address at `commit_email_domain` when one is set.
     `host` is the GitHub server of `url`. Without a repository, `wonka work`
     takes the issues of `repositories`, or else of every repository of `org`.
+    `code_repositories` are the repositories issues may change instead of
+    their own; empty, each issue changes the repository it is in.
     """
 
     host: GitHubHost = GITHUB_COM
     org: str | None = None
     repositories: tuple[str, ...] = ()
+    code_repositories: tuple[str, ...] = ()
     label: str = "wonka"
     branch_prefix: str = "wonka/"
     base_branch: str | None = None
@@ -523,16 +527,12 @@ class _Parser:
             raise self.fail(
                 f"[github] has org {org!r}; use the name of an organisation or user."
             )
-        repositories = self.strings("[github]", "repositories", table)
-        for entry in repositories:
-            if not is_slug(entry):
-                raise self.fail(
-                    f"[github] repositories has {entry!r}; use <owner>/<repository>."
-                )
+        repositories = self.slugs("repositories", table)
         return GitHubSettings(
             host=host,
             org=org,
             repositories=repositories,
+            code_repositories=self.slugs("code_repositories", table),
             label=self.string("[github]", "label", table.get("label"))
             or defaults.label,
             branch_prefix=self.string(
@@ -561,6 +561,16 @@ class _Parser:
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,
         )
+
+    def slugs(self, name: str, table: dict[str, object]) -> tuple[str, ...]:
+        """Read a `[github]` list of repositories, each `<owner>/<repository>`."""
+        entries = self.strings("[github]", name, table)
+        for entry in entries:
+            if not is_slug(entry):
+                raise self.fail(
+                    f"[github] {name} has {entry!r}; use <owner>/<repository>."
+                )
+        return entries
 
     def choice(self, name: str, table: dict[str, object], default: _Choice) -> _Choice:
         """Read a `[github]` field that takes one of the values of its Literal."""

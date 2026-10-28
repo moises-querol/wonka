@@ -46,9 +46,13 @@ MISPLACED = (
 
 @dataclass(frozen=True)
 class Command:
-    """One `/wonka` comment, and the issue or pull request it was written on."""
+    """One `/wonka` comment, and the issue or pull request it was written on.
+
+    `slug` is the repository of that issue or pull request.
+    """
 
     comment: Comment
+    slug: str
     number: int
 
     @property
@@ -83,16 +87,15 @@ def _read(
 ) -> list[Command]:
     """Read the commands not handled yet, on the issue and its pull request."""
     found = [
-        Command(comment, reference.number)
+        Command(comment, reference.slug, reference.number)
         for comment in github.issue_comments(reference)
     ]
     recorded = log.data.get("pull_request")
     if recorded and log.data.get("status") == "pr_open":
+        slug = log.code_slug
         found += [
-            Command(comment, recorded["number"])
-            for comment in github.pull_request_comments(
-                reference.slug, recorded["number"]
-            )
+            Command(comment, slug, recorded["number"])
+            for comment in github.pull_request_comments(slug, recorded["number"])
         ]
     handled = _handled(log)
     return sorted(
@@ -112,27 +115,24 @@ class _Commander:
     def __init__(
         self,
         github: GitHub,
-        reference: IssueReference,
         workspace: IssueWorkspace,
         log: IssueLog,
         replan: Callable[[Comment | None], None],
     ) -> None:
         self.github = github
-        self.reference = reference
         self.workspace = workspace
         self.log = log
         self.replan = replan
 
     def reply(self, command: Command, text: str) -> None:
         signed = bot.signed_reply(text, self.github.account.name())
-        slug = self.reference.slug
         bot.post(
             "reply to a command",
-            lambda: self.github.add_comment(slug, command.number, signed),
+            lambda: self.github.add_comment(command.slug, command.number, signed),
         )
 
     def react(self, command: Command, reaction: Reaction) -> None:
-        slug, comment_id = self.reference.slug, command.comment.id
+        slug, comment_id = command.slug, command.comment.id
         bot.post(
             "react to a command",
             lambda: self.github.react(slug, comment_id, reaction),
@@ -208,7 +208,7 @@ def take_commands(
 
     `replan` plans the issue again with a `/wonka plan` comment's guidance.
     """
-    commander = _Commander(github, reference, workspace, log, replan)
+    commander = _Commander(github, workspace, log, replan)
     commands = _read(github, reference, log, trust)
     last_cancel = max(
         (

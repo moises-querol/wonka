@@ -49,7 +49,7 @@ def run(args: argparse.Namespace) -> int:
                 if not cleaned:
                     if github is None:
                         github = GitHub(github_account())
-                    state = github.pull_request_state(workspace.slug, number)
+                    state = github.pull_request_state(log["repository"], number)
                     if state not in FINISHED:
                         continue
                     if state == "merged" and not learn_merged(

@@ -188,7 +188,10 @@ class LogFields(TypedDict, total=False):
 
 
 class Log(LogFields):
-    """The whole of `log.json`; docs/DESIGN.md shows an example."""
+    """The whole of `log.json`; docs/DESIGN.md shows an example.
+
+    `repository` is the `<owner>/<repository>` the issue's changes go to.
+    """
 
     version: int
     repository: str
@@ -197,7 +200,10 @@ class Log(LogFields):
 
 
 def new_log(slug: str, issue: IssueDetails) -> Log:
-    """Start the log of an issue no command has worked on yet."""
+    """Start the log of an issue no command has worked on yet.
+
+    `slug` is the repository its changes go to.
+    """
     return {
         "version": LOG_VERSION,
         "repository": slug,
@@ -384,18 +390,21 @@ class IssueWorkspace:
     def report(self) -> Path:
         return self.root / "report.md"
 
-    @property
-    def lessons(self) -> Path:
-        """The folder of lessons shared by every issue of the repository."""
-        return self.root.parent / "lessons"
+    def lessons(self, slug: str) -> Path:
+        """The folder of lessons shared by every issue that changes `slug`.
 
-    @property
-    def baseline(self) -> Path:
-        """The file naming the default-branch tree whose tests last passed.
-
-        It is shared by every issue of the repository, like the lessons.
+        It sits beside the issue folders of that repository, whichever
+        repository this issue is in.
         """
-        return self.root.parent / "baseline"
+        return self.root.parents[2] / slug / "lessons"
+
+    def baseline(self, slug: str) -> Path:
+        """The file naming the default-branch tree of `slug` whose tests last passed.
+
+        It is shared by every issue that changes the repository, like the
+        lessons.
+        """
+        return self.root.parents[2] / slug / "baseline"
 
     @contextmanager
     def lock(self) -> Iterator[None]:
@@ -474,6 +483,18 @@ class IssueLog:
                 "`wonka plan <issue-url>` first."
             )
         return cls(workspace, data)
+
+    @property
+    def code_slug(self) -> str:
+        """The `<owner>/<repository>` the issue's changes go to."""
+        return self.data["repository"]
+
+    @property
+    def mention(self) -> str:
+        """How the issue is named in the repository its changes go to."""
+        number = self.data["issue"]["number"]
+        own = self.workspace.slug
+        return f"#{number}" if own == self.code_slug else f"{own}#{number}"
 
     def save(self) -> None:
         self.workspace.write_log(self.data)

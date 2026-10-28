@@ -17,23 +17,23 @@ _CONVENTIONAL_SUBJECT = re.compile(
 _COMMITS = {
     "pr_comments": (
         "addresses review comments on the pull request",
-        "fix: address review comments (#{number})",
+        "fix: address review comments ({issue})",
     ),
     "ci_failures": (
         "makes the pull request's failing CI checks pass",
-        "fix: make CI pass (#{number})",
+        "fix: make CI pass ({issue})",
     ),
     "conflicts": (
         "fixes what resolving conflicts with {base} broke",
-        "fix: resolve conflicts with {base} (#{number})",
+        "fix: resolve conflicts with {base} ({issue})",
     ),
     "update": (
         "updates the implementation of the issue",
-        "feat: update implementation (#{number})",
+        "feat: update implementation ({issue})",
     ),
     "refactor": (
         "cleans up the implementation without changing what it does",
-        "refactor: clean up the implementation (#{number})",
+        "refactor: clean up the implementation ({issue})",
     ),
 }
 
@@ -62,7 +62,7 @@ def commit_message(work: Work, kind: str, report: str) -> str:
     request = "\n\n".join(
         [
             f"Write the message of a commit that {purpose}, for issue "
-            f"#{issue['number']}:\n" + prompts.fence("issue_title", issue["title"]),
+            f"{work.log.mention}:\n" + prompts.fence("issue_title", issue["title"]),
             guidelines or "The repository has no guidelines of its own.",
             "Files the commit changes:\n"
             + prompts.file_list(work.repository.uncommitted_files()),
@@ -79,4 +79,4 @@ def commit_message(work: Work, kind: str, report: str) -> str:
     message = text.strip()
     if usable_subject(message.partition("\n")[0].strip(), guidelines):
         return message
-    return fallback.format(number=issue["number"])
+    return fallback.format(issue=work.log.mention)

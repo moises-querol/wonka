@@ -32,6 +32,9 @@ url = "https://github.com"       # the GitHub host, such as https://github.acme.
 # repositories = ["acme/widgets", "acme/gadgets"]
 # ...or, without them, every repository of this organisation it can see:
 # org = "acme"
+# The repositories issues may change instead of their own; a label
+# `<label>:<owner>/<repository>` picks one for each issue:
+# code_repositories = ["acme/widgets", "acme/gadgets"]
 label = "wonka"                  # label of the issues `wonka work` takes on
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge

@@ -221,6 +221,11 @@ def repositories() -> tuple[str, ...]:
     return config().github.repositories
 
 
+def code_repositories() -> tuple[str, ...]:
+    """Return the repositories issues may change instead of their own."""
+    return config().github.code_repositories
+
+
 def serve_address() -> tuple[str, int]:
     """Return the host and port `wonka serve` listens on."""
     serve = config().serve

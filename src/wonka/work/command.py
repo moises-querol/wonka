@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import re
 import sys
 from itertools import groupby, takewhile
 
@@ -23,6 +22,7 @@ from wonka.git import (
 )
 from wonka.plan.command import plan_held, refusal
 from wonka.settings import (
+    code_repositories,
     github_account,
     label,
     max_open_pull_requests,
@@ -33,6 +33,7 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
+from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_log
@@ -82,12 +83,15 @@ def _attention_reason(log: Log, plan: str) -> str | None:
 def _open_log(
     github: GitHub, reference: IssueReference, workspace: IssueWorkspace
 ) -> IssueLog:
-    """Return the issue's log, starting one the first time `work` takes it."""
+    """Return the issue's log, starting one the first time `work` takes it.
+
+    The repository its changes go to is chosen then, from its labels.
+    """
     if workspace.read_log() is None:
         issue = github.issue_details(reference)
         workspace.write_log(
             new_log(
-                reference.slug,
+                code_repository(issue),
                 {
                     "url": reference.url,
                     "number": reference.number,
@@ -223,7 +227,7 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
                 "the plan."
             )
             github.add_comment(
-                reference.slug,
+                log["repository"],
                 recorded["number"],
                 bot.signed_reply(text, github.account.name()),
             )
@@ -243,14 +247,39 @@ def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference
     return blockers
 
 
-def _issues_in_review(github: GitHub, slug: str) -> set[int]:
-    """Return the numbers of the issues whose branch has an open pull request."""
-    branch = re.compile(rf"{re.escape(prefix())}(\d+)-")
+def _issues_in_review(github: GitHub, slug: str) -> set[IssueReference]:
+    """Return the issues whose branch in the repository `slug` has an open
+    pull request."""
     return {
-        int(match[1])
+        issue
         for pull_request in github.pull_requests(slug)
-        if (match := branch.match(pull_request.branch))
+        if (issue := branch_issue(prefix(), pull_request.branch, slug, github.host))
     }
+
+
+class _InReview:
+    """The issues with an open pull request, per repository they change.
+
+    Each repository's pull requests are listed once, the first time an issue
+    that changes it is taken.
+    """
+
+    def __init__(self, github: GitHub) -> None:
+        self.github = github
+        self.found: dict[str, set[IssueReference]] = {}
+
+    def of(self, reference: IssueReference) -> tuple[str, set[IssueReference]]:
+        """The repository `reference` changes, and the issues in review in it."""
+        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+        if log:
+            slug = log["repository"]
+        elif code_repositories():
+            slug = code_repository(self.github.issue_details(reference))
+        else:
+            slug = reference.slug
+        if slug not in self.found:
+            self.found[slug] = _issues_in_review(self.github, slug)
+        return slug, self.found[slug]
 
 
 def _has_open_pull_request(reference: IssueReference) -> bool:
@@ -264,12 +293,12 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
 
 
 def _take(
-    github: GitHub, issue: LabelledIssue, limit: int | None, in_review: set[int]
+    github: GitHub, issue: LabelledIssue, limit: int | None, in_review: _InReview
 ) -> bool:
     """Take one issue's next step unless it waits; return whether it failed.
 
     `in_review` holds the issues whose pull request is open; an issue that
-    opens one joins it.
+    opens one joins them.
     """
     reference = issue.reference
     print(f"Issue {reference.url}", flush=True)
@@ -281,16 +310,17 @@ def _take(
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
             return False
-        if limit and reference.number not in in_review and len(in_review) >= limit:
+        slug, found = in_review.of(reference) if limit else ("", set())
+        if limit and reference not in found and len(found) >= limit:
             print(
-                f"Waiting: {len(in_review)} of Wonka's pull requests are open, "
-                "as many as [github] max_open_pull_requests allows."
+                f"Waiting: {len(found)} of Wonka's pull requests are open in "
+                f"{slug}, as many as [github] max_open_pull_requests allows."
             )
             return False
         failed = _work_on(github, reference) != 0
         _announce_bot_stop(github, reference)
         if limit and _has_open_pull_request(reference):
-            in_review.add(reference.number)
+            found.add(reference)
         return failed
     except _ISSUE_FAILURES as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
@@ -302,19 +332,29 @@ def step(github: GitHub, reference: IssueReference) -> bool:
 
     Its blockers are always looked up, since no listing counted them.
     """
-    limit = max_open_pull_requests()
-    in_review = _issues_in_review(github, reference.slug) if limit else set()
-    return _take(github, LabelledIssue(reference, total_blocked_by=1), limit, in_review)
+    return _take(
+        github,
+        LabelledIssue(reference, total_blocked_by=1),
+        max_open_pull_requests(),
+        _InReview(github),
+    )
 
 
 def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
-    """Return the labelled issues of a repository whose pull request is open."""
-    in_review = _issues_in_review(github, slug)
-    return [
+    """Return the labelled issues with an open pull request in the repository
+    `slug`, ordered by repository and number.
+
+    The issues may be in other repositories, when their changes go to `slug`.
+    """
+    in_review = {
+        issue for issue in _issues_in_review(github, slug) if changes(issue, slug)
+    }
+    labelled = [
         issue.reference
-        for issue in github.labelled_issues(slug, label())
-        if issue.reference.number in in_review
+        for issue_slug in sorted({issue.slug for issue in in_review})
+        for issue in github.labelled_issues(issue_slug, label())
     ]
+    return [reference for reference in labelled if reference in in_review]
 
 
 def _labelled_issues(
@@ -355,14 +395,6 @@ def _labelled_issues(
     return listed, failures
 
 
-def _work_on_repository(github: GitHub, slug: str, issues: list[LabelledIssue]) -> int:
-    """Give each of a repository's issues its next step; return the failures."""
-    limit = max_open_pull_requests()
-    # Issues with an open pull request go on at the limit, as they bring it down.
-    in_review = _issues_in_review(github, slug) if limit else set()
-    return sum(_take(github, issue, limit, in_review) for issue in issues)
-
-
 def run(args: argparse.Namespace) -> int:
     if not (args.repository or repositories() or organisation()):
         print(
@@ -372,6 +404,9 @@ def run(args: argparse.Namespace) -> int:
         )
         return 1
     github = GitHub(github_account())
+    limit = max_open_pull_requests()
+    # Issues with an open pull request go on at the limit, as they bring it down.
+    in_review = _InReview(github)
     listed, failures = _labelled_issues(github, args.repository)
     found = [(slug, issues) for slug, issues in listed if issues]
     if not found and not failures:
@@ -380,7 +415,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
     for slug, issues in found:
         try:
-            failures += _work_on_repository(github, slug, issues)
+            failures += sum(_take(github, issue, limit, in_review) for issue in issues)
         except _ISSUE_FAILURES as error:
             print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
             failures += 1

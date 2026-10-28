@@ -62,6 +62,16 @@ class RepositoryReference:
             )
         return cls(match["owner"], match["repository"], host)
 
+    @classmethod
+    def from_slug(cls, slug: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
+        """Name a repository given as `<owner>/<repository>`."""
+        if not is_slug(slug):
+            raise ValueError(
+                f"Not a repository: {slug}. Expected <owner>/<repository>."
+            )
+        owner, repository = slug.split("/")
+        return cls(owner, repository, host)
+
     @property
     def slug(self) -> str:
         return f"{self.owner}/{self.repository}"
@@ -175,6 +185,7 @@ class Issue:
     title: str
     body: str
     comments: tuple[Comment, ...]
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -364,8 +375,16 @@ class GitHub:
         """Read only an issue's description, leaving comments to another check."""
         path = f"repos/{reference.slug}/issues/{reference.number}"
         payload = json.loads(self._api(reference.slug, path))
+        labels = tuple(
+            str(label["name"] if isinstance(label, dict) else label)
+            for label in payload.get("labels") or []
+        )
         return Issue(
-            reference, str(payload["title"]), str(payload.get("body") or ""), ()
+            reference,
+            str(payload["title"]),
+            str(payload.get("body") or ""),
+            (),
+            labels,
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:

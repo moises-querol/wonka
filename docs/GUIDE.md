@@ -172,9 +172,9 @@ Different issues can run at the same time, each in its own terminal.
   names, such as `develop`.
 - A base branch the repository lacks stops `plan`, `apply`, and `work` before
   any model is called.
-- GitHub closes an issue through `Closes #<number>` only when the pull request
-  merges into the default branch, so with another base branch the issue stays
-  open after the merge.
+- GitHub closes an issue through the pull request's `Closes` line only when
+  the pull request merges into the default branch, so with another base
+  branch the issue stays open after the merge.
 
 #### Drafts
 
@@ -321,6 +321,47 @@ jq '[.. | objects | select(has("input_tokens"))]
 
 With none of them, it exits 1 and names both settings.
 
+### Code in other repositories
+
+Issues can live in one repository, such as a team tracker, and change
+others. List the repositories they may change in `[github]`
+`code_repositories`:
+
+```toml
+[github]
+repositories = ["acme/tracker"]                       # where the issues are
+code_repositories = ["acme/widgets", "acme/gadgets"]  # what they change
+```
+
+Each issue changes one repository, chosen the first time Wonka takes it:
+
+1. the one a label `wonka:<owner>/<repository>` names, such as
+   `wonka:acme/widgets` (the prefix is `[github]` `label`);
+2. without such a label, the only repository listed;
+3. else the issue's own repository, when it is listed.
+
+An issue that names no listed repository, or several, is not started: `work`
+prints why and tries again at its next run. Create the labels on the
+repositories the issues are in, such as
+`gh label create wonka:acme/widgets --repo acme/tracker`.
+
+Once chosen, the repository stays, even if the labels change. To move an
+issue, delete its workspace folder and label it again.
+
+What happens where:
+
+- **On the issue:** the plan, the status comment, notices, and `/wonka`
+  commands, as for any issue.
+- **In the repository changed:** the clone, the branch
+  `wonka/<owner>/<repository>/<number>-…` named after the issue's repository,
+  the pull request, its CI checks, and the lessons.
+- The pull request names the issue as `acme/tracker#42`, in its title and in
+  its `Closes` line.
+- Wonka's GitHub login or App needs access to both repositories, and `wonka
+  serve` needs the webhook on both. Run `wonka doctor <url>` for each.
+
+Without `code_repositories`, every issue changes its own repository.
+
 ### What `work` does with each issue
 
 It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
@@ -407,7 +448,7 @@ commit, or push, even when that round passes.
 ### Limit open pull requests
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
-Wonka's pull requests open in the repository, draft or ready.
+Wonka's pull requests open in each repository it changes, draft or ready.
 
 - At the limit, an issue without an open pull request is neither planned nor
   implemented, and `work` prints `Waiting:` for it.
@@ -496,7 +537,8 @@ leaving a credential there, and install Wonka as on your own machine.
 
 Wonka learns from what went wrong on a repository so later issues avoid it.
 Each lesson is a line starting `- Always` or `- Never`, in
-`~/.wonka/workspace/<owner>/<repository>/lessons/`:
+`~/.wonka/workspace/<owner>/<repository>/lessons/` of the repository the
+issue changed:
 
 | File | Learned from |
 | --- | --- |
@@ -504,7 +546,7 @@ Each lesson is a line starting `- Always` or `- Never`, in
 | `review.md` | Pull request comments that asked for a change |
 
 - At most three are added per run, each ending with its issue, such as
-  `(#42)`.
+  `(#42)`, or `(acme/tracker#42)` for an issue of another repository.
 - Wonka prints how many it added and to which file; `--debug` prints each one.
 - Every agent follows them, and the review checks the review lessons as one
   more criterion.
@@ -529,9 +571,9 @@ older lessons before learning:
 
 ```text
 ~/.wonka/workspace/<owner>/<repository>/
-  lessons/      # shared by every issue of the repository
+  lessons/      # shared by every issue that changes the repository
   baseline      # base-branch tree whose tests last passed
-  <number>/
+  <number>/     # an issue of this repository, whichever one it changes
     repo/       # the issue's clone, on its branch
     plan.md     # the plan
     log.json    # progress, state, and token usage
@@ -724,6 +766,7 @@ Relative paths are relative to the config file.
 | `[github]` `url` | `https://github.com` | Web address of the GitHub host issues and repositories live on |
 | `[github]` `org` | Unset | Organisation or user whose repositories `wonka work` takes when given none |
 | `[github]` `repositories` | Unset | `<owner>/<repository>` list `wonka work` takes when given none; wins over `org` |
+| `[github]` `code_repositories` | Unset | `<owner>/<repository>` list that issues may change instead of their own repository |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `branch_update` | `rebase` | How a branch behind the base branch catches up: `rebase` or `merge` |

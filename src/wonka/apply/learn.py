@@ -157,7 +157,7 @@ def _learn(
             system_prompt=prompts.load("lessons.md"),
             request=_request(work, kind, runs, merged),
         )
-    lessons = work.lessons.add(kind, text, work.log.data["issue"]["number"])
+    lessons = work.lessons.add(kind, text, work.log.mention)
     if lessons:
         logger.info(
             "lessons: learned %d, added to %s", len(lessons), work.lessons.path(kind)

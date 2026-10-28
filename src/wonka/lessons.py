@@ -19,7 +19,7 @@ COMPILED = "(compiled)"
 _LESSON = re.compile(r"- (?:Always|Never) \S.*")
 # Where a lesson came from, which Wonka adds after it: the issue it was learned
 # on, or a compilation of older lessons. A lesson without one is a person's.
-_SOURCE = re.compile(r"\s*\((?:#\d+|compiled)\)$")
+_SOURCE = re.compile(r"\s*\((?:(?:[\w.-]+/[\w.-]+)?#\d+|compiled)\)$")
 # Steps of different issues run at once in `wonka serve`; each read-then-write
 # of a lessons file holds this, so none loses another's lessons.
 _WRITING = threading.Lock()
@@ -153,7 +153,7 @@ class Lessons:
             return ""
         return "Lessons learned on this repository:\n" + "\n\n".join(fenced)
 
-    def add(self, kind: LessonKind, answer: str, number: int) -> list[str]:
+    def add(self, kind: LessonKind, answer: str, source: str) -> list[str]:
         """Append the new lessons in a model's answer; return the lines added.
 
         Lines that are not lessons, are too long, or say what a lesson in the
@@ -175,7 +175,7 @@ class Lessons:
                 if not _well_formed(lesson) or words in known:
                     continue
                 known.add(words)
-                added.append(f"{lesson} (#{number})")
+                added.append(f"{lesson} ({source})")
             if not added:
                 return []
             self.folder.mkdir(parents=True, exist_ok=True)

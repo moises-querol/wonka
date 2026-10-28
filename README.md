@@ -27,8 +27,8 @@ CI fails, it comes back and fixes them.
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
 - **Learns your repository.** Mistakes caught in review, and what blocked
-  work that you finished by hand, become lessons that later issues of the
-  same repository follow.
+  work that you finished by hand, become lessons that later issues follow
+  when they change the same repository.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
 - **Picks a model for each job.** Planning, coding, review, and the small

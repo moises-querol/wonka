@@ -30,8 +30,8 @@ UNFINISHED_NOTE = (
 )
 
 
-def _closes(number: int, body: str) -> bool:
-    pattern = rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#{number}\b"
+def _closes(mention: str, body: str) -> bool:
+    pattern = rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+{re.escape(mention)}\b"
     return re.search(pattern, body, re.IGNORECASE) is not None
 
 
@@ -39,6 +39,7 @@ def pull_request_text(
     *,
     model: BaseChatModel,
     issue: IssueDetails,
+    mention: str,
     plan: str,
     report: str,
     changed_files: Sequence[str],
@@ -49,15 +50,14 @@ def pull_request_text(
 
     The title follows the repository's guidelines, or Conventional Commits
     without them, and is also used for the commit. The body always links the
-    issue so merging closes it.
+    issue, as `mention` names it, so merging closes it.
     """
-    number = issue["number"]
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("pull_request.md"),
         request="\n\n".join(
             [
-                f"Issue #{number}:\n" + prompts.fence("issue_title", issue["title"]),
+                f"Issue {mention}:\n" + prompts.fence("issue_title", issue["title"]),
                 prompts.fence("plan", plan),
                 "Implementation report:\n" + prompts.fence("report", report),
                 "Changed files:\n" + prompts.file_list(changed_files),
@@ -72,11 +72,11 @@ def pull_request_text(
     title = title.strip()
     if not usable_subject(title, guidelines):
         title = f"feat: {issue['title']}"
-    if f"#{number}" not in title:
-        title = f"{title} (#{number})"
+    if mention not in title:
+        title = f"{title} ({mention})"
     body = body.strip()
-    if not _closes(number, body):
-        body = f"{body}\n\nCloses #{number}".strip()
+    if not _closes(mention, body):
+        body = f"{body}\n\nCloses {mention}".strip()
     return title, body, usage
 
 
@@ -105,6 +105,7 @@ def commit_work(
             title, body, call["usage"] = pull_request_text(
                 model=ModelFactory.create(work.models["pull_request"]),
                 issue=work.log.data["issue"],
+                mention=work.log.mention,
                 plan=work.plan,
                 report=work.report(),
                 changed_files=repository.changed_files(),
@@ -146,7 +147,7 @@ def publish(
     is a draft whatever the draft mode, and its body says why.
     """
     repository = work.repository
-    slug = work.log.data["repository"]
+    slug = work.log.code_slug
     work.check_cancelled()
     repository.push()
     if isinstance(target, PullRequestText):

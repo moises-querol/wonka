@@ -30,6 +30,7 @@ from wonka.git import (
     IssueReference,
     PullRequest,
     Repository,
+    RepositoryReference,
 )
 from wonka.plan.command import refusal
 from wonka.settings import (
@@ -43,6 +44,7 @@ from wonka.settings import (
     prefix,
     trust,
 )
+from wonka.targets import branch_stem
 from wonka.workspace import (
     UPDATED,
     IssueLog,
@@ -56,25 +58,25 @@ _MAX_BRANCH_SLUG_CHARS = 50
 logger = logging.getLogger(__name__)
 
 
-def branch_name(number: int, title: str) -> str:
-    """Name the issue's branch after Wonka's prefix, its number, and its title."""
+def branch_name(stem: str, title: str) -> str:
+    """Name the issue's branch after its `branch_stem` and its title."""
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     slug = slug[:_MAX_BRANCH_SLUG_CHARS].strip("-")
-    return f"{prefix()}{number}-{slug or 'issue'}"
+    return f"{stem}{slug or 'issue'}"
 
 
 def _check_baseline(
-    workspace: IssueWorkspace, repository: Repository
+    workspace: IssueWorkspace, repository: Repository, slug: str
 ) -> StepTimes | None:
     """Run the tests before any change, unless they passed on the same files.
 
     The clone does not differ from the base branch here, so the outcome
     depends only on that branch's files, its lock file among them; a pass is
-    remembered by their tree for every issue of the repository. Returns the
-    run's times, or None when it was skipped.
+    remembered by their tree for every issue that changes the repository
+    `slug`. Returns the run's times, or None when it was skipped.
     """
     tree = repository.base_tree()
-    record = workspace.baseline
+    record = workspace.baseline(slug)
     if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
         logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
         return None
@@ -83,6 +85,7 @@ def _check_baseline(
     # No run exists yet to save the times into; the next one keeps them.
     with record_times(times, lambda: None):
         check_baseline(repository.path, command_timeout())
+    record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(f"{tree}\n", encoding="utf-8")
     return times
 
@@ -92,7 +95,9 @@ def plan_hash(plan: str) -> str:
     return hashlib.sha256(plan.encode("utf-8")).hexdigest()
 
 
-def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
+def _prepare_branch(
+    repository: Repository, reference: IssueReference, log: IssueLog
+) -> bool:
     """Switch to the issue's up-to-date branch and update it with the base one.
 
     The update rebases or merges, as `[github]` `branch_update` says. Returns
@@ -101,13 +106,13 @@ def _prepare_branch(repository: Repository, log: IssueLog) -> bool:
     even when the issue was renamed since. Branches outside the prefix belong
     to someone else and are never touched.
     """
-    issue = log.data["issue"]
+    stem = branch_stem(prefix(), reference, log.code_slug)
     repository.fetch()
     repository.require_base()
     branch = (
         log.data.get("branch")
-        or repository.find_branch(f"{prefix()}{issue['number']}-")
-        or branch_name(issue["number"], issue["title"])
+        or repository.find_branch(stem)
+        or branch_name(stem, log.data["issue"]["title"])
     )
     logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch, log.data.get("head_commit"))
@@ -123,18 +128,20 @@ def _prepare_repository(
 ) -> tuple[Repository, bool]:
     """Return the issue's clone on its branch, with dependencies installed.
 
-    Also returns whether the branch conflicts with the base branch.
+    The clone is of the repository the issue changes. Also returns whether
+    the branch conflicts with the base branch.
     """
+    slug = log.code_slug
     repository = Repository.open_or_clone(
-        reference.clone_url,
+        RepositoryReference.from_slug(slug, account.host).clone_url,
         workspace.repository,
         command_timeout(),
-        account.identity(reference.slug),
-        lambda: account.environment(reference.slug),
+        account.identity(slug),
+        lambda: account.environment(slug),
         base_branch(),
     )
     discard_unfinished(repository, log)
-    conflicted = not _prepare_branch(repository, log)
+    conflicted = not _prepare_branch(repository, reference, log)
     install_dependencies(repository.path, command_timeout())
     return repository, conflicted
 
@@ -199,12 +206,7 @@ def _report_idle(
     print(f"Nothing to do. Pull request: {url}")
 
 
-def _finished(
-    github: GitHub,
-    workspace: IssueWorkspace,
-    reference: IssueReference,
-    log: IssueLog,
-) -> bool:
+def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
     """Check a recorded pull request before touching the clone.
 
     Return whether the issue is finished. Unfinished work that was merged is
@@ -215,7 +217,7 @@ def _finished(
         return False
     url = recorded["url"]
     if log.data.get("status") != "merged":
-        state = github.pull_request_state(reference.slug, recorded["number"])
+        state = github.pull_request_state(log.code_slug, recorded["number"])
         if state == "closed":
             log.set(status="closed")
             print(
@@ -238,26 +240,25 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
-    if _finished(github, workspace, reference, log):
+    if _finished(github, workspace, log):
         return 0
     repository, conflicted = _prepare_repository(workspace, reference, log, account)
     models = model_settings()
-    pull_request = github.find_pull_request(reference.slug, repository.current_branch())
+    slug = log.code_slug
+    pull_request = github.find_pull_request(slug, repository.current_branch())
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
     comments = check_comments(
         github=github,
         model=models["triage"],
-        slug=reference.slug,
+        slug=slug,
         pull_request=pull_request,
         log=log,
         trust=trusted,
         bots=not ignoring_bots(log),
     )
     report_ignored(log)
-    ci = review_ci(
-        github=github, slug=reference.slug, pull_request=pull_request, log=log
-    )
+    ci = review_ci(github=github, slug=slug, pull_request=pull_request, log=log)
     if ci.unreadable:
         print(
             f"Could not read the pull request's CI checks: {ci.unreadable}. "
@@ -278,13 +279,11 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         conflicted,
     )
     if trigger is None:
-        _report_idle(
-            github, repository, reference.slug, pull_request, log, comments, ci
-        )
+        _report_idle(github, repository, slug, pull_request, log, comments, ci)
         return 0
     baseline = None
     if not repository.changed_files():
-        baseline = _check_baseline(workspace, repository)
+        baseline = _check_baseline(workspace, repository, slug)
 
     run = log.begin_run(trigger, baseline)
     count_run(log, trigger, comments.actionable, max_bot_runs())
@@ -304,7 +303,7 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     )
     try:
         work.check_cancelled()
-        hold(github, reference.slug, pull_request, log)
+        hold(github, slug, pull_request, log)
         conflict = resolve_conflicts(work) if conflicted else None
         updated = not conflict and _update_only(work, trigger)
         if conflict:

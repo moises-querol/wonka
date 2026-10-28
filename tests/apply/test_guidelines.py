@@ -209,6 +209,7 @@ def test_a_title_in_the_repository_s_format_is_kept_only_with_guidelines(
         text, _, _ = pull_request_text(
             model=cast(BaseChatModel, agent_runs.model),
             issue={"url": "", "number": 42, "title": "Add a feature"},
+            mention="#42",
             plan="Plan",
             report="Report",
             changed_files=["app.py"],

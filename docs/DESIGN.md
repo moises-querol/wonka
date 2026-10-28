@@ -114,6 +114,7 @@ The modules at the top of the package each own one concern:
 | `tools.py` | The tools agents get, and which commands they may run |
 | `environment.py` | Running every process that executes the clone's code |
 | `workspace.py` | Issue folders, the lock, and `log.json` |
+| `targets.py` | Which repository an issue changes, and the branch names that lead back to the issue |
 | `lessons.py` | Reading, appending, and compiling lessons |
 | `guidelines.py` | Reading the repository's guidelines |
 | `bot.py` | Wonka's name, reply marker, and `/wonka` command parsing |
@@ -137,7 +138,8 @@ problem. A `Config` holds:
 - **Roles.** A role, or `default`, maps to its `Profile`.
 - **Step limits.** `max_agent_steps` maps a role, or `default`, to its limit.
 - **Typed sections.** `[github]` becomes `GitHubSettings`: the `GitHubHost`
-  of `url`, the `org` and `repositories` that `work` takes, the label, branch
+  of `url`, the `org` and `repositories` that `work` takes, the
+  `code_repositories` issues may change instead of their own, the label, branch
   prefix, draft mode, squash, skipped checks, trusted associations and
   logins, the bot run limit, `AppCredentials` or none, and the commit email
   domain, which may not be set with an App. `[apply]` becomes
@@ -263,9 +265,10 @@ review threads, and check runs. Three choices are not obvious from the API:
 - A failed GitHub Actions job's log is cut to the part before its last
   `##[error]` line, since the steps after a failure say nothing about it.
 
-The branch is pushed to the issue's own repository, and its pull request is
-opened there. Forks are out of scope by decision: Wonka is for repositories
-its user can push to.
+The branch is pushed to the repository the issue changes, its own unless
+[the issue names another](#the-repository-an-issue-changes), and its pull
+request is opened there. Forks are out of scope by decision: Wonka is for
+repositories its user can push to.
 
 ### Hosts
 
@@ -373,8 +376,9 @@ Before anything is cloned, the command stops with a CLI error when:
 ### Folders
 
 `workspace.py` maps each issue to its own folder, whose layout is in the user
-guide. Each issue has its own clone, so issues of one repository share only
-the repository's `lessons/` and `baseline`.
+guide, under the issue's own repository. Each issue has its own clone, so
+issues that change one repository share only that repository's `lessons/`
+and `baseline`, which sit beside its own issue folders.
 
 `IssueWorkspace.all` finds only direct numeric issue folders, in sorted path
 order. It skips `lessons/`, other names, and symbolic links, so no caller
@@ -401,6 +405,7 @@ fields below are the ones whose meaning the shape does not show.
 
 | Field | Meaning |
 | --- | --- |
+| `repository` | The `<owner>/<repository>` the issue changes, chosen when the log starts and never changed after |
 | `status` | `new` (started by `work` before planning), `planned`, `rebasing`, `implementing`, `testing`, `reviewing`, `refactoring`, `publishing`, `failed`, `pr_open`, `merged`, or `closed` |
 | `plan_sha256` | The plan the last run worked on, to detect an edited plan |
 | `addressed_comments` | Comments already handled, with their edit time and whether each was `addressed` or `skipped` |
@@ -615,8 +620,9 @@ on failures the work did not cause. Exit code 5, a suite with no tests yet,
 passes.
 
 A pass writes the base branch's tree, the hash of its files with the lock file
-among them, to the repository's `baseline` file. A later call for any issue of
-the repository whose base branch has the same tree skips the baseline. Every
+among them, to the repository's `baseline` file. A later call for any issue
+that changes the repository, and whose base branch has the same tree, skips
+the baseline. Every
 full suite run, here and in the rounds, adds `-n auto` when the clone's test
 environment has pytest-xdist.
 
@@ -924,12 +930,35 @@ parser has already refused a `repositories` entry that is not
   call, and it lags a newly added label by a few minutes. Its issues are
   grouped by repository, taken by name.
 
-Each repository keeps its own workspace folders and lessons. Its open issues
+Each repository keeps its own workspace folders. Its open issues
 with the `[github]` `label` are taken in turn; pull requests, which GitHub
 lists as issues too, are left out. The label is the only filter, so
 only people who can label issues decide what Wonka works on. Every agent
 reads the lessons afresh, so a lesson learned on one
 issue applies to the next.
+
+### The repository an issue changes
+
+`targets.code_repository` chooses it from the issue's labels and `[github]`
+`code_repositories`, as the user guide describes, when the issue's log starts:
+in `work`'s first action on it, or in a `plan` call without a log. The log's
+`repository` keeps it, so later label changes cannot move work a clone,
+branch, or pull request already holds. An issue it cannot choose for raises
+before any log is written, and is retried at the next call.
+
+Everything about the code goes through `repository`: the clone and its
+credentials, the branch, the pull request, its comments and checks, the
+lessons, and the baseline. The issue, its status comment, notices, and
+`/wonka` commands stay on the issue's own repository. Each `Command` records
+the repository of the issue or pull request it was written on, so its reply
+goes back there. The pull request, its commit messages, and its lessons name
+the issue as `IssueLog.mention`: `#<number>` in its own repository,
+`<owner>/<repository>#<number>` in another, so `Closes` reaches across.
+
+A branch in another repository than its issue's is named
+`<prefix><owner>/<repository>/<number>-...`, after the issue's repository, so
+it never collides with that repository's own `<prefix><number>-...`
+branches. `targets.branch_issue` reads both forms back.
 
 ### Skipping an issue
 
@@ -938,10 +967,12 @@ An issue is skipped, without counting a failure, when:
 - **It is blocked.** The listing's dependency summary gives each issue's
   blocker count. Only for a nonzero count are its blocking issues read; open
   ones are printed, as a number in the same repository or a URL in another.
-- **The pull request limit is reached.** The repository's open pull requests
-  are listed once per call, and those on a `<prefix><number>-...` branch mark
-  their issue as in review. An issue whose action leaves an open pull request
-  joins them.
+- **The pull request limit is reached.** The open pull requests of the
+  repository the issue changes are listed once per call, and those on a
+  branch `targets.branch_issue` reads mark their issue as in review. An issue
+  whose action leaves an open pull request joins them. Without a log yet, an
+  issue's repository is read from its labels, which costs one more request
+  only when `code_repositories` is set.
 
 ### One issue's action
 
@@ -1043,7 +1074,11 @@ and commits:
 | `check_suite` `completed` | The issue of a pull request whose head is that commit |
 | `push` to the base branch | The labelled issues with an open pull request, from GitHub |
 
-A branch names an issue when it is `<branch_prefix><number>-...`.
+A branch names an issue when it is `<branch_prefix><number>-...`, an issue of
+the same repository, or `<branch_prefix><owner>/<repository>/<number>-...`,
+an issue of another one whose log says it changes this repository. A
+`/wonka cancel` is read back from the repository the delivery came from,
+which for a pull request is the repository the issue changes.
 
 ### The queue
 
@@ -1053,8 +1088,8 @@ running and runs `work.command.step`: one issue of `work`, with its blockers
 always looked up. Its failures are printed as `work` prints them, and any
 other exception is printed too, so the server goes on.
 
-**Shared files.** Issues of one repository share its `lessons/` folder and
-`baseline` file. Each read-then-write of a lessons file holds a lock of the
+**Shared files.** Issues that change one repository share its `lessons/`
+folder and `baseline` file. Each read-then-write of a lessons file holds a lock of the
 process, so concurrent actions never lose each other's lessons; the
 `baseline` is one short write, and an action that reads it half-written only
 runs the tests again. `[github]` `max_open_pull_requests` is checked when an
@@ -1304,7 +1339,10 @@ they need no dropping. Credentials stored in files are not protected.
   The signature is checked before the body is parsed.
 - A signed payload is still untrusted. It only chooses which issues get an
   action, and which comment to read back from GitHub to recognise a
-  `/wonka cancel`. The action reads the issue, its comments, and its pull
+  `/wonka cancel`. A branch named after another repository's issue chooses
+  it only when that issue's local log already records the branch's
+  repository, so a branch anyone with push access creates cannot lead Wonka
+  to an issue it never took. The action reads the issue, its comments, and its pull
   request from GitHub, so a delivery cannot put text in front of a model.
 - `serve` speaks plain HTTP on a loopback address by default; TLS and a public
   URL belong to a proxy or tunnel in front of it.

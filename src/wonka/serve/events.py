@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -18,6 +17,7 @@ from typing import Any
 from wonka.apply.cancel import is_cancel
 from wonka.git import GitHub, IssueReference, is_slug
 from wonka.settings import trust, workspace_root
+from wonka.targets import branch_issue, changes
 from wonka.workspace import IssueWorkspace
 
 Payload = dict[str, Any]
@@ -33,8 +33,8 @@ def signed(secret: str, body: bytes, signature: str) -> bool:
 class Router:
     """Turns events into the issues whose next step they call for.
 
-    `in_review` lists a repository's labelled issues with an open pull
-    request; `base` is the branch whose pushes can bring conflicts, or None
+    `in_review` lists the labelled issues with an open pull request in a
+    repository; `base` is the branch whose pushes can bring conflicts, or None
     for the repository's default branch.
     """
 
@@ -52,7 +52,8 @@ class Router:
         ):
             return False
         identifier = (payload.get("comment") or {}).get("id")
-        if not isinstance(identifier, int):
+        slug = _slug(payload)
+        if not isinstance(identifier, int) or slug is None:
             return False
         log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
         if log and any(
@@ -60,7 +61,9 @@ class Router:
             for entry in log.get("commands", [])
         ):
             return False
-        place = self._issue(reference.slug, payload["issue"]["number"])
+        # The comment is where the event happened: on the issue, or on a pull
+        # request in the repository the issue changes.
+        place = self._issue(slug, payload["issue"]["number"])
         trusted = trust()
         return any(
             comment.id == identifier and is_cancel(comment, trusted)
@@ -125,9 +128,13 @@ class Router:
         return IssueReference(owner, repository, int(str(number)), self.github.host)
 
     def _branch(self, slug: str, branch: str) -> list[IssueReference]:
-        """The issue a branch under Wonka's prefix belongs to, if it is one."""
-        match = re.match(rf"{re.escape(self.prefix)}(\d+)-", branch)
-        return [self._issue(slug, match[1])] if match else []
+        """The issue a branch under Wonka's prefix belongs to, if it is one.
+
+        A branch named after an issue of another repository counts only when
+        that issue changes `slug`.
+        """
+        issue = branch_issue(self.prefix, branch, slug, self.github.host)
+        return [issue] if issue and changes(issue, slug) else []
 
 
 def _slug(payload: Payload) -> str | None:

@@ -17,6 +17,7 @@ from wonka.git import (
     Issue,
     IssueReference,
     Repository,
+    RepositoryReference,
     Trust,
 )
 from wonka.guidelines import guidelines_section
@@ -31,6 +32,7 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
+from wonka.targets import code_repository
 from wonka.tools import reading_tools
 from wonka.workspace import (
     IssueDetails,
@@ -48,6 +50,7 @@ REFUSED = "## Refused"
 
 def _issue_text(
     issue: Issue,
+    slug: str,
     guidelines: str,
     lessons: Lessons,
     trusted: Trust,
@@ -55,11 +58,16 @@ def _issue_text(
 ) -> str:
     """Render the issue, its trusted comments, the guidelines, and the lessons.
 
-    Wonka's own comments and `/wonka` commands are left out, whoever posted
-    them; the guidance of a `/wonka plan` command comes last.
+    `slug` is the repository the issue changes. Wonka's own comments and
+    `/wonka` commands are left out, whoever posted them; the guidance of a
+    `/wonka plan` command comes last.
     """
-    pieces = [
-        f"Issue: {issue.reference.url}",
+    pieces = [f"Issue: {issue.reference.url}"]
+    if slug != issue.reference.slug:
+        pieces.append(
+            f"The issue is implemented in the repository {slug}, which your tools read."
+        )
+    pieces += [
         prompts.fence("issue_title", issue.title),
         prompts.fence("issue_body", issue.body),
     ]
@@ -89,18 +97,18 @@ def refusal(plan: str) -> str | None:
 
 
 def _prepare_repository(
-    workspace: IssueWorkspace, reference: IssueReference, account: Account
+    workspace: IssueWorkspace, slug: str, account: Account
 ) -> Repository:
-    """Return the issue's clone on the up-to-date base branch.
+    """Return the clone of the repository `slug` on the up-to-date base branch.
 
     A clone already on the issue's branch holds work in progress, so it is used
     as it is.
     """
     repository = Repository.open_or_clone(
-        reference.clone_url,
+        RepositoryReference.from_slug(slug, account.host).clone_url,
         workspace.repository,
         command_timeout(),
-        credentials=lambda: account.environment(reference.slug),
+        credentials=lambda: account.environment(slug),
         base=base_branch(),
     )
     repository.fetch()
@@ -112,7 +120,7 @@ def _prepare_repository(
 
 
 def _save_log(
-    workspace: IssueWorkspace, issue: Issue, model: ModelSettings
+    workspace: IssueWorkspace, issue: Issue, slug: str, model: ModelSettings
 ) -> tuple[Log, Planning, bool]:
     """Start one planning entry and say whether the issue had no run yet."""
     details: IssueDetails = {
@@ -120,7 +128,7 @@ def _save_log(
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log = workspace.read_log() or new_log(issue.reference.slug, details)
+    log = workspace.read_log() or new_log(slug, details)
     unplanned = not log["runs"]
     if log.get("status") == "new":
         # Until the plan is written, a failed planning is what the log shows.
@@ -163,9 +171,12 @@ def _write_plan(
         len(issue.comments),
         workspace.root,
     )
-    repository = _prepare_repository(workspace, reference, account)
+    # The repository is chosen once; a log already records it.
+    recorded = workspace.read_log()
+    slug = recorded["repository"] if recorded else code_repository(issue)
+    repository = _prepare_repository(workspace, slug, account)
     model = model_settings(["plan"])["plan"]
-    log, entry, unplanned = _save_log(workspace, issue, model)
+    log, entry, unplanned = _save_log(workspace, issue, slug, model)
 
     def save_progress(progress: AgentProgress) -> None:
         entry["usage"] = progress.usage
@@ -179,8 +190,9 @@ def _write_plan(
             tools=reading_tools(repository.path),
             request=_issue_text(
                 issue,
+                slug,
                 guidelines_section(repository),
-                Lessons(workspace.lessons),
+                Lessons(workspace.lessons(slug)),
                 trust(),
                 guidance,
             ),

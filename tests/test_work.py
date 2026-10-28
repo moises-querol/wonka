@@ -213,7 +213,9 @@ def test_each_selected_repository_keeps_its_workspace_and_lessons(
             tmp_path / "workspace", IssueReference(owner, name, number)
         )
         assert workspace.root == tmp_path / "workspace" / Path(slug) / str(number)
-        assert workspace.lessons == tmp_path / "workspace" / Path(slug) / "lessons"
+        assert workspace.lessons(slug) == (
+            tmp_path / "workspace" / Path(slug) / "lessons"
+        )
 
 
 def test_work_plans_and_implements_a_new_issue(
@@ -419,8 +421,8 @@ def test_work_moves_on_when_one_issue_fails(
 
 
 WAITING = (
-    "Waiting: 1 of Wonka's pull requests are open, as many as [github] "
-    "max_open_pull_requests allows."
+    "Waiting: 1 of Wonka's pull requests are open in acme/widgets, as many as "
+    "[github] max_open_pull_requests allows."
 )
 
 

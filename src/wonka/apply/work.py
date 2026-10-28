@@ -53,7 +53,7 @@ class Work:
 
     @property
     def lessons(self) -> Lessons:
-        return Lessons(self.workspace.lessons)
+        return Lessons(self.workspace.lessons(self.log.code_slug))
 
     def history(self) -> str:
         """Return the audit log as a section of an agent's request, if any."""

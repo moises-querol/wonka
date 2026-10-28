@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import replace
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, PullRequest, Trust
@@ -31,11 +30,15 @@ def cancel_check(
     """Return a check for a cancel written since apply prepared to inspect comments.
 
     It reads the issue's conversation and, once there is one, the pull
-    request's, whose comments are issue comments too.
+    request's, whose comments are issue comments too of the repository the
+    issue changes.
     """
     places = [reference]
     if pull_request is not None:
-        places.append(replace(reference, number=pull_request.number))
+        owner, repository = log.code_slug.split("/")
+        places.append(
+            IssueReference(owner, repository, pull_request.number, reference.host)
+        )
 
     def comments() -> list[Comment]:
         return [comment for place in places for comment in github.issue_comments(place)]

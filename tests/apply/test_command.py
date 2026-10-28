@@ -590,10 +590,13 @@ def test_apply_refuses_an_issue_another_process_works_on(
 
 
 def test_branch_name_comes_from_the_issue_number_and_title() -> None:
-    assert branch_name(42, "Add git: clone & push!") == "wonka/42-add-git-clone-push"
-    assert branch_name(7, "???") == "wonka/7-issue"
-    assert len(branch_name(1, "word " * 40)) <= len("wonka/") + 52
-    assert not branch_name(1, "word " * 40).endswith("-")
+    assert (
+        branch_name("wonka/42-", "Add git: clone & push!")
+        == "wonka/42-add-git-clone-push"
+    )
+    assert branch_name("wonka/7-", "???") == "wonka/7-issue"
+    assert len(branch_name("wonka/1-", "word " * 40)) <= len("wonka/") + 52
+    assert not branch_name("wonka/1-", "word " * 40).endswith("-")
 
 
 def test_debug_shows_the_steps_of_an_implementation(
