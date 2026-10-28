@@ -287,9 +287,12 @@ never work on the same issue at once.
 
 #### On a server
 
-`terraform/main.tf` creates one Ubuntu EC2 instance in `us-east-1` with no IAM
-role and IMDSv2 only, so code under test cannot reach instance credentials. It
-reads your key from `~/.ssh/id_ed25519.pub`:
+`terraform/main.tf` creates one Ubuntu EC2 instance in the region's default
+VPC with no IAM role and IMDSv2 only, so code under test cannot reach instance
+credentials. `ssh_cidr`, the address allowed to SSH in, is required; `region`
+(`us-east-1`), `public_key_path` (`~/.ssh/id_ed25519.pub`), `instance_type`
+(`t3.small`), and `name` (`wonka`, for the key pair, security group, and
+instance) are optional `-var`s:
 
 ```bash
 terraform -chdir=terraform init

@@ -7,13 +7,36 @@ terraform {
 }
 
 provider "aws" {
-  region = "us-east-1"
+  region = var.region
 }
 
 variable "ssh_cidr" {
-  description = "Address allowed to SSH in. The default allows anyone with your key; use your IP followed by /32, such as 203.0.113.7/32, to restrict it"
+  description = "Address allowed to SSH in: your IP followed by /32, such as 203.0.113.7/32"
   type        = string
-  default     = "0.0.0.0/0"
+}
+
+variable "region" {
+  description = "AWS region to create the instance in; it needs its default VPC"
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "public_key_path" {
+  description = "Public key to log in with"
+  type        = string
+  default     = "~/.ssh/id_ed25519.pub"
+}
+
+variable "instance_type" {
+  description = "EC2 instance type, amd64"
+  type        = string
+  default     = "t3.small"
+}
+
+variable "name" {
+  description = "Name of the key pair, security group, and instance; change it if one is taken"
+  type        = string
+  default     = "wonka"
 }
 
 data "aws_ami" "ubuntu" {
@@ -27,12 +50,12 @@ data "aws_ami" "ubuntu" {
 }
 
 resource "aws_key_pair" "wonka" {
-  key_name   = "wonka"
-  public_key = file(pathexpand("~/.ssh/id_ed25519.pub"))
+  key_name   = var.name
+  public_key = file(pathexpand(var.public_key_path))
 }
 
 resource "aws_security_group" "wonka" {
-  name = "wonka"
+  name = var.name
 
   ingress {
     from_port   = 22
@@ -51,7 +74,7 @@ resource "aws_security_group" "wonka" {
 
 resource "aws_instance" "wonka" {
   ami                    = data.aws_ami.ubuntu.id
-  instance_type          = "t3.small"
+  instance_type          = var.instance_type
   key_name               = aws_key_pair.wonka.key_name
   vpc_security_group_ids = [aws_security_group.wonka.id]
 
@@ -73,7 +96,7 @@ resource "aws_instance" "wonka" {
   EOT
 
   tags = {
-    Name = "wonka"
+    Name = var.name
   }
 }
 
