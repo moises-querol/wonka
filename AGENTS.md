@@ -50,7 +50,9 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   changes.
 - State each fact in one of `README.md`, `docs/GUIDE.md`, `docs/DESIGN.md`, or
   `CONTRIBUTING.md`, never in two, and do not link to sections of another
-  document, so a change is edited in one place.
+  document, so a change is edited in one place. Before adding a fact to one,
+  search the others: if one already states it, change it there or refer to
+  that document by name instead of repeating it.
 - Keep command examples accurate and runnable.
 - Add a new page under `docs/` to the `nav` in `mkdocs.yml`, and check the
   site with `make docs`, which fails on a link to a missing page or heading.
