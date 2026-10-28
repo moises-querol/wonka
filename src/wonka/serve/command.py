@@ -14,17 +14,26 @@ from typing import cast
 
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.serve.events import Router, signed
-from wonka.settings import base_branch, github_account, label, prefix, serve_address
+from wonka.settings import (
+    base_branch,
+    github_account,
+    label,
+    prefix,
+    serve_address,
+    serve_workers,
+)
 from wonka.work.command import commands_step, issues_in_review, step
 
 PATH = "/webhook"
 
 
 class StepQueue:
-    """The issues waiting for their next step, taken one at a time in order.
+    """The issues waiting for their next step, taken in order by the workers.
 
     An issue already waiting is not added again, so a burst of deliveries
     starts one step; one added while its step runs gets exactly one more.
+    Steps of different issues may run at once, but never two of one issue:
+    a worker skips an issue whose step is running.
     """
 
     def __init__(
@@ -36,6 +45,7 @@ class StepQueue:
         self.commands = commands
         self.controls: list[IssueReference] = []
         self.waiting: list[IssueReference] = []
+        self.running: set[IssueReference] = set()
         self.condition = threading.Condition()
 
     def add(self, reference: IssueReference) -> bool:
@@ -44,7 +54,7 @@ class StepQueue:
             if reference in self.waiting:
                 return False
             self.waiting.append(reference)
-            self.condition.notify()
+            self.condition.notify_all()
             return True
 
     def cancel(self, reference: IssueReference) -> None:
@@ -54,19 +64,26 @@ class StepQueue:
                 self.waiting.remove(reference)
             if reference not in self.controls:
                 self.controls.append(reference)
-            self.condition.notify()
+            self.condition.notify_all()
+
+    def _pick(
+        self,
+    ) -> tuple[IssueReference, Callable[[IssueReference], object] | None] | None:
+        """Take the first issue not running, command acknowledgements first."""
+        for queue, take in ((self.controls, self.commands), (self.waiting, self.take)):
+            for reference in queue:
+                if reference not in self.running:
+                    queue.remove(reference)
+                    return reference, take
+        return None
 
     def run_next(self) -> None:
         """Wait for the next issue and take its step; a failure is printed."""
         with self.condition:
-            while not self.waiting and not self.controls:
+            while (picked := self._pick()) is None:
                 self.condition.wait()
-            if self.controls:
-                reference = self.controls.pop(0)
-                take = self.commands
-            else:
-                reference = self.waiting.pop(0)
-                take = self.take
+            reference, take = picked
+            self.running.add(reference)
         try:
             if take is not None:
                 take(reference)
@@ -76,10 +93,19 @@ class StepQueue:
                 file=sys.stderr,
                 flush=True,
             )
+        finally:
+            with self.condition:
+                self.running.discard(reference)
+                self.condition.notify_all()
 
     def run_forever(self) -> None:
         while True:
             self.run_next()
+
+    def start(self, workers: int) -> None:
+        """Take steps on `workers` threads, so that many issues run at once."""
+        for _ in range(workers):
+            threading.Thread(target=self.run_forever, daemon=True).start()
 
 
 class Receiver:
@@ -187,7 +213,7 @@ def run(args: argparse.Namespace) -> int:
         lambda reference: step(github, reference),
         lambda reference: commands_step(github, reference),
     )
-    threading.Thread(target=queue.run_forever, daemon=True).start()
+    queue.start(serve_workers())
     host, port = serve_address()
     server = listen((host, port), Receiver(secret, router, queue))
     print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)

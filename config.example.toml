@@ -58,6 +58,7 @@ command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
 
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
+workers = 2                      # issues `wonka serve` takes steps for at once
 
 [paths]
 # Relative paths are relative to the folder of this file.

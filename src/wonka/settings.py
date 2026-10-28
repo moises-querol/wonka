@@ -228,6 +228,11 @@ def serve_address() -> tuple[str, int]:
     return serve.host, serve.port
 
 
+def serve_workers() -> int:
+    """Return how many issues `wonka serve` takes steps for at once."""
+    return config().serve.workers
+
+
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return config().paths.workspace

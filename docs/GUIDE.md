@@ -273,8 +273,9 @@ Webhooks**, set the URL to `https://<your host>/webhook`, the content type to
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 
 Every other delivery gets 204 and does nothing. A delivery is answered at
-once with 202, and its steps run afterwards, one at a time in the order they
-came; deliveries for an issue that is already waiting are merged, so a burst
+once with 202, and its steps run afterwards in the order they came, for up
+to `[serve]` `workers` issues at once (2), never two steps of one issue;
+deliveries for an issue that is already waiting are merged, so a burst
 of comments starts one step, and a `/wonka cancel` takes the issue's waiting
 step off the queue. `serve` prints one line per delivery on stderr,
 and a step that fails is printed without stopping the server.
@@ -542,6 +543,7 @@ settings.
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |
 | `[serve]` `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
+| `[serve]` `workers` | `2` | Issues `wonka serve` takes steps for at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 

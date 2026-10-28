@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,9 @@ _LESSON = re.compile(r"- (?:Always|Never) \S.*")
 # Where a lesson came from, which Wonka adds after it: the issue it was learned
 # on, or a compilation of older lessons. A lesson without one is a person's.
 _SOURCE = re.compile(r"\s*\((?:#\d+|compiled)\)$")
+# Steps of different issues run at once in `wonka serve`; each read-then-write
+# of a lessons file holds this, so none loses another's lessons.
+_WRITING = threading.Lock()
 
 
 def _words(lesson: str) -> str:
@@ -114,25 +118,28 @@ class Lessons:
             )
         ):
             return []
-        kind = compilation.kind
-        if self._text(kind) != compilation.text:
-            return []
-        compiled = [f"{lesson} {COMPILED}" for lesson in lessons]
-        replaced = set(compilation.lessons)
-        lines: list[str] = []
-        for line in compilation.text.splitlines():
-            if line.strip() not in replaced:
-                lines.append(line)
-            elif compiled[0] not in lines:
-                # The compiled lessons take the place of the oldest one.
-                lines.extend(compiled)
-        with self.archive(kind).open("a", encoding="utf-8") as handle:
-            handle.write("".join(f"{lesson}\n" for lesson in compilation.lessons))
-        path = self.path(kind)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-        temporary.replace(path)
-        return compiled
+        with _WRITING:
+            kind = compilation.kind
+            if self._text(kind) != compilation.text:
+                return []
+            compiled = [f"{lesson} {COMPILED}" for lesson in lessons]
+            replaced = set(compilation.lessons)
+            lines: list[str] = []
+            for line in compilation.text.splitlines():
+                if line.strip() not in replaced:
+                    lines.append(line)
+                elif compiled[0] not in lines:
+                    # The compiled lessons take the place of the oldest one.
+                    lines.extend(compiled)
+            with self.archive(kind).open("a", encoding="utf-8") as handle:
+                handle.write("".join(f"{lesson}\n" for lesson in compilation.lessons))
+            path = self.path(kind)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(
+                "".join(f"{line}\n" for line in lines), encoding="utf-8"
+            )
+            temporary.replace(path)
+            return compiled
 
     def section(self, *kinds: LessonKind) -> str:
         """Fence the lessons of each kind for an agent's request, if there are any."""
@@ -153,29 +160,30 @@ class Lessons:
         `MAX_LESSONS`. The new lines are appended in one write, so calls on
         other issues of the repository cannot lose each other's lessons.
         """
-        text = self._text(kind)
-        existing = _lessons(text)
-        known = {_words(lesson) for lesson in existing}
-        room = min(MAX_NEW_LESSONS, MAX_LESSONS - len(existing))
-        added: list[str] = []
-        for line in answer.splitlines():
-            if len(added) >= room:
-                break
-            lesson = _SOURCE.sub("", line.strip())
-            words = _words(lesson)
-            if (
-                not _LESSON.fullmatch(lesson)
-                or len(lesson) > MAX_LESSON_CHARS
-                or words in known
-            ):
-                continue
-            known.add(words)
-            added.append(f"{lesson} (#{number})")
-        if not added:
-            return []
-        self.folder.mkdir(parents=True, exist_ok=True)
-        # A file a person edited may not end its last line.
-        start = "\n" if text and not text.endswith("\n") else ""
-        with self.path(kind).open("a", encoding="utf-8") as handle:
-            handle.write(start + "".join(f"{lesson}\n" for lesson in added))
-        return added
+        with _WRITING:
+            text = self._text(kind)
+            existing = _lessons(text)
+            known = {_words(lesson) for lesson in existing}
+            room = min(MAX_NEW_LESSONS, MAX_LESSONS - len(existing))
+            added: list[str] = []
+            for line in answer.splitlines():
+                if len(added) >= room:
+                    break
+                lesson = _SOURCE.sub("", line.strip())
+                words = _words(lesson)
+                if (
+                    not _LESSON.fullmatch(lesson)
+                    or len(lesson) > MAX_LESSON_CHARS
+                    or words in known
+                ):
+                    continue
+                known.add(words)
+                added.append(f"{lesson} (#{number})")
+            if not added:
+                return []
+            self.folder.mkdir(parents=True, exist_ok=True)
+            # A file a person edited may not end its last line.
+            start = "\n" if text and not text.endswith("\n") else ""
+            with self.path(kind).open("a", encoding="utf-8") as handle:
+                handle.write(start + "".join(f"{lesson}\n" for lesson in added))
+            return added

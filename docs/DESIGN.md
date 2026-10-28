@@ -29,7 +29,7 @@ an installation.
                │                              ▼
   ┌────────────┴───────────┐        ┌───────────────────┐
   │ wonka.git              │        │ serve             │
-  │ Repository, GitHub     │        │ queue, one worker │
+  │ Repository, GitHub     │        │ queue, workers    │
   └────────────▲───────────┘        └─────────┬─────────┘
                │                              │
   ┌────────────┴──────────────────────────────▼─────────┐
@@ -972,7 +972,7 @@ otherwise.
 ## `serve`
 
 `serve/command.py` runs a standard-library `ThreadingHTTPServer` on `[serve]`
-`address`, with a `StepQueue` and one worker thread. It needs
+`address`, with a `StepQueue` and `[serve]` `workers` worker threads. It needs
 `WONKA_WEBHOOK_SECRET`, and exits 1 before listening without it.
 
 ### Receiving a delivery
@@ -1014,18 +1014,26 @@ A branch names an issue when it is `<branch_prefix><number>-...`.
 
 Each issue joins the queue unless it already waits there, so a burst of
 deliveries starts one step, and an issue added while its step runs gets
-exactly one more. The worker takes waiting issues one at a time, in order, and
-runs `work.command.step`: one issue of `work`, with its blockers always looked
-up. A step's failures are printed as `work` prints them, and any other
+exactly one more. Each worker takes the first waiting issue whose step is not
+running, so steps of different issues run at once but never two of one issue,
+and runs `work.command.step`: one issue of `work`, with its blockers always
+looked up. A step's failures are printed as `work` prints them, and any other
 exception is printed too, so the server goes on.
+
+**Shared files.** Issues of one repository share its `lessons/` folder and
+`baseline` file. Each read-then-write of a lessons file holds a lock of the
+process, so concurrent steps never lose each other's lessons; the `baseline`
+is one short write, and a step that reads it half-written only runs the tests
+again. `[github]` `max_open_pull_requests` is checked when a step starts, so
+steps of one repository that start together may each open a pull request.
 
 **Cancels.** For a comment delivery not yet handled, the router reads the
 comment from GitHub and checks that it is a trusted conversation
 `/wonka cancel`. `StepQueue.cancel` then takes the issue out of the queue and
-schedules a commands-only task, which the worker runs before ordinary steps:
+schedules a commands-only task, which the workers take before ordinary steps:
 it acknowledges the hold and updates the status comment without starting an
 `apply` step. A running step finds the cancel itself; the commands task waits
-for its lock. A replayed delivery of a handled cancel removes nothing.
+in the queue until that step ends. A replayed delivery of a handled cancel removes nothing.
 
 ## `status` and `clean`
 

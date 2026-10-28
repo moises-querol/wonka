@@ -73,7 +73,7 @@ _GITHUB_FIELDS = {
 _OWNER = re.compile(r"[\w.-]+")
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
-_SERVE_FIELDS = {"address"}
+_SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
 _APPLY_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
@@ -166,10 +166,11 @@ class GitHubSettings:
 
 @dataclass(frozen=True)
 class ServeSettings:
-    """Where `wonka serve` listens for GitHub's webhook deliveries."""
+    """Where `wonka serve` listens, and how many issues it works on at once."""
 
     host: str = "127.0.0.1"
     port: int = 8080
+    workers: int = 2
 
 
 @dataclass(frozen=True)
@@ -593,16 +594,18 @@ class _Parser:
 
     def serve(self, table: dict[str, object]) -> ServeSettings:
         self.fields("[serve]", table, _SERVE_FIELDS)
+        defaults = ServeSettings()
+        workers = self.positive("[serve]", "workers", table) or defaults.workers
         address = self.string("[serve]", "address", table.get("address"))
         if address is None:
-            return ServeSettings()
+            return ServeSettings(workers=workers)
         match = _ADDRESS.fullmatch(address)
         if not match or not 0 < int(match["port"]) < 65536:
             raise self.fail(
                 f"[serve] has address {address!r}; use <host>:<port>, such as "
                 "127.0.0.1:8080."
             )
-        return ServeSettings(match["host"].strip("[]"), int(match["port"]))
+        return ServeSettings(match["host"].strip("[]"), int(match["port"]), workers)
 
     def paths(self, table: dict[str, object]) -> Paths:
         self.fields("[paths]", table, _PATH_FIELDS)

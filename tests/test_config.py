@@ -630,6 +630,7 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
         ("max_agent_steps", "default"),
         ("max_agent_steps", "implement"),
         ("apply", "command_timeout_seconds"),
+        ("serve", "workers"),
     ],
 )
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", '"one"', "true"])

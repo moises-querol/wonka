@@ -95,6 +95,23 @@ def test_serve_without_the_secret_stops_before_listening(
     assert "WONKA_WEBHOOK_SECRET" in capsys.readouterr().err
 
 
+def test_serve_with_too_few_workers_stops_before_listening(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
+    configure("[serve]\nworkers = 0\n")
+
+    def no_server(*args: object) -> None:
+        raise AssertionError("serve listened")
+
+    monkeypatch.setattr(serve_command, "listen", no_server)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["serve"])
+
+    assert "[serve] needs `workers` as a positive integer" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("sent", ["", signature(b"{}", "wrong")])
 def test_a_delivery_without_the_right_signature_is_refused(
     receiver: Receiver, sent: str, capsys: pytest.CaptureFixture[str]
@@ -359,6 +376,113 @@ def test_the_listening_address_comes_from_the_file() -> None:
     assert settings.serve_address() == ("127.0.0.1", 8080)
     configure('[serve]\naddress = "10.0.0.5:9000"\n')
     assert settings.serve_address() == ("10.0.0.5", 9000)
+
+
+def test_serve_works_on_two_issues_at_once_unless_set_otherwise() -> None:
+    assert settings.serve_workers() == 2
+    configure("[serve]\nworkers = 1\n")
+    assert settings.serve_workers() == 1
+
+
+class Overlaps:
+    """Takes steps that each wait a moment, and counts how many ran at once."""
+
+    def __init__(self, hold: float = 0.2) -> None:
+        self.hold = hold
+        self.lock = threading.Lock()
+        self.running: list[IssueReference] = []
+        self.most = 0
+        self.taken: list[IssueReference] = []
+        self.overlapped: list[IssueReference] = []
+        self.done = threading.Semaphore(0)
+
+    def __call__(self, reference: IssueReference) -> None:
+        with self.lock:
+            if reference in self.running:
+                self.overlapped.append(reference)
+            self.running.append(reference)
+            self.taken.append(reference)
+            self.most = max(self.most, len(self.running))
+        threading.Event().wait(self.hold)
+        with self.lock:
+            self.running.remove(reference)
+        self.done.release()
+
+    def wait(self, count: int) -> None:
+        for _ in range(count):
+            assert self.done.acquire(timeout=5)
+
+
+@pytest.mark.parametrize(("workers", "most"), [(2, 2), (1, 1)])
+def test_workers_take_the_steps_of_different_issues_at_once(
+    workers: int, most: int
+) -> None:
+    overlaps = Overlaps()
+    queue = StepQueue(overlaps)
+    queue.add(ISSUE)
+    queue.add(IssueReference("acme", "gadgets", 7))
+
+    queue.start(workers)
+    overlaps.wait(2)
+
+    assert overlaps.most == most
+
+
+def test_two_steps_of_one_issue_never_run_at_once() -> None:
+    overlaps = Overlaps()
+    other = IssueReference("acme", "widgets", 43)
+
+    def take(reference: IssueReference) -> None:
+        if reference == ISSUE and overlaps.taken.count(ISSUE) == 0:
+            # A delivery while the step runs queues one more, never two.
+            assert queue.add(ISSUE) is True
+            assert queue.add(ISSUE) is False
+        overlaps(reference)
+
+    queue = StepQueue(take)
+    queue.add(ISSUE)
+    queue.start(3)
+    while not queue.running:
+        threading.Event().wait(0.01)
+    queue.add(other)
+    overlaps.wait(3)
+
+    assert overlaps.overlapped == []
+    assert overlaps.taken.count(ISSUE) == 2
+    assert overlaps.most == 2
+
+
+def test_a_cancel_goes_before_waiting_steps_and_after_its_own_step() -> None:
+    order: list[str] = []
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Semaphore(0)
+    other = IssueReference("acme", "widgets", 43)
+
+    def take(reference: IssueReference) -> None:
+        if reference == ISSUE:
+            started.set()
+            assert release.wait(5)
+        order.append(f"step {reference.number}")
+        finished.release()
+
+    def acknowledge(reference: IssueReference) -> None:
+        order.append(f"commands {reference.number}")
+        finished.release()
+
+    queue = StepQueue(take, acknowledge)
+    queue.add(ISSUE)
+    queue.start(1)
+    assert started.wait(5)
+    queue.add(ISSUE)
+    queue.add(other)
+    queue.cancel(ISSUE)
+    assert queue.waiting == [other]
+    release.set()
+    for _ in range(3):
+        assert finished.acquire(timeout=5)
+
+    assert order == ["step 42", "commands 42", "step 43"]
 
 
 def test_a_queued_step_is_the_step_work_takes(
