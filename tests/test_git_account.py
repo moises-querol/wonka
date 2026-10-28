@@ -354,7 +354,11 @@ def test_gh_receives_the_installation_token_in_its_environment(
     calls: list[tuple[list[str], dict[str, str]]] = []
 
     def fake_run(
-        arguments: list[str], *, timeout: int, environment: dict[str, str]
+        arguments: list[str],
+        *,
+        timeout: int,
+        environment: dict[str, str],
+        stdin: str | None = None,
     ) -> str:
         calls.append((arguments, environment))
         return "[]"

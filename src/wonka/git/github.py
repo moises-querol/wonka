@@ -511,8 +511,7 @@ class GitHub:
                 "--method",
                 "POST",
                 f"repos/{slug}/issues/{number}/comments",
-                "--raw-field",
-                f"body={body}",
+                fields={"body": body},
             )
         )
         return int(payload["id"])
@@ -524,8 +523,7 @@ class GitHub:
             "--method",
             "PATCH",
             f"repos/{slug}/issues/comments/{comment_id}",
-            "--raw-field",
-            f"body={body}",
+            fields={"body": body},
         )
 
     def react(self, slug: str, comment_id: int, reaction: Reaction) -> None:
@@ -569,8 +567,7 @@ class GitHub:
             "--method",
             "POST",
             f"repos/{slug}/pulls/{number}/comments/{comment_id}/replies",
-            "--raw-field",
-            f"body={body}",
+            fields={"body": body},
         )
 
     def review_threads(self, slug: str, number: int) -> tuple[ReviewThread, ...]:
@@ -659,16 +656,13 @@ class GitHub:
                 "--method",
                 "POST",
                 f"repos/{slug}/pulls",
-                "--raw-field",
-                f"title={title}",
-                "--raw-field",
-                f"head={branch}",
-                "--raw-field",
-                f"base={base}",
-                "--raw-field",
-                f"body={body}",
-                "--field",
-                f"draft={'true' if draft else 'false'}",
+                fields={
+                    "title": title,
+                    "head": branch,
+                    "base": base,
+                    "body": body,
+                    "draft": draft,
+                },
             )
         )
         return _pull_request(payload)
@@ -727,8 +721,13 @@ class GitHub:
         payloads = _pages(self._api(slug, "--paginate", f"{path}?per_page=100"))
         return tuple(_comment(payload, kind) for payload in payloads)
 
-    def _api(self, slug: str, *arguments: str) -> str:
-        """Run `gh api` with the account's credentials for a repository."""
+    def _api(self, slug: str, *arguments: str, fields: JsonObject | None = None) -> str:
+        """Run `gh api` with the account's credentials for a repository.
+
+        `fields` go as the JSON request body on standard input, so a long
+        text, such as a comment holding a plan, never meets the operating
+        system's limit on the length of an argument.
+        """
         return run(
             [
                 "gh",
@@ -737,7 +736,9 @@ class GitHub:
                 "--header",
                 "Accept: application/vnd.github+json",
                 *arguments,
+                *(["--input", "-"] if fields is not None else []),
             ],
             timeout=self.timeout,
             environment=self.account.environment(slug),
+            stdin=None if fields is None else json.dumps(fields),
         )

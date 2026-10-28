@@ -30,10 +30,12 @@ def execute(
     timeout: int,
     cwd: Path | None = None,
     environment: dict[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a command without a shell or prompts and return its result.
 
-    `environment` adds variables to the ones the command inherits.
+    `environment` adds variables to the ones the command inherits, and
+    `stdin` is the command's input.
     """
     logger.debug(
         "$ %s",
@@ -44,6 +46,7 @@ def execute(
         return subprocess.run(  # noqa: S603
             arguments,
             cwd=cwd,
+            input=stdin,
             text=True,
             capture_output=True,
             timeout=timeout,
@@ -82,9 +85,12 @@ def run(
     timeout: int,
     cwd: Path | None = None,
     environment: dict[str, str] | None = None,
+    stdin: str | None = None,
 ) -> str:
     """Run a command and return its standard output, raising when it fails."""
-    result = execute(arguments, timeout=timeout, cwd=cwd, environment=environment)
+    result = execute(
+        arguments, timeout=timeout, cwd=cwd, environment=environment, stdin=stdin
+    )
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
         raise GitError(f"{arguments[0]} failed: {detail}")

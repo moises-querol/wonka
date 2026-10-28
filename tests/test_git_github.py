@@ -35,12 +35,19 @@ class FakeGh:
         self.responses = responses
         self.calls: list[list[str]] = []
         self.environments: list[dict[str, str]] = []
+        self.inputs: list[str | None] = []
 
     def __call__(
-        self, arguments: list[str], *, timeout: int, environment: dict[str, str]
+        self,
+        arguments: list[str],
+        *,
+        timeout: int,
+        environment: dict[str, str],
+        stdin: str | None = None,
     ) -> str:
         self.calls.append(arguments)
         self.environments.append(environment)
+        self.inputs.append(stdin)
         for path, response in self.responses.items():
             if path in arguments:
                 return response
@@ -468,7 +475,18 @@ def test_add_comment_posts_the_body_as_plain_text(gh: FakeGh) -> None:
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
-    assert call[call.index("--raw-field") + 1] == "body=@file"
+    assert call[-2:] == ["--input", "-"]
+    assert json.loads(gh.inputs[0] or "") == {"body": "@file"}
+
+
+def test_a_long_body_goes_on_standard_input_not_in_an_argument(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/7/comments": json.dumps(_comment(9, ""))}
+    body = "x" * 300_000
+
+    GitHub(ACCOUNT).add_comment("acme/widgets", 7, body)
+
+    assert max(len(argument) for argument in gh.calls[0]) < 1000
+    assert json.loads(gh.inputs[0] or "") == {"body": body}
 
 
 def test_read_pull_request_reads_its_head_branch(gh: FakeGh) -> None:
@@ -494,7 +512,7 @@ def test_edit_comment_patches_the_issue_comment(gh: FakeGh) -> None:
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "PATCH"
-    assert call[call.index("--raw-field") + 1] == "body=@status"
+    assert json.loads(gh.inputs[0] or "") == {"body": "@status"}
 
 
 def test_react_adds_a_reaction_to_the_issue_comment(gh: FakeGh) -> None:
@@ -561,7 +579,7 @@ def test_reply_in_thread_posts_to_the_comments_replies(gh: FakeGh) -> None:
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
-    assert call[call.index("--raw-field") + 1] == "body=@done"
+    assert json.loads(gh.inputs[0] or "") == {"body": "@done"}
 
 
 def _threads_page(*threads: dict[str, Any]) -> str:
@@ -674,11 +692,13 @@ def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
     )
 
     assert created.number == 8
-    call = gh.calls[0]
-    assert "head=42-add-a-feature" in call
-    assert "base=main" in call
-    assert "body=Closes #42" in call
-    assert call[call.index("--field") + 1] == "draft=true"
+    assert json.loads(gh.inputs[0] or "") == {
+        "title": "feat: add a feature (#42)",
+        "head": "42-add-a-feature",
+        "base": "main",
+        "body": "Closes #42",
+        "draft": True,
+    }
 
 
 def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
@@ -715,7 +735,7 @@ def test_pull_request_comments_reads_the_three_kinds_at_once(
     # breaks the barrier instead of returning.
     barrier = threading.Barrier(3, timeout=5)
 
-    def run(arguments: list[str], *, timeout: int, environment: dict[str, str]) -> str:
+    def run(arguments: list[str], **kwargs: object) -> str:
         barrier.wait()
         return json.dumps([_comment(1, "Fine.")])
 
@@ -821,8 +841,8 @@ def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
 def test_add_label_posts_its_name(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/issues/42/labels": "[]"}
 
-    GitHub(ACCOUNT).add_label("acme/widgets", 42, "wk-planned")
+    GitHub(ACCOUNT).add_label("acme/widgets", 42, "wk-stuck")
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
-    assert call[call.index("--raw-field") + 1] == "labels[]=wk-planned"
+    assert call[call.index("--raw-field") + 1] == "labels[]=wk-stuck"
