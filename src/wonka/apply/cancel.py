@@ -66,8 +66,6 @@ def is_cancel(comment: Comment, trust: Trust) -> bool:
     """Only trusted conversation comments can cancel work."""
     return (
         comment.kind == "conversation"
-        and bot.is_command(comment.body)
+        and bot.is_trusted_command(comment, trust)
         and bot.command_name(comment.body) == "cancel"
-        and bot.REPLY_MARKER not in comment.body
-        and comment.association in trust.associations
     )

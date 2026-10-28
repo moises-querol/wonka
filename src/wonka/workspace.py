@@ -18,6 +18,9 @@ LOG_VERSION = 1
 # Statuses `clean` records once an issue's pull request is over.
 FINISHED = ("merged", "closed")
 MAX_AUDIT_LOG_CHARS = 30_000
+# The outcome of a run that only brought unfinished work up to date with the
+# base branch, running no round.
+UPDATED = "updated"
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -235,7 +238,7 @@ def _is_running(process: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass  # It runs, as another user.
     return True
 
 
@@ -279,11 +282,6 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
         "round": "rebase",
         **{name: step[name] for name in _REBASE_FIELDS},
     }
-
-
-# The outcome of a run that only brought unfinished work up to date with the
-# base branch, running no round.
-UPDATED = "updated"
 
 
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:

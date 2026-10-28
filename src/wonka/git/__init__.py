@@ -17,6 +17,7 @@ from wonka.git.github import (
     RepositoryReference,
     ReviewThread,
     Trust,
+    is_slug,
 )
 from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.process import GitError, default_branch, remote_has_branch
@@ -47,5 +48,6 @@ __all__ = [
     "UpdateMethod",
     "UserAccount",
     "default_branch",
+    "is_slug",
     "remote_has_branch",
 ]

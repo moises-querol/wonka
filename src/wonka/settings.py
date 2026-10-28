@@ -130,10 +130,9 @@ def github_account() -> Account:
     """Return the GitHub App of `[github]` when it names one, else the user."""
     github = config().github
     app = github.app
-    host = github_host()
     if app is None:
-        return UserAccount(bot.identity(github.commit_email_domain), host)
-    return GitHubApp(app.app_id, app.key_file, host=host)
+        return UserAccount(bot.identity(github.commit_email_domain), github.host)
+    return GitHubApp(app.app_id, app.key_file, host=github.host)
 
 
 def max_rounds() -> int:

@@ -10,7 +10,7 @@ from types import TracebackType
 from typing import TextIO
 
 FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-_CLEAR_LINE = "\r\x1b[K"
+CLEAR_LINE = "\r\x1b[K"
 
 
 class Spinner:
@@ -53,7 +53,7 @@ class Spinner:
             self.stream.flush()
             if self._stopped.wait(self.interval):
                 break
-        self.stream.write(_CLEAR_LINE)
+        self.stream.write(CLEAR_LINE)
         self.stream.flush()
 
     def __enter__(self) -> Spinner:

@@ -148,8 +148,4 @@ def check_comments(
         "comments: %d ask for something, %d skipped", len(actionable), len(skipped)
     )
     mark_checked(log, skipped, "skipped")
-    return CommentCheck(
-        actionable,
-        skipped,
-        [call],
-    )
+    return CommentCheck(actionable, skipped, [call])

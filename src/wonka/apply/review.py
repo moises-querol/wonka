@@ -156,20 +156,18 @@ def review(
             return False
         return True
 
-    finished = run("\n\n".join(section for section in sections if section))
+    finished = run(prompts.join(sections))
     if not finished and (missing := _missing(required, verdicts)):
         earlier = latest
         remaining = "\n".join(f"- {criterion}" for criterion in missing)
         finished = run(
-            "\n\n".join(
-                section
-                for section in [
+            prompts.join(
+                [
                     "An earlier review reached its step limit after recording "
                     "verdicts on the other criteria. Record a verdict on only "
                     f"these criteria, quoting each as written:\n{remaining}",
                     *sections,
                 ]
-                if section
             )
         )
     if not finished and _missing(required, verdicts):

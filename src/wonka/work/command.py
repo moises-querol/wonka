@@ -13,7 +13,14 @@ from langchain_core.exceptions import ModelTimeoutError
 from wonka import bot
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
-from wonka.git import Comment, GitError, GitHub, IssueReference, LabelledIssue
+from wonka.git import (
+    Comment,
+    GitError,
+    GitHub,
+    IssueReference,
+    LabelledIssue,
+    is_slug,
+)
 from wonka.plan.command import plan_held, refusal
 from wonka.settings import (
     github_account,
@@ -30,7 +37,6 @@ from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_log
 
-_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # Failures that concern one issue, so the next issue may still succeed. Others,
 # such as a rejected API key, would fail every issue and stop the command.
 _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutError)
@@ -40,10 +46,10 @@ logger = logging.getLogger(__name__)
 
 
 def _parse_slug(text: str) -> str:
-    match = _SLUG.fullmatch(text.strip())
-    if not match or {match["owner"], match["repository"]} & {".", ".."}:
+    slug = text.strip()
+    if not is_slug(slug):
         raise ValueError(f"Not a repository: {text}. Expected <owner>/<repository>.")
-    return f"{match['owner']}/{match['repository']}"
+    return slug
 
 
 def _attention_reason(log: Log, plan: str) -> str | None:
@@ -156,7 +162,8 @@ def _work_on(
         def replan(guidance: Comment | None) -> None:
             plan_held(reference, guidance)
 
-        take_commands(github, reference, workspace, log, trust(), replan)
+        trusted = trust()
+        take_commands(github, reference, workspace, log, trusted, replan)
         try:
             if commands_only:
                 situation: Situation = (
@@ -167,7 +174,7 @@ def _work_on(
                 situation, code = _next_step(reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
-                take_commands(github, reference, workspace, log, trust(), replan)
+                take_commands(github, reference, workspace, log, trusted, replan)
                 if not log.data.get("cancelled"):
                     situation = "working"
         except _ISSUE_FAILURES as error:
@@ -196,15 +203,16 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
         log = workspace.read_log()
         if log is None or log.get("bot_stop") != "stopped":
             return
+        name = label()
         try:
-            github.remove_label(reference.slug, reference.number, label())
-            removed = f"the label `{label()}` was taken off #{reference.number}"
+            github.remove_label(reference.slug, reference.number, name)
+            removed = f"the label `{name}` was taken off #{reference.number}"
         except GitError as error:
             print(
-                f"Could not remove the label '{label()}' from the issue: {error}",
+                f"Could not remove the label '{name}' from the issue: {error}",
                 file=sys.stderr,
             )
-            removed = f"the label `{label()}` could not be taken off"
+            removed = f"the label `{name}` could not be taken off"
         recorded = log.get("pull_request")
         if recorded:
             text = (
@@ -217,7 +225,7 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
             github.add_comment(
                 reference.slug,
                 recorded["number"],
-                f"{bot.sign(text, github.account.name())}\n\n{bot.REPLY_MARKER}",
+                bot.signed_reply(text, github.account.name()),
             )
         log["bot_stop"] = "announced"
         workspace.write_log(log)

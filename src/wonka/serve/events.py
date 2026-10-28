@@ -16,11 +16,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from wonka.apply.cancel import is_cancel
-from wonka.git import GitHub, IssueReference
+from wonka.git import GitHub, IssueReference, is_slug
 from wonka.settings import trust, workspace_root
 from wonka.workspace import IssueWorkspace
 
-_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 Payload = dict[str, Any]
 
 
@@ -62,8 +61,9 @@ class Router:
         ):
             return False
         place = self._issue(reference.slug, payload["issue"]["number"])
+        trusted = trust()
         return any(
-            comment.id == identifier and is_cancel(comment, trust())
+            comment.id == identifier and is_cancel(comment, trusted)
             for comment in self.github.issue_comments(place)
         )
 
@@ -132,7 +132,5 @@ class Router:
 
 def _slug(payload: Payload) -> str | None:
     repository = payload.get("repository") or {}
-    match = _SLUG.fullmatch(str(repository.get("full_name") or ""))
-    if not match or {match["owner"], match["repository"]} & {".", ".."}:
-        return None
-    return match[0]
+    slug = str(repository.get("full_name") or "")
+    return slug if is_slug(slug) else None

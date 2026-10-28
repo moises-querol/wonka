@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, TypeVar, cast, get_args
 
-from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod
+from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod, is_slug
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
 
 ROLES = (
@@ -73,7 +73,6 @@ _GITHUB_FIELDS = {
     "commit_email_domain",
 }
 _OWNER = re.compile(r"[\w.-]+")
-_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
@@ -81,6 +80,12 @@ _APPLY_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
 ResolveThreads = Literal["bots", "always", "never"]
+_CHOICES = {
+    "draft": DraftMode,
+    "branch_update": UpdateMethod,
+    "resolve_threads": ResolveThreads,
+}
+_Choice = TypeVar("_Choice", bound=str)
 
 
 class ConfigError(ValueError):
@@ -295,9 +300,8 @@ class _Parser:
             for name, table in self.tables("profiles", data).items()
         }
         config = Config(providers=providers, profiles=profiles)
-        return Config(
-            providers=providers,
-            profiles=profiles,
+        return replace(
+            config,
             roles=self.roles(config, self.table("[roles]", data.get("roles", {}))),
             max_agent_steps=self.steps(
                 self.table("[max_agent_steps]", data.get("max_agent_steps", {}))
@@ -430,13 +434,7 @@ class _Parser:
 
     def roles(self, config: Config, table: dict[str, object]) -> dict[str, Profile]:
         """Read which profile runs each role, and the default of the others."""
-        keys = ("default", *ROLES)
-        unknown = sorted(set(table) - set(keys))
-        if unknown:
-            raise self.fail(
-                f"[roles] has unknown role(s) {', '.join(unknown)}; roles are "
-                f"{', '.join(keys)}."
-            )
+        self.known_roles("[roles]", table)
         roles: dict[str, Profile] = {}
         for role, value in table.items():
             reference = self.required("[roles]", role, value)
@@ -451,13 +449,7 @@ class _Parser:
 
     def steps(self, table: dict[str, object]) -> dict[str, int]:
         """Read each role's step limit, and the default of the others."""
-        keys = ("default", *ROLES)
-        unknown = sorted(set(table) - set(keys))
-        if unknown:
-            raise self.fail(
-                f"[max_agent_steps] has unknown role(s) {', '.join(unknown)}; "
-                f"roles are {', '.join(keys)}."
-            )
+        self.known_roles("[max_agent_steps]", table)
         single = sorted(set(table) & set(SINGLE_CALL_ROLES))
         if single:
             raise self.fail(
@@ -469,40 +461,27 @@ class _Parser:
             limits[role] = self.positive("[max_agent_steps]", role, table) or 0
         return limits
 
+    def known_roles(self, where: str, table: dict[str, object]) -> None:
+        keys = ("default", *ROLES)
+        unknown = sorted(set(table) - set(keys))
+        if unknown:
+            raise self.fail(
+                f"{where} has unknown role(s) {', '.join(unknown)}; roles are "
+                f"{', '.join(keys)}."
+            )
+
     def github(self, table: dict[str, object]) -> GitHubSettings:
         self.fields("[github]", table, _GITHUB_FIELDS)
         defaults = GitHubSettings()
-        given = table.get("draft", defaults.draft)
-        draft = next((mode for mode in get_args(DraftMode) if mode == given), None)
-        if draft is None:
-            raise self.fail(
-                f"[github] has draft {given!r}; use one of "
-                f"{', '.join(get_args(DraftMode))}."
-            )
-        given = table.get("branch_update", defaults.branch_update)
-        update = next(
-            (value for value in get_args(UpdateMethod) if value == given), None
+        draft: DraftMode = self.choice("draft", table, defaults.draft)
+        update: UpdateMethod = self.choice(
+            "branch_update", table, defaults.branch_update
         )
-        if update is None:
-            raise self.fail(
-                f"[github] has branch_update {given!r}; use one of "
-                f"{', '.join(get_args(UpdateMethod))}."
-            )
-        given = table.get("resolve_threads", defaults.resolve_threads)
-        resolve = next(
-            (value for value in get_args(ResolveThreads) if value == given), None
+        resolve: ResolveThreads = self.choice(
+            "resolve_threads", table, defaults.resolve_threads
         )
-        if resolve is None:
-            raise self.fail(
-                f"[github] has resolve_threads {given!r}; use one of "
-                f"{', '.join(get_args(ResolveThreads))}."
-            )
-        squash = table.get("squash", defaults.squash)
-        if not isinstance(squash, bool):
-            raise self.fail("[github] needs `squash` as true or false.")
-        approval = table.get("require_approval", defaults.require_approval)
-        if not isinstance(approval, bool):
-            raise self.fail("[github] needs `require_approval` as true or false.")
+        squash = self.boolean("squash", table, defaults.squash)
+        approval = self.boolean("require_approval", table, defaults.require_approval)
         associations = (
             self.strings("[github]", "trusted_associations", table)
             if "trusted_associations" in table
@@ -546,8 +525,7 @@ class _Parser:
             )
         repositories = self.strings("[github]", "repositories", table)
         for entry in repositories:
-            match = _SLUG.fullmatch(entry)
-            if not match or {match["owner"], match["repository"]} & {".", ".."}:
+            if not is_slug(entry):
                 raise self.fail(
                     f"[github] repositories has {entry!r}; use <owner>/<repository>."
                 )
@@ -583,6 +561,22 @@ class _Parser:
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,
         )
+
+    def choice(self, name: str, table: dict[str, object], default: _Choice) -> _Choice:
+        """Read a `[github]` field that takes one of the values of its Literal."""
+        options = get_args(_CHOICES[name])
+        given = table.get(name, default)
+        if given not in options:
+            raise self.fail(
+                f"[github] has {name} {given!r}; use one of {', '.join(options)}."
+            )
+        return cast(_Choice, given)
+
+    def boolean(self, name: str, table: dict[str, object], default: bool) -> bool:
+        value = table.get(name, default)
+        if not isinstance(value, bool):
+            raise self.fail(f"[github] needs `{name}` as true or false.")
+        return value
 
     def apply(self, table: dict[str, object]) -> ApplySettings:
         self.fields("[apply]", table, _APPLY_FIELDS)

@@ -101,7 +101,7 @@ def _request(work: Work, kind: LessonKind, runs: list[Run], merged: bool) -> str
         )
     log: Log = {**work.log.data, "runs": runs}
     pieces.append(prompts.fence("audit_log", audit_log(log)))
-    return "\n\n".join(piece for piece in pieces if piece)
+    return prompts.join(pieces)
 
 
 def _compile(work: Work, compilation: Compilation) -> None:
@@ -119,7 +119,7 @@ def _compile(work: Work, compilation: Compilation) -> None:
         text, call["usage"] = complete(
             model=ModelFactory.create(work.models["lessons"]),
             system_prompt=prompts.load("compile_lessons.md"),
-            request="\n\n".join(piece for piece in pieces if piece),
+            request=prompts.join(pieces),
         )
     compiled = work.lessons.compile(compilation, text)
     path = work.lessons.path(compilation.kind)
@@ -138,8 +138,9 @@ def _compile(work: Work, compilation: Compilation) -> None:
 
 
 def _learn(
-    work: Work, kind: LessonKind, runs: list[Run], merged: bool = False
-) -> list[str]:
+    work: Work, kind: LessonKind, runs: list[Run], merged: bool
+) -> list[LearnedLesson]:
+    """Learn one kind of lessons from `runs`, logging each that was added."""
     compilation = work.lessons.compilation(kind)
     if compilation is not None:
         _compile(work, compilation)
@@ -156,7 +157,14 @@ def _learn(
             system_prompt=prompts.load("lessons.md"),
             request=_request(work, kind, runs, merged),
         )
-    return work.lessons.add(kind, text, work.log.data["issue"]["number"])
+    lessons = work.lessons.add(kind, text, work.log.data["issue"]["number"])
+    if lessons:
+        logger.info(
+            "lessons: learned %d, added to %s", len(lessons), work.lessons.path(kind)
+        )
+    for lesson in lessons:
+        logger.debug("lessons: %s", lesson)
+    return [{"kind": kind, "lesson": lesson} for lesson in lessons]
 
 
 def learn(work: Work) -> None:
@@ -174,25 +182,11 @@ def learn(work: Work) -> None:
     if _people(work):
         kinds.append("review")
     learned = [
-        lesson for kind in kinds for lesson in _learned(work, kind, runs, merged=False)
+        lesson for kind in kinds for lesson in _learn(work, kind, runs, merged=False)
     ]
     if learned:
         work.log.data["runs"][-1]["lessons"] = learned
         work.log.save()
-
-
-def _learned(
-    work: Work, kind: LessonKind, runs: list[Run], merged: bool
-) -> list[LearnedLesson]:
-    """Learn one kind of lessons from `runs`, logging each that was added."""
-    lessons = _learn(work, kind, runs, merged)
-    if lessons:
-        logger.info(
-            "lessons: learned %d, added to %s", len(lessons), work.lessons.path(kind)
-        )
-    for lesson in lessons:
-        logger.debug("lessons: %s", lesson)
-    return [{"kind": kind, "lesson": lesson} for lesson in lessons]
 
 
 def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
@@ -228,7 +222,7 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
             cancelled=lambda: False,
         )
         try:
-            learned = _learned(work, "implement", unpublished, merged=True)
+            learned = _learn(work, "implement", unpublished, merged=True)
         except Exception as error:  # a failed lesson must not stop the command
             print(
                 f"{workspace.root}: could not learn from the merged pull request's "

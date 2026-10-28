@@ -88,7 +88,7 @@ class UserAccount:
 def _https(
     method: str, url: str, headers: dict[str, str], body: bytes | None
 ) -> tuple[int, object]:
-    # Every URL starts with _API, so only https is ever opened.
+    # Every URL starts with the host's https API address, so only https is opened.
     request = urllib.request.Request(url, data=body, headers=headers, method=method)  # noqa: S310
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:  # noqa: S310

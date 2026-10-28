@@ -8,20 +8,17 @@ from __future__ import annotations
 
 import hashlib
 import re
-import sys
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, TypeVar
+from typing import Literal
 
 from wonka import bot
 from wonka.apply.review import acceptance_criteria
-from wonka.git import GitError, GitHub, IssueReference
+from wonka.git import GitHub, IssueReference
 from wonka.workspace import IssueLog, deciding_runs
 
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
 Situation = Literal["working", "cancelled", "approval", "refused", "attention", "error"]
-T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -136,15 +133,6 @@ def _notice_key(
     return f"{situation}:{digest}"
 
 
-def post(action: str, call: Callable[[], T]) -> T | None:
-    """Make a GitHub write whose failure is printed rather than raised."""
-    try:
-        return call()
-    except GitError as error:
-        print(f"Could not {action}: {error}", file=sys.stderr)
-        return None
-
-
 def publish(
     github: GitHub,
     reference: IssueReference,
@@ -159,18 +147,16 @@ def publish(
     the same thing before, also post a short notice.
     """
     name = github.account.name()
-    body = (
-        f"{bot.sign(render(log, plan, situation, failure), name)}\n\n{bot.REPLY_MARKER}"
-    )
+    body = bot.signed_reply(render(log, plan, situation, failure), name)
     slug, number = reference.slug, reference.number
     comment_id = log.data.get("status_comment_id")
     if comment_id:
-        post(
+        bot.post(
             "edit the status comment",
             lambda: github.edit_comment(slug, comment_id, body),
         )
     else:
-        posted = post(
+        posted = bot.post(
             "post the status comment", lambda: github.add_comment(slug, number, body)
         )
         if isinstance(posted, int):
@@ -179,9 +165,9 @@ def publish(
     key = _notice_key(situation, plan, log, failure)
     if notice is None or log.data.get("notice") == key:
         return
-    signed = f"{bot.sign(notice, name)}\n\n{bot.REPLY_MARKER}"
+    signed = bot.signed_reply(notice, name)
     if (
-        post("post a notice", lambda: github.add_comment(slug, number, signed))
+        bot.post("post a notice", lambda: github.add_comment(slug, number, signed))
         is not None
     ):
         log.set(notice=key)

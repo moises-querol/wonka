@@ -92,7 +92,7 @@ def _request(
         work.guidelines,
         work.lessons.section("implement", "review"),
     ]
-    return "\n\n".join(piece for piece in pieces if piece)
+    return prompts.join(pieces)
 
 
 def _attempt(

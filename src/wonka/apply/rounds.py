@@ -93,7 +93,7 @@ def _request(work: Work, reason: str) -> str:
     pieces.append(work.guidelines)
     pieces.append(work.lessons.section("implement", "review"))
     pieces.append(work.history())
-    return "\n\n".join(piece for piece in pieces if piece)
+    return prompts.join(pieces)
 
 
 def _implement(work: Work, reason: str) -> Round:
@@ -142,8 +142,10 @@ def _step_limit_report(
 
 
 def run_tests(work: Work, entry: Round | Run) -> Tests:
-    """Run the full test suite into the round or run; keep the output's end on
-    failure."""
+    """Run the full test suite into the round or run.
+
+    The output's end is kept only when the tests fail.
+    """
     tests: Tests = {"exit_code": None, "output_tail": ""}
     entry["tests"] = tests
     with record_times(tests, work.log.save):
@@ -206,9 +208,9 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
 
 
 def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
-    """Run the full test suite, then the review when it passes; return the
-    unmet criteria.
+    """Run the full test suite, then the review when it passes.
 
+    Returns the tests' result and the unmet criteria.
     A failing suite starts the next round whatever the review would say, so
     the review runs only on a passing one; otherwise the round keeps no review
     and no criterion is returned.

@@ -30,6 +30,10 @@ def _words(lesson: str) -> str:
     return " ".join(re.findall(r"\w+", _SOURCE.sub("", lesson).casefold()))
 
 
+def _well_formed(lesson: str) -> bool:
+    return bool(_LESSON.fullmatch(lesson)) and len(lesson) <= MAX_LESSON_CHARS
+
+
 def _lessons(text: str) -> list[str]:
     """The lesson lines of a file's text; its other lines are ignored."""
     lines = (line.strip() for line in text.splitlines())
@@ -112,10 +116,7 @@ class Lessons:
         if (
             not lessons
             or len(lessons) > compilation.limit
-            or not all(
-                _LESSON.fullmatch(lesson) and len(lesson) <= MAX_LESSON_CHARS
-                for lesson in lessons
-            )
+            or not all(_well_formed(lesson) for lesson in lessons)
         ):
             return []
         with _WRITING:
@@ -171,11 +172,7 @@ class Lessons:
                     break
                 lesson = _SOURCE.sub("", line.strip())
                 words = _words(lesson)
-                if (
-                    not _LESSON.fullmatch(lesson)
-                    or len(lesson) > MAX_LESSON_CHARS
-                    or words in known
-                ):
+                if not _well_formed(lesson) or words in known:
                     continue
                 known.add(words)
                 added.append(f"{lesson} (#{number})")

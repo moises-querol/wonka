@@ -33,6 +33,7 @@ from wonka.plan import command as plan_command
 from wonka.serve import command as serve_command
 from wonka.settings import load_home_env, model_settings, validate_command_settings
 from wonka.setup import command as setup_command
+from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
 from wonka.work import command as work_command
 
@@ -81,7 +82,7 @@ def _configure_logging(debug: bool) -> None:
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
     handler = logging.StreamHandler(sys.stdout)
     # On a terminal, a step first clears the spinner's line.
-    clear = "\r\x1b[K" if sys.stdout.isatty() else ""
+    clear = CLEAR_LINE if sys.stdout.isatty() else ""
     handler.setFormatter(
         logging.Formatter(f"{clear}%(asctime)s %(message)s", "%H:%M:%S")
     )

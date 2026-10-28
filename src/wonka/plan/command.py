@@ -77,7 +77,7 @@ def _issue_text(
         )
     pieces.append(guidelines)
     pieces.append(lessons.section("implement", "review"))
-    return "\n\n".join(piece for piece in pieces if piece)
+    return prompts.join(pieces)
 
 
 def refusal(plan: str) -> str | None:

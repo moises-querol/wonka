@@ -8,7 +8,7 @@ import json
 import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from wonka.git.account import Account
@@ -29,6 +29,15 @@ MAX_LOG_CHARS = 4000
 JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
 Reaction = Literal["eyes", "+1", "confused"]
+_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
+# Names that would lead a path out of its folder, which no repository has.
+_DOTS = {".", ".."}
+
+
+def is_slug(text: str) -> bool:
+    """Whether text names a repository as `<owner>/<repository>`."""
+    match = _SLUG.fullmatch(text)
+    return match is not None and not {match["owner"], match["repository"]} & _DOTS
 
 
 @dataclass(frozen=True)
@@ -46,7 +55,7 @@ class RepositoryReference:
             + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)(?:\.git)?/?",
             url.strip(),
         )
-        if not match or {match["owner"], match["repository"]} & {".", ".."}:
+        if not match or {match["owner"], match["repository"]} & _DOTS:
             raise ValueError(
                 f"Not a GitHub repository URL on {host.hostname}: {url}. Expected "
                 f"{host.web_url}/<owner>/<repository> or an issue URL."
@@ -79,7 +88,7 @@ class IssueReference:
             + r"/issues/(?P<number>\d+)(?:[/?#].*)?",
             url.strip(),
         )
-        if not match or {match["owner"], match["repository"]} & {".", ".."}:
+        if not match or {match["owner"], match["repository"]} & _DOTS:
             raise ValueError(
                 f"Not a GitHub issue URL on {host.hostname}: {url}. Expected "
                 f"{host.web_url}/<owner>/<repository>/issues/<number>."
@@ -366,12 +375,8 @@ class GitHub:
 
     def issue(self, reference: IssueReference) -> Issue:
         """Read an issue with all of its comments."""
-        issue = self.issue_details(reference)
-        return Issue(
-            reference=reference,
-            title=issue.title,
-            body=issue.body,
-            comments=self.issue_comments(reference),
+        return replace(
+            self.issue_details(reference), comments=self.issue_comments(reference)
         )
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
@@ -386,7 +391,7 @@ class GitHub:
         return tuple(_pull_request(payload) for payload in payloads)
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
-        """Read and base64-decode one file from the default branch."""
+        """Read and base64-decode one file from a branch."""
         payload = json.loads(
             self._api(
                 slug,
@@ -598,17 +603,11 @@ class GitHub:
 
     def read_pull_request(self, slug: str, number: int) -> PullRequest:
         """Read one pull request, open or not."""
-        return _pull_request(
-            json.loads(
-                self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
-            )
-        )
+        return _pull_request(self._pull_request_payload(slug, number))
 
     def pull_request_state(self, slug: str, number: int) -> PullRequestState:
         """Return whether a pull request is open, closed, or merged."""
-        payload = json.loads(
-            self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
-        )
+        payload = self._pull_request_payload(slug, number)
         if payload.get("merged_at") is not None:
             return "merged"
         return cast(PullRequestState, payload["state"])
@@ -687,6 +686,11 @@ class GitHub:
         """Return the part of a GitHub Actions job's log that shows its error."""
         return _log_excerpt(
             self._api(slug, f"repos/{slug}/actions/jobs/{check.id}/logs")
+        )
+
+    def _pull_request_payload(self, slug: str, number: int) -> JsonObject:
+        return json.loads(
+            self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
         )
 
     def _comments(self, slug: str, path: str, kind: str) -> tuple[Comment, ...]:

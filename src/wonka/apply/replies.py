@@ -5,19 +5,21 @@ from __future__ import annotations
 import logging
 import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 
 from langchain_core.language_models import BaseChatModel
 
 from wonka import bot, prompts
 from wonka.agent import complete
-from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, GitError, GitHub, PullRequest
 from wonka.settings import resolve_threads
 
 logger = logging.getLogger(__name__)
-_HEADER = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(changed|declined)\b\W*(.*)$", re.I)
+_HEADER = re.compile(
+    r"^\s*(\d+)\s*[:.)-]\s*(changed|declined)\b\W*(.*)$", re.IGNORECASE
+)
 # Said when the model gave a comment no reply of its own.
 _FALLBACK = "Looked at this in the latest push; see the pull request's changes."
 
@@ -69,26 +71,11 @@ def reply_texts(
         ),
     )
     sections = _sections(text)
-    replies = [
-        Reply(comment, *sections.get(number, (False, "")))
-        for number, comment in enumerate(comments, start=1)
-    ]
-    return [
-        Reply(reply.comment, reply.changed, reply.text or _FALLBACK)
-        for reply in replies
-    ], usage
-
-
-def _signed(text: str, name: str) -> str:
-    return f"{bot.sign(text, name)}\n\n{REPLY_MARKER}"
-
-
-def _try(action: str, call: Callable[..., object], *arguments: object) -> None:
-    """Make a GitHub call whose failure is printed rather than raised."""
-    try:
-        call(*arguments)
-    except GitError as error:
-        print(f"Could not {action}: {error}", file=sys.stderr)
+    replies: list[Reply] = []
+    for number, comment in enumerate(comments, start=1):
+        changed, reply = sections.get(number, (False, ""))
+        replies.append(Reply(comment, changed, reply or _FALLBACK))
+    return replies, usage
 
 
 def answer(
@@ -105,23 +92,27 @@ def answer(
     in_threads = [reply for reply in replies if reply.comment.kind == "review_comment"]
     for reply in in_threads:
         logger.debug("reply: in the thread of comment %d", reply.comment.id)
-        _try(
+        bot.post(
             f"reply to comment {reply.comment.id}",
-            github.reply_in_thread,
-            slug,
-            number,
-            reply.comment.in_reply_to or reply.comment.id,
-            _signed(reply.text, name),
+            partial(
+                github.reply_in_thread,
+                slug,
+                number,
+                reply.comment.in_reply_to or reply.comment.id,
+                bot.signed_reply(reply.text, name),
+            ),
         )
     rest = [reply.text for reply in replies if reply not in in_threads]
     if rest:
         logger.debug("reply: posting on pull request #%d", number)
-        _try(
+        bot.post(
             f"reply on pull request #{number}",
-            github.add_comment,
-            slug,
-            number,
-            _signed("\n\n".join(rest), name),
+            partial(
+                github.add_comment,
+                slug,
+                number,
+                bot.signed_reply("\n\n".join(rest), name),
+            ),
         )
     _resolve(github, slug, number, [reply for reply in in_threads if reply.changed])
 
@@ -142,9 +133,7 @@ def _resolve(github: GitHub, slug: str, number: int, changed: list[Reply]) -> No
         if thread is None or thread.resolved or not (policy == "always" or thread.bot):
             continue
         logger.debug("reply: resolving the thread of comment %d", reply.comment.id)
-        _try(
+        bot.post(
             f"resolve the thread of comment {reply.comment.id}",
-            github.resolve_thread,
-            slug,
-            thread,
+            partial(github.resolve_thread, slug, thread),
         )

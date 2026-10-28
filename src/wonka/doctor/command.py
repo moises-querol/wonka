@@ -112,8 +112,10 @@ def doctor_probe() -> str:
 
 
 def _host() -> GitHubHost:
-    """Return the configured host, or github.com while the config file is
-    invalid, which its own check reports."""
+    """Return the configured host, or github.com while the config file is invalid.
+
+    The config file's own check reports why it is invalid.
+    """
     try:
         return settings.github_host()
     except ValueError:
@@ -128,8 +130,6 @@ def _parse_reference(url: str) -> IssueReference | RepositoryReference:
 
 def _version(checklist: Checklist, executable: str) -> None:
     def version() -> str:
-        # Imported lazily by the module, not inside a runtime scope: process is
-        # patched here in tests just like the other git wrappers.
         # gh adds its release URL on a second line.
         return (
             process.run([executable, "--version"], timeout=10).strip().splitlines()[0]
@@ -278,7 +278,6 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
             State.FAIL, "prompt overrides", f"{root}: {error}; make it readable"
         )
         return
-    matched = False
     for name in names:
         if name == SECURITY:
             checklist.add(
@@ -288,7 +287,6 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
                 "overridden, so delete it",
             )
         elif name in packaged:
-            matched = True
             checklist.add(State.PASS, f"prompt override {name}", str(root / name))
         else:
             checklist.add(
@@ -297,7 +295,7 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
                 f"unmatched filename in {root}; rename it to one of: "
                 f"{', '.join(other for other in packaged if other != SECURITY)}",
             )
-    if not matched and not names:
+    if not names:
         checklist.add(State.PASS, "prompt overrides", f"none in {root}")
 
 
@@ -341,11 +339,12 @@ def _role_detail(role: str, model: ModelSettings) -> str:
 def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
     distinct = {model.label: model for model in models.values()}
     for model in distinct.values():
+        name = f"model probe {model.label}"
         variable = model.provider.api_key_env
         if variable and not os.getenv(variable):
             checklist.add(
                 State.FAIL,
-                f"model probe {model.label}",
+                name,
                 f"{variable} is not set; add it to .env or export it before probing",
             )
             continue
@@ -367,31 +366,31 @@ def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None
             return "returned the requested doctor_probe tool call"
 
         try:
-            checklist.add(State.PASS, f"model probe {model.label}", probe())
+            checklist.add(State.PASS, name, probe())
         except (ModelAuthenticationError, ModelPermissionDeniedError) as error:
             checklist.add(
                 State.FAIL,
-                f"model probe {model.label}",
+                name,
                 f"{variable or 'provider key'} was rejected: {error}; "
                 "check its value and access",
             )
         except ModelNotFoundError as error:
             checklist.add(
                 State.FAIL,
-                f"model probe {model.label}",
+                name,
                 f"unknown model: {error}; choose a model available to "
                 "this provider account",
             )
         except ModelTimeoutError as error:
             checklist.add(
                 State.FAIL,
-                f"model probe {model.label}",
+                name,
                 f"request timed out: {error}; retry or raise timeout_seconds",
             )
         except Exception as error:
             checklist.add(
                 State.FAIL,
-                f"model probe {model.label}",
+                name,
                 f"provider request failed: {error}; check the provider, "
                 "model, and tool support",
             )
@@ -469,16 +468,13 @@ def _repository(
             "Grant pull requests read access on this repository.",
         )
         if branch is None:
-            checklist.add(
-                State.NOT_VERIFIED,
+            for name in (
                 "check runs read",
-                "the base branch could not be found",
-            )
-            for name in ("uv.lock present", "uv.lock includes pytest"):
+                "uv.lock present",
+                "uv.lock includes pytest",
+            ):
                 checklist.add(
-                    State.NOT_VERIFIED,
-                    name,
-                    "the base branch could not be found",
+                    State.NOT_VERIFIED, name, "the base branch could not be found"
                 )
         else:
             checklist.run(

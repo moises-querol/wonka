@@ -16,7 +16,6 @@ from wonka import bot
 from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitHub, IssueReference, Reaction, Trust
 from wonka.plan.command import refusal
-from wonka.work.status import post
 from wonka.workspace import HandledCommand, IssueLog, IssueWorkspace
 
 logger = logging.getLogger(__name__)
@@ -100,9 +99,7 @@ def _read(
         (
             command
             for command in found
-            if bot.is_command(command.comment.body)
-            and bot.REPLY_MARKER not in command.comment.body
-            and command.comment.association in trust.associations
+            if bot.is_trusted_command(command.comment, trust)
             and (command.comment.kind, command.comment.id) not in handled
         ),
         key=lambda command: command.comment.id,
@@ -127,16 +124,16 @@ class _Commander:
         self.replan = replan
 
     def reply(self, command: Command, text: str) -> None:
-        signed = f"{bot.sign(text, self.github.account.name())}\n\n{bot.REPLY_MARKER}"
+        signed = bot.signed_reply(text, self.github.account.name())
         slug = self.reference.slug
-        post(
+        bot.post(
             "reply to a command",
             lambda: self.github.add_comment(slug, command.number, signed),
         )
 
     def react(self, command: Command, reaction: Reaction) -> None:
         slug, comment_id = self.reference.slug, command.comment.id
-        post(
+        bot.post(
             "react to a command",
             lambda: self.github.react(slug, comment_id, reaction),
         )

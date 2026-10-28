@@ -66,7 +66,7 @@ def refactor(work: Work) -> bool:
         work.lessons.section("implement", "review"),
         work.history(),
     ]
-    request = "\n\n".join(section for section in sections if section)
+    request = prompts.join(sections)
     entry: Refactor = {
         "round": "refactor",
         "input": "refactor",

@@ -267,11 +267,10 @@ class Repository:
         dropping a commit the resolution left with no changes of its own, as
         git would ask a person to do.
         """
+        self._git("add", "--all")
         if self._merge_in_progress():
-            self._git("add", "--all")
             self._git("-c", "core.editor=true", "merge", "--continue", author=True)
             return None
-        self._git("add", "--all")
         nothing_staged = self._succeeds("diff", "--cached", "--quiet")
         action = "--skip" if nothing_staged else "--continue"
         return self._stop(
@@ -390,11 +389,7 @@ class Repository:
 
     def changed_files(self) -> list[str]:
         """Return the paths that differ from the remote base branch."""
-        self._git("add", "--all")
-        names = self._git(
-            "diff", "--cached", "--name-only", "-z", self._remote_base()
-        ).split("\0")
-        return [name for name in names if name]
+        return self._staged_names(self._remote_base())
 
     def commits_ahead(self) -> int:
         """Count the commits the remote base branch does not have."""
@@ -434,8 +429,12 @@ class Repository:
 
     def uncommitted_files(self) -> list[str]:
         """Return the paths the next commit would change."""
+        return self._staged_names("HEAD")
+
+    def _staged_names(self, commit: str) -> list[str]:
+        """Stage every change and return the paths that differ from a commit."""
         self._git("add", "--all")
-        names = self._git("diff", "--cached", "--name-only", "-z", "HEAD").split("\0")
+        names = self._git("diff", "--cached", "--name-only", "-z", commit).split("\0")
         return [name for name in names if name]
 
     def _remote_base(self) -> str:

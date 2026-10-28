@@ -15,8 +15,7 @@ from typing import get_args
 from wonka import settings
 from wonka.config import Config, DraftMode, load_config
 from wonka.doctor import command as doctor
-from wonka.git import GITHUB_COM, GitHubHost, process
-from wonka.git.process import GitError
+from wonka.git import GITHUB_COM, GitError, GitHubHost, process
 from wonka.models import Provider, builtin_providers
 from wonka.setup.prompts import InputEndedError, Lines, Menus, Option, Prompts
 
