@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from langchain_core.messages import BaseMessage
+
 from wonka import prompts
-from wonka.agent import AgentProgress, StepLimitError
+from wonka.agent import (
+    AgentProgress,
+    StepLimitError,
+    combined_usage,
+    complete,
+    transcript,
+)
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.review import review
@@ -18,6 +27,9 @@ from wonka.settings import command_timeout, max_rounds
 from wonka.workspace import Criterion, Review, Round, Tests, record_times
 
 OUTPUT_TAIL_CHARS = 4000
+STEP_LIMIT = "The round ended at the step limit."
+_NO_REPORT = "The round ended at the step limit before the agent wrote its report."
+_MAX_TRANSCRIPT_CHARS = 40000
 logger = logging.getLogger(__name__)
 _REASONS = {
     "plan": "Implement the plan below in the repository.",
@@ -91,12 +103,42 @@ def _implement(work: Work, reason: str) -> Round:
     entry["model"] = work.models["implement"].label
     try:
         report = work.run_agent("implement", "implementation", request, entry)
-    except StepLimitError:
+    except StepLimitError as error:
         # The round's changes are kept; the tests decide what happens next.
-        report = "The round ended at the step limit before the agent wrote its report."
+        report = _step_limit_report(work, error.messages, entry)
     entry["report"] = report
     work.workspace.report.write_text(report, encoding="utf-8")
     return entry
+
+
+def _step_limit_report(
+    work: Work, conversation: Sequence[BaseMessage], entry: Round
+) -> str:
+    """Ask the implementation model, without tools, what the cut-short round did.
+
+    Its answer follows `STEP_LIMIT`, and its tokens join the round's. Without a
+    conversation, an answer, or a successful call, the report says only that
+    the agent wrote none.
+    """
+    history = transcript(conversation, _MAX_TRANSCRIPT_CHARS)
+    if not history:
+        return _NO_REPORT
+    request = "\n\n".join(
+        [prompts.fence("plan", work.plan), prompts.fence("transcript", history)]
+    )
+    try:
+        answer, usage = complete(
+            model=ModelFactory.create(work.models["implement"]),
+            system_prompt=prompts.load("step_report.md"),
+            request=request,
+        )
+    except Exception as error:  # the round goes on without the summary
+        logger.debug("implementation: no report at the step limit: %s", error)
+        return _NO_REPORT
+    entry["usage"] = combined_usage(entry.get("usage", {}), usage)
+    work.log.save()
+    answer = answer.strip()
+    return f"{STEP_LIMIT}\n\n{answer}" if answer else _NO_REPORT
 
 
 def _run_tests(work: Work, entry: Round) -> Tests:

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from langchain.agents import create_agent
 from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages.ai import UsageMetadata, add_usage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
@@ -21,10 +23,18 @@ logger = logging.getLogger(__name__)
 # Arguments left out of the log: file contents would make it huge.
 _OMITTED_ARGUMENTS = {"content", "old_text", "new_text"}
 _MAX_ARGUMENT_CHARS = 200
+_MAX_RESULT_CHARS = 500
 
 
 class StepLimitError(Exception):
-    """An agent used all of its steps before it finished."""
+    """An agent used all of its steps before it finished.
+
+    `messages` holds its conversation so far, starting with the request.
+    """
+
+    def __init__(self, message: str, messages: Sequence[BaseMessage] = ()) -> None:
+        super().__init__(message)
+        self.messages = list(messages)
 
 
 @dataclass(frozen=True)
@@ -58,17 +68,57 @@ def _tool_calls(
                     calls.append(totals[call["name"]])
                 counts[call["name"]] += 1
                 continue
-            summary: dict[str, object] = {"tool": call["name"]}
-            for name, value in call.get("args", {}).items():
-                if name in _OMITTED_ARGUMENTS:
-                    continue
-                if isinstance(value, str):
-                    value = value[:_MAX_ARGUMENT_CHARS]
-                summary[name] = value
-            calls.append(summary)
+            calls.append(_summary(call))
     for name, total in totals.items():
         total["calls"] = counts[name]
     return calls
+
+
+def _summary(call: Mapping[str, object]) -> dict[str, object]:
+    """A tool call's name and arguments, without the content it carried."""
+    summary: dict[str, object] = {"tool": call["name"]}
+    for name, value in cast(Mapping[str, object], call.get("args", {})).items():
+        if name in _OMITTED_ARGUMENTS:
+            continue
+        if isinstance(value, str):
+            value = value[:_MAX_ARGUMENT_CHARS]
+        summary[name] = value
+    return summary
+
+
+def transcript(messages: Sequence[BaseMessage], max_chars: int) -> str:
+    """Render an agent's conversation after its request as plain text.
+
+    Tool calls lose the content they carried and tool results are cut short;
+    the oldest turns are dropped first to keep within `max_chars`.
+    """
+    turns: list[str] = []
+    for message in messages[1:]:
+        if isinstance(message, AIMessage):
+            if message.text:
+                turns.append(f"Agent: {message.text}")
+            turns.extend(
+                f"Tool call: {_describe(_summary(call))}" for call in message.tool_calls
+            )
+        elif isinstance(message, ToolMessage):
+            turns.append(f"Tool result: {str(message.text)[:_MAX_RESULT_CHARS]}")
+    kept: list[str] = []
+    size = 0
+    for turn in reversed(turns):
+        size += len(turn) + 1
+        if size > max_chars:
+            break
+        kept.append(turn)
+    return "\n".join(reversed(kept))
+
+
+def combined_usage(*usages: Mapping[str, object]) -> dict[str, object]:
+    """Add up token usage recorded per model, as `run_agent` reports it."""
+    total: dict[str, UsageMetadata] = {}
+    for usage in usages:
+        for model, counts in usage.items():
+            total[model] = add_usage(total.get(model), cast(UsageMetadata, counts))
+    return dict(total)
 
 
 def _awaits_model(state: object) -> bool:
@@ -123,7 +173,7 @@ def run_agent(
     system prompt ends with `step_budget`, so the agent knows its limit. A
     model decision is one step and running the tool calls it asked for is
     another, and the agent must finish before it reaches the limit; otherwise
-    `StepLimitError` is raised.
+    `StepLimitError` is raised, holding the conversation so far.
 
     `on_progress` receives the tool calls and token usage so far after every
     step, and once more when the agent stops, including when it stops with an
@@ -159,7 +209,7 @@ def run_agent(
         except GraphRecursionError as error:
             logger.debug("%s agent: reached its step limit", name)
             raise StepLimitError(
-                f"The agent reached its limit of {max_steps} steps."
+                f"The agent reached its limit of {max_steps} steps.", _messages(state)
             ) from error
         finally:
             on_progress(

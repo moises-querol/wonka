@@ -140,6 +140,38 @@ def test_real_agent_stops_at_the_step_limit(tmp_path: Path) -> None:
     assert seen[-1].tool_calls[0] == {"tool": "list_files", "path": "."}
 
 
+def test_the_step_limit_keeps_the_conversation_for_a_transcript(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+
+    with pytest.raises(StepLimitError) as raised:
+        _run_scripted(
+            tmp_path,
+            _tool_calls(("read_file", {"path": "app.py"})),
+            max_steps=2,
+        )
+
+    assert raised.value.messages[0].text == "Do it."
+    text = agent.transcript(raised.value.messages, 1000)
+    assert text.splitlines()[0] == "Tool call: read_file(path='app.py')"
+    assert "x = 1" in text
+    assert agent.transcript(raised.value.messages, 40) == text.split("\n", 1)[1]
+
+
+def test_usage_adds_up_per_model() -> None:
+    first = {"a": {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3}}
+    second = {
+        "a": {"input_tokens": 10, "output_tokens": 20, "total_tokens": 30},
+        "b": {"input_tokens": 5, "output_tokens": 5, "total_tokens": 10},
+    }
+
+    assert agent.combined_usage(first, second) == {
+        "a": {"input_tokens": 11, "output_tokens": 22, "total_tokens": 33},
+        "b": {"input_tokens": 5, "output_tokens": 5, "total_tokens": 10},
+    }
+
+
 @pytest.mark.parametrize(("limit", "finishes"), [(3, False), (4, True)])
 def test_one_tool_round_and_an_answer_need_a_limit_of_four(
     tmp_path: Path, limit: int, finishes: bool

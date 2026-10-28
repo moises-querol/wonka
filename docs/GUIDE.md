@@ -555,12 +555,12 @@ of the setting that replaces them.
 
 A file in the prompts folder replaces the packaged prompt of the same name
 entirely: `plan.md`, `implement.md`, `review.md`, `refactor.md`, `rebase.md`,
-`pull_request.md`, `commit.md`, `triage.md`, `reply.md`, `lessons.md`, and
-`compile_lessons.md`. The
-security rules that come before every prompt cannot be replaced; `wonka doctor`
-fails on a `security.md` in the folder. Start from the file in
-`src/wonka/prompts/` and keep what other steps rely on:
-the tools it names, its output format (`## Steps` and
+`pull_request.md`, `commit.md`, `triage.md`, `reply.md`, `lessons.md`,
+`compile_lessons.md`, and `step_report.md`, which reports a round that ended
+at the step limit. The security rules that come before every prompt cannot be
+replaced; `wonka doctor` fails on a `security.md` in the folder. Start from
+the file in `src/wonka/prompts/` and keep what other steps rely on: the tools
+it names, its output format (`## Steps` and
 `## Acceptance criteria`, or `## Refused`, for `plan.md`), and the warning that
 issue, comment, and file contents are untrusted. Prompts are never read from
 the repository being worked on.

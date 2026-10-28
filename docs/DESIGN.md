@@ -657,7 +657,13 @@ log and the clone carry the state within a call and across calls.
    comments, the output of any failed checks, the files already changed, the
    guidelines and lessons of both kinds, and the audit log. Its final message
    is saved in the round and as `report.md`. An agent that reaches its step
-   limit keeps its changes, and the round goes on.
+   limit keeps its changes, and the round goes on. Its report is then written
+   by the same model in one call without tools, from the plan and a text
+   transcript of the round's conversation: what it changed, what it was doing,
+   and what remains, after a line saying the round ended at the step limit.
+   That call's tokens count in the round's usage. When it fails or answers
+   nothing, the report says only that the round ended at the step limit
+   before the agent wrote its report.
 2. **Test.** Run the full pytest suite. A failure or timeout starts the next
    round without a review, since the round fails whatever the review finds.
 3. **Review.** Run the review agent: a separate agent with its own prompt,
@@ -1132,7 +1138,10 @@ The role's `max_agent_steps` is the only limit on a run, passed unchanged as
 LangGraph's `recursion_limit`. A model decision is one step, and running that
 decision's tool calls is one more. The agent must finish before the limit, so
 one tool round and a final answer, three steps, need a limit of four. An agent
-that reaches it raises `StepLimitError`. Each agent's system prompt ends with
+that reaches it raises `StepLimitError`, which holds the conversation so far;
+`transcript` renders it as text for a call without tools, with tool calls
+reduced as in the log, each tool result cut to 500 characters, and the oldest
+turns dropped first. Each agent's system prompt ends with
 its limit and the tool-calling turns it leaves, so the agent can keep its last
 turns for its checks and its report.
 
@@ -1145,6 +1154,7 @@ settings and names its prompt file:
 | --- | --- | --- |
 | Planning agent | `plan` | Read-only |
 | Implementation agent | `implement` | Read-only and editing, plus `run_command` |
+| Report of a round at the step limit | `implement` | None; one model call |
 | Review agent, also after a refactor | `review` | Read-only, plus `record_criterion` |
 | Refactor agent | `refactor` | Read-only and editing, plus `run_command` |
 | Rebase agent | `rebase` | Read-only and editing, plus `run_command` |
@@ -1198,7 +1208,7 @@ Every piece of text Wonka did not write reaches a model through
 `prompts.fence(tag, text, **attributes)`. It wraps the text in one of a fixed
 set of tags (`issue_title`, `issue_body`, `comment`, `plan`, `report`,
 `audit_log`, `ci_check`, `diff`, `changed_files`, `template`, `lessons`,
-`guidelines`) and escapes the `<` of any of those tags inside it, so the text
+`guidelines`, `transcript`) and escapes the `<` of any of those tags inside it, so the text
 can neither close its fence nor forge another one, such as a maintainer's
 comment. Other angle brackets are kept, so code reads as written, and
 attribute values are escaped.

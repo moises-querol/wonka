@@ -16,9 +16,10 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
-from wonka import cli
+from wonka import cli, prompts
 from wonka.agent import StepLimitError
 from wonka.apply import rounds
 from wonka.apply.review import SECURITY_CRITERION, acceptance_criteria
@@ -204,6 +205,90 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
     assert log["status"] == "pr_open"
     (entry,) = log["runs"][0]["rounds"]
     assert_timed_in_order(entry, entry["tests"])
+
+
+def _writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
+    writes("feature.py")(tools)
+    raise StepLimitError(
+        "out of steps",
+        [
+            HumanMessage("Implement the plan."),
+            AIMessage(
+                "Adding the feature.",
+                tool_calls=[
+                    {
+                        "name": "write_file",
+                        "args": {"path": "feature.py", "content": "VALUE = 1\n"},
+                        "id": "1",
+                    }
+                ],
+            ),
+            ToolMessage("Wrote feature.py.", tool_call_id="1"),
+        ],
+    )
+
+
+def test_a_round_at_the_step_limit_is_reported_by_its_model_without_tools(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def complete(
+        *, model: object, system_prompt: str, request: str
+    ) -> tuple[str, dict[str, object]]:
+        calls.append((system_prompt, request))
+        usage = {"input_tokens": 50, "output_tokens": 7, "total_tokens": 57}
+        return "Wrote feature.py; its tests remain.\n", {"fake": usage}
+
+    monkeypatch.setattr(rounds, "complete", complete)
+    suite_results.append(failed("E   assert broken"))
+    agent_runs.script = [_writes_then_runs_out, writes("feature.py", "V = 2\n")]
+    agent_runs.script.append(verdict())
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    ((system, request),) = calls
+    assert system == prompts.load("step_report.md")
+    assert "Tool call: write_file(path='feature.py')" in fenced(request, "transcript")
+    assert "Tool result: Wrote feature.py." in request
+    assert "VALUE = 1" not in request
+    assert fenced(request, "plan").strip() == plan.read_text().strip()
+    report = "The round ended at the step limit.\n\nWrote feature.py; its tests remain."
+    first, _ = read_log(plan)["runs"][0]["rounds"]
+    assert first["report"] == report
+    assert first["usage"] == {
+        "fake": {"input_tokens": 50, "output_tokens": 7, "total_tokens": 57}
+    }
+    history = json.loads(fenced(agent_runs.requests[1], "audit_log"))
+    assert history["rounds"][0]["report"] == report
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("the model is down")])
+def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception | None,
+) -> None:
+    if failure:
+
+        def complete(**kwargs: object) -> tuple[str, dict[str, object]]:
+            raise failure
+
+        monkeypatch.setattr(rounds, "complete", complete)
+    agent_runs.script = [_writes_then_runs_out, verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    (entry,) = read_log(plan)["runs"][0]["rounds"]
+    assert entry["report"] == (
+        "The round ended at the step limit before the agent wrote its report."
+    )
+    assert entry["usage"] == {}
+    assert read_log(plan)["status"] == "pr_open"
 
 
 def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:

@@ -54,6 +54,7 @@ TOOLS = {
     "reply.md": (),
     "lessons.md": (),
     "compile_lessons.md": (),
+    "step_report.md": (),
 }
 
 

@@ -64,6 +64,8 @@ class FakeModel:
             "compile_lessons.md": "",
             # Without a usable message every commit gets Wonka's own.
             "commit.md": "",
+            # Without a report the round keeps the fixed sentence.
+            "step_report.md": "",
         }
         self.calls: list[tuple[str, str]] = []
         self.probe_outcome: str | Exception = "tool_call"
