@@ -19,7 +19,7 @@ from wonka.apply.learn import learn
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
-from wonka.apply.rounds import Unfinished, run_rounds
+from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import Work
 from wonka.environment import check_baseline, install_dependencies
 from wonka.git import (
@@ -43,7 +43,14 @@ from wonka.settings import (
     prefix,
     trust,
 )
-from wonka.workspace import IssueLog, IssueWorkspace, StepTimes, record_times
+from wonka.workspace import (
+    UPDATED,
+    IssueLog,
+    IssueWorkspace,
+    StepTimes,
+    deciding_runs,
+    record_times,
+)
 
 _MAX_BRANCH_SLUG_CHARS = 50
 logger = logging.getLogger(__name__)
@@ -152,6 +159,21 @@ def _trigger(
     if checks:
         return "ci_failures"
     return "conflicts" if conflicted else None
+
+
+def _update_only(work: Work, trigger: str) -> bool:
+    """Whether the resolved update of unfinished work is all this run does.
+
+    When the last run stalled, the rounds would only fail on the criteria it
+    left unmet, so a branch whose tests pass after the update is just pushed.
+    """
+    if trigger != "conflicts":
+        return False
+    earlier = deciding_runs(work.log.data["runs"][:-1])
+    if not earlier or earlier[-1]["outcome"] != "stalled":
+        return False
+    work.log.set(status="testing")
+    return run_tests(work, work.log.data["runs"][-1])["exit_code"] == 0
 
 
 def _report_idle(
@@ -285,7 +307,13 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         work.check_cancelled()
         hold(github, reference.slug, pull_request, log)
         conflict = resolve_conflicts(work) if conflicted else None
-        unfinished = Unfinished(conflict) if conflict else run_rounds(work, trigger)
+        updated = not conflict and _update_only(work, trigger)
+        if conflict:
+            unfinished: Unfinished | None = Unfinished(conflict)
+        elif updated:
+            unfinished = None
+        else:
+            unfinished = run_rounds(work, trigger)
         work.check_cancelled()
         # Stalled work is published as a draft for a person to finish, unless
         # there is nothing to show.
@@ -326,12 +354,18 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     if ci.failed:
         mark_reviewed(log, pull_request)
     log.finish_run(
-        "stalled" if unfinished else "published",
+        UPDATED if updated else "stalled" if unfinished else "published",
         status="pr_open",
         head_commit=repository.head_commit(),
         pull_request={"number": pull_request.number, "url": pull_request.url},
     )
     print(pull_request.url)
+    if updated:
+        print(
+            "Brought the unfinished work up to date with the base branch; its "
+            "tests pass, and its pull request stays a draft."
+        )
+        return 0
     if unfinished:
         print(
             "A round changed no file, so the work stopped unfinished and its "

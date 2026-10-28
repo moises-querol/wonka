@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -121,6 +121,7 @@ class Run(TypedDict):
     rebase: NotRequired[list[RebaseStep]]
     ci_failures: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
+    tests: NotRequired[Tests]
     error: NotRequired[str]
     failure: NotRequired[str]
 
@@ -277,6 +278,16 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
         "round": "rebase",
         **{name: step[name] for name in _REBASE_FIELDS},
     }
+
+
+# The outcome of a run that only brought unfinished work up to date with the
+# base branch, running no round.
+UPDATED = "updated"
+
+
+def deciding_runs(runs: Sequence[Run]) -> list[Run]:
+    """The runs that decided how the work stands: all but those `UPDATED`."""
+    return [run for run in runs if run["outcome"] != UPDATED]
 
 
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:

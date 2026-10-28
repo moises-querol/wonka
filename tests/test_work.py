@@ -351,6 +351,9 @@ def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
         (["stalled", "published", "stalled"], None),
         (["stalled", "error"], 2),
         (["error", "stalled", "stalled"], 3),
+        # A run that only updated the branch is not another try.
+        (["stalled", "updated"], None),
+        (["stalled", "updated", "stalled"], 2),
     ],
 )
 def test_work_skips_an_issue_after_two_unfinished_runs_in_a_row(

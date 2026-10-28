@@ -16,7 +16,7 @@ from typing import Literal, TypeVar
 from wonka import bot
 from wonka.apply.review import acceptance_criteria
 from wonka.git import GitError, GitHub, IssueReference
-from wonka.workspace import IssueLog
+from wonka.workspace import IssueLog, deciding_runs
 
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
@@ -91,7 +91,7 @@ def _criteria(log: IssueLog, plan: str) -> list[str]:
 
 def last_failure(log: IssueLog) -> str | None:
     """What the last run failed on, when it did not publish."""
-    runs = log.data["runs"]
+    runs = deciding_runs(log.data["runs"])
     if not runs or runs[-1]["outcome"] == "published":
         return None
     return runs[-1].get("failure") or runs[-1].get("error")

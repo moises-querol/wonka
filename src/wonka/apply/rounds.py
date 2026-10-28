@@ -24,7 +24,7 @@ from wonka.apply.work import Work
 from wonka.environment import run_pytest
 from wonka.models import ModelFactory
 from wonka.settings import command_timeout, max_rounds
-from wonka.workspace import Criterion, Review, Round, Tests, record_times
+from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
 OUTPUT_TAIL_CHARS = 4000
 STEP_LIMIT = "The round ended at the step limit."
@@ -141,8 +141,9 @@ def _step_limit_report(
     return f"{STEP_LIMIT}\n\n{answer}" if answer else _NO_REPORT
 
 
-def _run_tests(work: Work, entry: Round) -> Tests:
-    """Run the full test suite into the round; keep the output's end on failure."""
+def run_tests(work: Work, entry: Round | Run) -> Tests:
+    """Run the full test suite into the round or run; keep the output's end on
+    failure."""
     tests: Tests = {"exit_code": None, "output_tail": ""}
     entry["tests"] = tests
     with record_times(tests, work.log.save):
@@ -213,7 +214,7 @@ def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
     and no criterion is returned.
     """
     work.log.set(status="testing")
-    result = _run_tests(work, entry)
+    result = run_tests(work, entry)
     if result["exit_code"] != 0:
         return result, []
     work.log.set(status="reviewing")

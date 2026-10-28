@@ -28,7 +28,7 @@ from wonka.settings import (
 )
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
-from wonka.workspace import IssueLog, IssueWorkspace, Log, new_log
+from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_log
 
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # Failures that concern one issue, so the next issue may still succeed. Others,
@@ -55,8 +55,11 @@ def _attention_reason(log: Log, plan: str) -> str | None:
     An edited plan, a `wonka apply` call made by hand, or `/wonka apply` since
     the last run lets `work` try again.
     """
-    runs = log["runs"]
-    if not runs or log.get("retry_after_run") == len(runs):
+    if not log["runs"] or log.get("retry_after_run") == len(log["runs"]):
+        return None
+    # A run that only updated the branch did not try the work again.
+    runs = deciding_runs(log["runs"])
+    if not runs:
         return None
     unfinished = sum(
         1 for _ in takewhile(lambda r: r["outcome"] != "published", reversed(runs))

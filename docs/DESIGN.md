@@ -416,7 +416,7 @@ fields below are the ones whose meaning the shape does not show.
 | Field | Meaning |
 | --- | --- |
 | `trigger` | `plan`, `resume`, `plan_updated`, `pr_comments`, `ci_failures`, or `conflicts` |
-| `outcome` | `published`; `stalled` (published unfinished after a round changed no file); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
+| `outcome` | `published`; `stalled` (published unfinished after a round changed no file); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
 | `failure` | What a run that did not finish last failed on |
 | `ci_failures` | The names of the failed checks the run was given |
 | `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, or `review_failures` |
@@ -425,6 +425,7 @@ fields below are the ones whose meaning the shape does not show.
 | `lessons` | The lessons the run learned, with their kind; absent when it learned none |
 | `model_calls` | The plain model calls: `triage`, `pull_request`, `commit`, `reply`, and `lessons` |
 | `baseline` | The times of the baseline test run; absent when it was skipped |
+| `tests` | The full suite's exit code, output tail, and times after the update of unfinished work; absent otherwise |
 
 **Common fields.** `model` is the `<provider>:<model>` a step used.
 `tool_calls` summarise each call by tool and arguments, without file
@@ -578,8 +579,12 @@ wildcard).
 | Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
 | New or edited comments that ask for something | `pr_comments` |
 | Failed checks on the pushed commit | `ci_failures` |
-| The branch conflicts with the base branch | `conflicts` |
+| The branch conflicts with the base branch | `conflicts`; after a `stalled` run, see [Resolve conflicts](#resolve-conflicts) |
 | None of the above | No run: mark a green draft ready (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks still run |
+
+An `updated` run did not try the work again, so the checks that read the last
+run's outcome skip it: `work`'s count of runs in a row that ended unfinished,
+the status comment's last failure, and whether the last run stalled.
 
 Wonka never waits for checks. Failed checks join the request of any run,
 whatever its trigger, so comments and failures that arrive together are
@@ -645,6 +650,13 @@ lines of the request.
    tests and review check the merged result. For the `conflicts` trigger,
    round 1 asks the implementer to fix what the merge broke and change
    nothing else.
+5. **Update only unfinished work.** When the trigger is `conflicts` and the
+   last run other than an `updated` one was `stalled`, run the full suite into
+   the run's `tests` first. The rounds would only fail again on the criteria
+   that run left unmet, so when the suite passes, the branch is pushed with no
+   round, review, or refactor, and the run ends `updated`: `status`,
+   `criteria`, and the draft stay as the stalled run left them, and the call
+   exits 0. When the suite fails, the rounds run as above.
 
 Each attempt is recorded in the run's `rebase` entries, and so in the audit
 log.

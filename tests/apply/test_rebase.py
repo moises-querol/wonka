@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 from helpers import (
@@ -11,6 +12,7 @@ from helpers import (
     FakeGitHub,
     assert_timed_in_order,
     configure,
+    failed,
     fenced,
     git,
     publish_first,
@@ -78,6 +80,72 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
     ] == [(["feature.py"], 1, True, "Kept both values.")]
     assert_timed_in_order(*run["rebase"], *run["rounds"])
     assert "refactor" not in run
+
+
+@pytest.fixture
+def stalled_conflicted(
+    plan: Path, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
+) -> Path:
+    """A plan published unfinished, whose branch now conflicts with main."""
+    unmet = verdict(False, "Docs are updated", "README has no section")
+    agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
+    assert cli.main(["apply", str(plan)]) == 1
+    push_to_origin("feature.py", "VALUE = 9\n")
+    agent_runs.forget()
+    return plan
+
+
+def test_unfinished_work_whose_tests_pass_after_the_update_is_only_pushed(
+    stalled_conflicted: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = read_log(stalled_conflicted)
+    agent_runs.script = [writes("feature.py", RESOLVED, "Kept both values.")]
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(stalled_conflicted)]) == 0
+
+    (rebase_request,) = agent_runs.requests
+    assert rebase_request.startswith("Rebasing the branch onto main")
+    assert git(origin, "show", f"{BRANCH}:feature.py") == RESOLVED.strip()
+    assert len(github.created) == 1
+    log = read_log(stalled_conflicted)
+    run = log["runs"][-1]
+    assert (run["trigger"], run["outcome"], run["rounds"]) == (
+        "conflicts",
+        "updated",
+        [],
+    )
+    assert [step["resolved"] for step in run["rebase"]] == [True]
+    assert run["tests"]["exit_code"] == 0
+    assert_timed_in_order(*run["rebase"], run["tests"])
+    for key in ("status", "criteria", "draft_state", "pull_request"):
+        assert log[key] == before[key]
+    assert "its pull request stays a draft" in capsys.readouterr().out
+
+
+def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
+    stalled_conflicted: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+) -> None:
+    suite_results.append(failed("E   assert broken"))
+    agent_runs.script = [
+        writes("feature.py", RESOLVED, "Kept both values."),
+        lambda tools: "Fixed the test.",
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(stalled_conflicted)]) == 0
+
+    _, round_request, _ = agent_runs.requests
+    assert round_request.startswith("The plan is implemented and its pull request")
+    run = read_log(stalled_conflicted)["runs"][-1]
+    assert run["tests"]["exit_code"] == 1
+    assert (run["outcome"], len(run["rounds"])) == ("published", 1)
 
 
 def test_conflict_markers_left_behind_get_another_attempt(

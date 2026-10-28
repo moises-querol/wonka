@@ -75,6 +75,7 @@ Run the same command again whenever something changed:
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
+| The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 | The pull request is merged | Prints its merged status and URL and stops successfully |
 | The pull request was closed without merging | Prints its status, URL, and recovery guidance and stops successfully; reopen it on GitHub and run again to continue |
