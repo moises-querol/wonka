@@ -318,6 +318,7 @@ def test_step_limits_come_from_the_role_then_default_then_twenty(
         80,
         20,
     )
+    assert resolve("review").max_agent_steps == 40
 
     config_file.write_text(
         "[max_agent_steps]\ndefault = 30\nimplement = 80\n", encoding="utf-8"
@@ -326,6 +327,10 @@ def test_step_limits_come_from_the_role_then_default_then_twenty(
         80,
         30,
     )
+    assert resolve("review").max_agent_steps == 30
+
+    config_file.write_text("[max_agent_steps]\nreview = 50\n", encoding="utf-8")
+    assert resolve("review").max_agent_steps == 50
 
 
 def test_without_a_default_role_the_default_model_is_used(config_file: Path) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any
 
 import pytest
 from helpers import (
@@ -20,7 +21,8 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from wonka import cli, prompts
-from wonka.agent import StepLimitError
+from wonka.agent import AgentProgress, StepLimitError
+from wonka.apply import review as review_module
 from wonka.apply import rounds
 from wonka.apply.review import SECURITY_CRITERION, acceptance_criteria
 from wonka.workspace import audit_log
@@ -165,28 +167,106 @@ def test_a_review_without_verdicts_does_not_pass(
     assert github.created == []
 
 
-def test_a_review_cut_short_by_the_step_limit_fails_and_says_so_in_the_audit_log(
+class ReviewRuns:
+    """Stand-in for the review's agent: each run records verdicts, then may stop.
+
+    A run is `(verdicts, finishes)`: the criteria it records as met, and
+    whether it ends within its steps. Each reports one tool call and usage.
+    """
+
+    def __init__(self, *runs: tuple[list[str], bool]) -> None:
+        self.runs = list(runs)
+        self.requests: list[str] = []
+
+    def __call__(
+        self,
+        *,
+        tools: list[BaseTool],
+        request: str,
+        on_progress: Any,
+        **kwargs: object,
+    ) -> str:
+        self.requests.append(request)
+        criteria, finishes = self.runs.pop(0)
+        record = next(item for item in tools if item.name == "record_criterion")
+        for criterion in criteria:
+            record.invoke({"criterion": criterion, "met": True, "evidence": "seen"})
+        number = len(self.requests)
+        usage = {"input_tokens": number, "output_tokens": 1, "total_tokens": number + 1}
+        on_progress(
+            AgentProgress([{"tool": "read_file", "path": f"{number}.py"}], {"m": usage})
+        )
+        if not finishes:
+            raise StepLimitError("out of steps")
+        return "Reviewed."
+
+
+def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = ["`wonka --help` lists the new command", "**Docs** are updated."]
+    reviews = ReviewRuns(
+        (["The feature works"], False), ([*others, SECURITY_CRITERION], True)
+    )
+    monkeypatch.setattr(review_module, "run_agent", reviews)
+    plan.write_text(PLAN_WITH_CRITERIA)
+    configure("[apply]\nmax_rounds = 1\n")
+    agent_runs.script = [writes("feature.py")]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    first, second = reviews.requests
+    assert "step limit" not in first
+    asked = second.split("\n\n", 1)[0]
+    assert "reached its step limit" in asked
+    assert asked.splitlines()[1:] == [
+        f"- {criterion}" for criterion in [*others, SECURITY_CRITERION]
+    ]
+    review = read_log(plan)["runs"][0]["rounds"][0]["review"]
+    assert review["passed"] is True
+    assert len(review["criteria"]) == 4
+    assert review["tool_calls"] == [
+        {"tool": "read_file", "path": "1.py"},
+        {"tool": "read_file", "path": "2.py"},
+    ]
+    assert review["usage"] == {
+        "m": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+    }
+
+
+@pytest.mark.parametrize("second_finishes", [False, True])
+def test_a_review_still_unfinished_after_the_second_one_fails_the_round(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
+    second_finishes: bool,
 ) -> None:
-    def records_one_then_runs_out(tools: dict[str, BaseTool]) -> str:
-        verdict()(tools)
-        raise StepLimitError("out of steps")
-
+    reviews = ReviewRuns((["The feature works"], False), ([], second_finishes))
+    monkeypatch.setattr(review_module, "run_agent", reviews)
+    plan.write_text(PLAN_WITH_CRITERIA)
     configure("[apply]\nmax_rounds = 1\n")
-    agent_runs.script = [writes("feature.py"), records_one_then_runs_out]
+    agent_runs.script = [writes("feature.py")]
 
     assert cli.main(["apply", str(plan)]) == 1
 
     assert github.created == []
+    assert len(reviews.requests) == 2
     log = read_log(plan)
     review = log["runs"][0]["rounds"][0]["review"]
     assert review["passed"] is False
-    assert [item["met"] for item in review["criteria"]] == [True, True, False]
+    assert len(review["tool_calls"]) == 2
+    evidence = [item["evidence"] for item in review["criteria"] if not item["met"]]
     history = json.loads(audit_log(log))
-    assert "step limit" in history["rounds"][0]["review"]["criteria"][-1]["evidence"]
+    unmet = history["rounds"][0]["review"]["criteria"]
+    if second_finishes:
+        assert evidence == ["The review recorded no verdict on this criterion."] * 3
+    else:
+        assert evidence == [
+            "The review reached its step limit twice before recording all of its "
+            "verdicts."
+        ]
+        assert "step limit" in unmet[-1]["evidence"]
 
 
 def test_a_round_that_hits_the_step_limit_still_gets_tested(

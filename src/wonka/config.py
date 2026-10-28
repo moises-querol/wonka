@@ -49,6 +49,8 @@ _PROFILE_FIELDS = {
 }
 # The step limit of a role that neither [max_agent_steps] nor its default sets.
 DEFAULT_STEPS = 20
+# Roles whose built-in limit differs: a review records a verdict per criterion.
+BUILTIN_STEPS = {"review": 40}
 _GITHUB_FIELDS = {
     "url",
     "org",
@@ -196,16 +198,14 @@ class Config:
     """The parsed config file.
 
     `roles` maps a role, or `default` for the roles not listed, to the
-    profile it runs; `max_agent_steps` maps a role, or `default`, to its step
-    limit.
+    profile it runs; `max_agent_steps` maps a role, or `default`, to the step
+    limit the file sets for it.
     """
 
     providers: Mapping[str, Provider] = field(default_factory=builtin_providers)
     profiles: Mapping[str, Profile] = field(default_factory=dict)
     roles: Mapping[str, Profile] = field(default_factory=dict)
-    max_agent_steps: Mapping[str, int] = field(
-        default_factory=lambda: {"default": DEFAULT_STEPS}
-    )
+    max_agent_steps: Mapping[str, int] = field(default_factory=dict)
     github: GitHubSettings = GitHubSettings()
     apply: ApplySettings = ApplySettings()
     paths: Paths = field(default_factory=Paths)
@@ -251,9 +251,13 @@ class Config:
         return Profile(f"{chosen.name}:{reference}", chosen, reference)
 
     def steps(self, role: str) -> int:
-        """Return a role's step limit."""
+        """Return a role's step limit: its own, the default, else the built-in."""
         limits = self.max_agent_steps
-        return limits.get(role) or limits.get("default", DEFAULT_STEPS)
+        return (
+            limits.get(role)
+            or limits.get("default")
+            or BUILTIN_STEPS.get(role, DEFAULT_STEPS)
+        )
 
 
 def load_config(path: Path, required: bool) -> Config:
@@ -460,7 +464,7 @@ class _Parser:
                 f"[max_agent_steps] sets {', '.join(single)}, which make(s) a "
                 "single model call and take(s) no step limit."
             )
-        limits = {"default": DEFAULT_STEPS}
+        limits: dict[str, int] = {}
         for role in table:
             limits[role] = self.positive("[max_agent_steps]", role, table) or 0
         return limits

@@ -442,7 +442,7 @@ Three sections choose the models, each answering one question:
   `<provider>:<model>` with the built-in tuning. `default` covers every role
   not listed; without it, `gpt-5.6-Terra`.
 - `[max_agent_steps]`: the step limit of each role, with `default` for the
-  roles not listed (20).
+  roles not listed.
 
 Describe other servers (OpenRouter, vLLM, a company gateway) as providers:
 
@@ -476,7 +476,6 @@ review = "qwen-coder"
 triage = "anthropic:claude-haiku-5-5"
 
 [max_agent_steps]
-default = 20
 implement = 60
 refactor = 60
 ```
@@ -500,7 +499,10 @@ Each agent has a role, named after its prompt: `plan`, `implement`, `review`,
 `lessons`. A role cannot change its profile's tuning: to run a role at another
 effort, define another profile and point the role at it. `triage`,
 `pull_request`, `commit`, `reply`, and `lessons` make a single call and take
-no step limit. `plan` checks the plan role's key at start, and `apply`
+no step limit. A review that reaches its step limit is followed, in the same
+round, by a second review of only the criteria still without a verdict; the
+round fails for an unfinished review only when that one leaves some without a
+verdict too. `plan` checks the plan role's key at start, and `apply`
 and `work` check every role's key. `wonka doctor` lists each role with its
 profile, model, effort, and step limit.
 
@@ -521,7 +523,7 @@ settings.
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
-| `[max_agent_steps]` `default`, `<role>` | `20` | Step limit of one agent; each model decision and each batch of tool calls is a step |
+| `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Step limit of one agent; each model decision and each batch of tool calls is a step. `default` sets `review` too |
 | `[apply]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `url` | `https://github.com` | Web address of the GitHub host issues and repositories live on |

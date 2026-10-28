@@ -147,7 +147,9 @@ A model reference, in `[roles]` or `WONKA_MODEL`, resolves in this order:
 `[roles]`, else `WONKA_MODEL`, else `default` in `[roles]`, else the built-in
 default. Every tuning setting comes from that one profile, so no
 setting outlives a move to another profile. The step limit is the role's in
-`[max_agent_steps]`, else its `default`. `ModelSettings.profile` keeps the
+`[max_agent_steps]`, else its `default`, else the built-in one:
+`config.BUILTIN_STEPS` (40 for `review`, which records a verdict per
+criterion), else 20. `ModelSettings.profile` keeps the
 profile's name for `wonka doctor`.
 
 ### Providers and requests
@@ -671,7 +673,11 @@ log and the clone carry the state within a call and across calls.
    `record_criterion(criterion, met, evidence)`. It receives the plan, the
    diff against the base branch, the guidelines, the review lessons, and the
    audit log, which its prompt treats as a guide to where to look, not as
-   evidence. An unmet criterion starts the next round.
+   evidence. A review that reaches its step limit before every criterion has a
+   verdict is followed by a second review in a new conversation, whose request
+   first lists only the criteria still without one. The round keeps the
+   verdicts of both, and their tool calls and token usage in one `review`
+   entry. An unmet criterion starts the next round.
 4. **Stall check.** A round that fails its tests or review without changing
    any file ends the rounds: the `git write-tree` hash of the working tree is
    the same before and after its agent, so more rounds would most likely fail
@@ -695,9 +701,9 @@ log and the clone carry the state within a call and across calls.
 
 A verdict covers a criterion when its quote holds the criterion's words in
 order, whatever their case, punctuation, or Markdown. A criterion no verdict
-covers gets an unmet one. A review with no verdict at all, or cut short by its
-step limit, gets an unmet verdict naming the reason, so the round fails and
-the audit log says why. A pull request whose last run did not publish is never
+covers gets an unmet one. A review with no verdict at all, or whose second
+review is cut short by its step limit too, gets an unmet verdict naming the
+reason, so the round fails and the audit log says why. A pull request whose last run did not publish is never
 marked ready.
 
 **Cancellation.** `apply/cancel.py` snapshots the conversation comments of the
@@ -1155,7 +1161,7 @@ settings and names its prompt file:
 | Planning agent | `plan` | Read-only |
 | Implementation agent | `implement` | Read-only and editing, plus `run_command` |
 | Report of a round at the step limit | `implement` | None; one model call |
-| Review agent, also after a refactor | `review` | Read-only, plus `record_criterion` |
+| Review agent, also after a refactor, and once more at its step limit | `review` | Read-only, plus `record_criterion` |
 | Refactor agent | `refactor` | Read-only and editing, plus `run_command` |
 | Rebase agent | `rebase` | Read-only and editing, plus `run_command` |
 | Comment triage | `triage` | None; one model call |

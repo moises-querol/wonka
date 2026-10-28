@@ -9,7 +9,7 @@ from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
-from wonka.agent import AgentProgress, StepLimitError, run_agent
+from wonka.agent import AgentProgress, StepLimitError, combined_usage, run_agent
 from wonka.git import Repository
 from wonka.tools import reading_tools
 from wonka.workspace import Criterion
@@ -72,6 +72,16 @@ def _unfinished(evidence: str) -> Criterion:
     }
 
 
+def _missing(required: list[str], verdicts: list[Criterion]) -> list[str]:
+    """The required criteria that no verdict quotes, however it formats them."""
+    recorded = [_words(verdict["criterion"]) for verdict in verdicts]
+    return [
+        criterion
+        for criterion in required
+        if not any(_words(criterion) in quoted for quoted in recorded)
+    ]
+
+
 def review(
     *,
     model: BaseChatModel,
@@ -91,6 +101,11 @@ def review(
     prose. `guidelines` and `lessons` are the request's sections of the
     repository's guidelines and review lessons, if any; each that is given is
     checked as one more criterion.
+
+    A review that reaches its step limit is followed by one more, asked only
+    for the criteria still without a verdict; `on_progress` then receives the
+    tool calls and token usage of both. The verdicts are unfinished only when
+    that one reaches its limit too.
     """
     verdicts: list[Criterion] = []
 
@@ -100,6 +115,11 @@ def review(
         verdicts.append({"criterion": criterion, "met": met, "evidence": evidence})
         return "Recorded."
 
+    required = [*acceptance_criteria(plan), SECURITY_CRITERION]
+    if guidelines:
+        required.append(GUIDELINES_CRITERION)
+    if lessons:
+        required.append(LESSONS_CRITERION)
     sections = [
         prompts.fence("plan", plan),
         diff_section(repository),
@@ -107,45 +127,69 @@ def review(
         lessons,
         history,
     ]
-    request = "\n\n".join(section for section in sections if section)
-    try:
-        run_agent(
-            name="review",
-            model=model,
-            system_prompt=prompts.load("review.md"),
-            tools=[*reading_tools(repository.path), record_criterion],
-            request=request,
-            max_steps=max_steps,
-            on_progress=on_progress,
-            # `rounds` logs the verdicts once the review ends.
-            unlogged_tools={"record_criterion"},
+    earlier = AgentProgress([], {})
+    latest = earlier
+
+    def progress(update: AgentProgress) -> None:
+        nonlocal latest
+        latest = AgentProgress(
+            [*earlier.tool_calls, *update.tool_calls],
+            combined_usage(earlier.usage, update.usage),
         )
-    except StepLimitError:
-        # Verdicts recorded so far may not cover every criterion, so the review
+        on_progress(latest)
+
+    def run(request: str) -> bool:
+        """Run the review agent once; return whether it finished in its steps."""
+        try:
+            run_agent(
+                name="review",
+                model=model,
+                system_prompt=prompts.load("review.md"),
+                tools=[*reading_tools(repository.path), record_criterion],
+                request=request,
+                max_steps=max_steps,
+                on_progress=progress,
+                # `rounds` logs the verdicts once the review ends.
+                unlogged_tools={"record_criterion"},
+            )
+        except StepLimitError:
+            return False
+        return True
+
+    finished = run("\n\n".join(section for section in sections if section))
+    if not finished and (missing := _missing(required, verdicts)):
+        earlier = latest
+        remaining = "\n".join(f"- {criterion}" for criterion in missing)
+        finished = run(
+            "\n\n".join(
+                section
+                for section in [
+                    "An earlier review reached its step limit after recording "
+                    "verdicts on the other criteria. Record a verdict on only "
+                    f"these criteria, quoting each as written:\n{remaining}",
+                    *sections,
+                ]
+                if section
+            )
+        )
+    if not finished and _missing(required, verdicts):
+        # Verdicts recorded so far do not cover every criterion, so the review
         # fails and the audit log says why.
         return [
             *verdicts,
             _unfinished(
-                "The review reached its step limit before recording all of its "
-                "verdicts."
+                "The review reached its step limit twice before recording all "
+                "of its verdicts."
             ),
         ]
     if not verdicts:
         return [_unfinished("The review ended without recording a verdict.")]
-    recorded = [_words(verdict["criterion"]) for verdict in verdicts]
-    required = [*acceptance_criteria(plan), SECURITY_CRITERION]
-    if guidelines:
-        required.append(GUIDELINES_CRITERION)
-    if lessons:
-        required.append(LESSONS_CRITERION)
-    # A verdict counts when it quotes the criterion, however it formats it.
     verdicts.extend(
         {
             "criterion": criterion,
             "met": False,
             "evidence": "The review recorded no verdict on this criterion.",
         }
-        for criterion in required
-        if not any(_words(criterion) in quoted for quoted in recorded)
+        for criterion in _missing(required, verdicts)
     )
     return verdicts

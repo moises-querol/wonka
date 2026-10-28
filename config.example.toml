@@ -21,7 +21,9 @@
 # triage = "anthropic:claude-haiku-5-5"
 
 [max_agent_steps]
-default = 20                     # step limit of one agent, by role
+# Step limit of one agent, by role; `default` sets every role not listed.
+# default = 20                   # built in for every role but review
+# review = 40                    # built in for the review
 # implement = 80                 # single-call roles take none: triage, pull_request, commit, reply, lessons
 
 [github]
