@@ -13,7 +13,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from wonka import bot
-from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitHub, IssueReference, Reaction, Trust
 from wonka.plan.command import refusal
 from wonka.workspace import HandledCommand, IssueLog, IssueWorkspace
@@ -26,11 +25,10 @@ HELP = "\n".join(
         "",
         "| Command | Effect |",
         "| --- | --- |",
-        "| `/wonka apply` | Approves the plan shown in the status comment and "
-        "has Wonka carry it out. Run it again to try again after "
-        "a run that did not finish, or to go on after `/wonka cancel` |",
+        "| `/wonka apply` | Has Wonka try the plan again after a run that did "
+        "not finish, or go on after `/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
-        "the comment as guidance; clears any approval |",
+        "the comment as guidance, and implements the new plan |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
         "boundary, and holds "
         "the issue until a later `/wonka apply` or `/wonka plan` |",
@@ -165,7 +163,6 @@ class _Commander:
         if command.name == "plan":
             self.replan(command.guidance)
             self.log.reload()
-            self.log.data.pop("approved_plan_sha256", None)
             self.log.data.pop("retry_after_run", None)
             self.log.set(cancelled=False)
             return None
@@ -181,18 +178,13 @@ class _Commander:
         self.log.set(cancelled=False)
         path = self.workspace.plan
         if not path.is_file():
-            return "There is no plan to approve yet; Wonka writes one at its next run."
-        plan = path.read_text(encoding="utf-8")
-        if refusal(plan) is not None:
+            return "There is no plan yet; Wonka writes one at its next run."
+        if refusal(path.read_text(encoding="utf-8")) is not None:
             return (
                 "The plan refuses the issue, so there is nothing to implement. "
                 "Comment `/wonka plan <guidance>` to plan it again."
             )
-        self.log.set(
-            approved_plan_sha256=plan_hash(plan),
-            retry_after_run=len(self.log.data["runs"]),
-            cancelled=False,
-        )
+        self.log.set(retry_after_run=len(self.log.data["runs"]), cancelled=False)
         return None
 
 

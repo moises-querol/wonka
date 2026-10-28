@@ -63,7 +63,6 @@ _GITHUB_FIELDS = {
     "branch_update",
     "draft",
     "squash",
-    "require_approval",
     "max_open_pull_requests",
     "skip_checks",
     "trusted_associations",
@@ -136,8 +135,6 @@ class GitHubSettings:
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
-    With `require_approval`, `work` implements a plan only once a person
-    approved it with `/wonka apply`.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue; None means no cap.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
@@ -168,7 +165,6 @@ class GitHubSettings:
     branch_update: UpdateMethod = "rebase"
     draft: DraftMode = "until-green"
     squash: bool = True
-    require_approval: bool = True
     max_open_pull_requests: int | None = None
     skip_checks: tuple[str, ...] = ()
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
@@ -479,6 +475,11 @@ class _Parser:
             )
 
     def github(self, table: dict[str, object]) -> GitHubSettings:
+        if "require_approval" in table:
+            raise self.fail(
+                "[github] `require_approval` is gone: `work` implements a plan "
+                "as soon as it is written. Remove the line."
+            )
         self.fields("[github]", table, _GITHUB_FIELDS)
         defaults = GitHubSettings()
         draft: DraftMode = self.choice("draft", table, defaults.draft)
@@ -489,7 +490,6 @@ class _Parser:
             "resolve_threads", table, defaults.resolve_threads
         )
         squash = self.boolean("squash", table, defaults.squash)
-        approval = self.boolean("require_approval", table, defaults.require_approval)
         associations = (
             self.strings("[github]", "trusted_associations", table)
             if "trusted_associations" in table
@@ -558,7 +558,6 @@ class _Parser:
             branch_update=update,
             draft=draft,
             squash=squash,
-            require_approval=approval,
             max_open_pull_requests=self.positive(
                 "[github]", "max_open_pull_requests", table
             ),

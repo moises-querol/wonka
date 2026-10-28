@@ -164,7 +164,7 @@ def tracker_issue(
 ) -> Issue:
     """An issue of acme/tracker, labelled to change acme/widgets."""
     configure(
-        "[github]\nrequire_approval = false\n"
+        "[github]\n"
         'repositories = ["acme/tracker"]\n'
         'code_repositories = ["acme/widgets", "acme/gadgets"]\n'
     )

@@ -491,7 +491,7 @@ def test_a_queued_step_is_the_step_work_takes(
     agent_runs: Any,
     suite_results: Any,
 ) -> None:
-    configure("[github]\nrequire_approval = false\n")
+    configure("[github]\n")
     agent_runs.script = [
         lambda tools: "# Plan\n",
         writes("feature.py"),
@@ -555,12 +555,17 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     )
     assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
     assert waiting(receiver) == [42]
-    agent_runs.script = [lambda tools: "# Plan\n"]
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
     receiver.queue.run_next()
     log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is False
-    assert len(agent_runs.requests) == 1
+    assert len(github.created) == 1
 
 
 def test_cancel_during_a_step_removes_its_queued_followup() -> None:

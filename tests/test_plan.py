@@ -222,6 +222,23 @@ def test_plan_rejects_an_empty_plan(
     assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
 
 
+def test_plan_rejects_an_answer_too_long_to_be_a_plan(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.reply = "<tool_call><function=search_files>" + "x|" * 30_000
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    error = capsys.readouterr().err
+    assert "more than a plan has (50,000 at most)" in error
+    assert "<tool_call>" in error
+    assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+
+
 def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
     planned_issue: str,
     agent_runs: FakeAgentRuns,

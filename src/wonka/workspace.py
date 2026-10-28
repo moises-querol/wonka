@@ -179,8 +179,7 @@ class LogFields(TypedDict, total=False):
     bot_runs: int
     bot_stop: Literal["stopped", "announced"]
     status_comment_id: int
-    status_label: str
-    approved_plan_sha256: str
+    status_labels: list[str]
     retry_after_run: int
     cancelled: bool
     notice: str

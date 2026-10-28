@@ -46,7 +46,7 @@ def labelled(
     config file ends in `[github]`, so a test adds its settings without the
     header.
     """
-    configure("[github]\nrequire_approval = false\n")
+    configure("[github]\n")
     github.labelled = [LabelledIssue(ISSUE)]
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
 

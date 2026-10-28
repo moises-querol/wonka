@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -35,9 +34,11 @@ def labelled(
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
 ) -> Path:
-    """Issue 42 carries the label and its plan is `PLAN`; return the plan's path."""
+    """Issue 42 carries the label; its first `work` plans `PLAN` and implements
+    it. Return the plan's path."""
     github.labelled = [LabelledIssue(ISSUE)]
     agent_runs.script = [lambda tools: PLAN]
+    implements(agent_runs)
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
 
 
@@ -52,8 +53,8 @@ def command(
     return Comment(identifier, kind, author, association, body, updated_at)
 
 
-def implements(agent_runs: FakeAgentRuns) -> None:
-    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+def implements(agent_runs: FakeAgentRuns, name: str = "feature.py") -> None:
+    agent_runs.script += [writes(name), verdict(), lambda tools: "Clean."]
 
 
 def work() -> int:
@@ -68,94 +69,53 @@ def notices(github: FakeGitHub) -> list[str]:
     ]
 
 
-def test_a_new_plan_waits_for_approval_in_the_status_comment(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
+def test_a_new_plan_is_implemented_in_the_same_run(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
-    assert work() == 0
-
-    assert github.created == []
-    assert f"Waiting for `/wonka apply` on the plan {labelled}." in (
-        capsys.readouterr().out
-    )
-    log = read_log(labelled)
-    status = github.status()
-    assert github.posted[log["status_comment_id"]][0] == 42
-    assert status.startswith("<!-- wonka:status -->\n\n### Wonka: Waiting for approval")
-    assert "**Next:** `/wonka apply` to implement this plan" in status
-    assert "<details><summary>Plan</summary>\n\n# Plan" in status
-    assert "- ⬜ The feature works" in status
-    assert status.endswith(REPLY_MARKER)
-    (notice,) = notices(github)
-    assert "Comment `/wonka apply` to have it implemented" in notice
-
-    assert work() == 0
-
-    assert len(github.posted) == 2
-    assert [identifier for identifier, _ in github.edits] == [log["status_comment_id"]]
-
-
-def test_an_approved_plan_is_implemented_until_it_changes(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    work()
-    github.on_issue = [command(101, "/wonka apply")]
-    implements(agent_runs)
-
     assert work() == 0
 
     assert len(github.created) == 1
     log = read_log(labelled)
-    assert log["approved_plan_sha256"] == hashlib.sha256(PLAN.encode()).hexdigest()
-    assert log["commands"] == [
-        {"kind": "conversation", "id": 101, "command": "apply", "outcome": "done"}
-    ]
-    assert github.reactions == [(101, "eyes"), (101, "+1")]
     status = github.status()
+    assert github.posted[log["status_comment_id"]][0] == 42
+    assert status.startswith("<!-- wonka:status -->\n\n### Wonka: `pr_open`")
     assert f"**Pull request:** {PULL_REQUEST_URL}" in status
+    assert "# Plan" not in status
     assert "- ✅ The feature works" in status
-    assert "### Wonka: `pr_open`" in status
+    assert status.endswith(REPLY_MARKER)
+    assert notices(github) == []
+    assert github.added_labels == [(42, "wk-planned")]
 
-    labelled.write_text(PLAN + "- It is fast\n", encoding="utf-8")
-    agent_runs.forget()
-    capsys.readouterr()
     assert work() == 0
 
-    assert agent_runs.requests == []
-    assert "Waiting for `/wonka apply`" in capsys.readouterr().out
-    assert github.reactions == [(101, "eyes"), (101, "+1")]
+    assert len(github.posted) == 1
+    assert [identifier for identifier, _ in github.edits] == [log["status_comment_id"]]
 
 
-def test_planning_again_takes_the_guidance_and_clears_the_approval(
+def test_planning_again_takes_the_guidance_and_implements_the_new_plan(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     work()
-    github.on_issue = [
-        command(101, "/wonka apply"),
-        command(102, "/wonka plan Use the cache.\nAnd keep it small."),
-    ]
+    github.on_issue = [command(102, "/wonka plan Use the cache.\nAnd keep it small.")]
     agent_runs.forget()
-    agent_runs.script = [lambda tools: "# New plan\n"]
+    new_plan = PLAN.replace("# Plan", "# New plan")
+    agent_runs.script = [lambda tools: new_plan]
+    implements(agent_runs, "cache.py")
 
     assert work() == 0
 
-    (request,) = agent_runs.requests
+    request = agent_runs.requests[0]
     assert (
-        "Guidance for this plan, from a person who may approve it:\n"
+        "Guidance for this plan, from a person trusted to command Wonka:\n"
         '<comment author="maintainer">\nUse the cache.\nAnd keep it small.\n'
         "</comment>"
     ) in request
     assert "/wonka" not in request
-    assert labelled.read_text(encoding="utf-8") == "# New plan\n"
+    assert labelled.read_text(encoding="utf-8") == new_plan
     log = read_log(labelled)
-    assert "approved_plan_sha256" not in log
-    assert [entry["command"] for entry in log["commands"]] == ["apply", "plan"]
-    assert github.created == []
+    assert [entry["command"] for entry in log["commands"]] == ["plan"]
+    assert log["runs"][-1]["trigger"] == "plan_updated"
+    assert log["runs"][-1]["outcome"] == "published"
 
 
 def cancels_while_working(github: FakeGitHub, association: str = "OWNER") -> Step:
@@ -177,7 +137,7 @@ def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
     capsys: pytest.CaptureFixture[str],
     met: bool,
 ) -> None:
-    configure("[github]\nrequire_approval = false\n")
+    configure("[github]\n")
     agent_runs.script = [
         lambda tools: PLAN,
         cancels_while_working(github),
@@ -217,7 +177,7 @@ def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
 def test_a_running_step_ignores_a_cancel_from_an_untrusted_role(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, association: str
 ) -> None:
-    configure("[github]\nrequire_approval = false\n")
+    configure("[github]\n")
     agent_runs.script = [
         lambda tools: PLAN,
         cancels_while_working(github, association),
@@ -238,7 +198,7 @@ def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     work()
-    github.on_issue = [command(101, "/wonka apply"), command(102, "/wonka cancel")]
+    github.on_issue = [command(102, "/wonka cancel")]
     agent_runs.forget()
     capsys.readouterr()
 
@@ -248,13 +208,14 @@ def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
     assert read_log(labelled)["cancelled"] is True
     assert "Cancelled by `/wonka cancel`;" in capsys.readouterr().out
     github.on_issue.append(command(103, "/wonka plan Keep it small."))
-    agent_runs.script = [lambda tools: PLAN]
+    agent_runs.script = [lambda tools: PLAN.replace("# Plan", "# Small plan")]
+    implements(agent_runs, "small.py")
 
     assert work() == 0
 
     log = read_log(labelled)
     assert log["cancelled"] is False
-    assert "### Wonka: Waiting for approval" in github.status()
+    assert log["runs"][-1]["outcome"] == "published"
 
 
 def test_apply_retries_an_issue_whose_rounds_ran_out(
@@ -264,7 +225,7 @@ def test_apply_retries_an_issue_whose_rounds_ran_out(
     suite_results: list[CompletedProcess[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[github]\nrequire_approval = false\n[apply]\nmax_rounds = 1\n")
+    configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [lambda tools: PLAN, writes("feature.py")]
     suite_results.append(failed("FAILED test_feature - still broken"))
 
@@ -327,15 +288,11 @@ def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
 
     assert github.reactions == [(104, "eyes"), (104, "+1")]
     assert [entry["id"] for entry in read_log(labelled)["commands"]] == [104]
-    assert "approved_plan_sha256" not in read_log(labelled)
 
 
 @pytest.fixture
 def in_review(labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
-    """Issue 42's plan is approved and its pull request open."""
-    work()
-    github.on_issue = [command(101, "/wonka apply")]
-    implements(agent_runs)
+    """Issue 42 is implemented and its pull request open."""
     work()
     agent_runs.forget()
     github.reactions.clear()
@@ -372,7 +329,7 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
     assert [number for number, _ in pointers] == [7, 7]
     assert github.reactions == []
     log = read_log(in_review)
-    assert [(entry["kind"], entry["outcome"]) for entry in log["commands"][1:]] == [
+    assert [(entry["kind"], entry["outcome"]) for entry in log["commands"]] == [
         ("review_comment", "refused"),
         ("review", "refused"),
     ]
@@ -436,14 +393,15 @@ def test_apply_lifts_a_cancel_before_the_first_plan(
     assert not labelled.exists()
     github.on_issue.append(command(102, "/wonka apply"))
     assert work() == 0
-    assert read_log(labelled)["cancelled"] is False
-    assert labelled.exists()
+    log = read_log(labelled)
+    assert log["cancelled"] is False
+    assert log["runs"][-1]["outcome"] == "published"
 
 
 def test_cancel_during_refactor_does_not_commit_or_push_the_refactor(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
-    configure("[github]\nrequire_approval = false\n")
+    configure("[github]\n")
 
     def cancel(tools: dict[str, BaseTool]) -> str:
         writes("cleanup.py")(tools)

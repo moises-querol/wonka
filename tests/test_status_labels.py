@@ -24,64 +24,89 @@ def log(tmp_path: Path) -> IssueLog:
     return IssueLog.load(workspace)
 
 
-def _show(github: FakeGitHub, log: IssueLog, *situations: Situation) -> None:
+PLAN = "## Steps\n\nDo it.\n\n## Acceptance criteria\n\n- It works\n"
+REFUSAL = "## Refused\nIt asks for secrets."
+
+
+def _show(
+    github: FakeGitHub,
+    log: IssueLog,
+    *situations: Situation,
+    plan: str | None = PLAN,
+) -> None:
     for situation in situations:
-        publish(github, ISSUE, log, "## Plan\n", situation)  # type: ignore[arg-type]
+        publish(github, ISSUE, log, plan, situation)  # type: ignore[arg-type]
 
 
-def test_an_issue_waiting_for_a_person_carries_one_label_for_why(
+def test_a_planned_issue_keeps_wk_planned_through_its_runs(
     github: FakeGitHub, log: IssueLog
 ) -> None:
-    _show(github, log, "approval", "working", "attention", "error", "cancelled")
+    _show(github, log, "working", "attention", "error", "working", "cancelled")
 
     assert github.added_labels == [
         (42, "wk-planned"),
         (42, "wk-stuck"),
         (42, "wk-cancelled"),
     ]
-    assert github.removed_labels == [(42, "wk-planned"), (42, "wk-stuck")]
-    assert log.data.get("status_label") == "wk-cancelled"
+    # wk-stuck stays from `attention` to `error`, and wk-planned throughout.
+    assert github.removed_labels == [(42, "wk-stuck")]
+    assert log.data.get("status_labels") == ["wk-planned", "wk-cancelled"]
 
 
-def test_work_in_progress_takes_the_label_off(
+def test_an_issue_without_a_usable_plan_is_not_planned(
     github: FakeGitHub, log: IssueLog
 ) -> None:
-    _show(github, log, "refused", "working", "working")
+    _show(github, log, "cancelled", plan=None)
+    _show(github, log, "refused", plan=REFUSAL)
 
-    assert github.added_labels == [(42, "wk-stuck")]
-    assert github.removed_labels == [(42, "wk-stuck")]
-    assert log.data.get("status_label") == ""
+    assert github.added_labels == [(42, "wk-cancelled"), (42, "wk-stuck")]
+    assert github.removed_labels == [(42, "wk-cancelled")]
+
+    _show(github, log, "working")
+
+    assert github.added_labels[-1] == (42, "wk-planned")
+    assert github.removed_labels[-1] == (42, "wk-stuck")
+    assert log.data.get("status_labels") == ["wk-planned"]
+
+
+def test_an_unchanged_situation_changes_no_label(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "working", "working", "working")
+
+    assert github.added_labels == [(42, "wk-planned")]
+    assert github.removed_labels == []
 
 
 def test_the_prefix_names_the_labels_and_an_empty_one_puts_none_on(
     github: FakeGitHub, log: IssueLog
 ) -> None:
     configure('[github]\nstatus_label_prefix = "wonka-"\n')
-    _show(github, log, "approval")
-    assert github.added_labels == [(42, "wonka-planned")]
+    _show(github, log, "cancelled")
+    assert github.added_labels == [(42, "wonka-planned"), (42, "wonka-cancelled")]
 
     path = config_file()
     path.write_text(
         path.read_text(encoding="utf-8").replace('"wonka-"', '""'), encoding="utf-8"
     )
-    _show(github, log, "approval")
+    _show(github, log, "cancelled")
 
-    # The label put on before the setting changed is taken off.
-    assert github.added_labels == [(42, "wonka-planned")]
-    assert github.removed_labels == [(42, "wonka-planned")]
+    # The labels put on before the setting changed are taken off.
+    assert len(github.added_labels) == 2
+    assert github.removed_labels == [(42, "wonka-planned"), (42, "wonka-cancelled")]
 
 
 def test_a_label_that_cannot_be_put_on_is_printed_and_tried_again(
     github: FakeGitHub, log: IssueLog, capsys: pytest.CaptureFixture[str]
 ) -> None:
     github.label_error = GitError("gh failed: HTTP 403")
-    _show(github, log, "approval")
+    _show(github, log, "working")
 
     assert "Could not put the label 'wk-planned' on" in capsys.readouterr().err
-    assert log.data.get("status_label") == ""
+    assert log.data.get("status_labels") == []
 
     github.label_error = None
-    _show(github, log, "approval")
+    _show(github, log, "working")
 
     assert github.added_labels == [(42, "wk-planned")]
 
@@ -100,3 +125,15 @@ def test_a_status_label_prefix_that_cannot_work_is_refused(
 
     with pytest.raises(ConfigError, match=problem.replace("[", r"\[")):
         status_label_prefix()
+
+
+def test_the_status_comment_shows_a_refusal_s_reason_but_never_the_plan(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    publish(github, ISSUE, log, REFUSAL, "refused")  # type: ignore[arg-type]
+    assert "**Refused:** It asks for secrets." in github.status()
+
+    plan = "## Steps\n\nSecret step.\n\n## Acceptance criteria\n\n- It works\n"
+    publish(github, ISSUE, log, plan, "working")  # type: ignore[arg-type]
+    assert "Secret step." not in github.status()
+    assert "- ⬜ It works" in github.status()

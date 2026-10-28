@@ -417,9 +417,8 @@ fields below are the ones whose meaning the shape does not show.
 | `bot_runs` | Runs in a row started only by bots' comments |
 | `bot_stop` | `stopped` once `bot_runs` reached `max_bot_runs`, then `announced` once `work` took the label off and said so; both clear when the count resets |
 | `status_comment_id` | The comment `work` edits to show the issue's status |
-| `status_label` | The status label Wonka last put on the issue, or empty for none |
+| `status_labels` | The status labels Wonka put on the issue |
 | `notice` | The last thing a notice asked a person to act on, so each is asked about once |
-| `approved_plan_sha256` | The plan `/wonka apply` approved, or that `work` last implemented |
 | `retry_after_run` | The number of runs when `/wonka apply` came, which lets `work` try again after a run that did not finish |
 | `cancelled` | Set by `/wonka cancel`, cleared by `/wonka apply` and `/wonka plan` |
 | `commands` | The `/wonka` comments acted on: kind, id, name, and `done` or `refused` |
@@ -989,9 +988,8 @@ Holding the issue's lock throughout, `work`:
    | `cancelled` is set | Skip, and say so |
    | No `plan.md` | Run `plan` |
    | The plan refuses the issue | Skip and print the reason, until a person replaces `plan.md` or comments `/wonka plan` |
-   | `require_approval` (the default), and the plan's hash is neither `approved_plan_sha256` nor the `plan_sha256` a run implemented | Wait for `/wonka apply`; an edited plan needs a new one |
    | The last run failed, or the last two ended unfinished, and `plan.md` still has the hash they recorded | Skip and say so, since another call would most likely fail the same way, until the plan is edited, `apply` runs by hand, or `/wonka apply` comes after the last run |
-   | Otherwise | Record the plan's hash as `approved_plan_sha256` and run `apply`, which decides whether there is anything to do |
+   | Otherwise | Run `apply`, which decides whether there is anything to do |
 
    When the `apply` run ends `cancelled`, the new commands are carried out
    again, so the cancel that ended it holds the issue at once.
@@ -1014,8 +1012,8 @@ marker is never a command. What each records:
 
 | Command | Log |
 | --- | --- |
-| `apply` | Records the plan's hash as `approved_plan_sha256`, sets `retry_after_run`, and clears `cancelled` |
-| `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears the approval and `cancelled` |
+| `apply` | Sets `retry_after_run` and clears `cancelled` |
+| `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears `retry_after_run` and `cancelled` |
 | `cancel` | Sets `cancelled` |
 
 Every command, and a `/wonka` line in a file comment or review summary, is
@@ -1028,11 +1026,11 @@ recorded in `commands` as `done` or `refused`.
 place afterwards. A notice is posted only when `notice` shows the same was not
 asked before. A failure to post or edit is printed and `work` goes on.
 
-The same call swaps the issue's status label for the one its situation maps
-to, if any. `status_label` records the label Wonka put on, so a change costs
-two requests and an unchanged situation none, and the issue's labels are
-never read. A label that cannot be put on is printed and leaves
-`status_label` empty, so the next call tries again.
+The same call sets the issue's status labels: `planned` for a plan that does
+not refuse the issue, and the one its situation maps to, if any.
+`status_labels` records the labels Wonka put on, so only a change costs
+requests, and the issue's labels are never read. A label that cannot be put
+on is printed and left out of `status_labels`, so the next call tries again.
 
 ### Failures and exit code
 

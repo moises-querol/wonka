@@ -46,6 +46,9 @@ from wonka.workspace import (
 logger = logging.getLogger(__name__)
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
+# A plan is a few thousand characters; an answer far longer is a model that
+# ran on, such as one repeating a tool call it wrote as text.
+MAX_PLAN_CHARS = 50_000
 
 
 def _issue_text(
@@ -80,7 +83,7 @@ def _issue_text(
     )
     if guidance is not None:
         pieces.append(
-            "Guidance for this plan, from a person who may approve it:\n"
+            "Guidance for this plan, from a person trusted to command Wonka:\n"
             + prompts.fence("comment", guidance.body, author=guidance.author)
         )
     pieces.append(guidelines)
@@ -201,6 +204,12 @@ def _write_plan(
         )
     if not plan.strip():
         raise ValueError("The model returned an empty plan.")
+    if len(plan) > MAX_PLAN_CHARS:
+        raise ValueError(
+            f"The model returned {len(plan):,} characters, more than a plan "
+            f"has ({MAX_PLAN_CHARS:,} at most), so they were not kept. It "
+            f"begins: {plan[:200]!r}"
+        )
     workspace.plan.write_text(plan, encoding="utf-8")
     logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
     if unplanned:

@@ -29,7 +29,6 @@ from wonka.settings import (
     organisation,
     prefix,
     repositories,
-    require_approval,
     trust,
     workspace_root,
 )
@@ -107,8 +106,6 @@ def _next_step(
 ) -> tuple[Situation, int]:
     """Take the issue's next step: plan it if needed, then implement.
 
-    With `[github]` `require_approval`, a plan is implemented only once its
-    hash is the one `/wonka apply` approved, or the one a run implemented.
     `/wonka cancel` holds the issue until `/wonka apply` or `/wonka plan`.
     """
     if log.data.get("cancelled"):
@@ -125,11 +122,6 @@ def _next_step(
             f"The issue was refused: {reason} Edit {workspace.plan} to plan it anyway."
         )
         return "refused", 0
-    digest = plan_hash(plan)
-    approved = (log.data.get("approved_plan_sha256"), log.data.get("plan_sha256"))
-    if require_approval() and digest not in approved:
-        print(f"Waiting for `/wonka apply` on the plan {workspace.plan}.")
-        return "approval", 0
     attention = _attention_reason(log.data, plan)
     if attention is not None:
         print(
@@ -137,7 +129,6 @@ def _next_step(
             "`wonka apply` on it, or comment `/wonka apply` to try again."
         )
         return "attention", 0
-    log.set(approved_plan_sha256=digest)
     code = apply_held(workspace.plan)
     log.reload()
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":

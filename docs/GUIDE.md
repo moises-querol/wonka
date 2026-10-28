@@ -367,10 +367,8 @@ Without `code_repositories`, every issue changes its own repository.
 It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
 within each repository, and takes the next action on each:
 
-- **A new issue** is planned, and its plan waits for a person's approval
-  before it is implemented. With `[github]` `require_approval = false`, a new
-  issue is planned and implemented in the same call, without a review of the
-  plan, so label an issue only when it is ready.
+- **A new issue** is planned and implemented in the same call, without a
+  person reviewing the plan, so label an issue only when it is ready.
 - **A blocked issue**, by a GitHub "blocked by" relationship, waits while any
   of its blockers is open. Once every blocker is closed, whatever the reason,
   the next `work` call processes it normally. A failure to read its blockers
@@ -396,33 +394,33 @@ On each issue it takes, `work` keeps one comment up to date, which it edits in
 place:
 
 - the issue's status;
-- the plan, collapsed;
-- each acceptance criterion, as met or unmet;
+- the plan's acceptance criteria, each as met or unmet, or the reason the
+  plan refuses the issue;
 - the pull request, once one is open;
 - the end of the last failure;
 - the command to run next.
 
-Editing a comment notifies no one. So when you have to act (a plan to approve,
-a run that did not finish, a refused issue, or a failure such as a failing
-baseline), Wonka also posts a short new comment saying so, once each time.
+Editing a comment notifies no one. So when you have to act (a run that did
+not finish, a refused issue, or a failure such as a failing baseline), Wonka
+also posts a short new comment saying so, once each time.
 
 ### Status labels
 
-While an issue waits for a person, Wonka also gives it one label saying why,
-so the issue list shows where each one stands:
+Wonka also labels each issue it takes, so the issue list shows where each
+one stands:
 
-| Label | The issue waits for |
+| Label | On the issue while |
 | --- | --- |
-| `wk-planned` | Approval of its plan with `/wonka apply` |
-| `wk-stuck` | A person to read the status comment: the issue was refused, a run did not finish, or Wonka could not go on |
-| `wk-cancelled` | `/wonka apply` after `/wonka cancel` |
+| `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, a run did not finish, or Wonka could not go on |
+| `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
 
-- Wonka takes the label off once it works on the issue again. While it works,
-  and once the pull request is open, the issue has none.
+- `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
+  A refused issue has no plan to carry out, so it is never `wk-planned`.
 - GitHub creates each label the first time Wonka puts it on.
-- A label you take off stays off until the issue's situation changes.
+- A label you take off stays off until it would come off and be put on again.
 - `[github]` `status_label_prefix` sets the `wk-` prefix; `""` puts no
-  labels on, and takes off the one Wonka put on last.
+  labels on, and takes off the ones Wonka put on.
 
 ### Commands
 
@@ -431,8 +429,8 @@ issue or in its pull request's conversation:
 
 | Command | Effect |
 | --- | --- |
-| `/wonka apply` | Approves the plan shown in the status comment and has Wonka carry it out. Run it again to try again after a run that did not finish, or to go on after `/wonka cancel` |
-| `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance; clears any approval |
+| `/wonka apply` | Has Wonka try the plan again after a run that did not finish, or go on after `/wonka cancel` |
+| `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance, and implements the new plan |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
@@ -447,8 +445,6 @@ issue or in its pull request's conversation:
   not acted on; Wonka replies once in the conversation that commands go there.
 - **Never sent to a model.** No `/wonka` comment ever reaches a model, in
   `work` or in `apply`.
-- **Approval.** An approved plan stays approved until `plan.md` changes;
-  editing it by hand needs a new `/wonka apply`.
 - **Order.** A `/wonka cancel` refuses the `/wonka plan` and `/wonka apply`
   comments written before it that Wonka has not acted on yet.
 
@@ -792,7 +788,6 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
-| `[github]` `require_approval` | `true` | `work` implements a new plan only after `/wonka apply`; `false` implements it in the same call |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |

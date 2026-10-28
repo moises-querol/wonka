@@ -15,12 +15,13 @@ from typing import Literal
 from wonka import bot
 from wonka.apply.review import acceptance_criteria
 from wonka.git import GitHub, IssueReference
+from wonka.plan.command import refusal
 from wonka.settings import status_label_prefix
 from wonka.workspace import IssueLog, deciding_runs
 
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
-Situation = Literal["working", "cancelled", "approval", "refused", "attention", "error"]
+Situation = Literal["working", "cancelled", "refused", "attention", "error"]
 
 
 @dataclass(frozen=True)
@@ -30,8 +31,8 @@ class _Shown:
     `phase` heads the status comment; empty, the log's status does. `notice`
     asks a person to act, once for each `plan`, count of `runs`, or `failure`
     that `asks_about` names. `label`, after `[github]` `status_label_prefix`,
-    marks an issue that waits for a person; Wonka at work, or a pull request,
-    shows for itself.
+    marks an issue that waits for a person, beside `planned` on an issue with
+    a plan; Wonka at work, or a pull request, shows for itself.
     """
 
     phase: str
@@ -50,16 +51,6 @@ _SHOWN: dict[Situation, _Shown] = {
         "Cancelled by `/wonka cancel`",
         "`/wonka apply` to go on, or `/wonka plan <guidance>` to plan again.",
         label="cancelled",
-    ),
-    "approval": _Shown(
-        "Waiting for approval of the plan",
-        "`/wonka apply` to implement this plan, or `/wonka plan <guidance>` to "
-        "plan it again.",
-        "The plan is ready for review in Wonka's status comment. Comment "
-        "`/wonka apply` to have it implemented, or `/wonka plan <guidance>` to "
-        "plan again.",
-        asks_about="plan",
-        label="planned",
     ),
     "refused": _Shown(
         "Refused",
@@ -117,20 +108,24 @@ def last_failure(log: IssueLog) -> str | None:
 def render(
     log: IssueLog, plan: str | None, situation: Situation, failure: str | None
 ) -> str:
-    """Write the status comment's text, without its signature."""
+    """Write the status comment's text, without its signature.
+
+    The plan itself is not shown, only its acceptance criteria, or the reason
+    a plan that refuses the issue gives.
+    """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
     pieces = [STATUS_MARKER, f"### Wonka: {phase}", f"**Next:** {shown.next_step}"]
     recorded = log.data.get("pull_request")
     if recorded:
         pieces.append(f"**Pull request:** {recorded['url']}")
-    if plan:
+    reason = refusal(plan) if plan else None
+    if reason:
+        pieces.append(f"**Refused:** {reason}")
+    elif plan:
         criteria = _criteria(log, plan)
         if criteria:
             pieces.append("**Acceptance criteria**\n\n" + "\n".join(criteria))
-        pieces.append(
-            f"<details><summary>Plan</summary>\n\n{plan.strip()}\n\n</details>"
-        )
     if failure:
         pieces.append(
             "<details><summary>Last failure</summary>\n\n"
@@ -150,13 +145,15 @@ def publish(
     """Show the issue's situation on it.
 
     The status comment is posted the first time, then edited in place, and
-    the status label follows the situation. When the situation asks a person
-    to act, and they were not asked about the same thing before, a short
-    notice is posted too. A failed write is printed and the work goes on.
+    the status labels follow the plan and the situation. When the situation
+    asks a person to act, and they were not asked about the same thing
+    before, a short notice is posted too. A failed write is printed and the
+    work goes on.
     """
     shown = _SHOWN[situation]
     _comment(github, reference, log, render(log, plan, situation, failure))
-    _label(github, reference, log, shown.label)
+    planned = "planned" if plan and refusal(plan) is None else None
+    _labels(github, reference, log, [planned, shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
         _notice(github, reference, log, shown.notice, key)
@@ -195,33 +192,43 @@ def _comment(
         log.set(status_comment_id=posted)
 
 
-def _label(
-    github: GitHub, reference: IssueReference, log: IssueLog, label: str | None
+def _labels(
+    github: GitHub,
+    reference: IssueReference,
+    log: IssueLog,
+    names: list[str | None],
 ) -> None:
-    """Swap the status label Wonka last put on for `label`, if they differ.
+    """Make the status labels Wonka put on the issue the ones `names` give.
 
-    The log records the label put on, so the issue's labels are never read,
-    and one a person took off is not put back until the situation changes.
+    The log records the labels put on, so the issue's labels are never read,
+    and one a person took off is not put back until it is taken off and
+    wanted again.
     """
     prefix = status_label_prefix()
-    wanted = f"{prefix}{label}" if prefix and label else ""
-    current = log.data.get("status_label", "")
+    wanted = [f"{prefix}{name}" for name in names if prefix and name]
+    current = log.data.get("status_labels", [])
     if wanted == current:
         return
     slug, number = reference.slug, reference.number
-    if current:
-        bot.post(
-            f"take the label '{current}' off",
-            lambda: github.remove_label(slug, number, current),
-        )
+    for label in current:
+        if label not in wanted:
+            bot.post(
+                f"take the label '{label}' off",
+                lambda label=label: github.remove_label(slug, number, label),
+            )
 
-    def put_on() -> str:
-        github.add_label(slug, number, wanted)
-        return wanted
+    def put_on(label: str) -> bool:
+        github.add_label(slug, number, label)
+        return True
 
-    added = bot.post(f"put the label '{wanted}' on", put_on) if wanted else None
-    # A label that could not be put on is recorded as none, to try again.
-    log.set(status_label=added or "")
+    # A label that could not be put on is left out, to try again next time.
+    kept = [
+        label
+        for label in wanted
+        if label in current
+        or bot.post(f"put the label '{label}' on", lambda label=label: put_on(label))
+    ]
+    log.set(status_labels=kept)
 
 
 def _notice(

@@ -11,15 +11,14 @@
 </p>
 
 Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
-approve the plan it writes, and it writes the code and tests, checks its own
-work, and opens a pull request for you to review. When you leave comments or
+and it plans the work, writes the code and tests, checks its own work, and
+opens a pull request for you to review. When you leave comments or
 CI fails, it comes back and fixes them.
 
 ## What Wonka does for you
 
-- **Plans before it codes.** You get a written plan with acceptance criteria,
-  which you can read, change, or approve on the issue before any code is
-  written.
+- **Plans before it codes.** It writes a plan with acceptance criteria, then
+  implements it and checks the code against them.
 - **Opens pull requests that pass.** Wonka runs the repository's tests and
   reviews its work against the plan, and opens the pull request only when both
   pass.
@@ -45,12 +44,11 @@ works on repositories that use **Python, uv, and pytest**.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
    small enough to review in one sitting.
-2. **Read the plan.** Wonka posts a status comment on the issue with its plan
-   and keeps it up to date, and labels the issue `wk-planned`. To change the
-   plan, comment `/wonka plan <what to do differently>`.
-3. **Approve it.** Comment `/wonka apply`. At its next run, Wonka writes the
-   code on a `wonka/<number>-…` branch and opens a draft pull request.
-4. **Review the pull request** as you would a colleague's. Wonka addresses
+2. **Wait for the pull request.** At its next run, Wonka plans the issue,
+   labels it `wk-planned`, writes the code on a `wonka/<number>-…` branch, and
+   opens a draft pull request. A status comment on the issue shows the plan's acceptance
+   criteria and how far it got.
+3. **Review the pull request** as you would a colleague's. Wonka addresses
    your comments and failed CI checks, and marks the pull request ready for
    review once its checks pass.
 
@@ -113,7 +111,7 @@ again to have Wonka address your comments.
 ### Turn it on for the team
 
 `wonka work` takes the next action on every open issue labelled `wonka`: it
-plans new issues, carries out approved plans, and follows up on pull
+plans and implements new issues, and follows up on pull
 requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
 as they arrive:
 
