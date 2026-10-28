@@ -816,3 +816,13 @@ def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
     check = github.Check(1, "lint", "completed", "failure", actions=True)
 
     assert GitHub(ACCOUNT).check_log("acme/widgets", check) == "first\nlast"
+
+
+def test_add_label_posts_its_name(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/42/labels": "[]"}
+
+    GitHub(ACCOUNT).add_label("acme/widgets", 42, "wk-planned")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert call[call.index("--raw-field") + 1] == "labels[]=wk-planned"

@@ -406,6 +406,24 @@ Editing a comment notifies no one. So when you have to act (a plan to approve,
 a run that did not finish, a refused issue, or a failure such as a failing
 baseline), Wonka also posts a short new comment saying so, once each time.
 
+### Status labels
+
+While an issue waits for a person, Wonka also gives it one label saying why,
+so the issue list shows where each one stands:
+
+| Label | The issue waits for |
+| --- | --- |
+| `wk-planned` | Approval of its plan with `/wonka apply` |
+| `wk-stuck` | A person to read the status comment: the issue was refused, a run did not finish, or Wonka could not go on |
+| `wk-cancelled` | `/wonka apply` after `/wonka cancel` |
+
+- Wonka takes the label off once it works on the issue again. While it works,
+  and once the pull request is open, the issue has none.
+- GitHub creates each label the first time Wonka puts it on.
+- A label you take off stays off until the issue's situation changes.
+- `[github]` `status_label_prefix` sets the `wk-` prefix; `""` puts no
+  labels on, and takes off the one Wonka put on last.
+
 ### Commands
 
 Steer an issue with commands, written as the first line of a comment on the
@@ -768,6 +786,7 @@ Relative paths are relative to the config file.
 | `[github]` `repositories` | Unset | `<owner>/<repository>` list `wonka work` takes when given none; wins over `org` |
 | `[github]` `code_repositories` | Unset | `<owner>/<repository>` list that issues may change instead of their own repository |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
+| `[github]` `status_label_prefix` | `wk-` | Prefix of the labels that show an issue waiting for a person; `""` for none |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `branch_update` | `rebase` | How a branch behind the base branch catches up: `rebase` or `merge` |
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |

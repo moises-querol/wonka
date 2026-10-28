@@ -139,7 +139,8 @@ problem. A `Config` holds:
 - **Step limits.** `max_agent_steps` maps a role, or `default`, to its limit.
 - **Typed sections.** `[github]` becomes `GitHubSettings`: the `GitHubHost`
   of `url`, the `org` and `repositories` that `work` takes, the
-  `code_repositories` issues may change instead of their own, the label, branch
+  `code_repositories` issues may change instead of their own, the label and
+  status label prefix, branch
   prefix, draft mode, squash, skipped checks, trusted associations and
   logins, the bot run limit, `AppCredentials` or none, and the commit email
   domain, which may not be set with an App. `[apply]` becomes
@@ -416,6 +417,7 @@ fields below are the ones whose meaning the shape does not show.
 | `bot_runs` | Runs in a row started only by bots' comments |
 | `bot_stop` | `stopped` once `bot_runs` reached `max_bot_runs`, then `announced` once `work` took the label off and said so; both clear when the count resets |
 | `status_comment_id` | The comment `work` edits to show the issue's status |
+| `status_label` | The status label Wonka last put on the issue, or empty for none |
 | `notice` | The last thing a notice asked a person to act on, so each is asked about once |
 | `approved_plan_sha256` | The plan `/wonka apply` approved, or that `work` last implemented |
 | `retry_after_run` | The number of runs when `/wonka apply` came, which lets `work` try again after a run that did not finish |
@@ -1025,6 +1027,12 @@ recorded in `commands` as `done` or `refused`.
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
 place afterwards. A notice is posted only when `notice` shows the same was not
 asked before. A failure to post or edit is printed and `work` goes on.
+
+The same call swaps the issue's status label for the one its situation maps
+to, if any. `status_label` records the label Wonka put on, so a change costs
+two requests and an unchanged situation none, and the issue's labels are
+never read. A label that cannot be put on is printed and leaves
+`status_label` empty, so the next call tries again.
 
 ### Failures and exit code
 

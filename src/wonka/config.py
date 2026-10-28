@@ -57,6 +57,7 @@ _GITHUB_FIELDS = {
     "repositories",
     "code_repositories",
     "label",
+    "status_label_prefix",
     "branch_prefix",
     "base_branch",
     "branch_update",
@@ -152,6 +153,8 @@ class GitHubSettings:
     takes the issues of `repositories`, or else of every repository of `org`.
     `code_repositories` are the repositories issues may change instead of
     their own; empty, each issue changes the repository it is in.
+    `status_label_prefix` starts the labels that show an issue waiting for a
+    person; empty, Wonka puts none on.
     """
 
     host: GitHubHost = GITHUB_COM
@@ -159,6 +162,7 @@ class GitHubSettings:
     repositories: tuple[str, ...] = ()
     code_repositories: tuple[str, ...] = ()
     label: str = "wonka"
+    status_label_prefix: str = "wk-"
     branch_prefix: str = "wonka/"
     base_branch: str | None = None
     branch_update: UpdateMethod = "rebase"
@@ -528,13 +532,22 @@ class _Parser:
                 f"[github] has org {org!r}; use the name of an organisation or user."
             )
         repositories = self.slugs("repositories", table)
+        label = self.string("[github]", "label", table.get("label")) or defaults.label
+        status_prefix = table.get("status_label_prefix", defaults.status_label_prefix)
+        if not isinstance(status_prefix, str):
+            raise self.fail("[github] needs `status_label_prefix` as a string.")
+        if status_prefix.startswith(f"{label}:"):
+            raise self.fail(
+                f"[github] has status_label_prefix {status_prefix!r}, which "
+                f"would read as a `{label}:<owner>/<repository>` label."
+            )
         return GitHubSettings(
             host=host,
             org=org,
             repositories=repositories,
             code_repositories=self.slugs("code_repositories", table),
-            label=self.string("[github]", "label", table.get("label"))
-            or defaults.label,
+            label=label,
+            status_label_prefix=status_prefix,
             branch_prefix=self.string(
                 "[github]", "branch_prefix", table.get("branch_prefix")
             )

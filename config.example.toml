@@ -36,6 +36,7 @@ url = "https://github.com"       # the GitHub host, such as https://github.acme.
 # `<label>:<owner>/<repository>` picks one for each issue:
 # code_repositories = ["acme/widgets", "acme/gadgets"]
 label = "wonka"                  # label of the issues `wonka work` takes on
+status_label_prefix = "wk-"      # wk-planned, wk-stuck, wk-cancelled; "" for none
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
 # The branch work starts from and pull requests target; unset, the default branch:

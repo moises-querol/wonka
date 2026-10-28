@@ -211,6 +211,11 @@ def label() -> str:
     return config().github.label
 
 
+def status_label_prefix() -> str:
+    """Return what the labels of an issue waiting for a person start with."""
+    return config().github.status_label_prefix
+
+
 def organisation() -> str | None:
     """Return the owner whose issues `work` searches without a repository."""
     return config().github.org

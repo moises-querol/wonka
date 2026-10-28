@@ -539,6 +539,17 @@ class GitHub:
             f"content={reaction}",
         )
 
+    def add_label(self, slug: str, number: int, label: str) -> None:
+        """Put a label on an issue; GitHub creates a label the repository lacks."""
+        self._api(
+            slug,
+            "--method",
+            "POST",
+            f"repos/{slug}/issues/{number}/labels",
+            "--raw-field",
+            f"labels[]={label}",
+        )
+
     def remove_label(self, slug: str, number: int, label: str) -> None:
         """Take a label off an issue."""
         name = urllib.parse.quote(label, safe="")

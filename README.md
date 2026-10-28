@@ -46,8 +46,8 @@ works on repositories that use **Python, uv, and pytest**.
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
    small enough to review in one sitting.
 2. **Read the plan.** Wonka posts a status comment on the issue with its plan
-   and keeps it up to date. To change the plan, comment
-   `/wonka plan <what to do differently>`.
+   and keeps it up to date, and labels the issue `wk-planned`. To change the
+   plan, comment `/wonka plan <what to do differently>`.
 3. **Approve it.** Comment `/wonka apply`. At its next run, Wonka writes the
    code on a `wonka/<number>-…` branch and opens a draft pull request.
 4. **Review the pull request** as you would a colleague's. Wonka addresses
@@ -55,7 +55,8 @@ works on repositories that use **Python, uv, and pytest**.
    review once its checks pass.
 
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
-the commands.
+the commands. An issue labelled `wk-stuck` needs a person: its status comment
+says why.
 
 ## Set up Wonka for your team
 

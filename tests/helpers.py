@@ -252,6 +252,7 @@ class FakeGitHub:
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
+        self.added_labels: list[tuple[int, str]] = []
         self.thread_replies: list[tuple[int, int, str]] = []
         self.on_issue: list[Comment] = []
         self.on_pull_request: list[Comment] = []
@@ -328,6 +329,11 @@ class FakeGitHub:
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         return self.pull_request
+
+    def add_label(self, slug: str, number: int, label: str) -> None:
+        if self.label_error:
+            raise self.label_error
+        self.added_labels.append((number, label))
 
     def remove_label(self, slug: str, number: int, label: str) -> None:
         if self.label_error:
