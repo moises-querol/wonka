@@ -304,9 +304,15 @@ def test_the_last_failure_is_raised_once_the_retries_are_spent(
 
 @pytest.mark.parametrize(
     ("retries", "error"),
-    [(0, ModelRateLimitError("engine overloaded")), (3, ModelTimeoutError("slow"))],
+    [
+        (0, ModelRateLimitError("engine overloaded")),
+        (3, ModelTimeoutError("slow")),
+        (5, MoonshotCreditError("Your credit balance is running low")),
+        (5, OpenAIQuotaError("You exceeded your current quota")),
+    ],
+    ids=["no retries", "timeout", "spent credit", "spent quota"],
 )
-def test_no_retry_without_retries_or_after_a_timeout(
+def test_no_retry_without_retries_after_a_timeout_or_on_a_spent_quota(
     sleeps: list[float],
     monkeypatch: pytest.MonkeyPatch,
     retries: int,
@@ -316,26 +322,6 @@ def test_no_retry_without_retries_or_after_a_timeout(
     model = models.ModelFactory.create(
         ModelSettings(MOONSHOT, "m", None, 60, 20, retries)
     )
-
-    with pytest.raises(type(error)):
-        model.invoke("hi")
-
-    assert len(calls) == 1
-    assert sleeps == []
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        MoonshotCreditError("Your credit balance is running low"),
-        OpenAIQuotaError("You exceeded your current quota"),
-    ],
-)
-def test_a_spent_quota_is_not_retried(
-    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: Exception
-) -> None:
-    calls = fail_then_answer(monkeypatch, ChatOpenAI, [error])
-    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 5))
 
     with pytest.raises(type(error)):
         model.invoke("hi")
