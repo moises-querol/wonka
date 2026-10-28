@@ -2,32 +2,29 @@
 # WONKA_CONFIG. Every setting is optional; the values below are the defaults.
 # Keys never go here: name the variable that holds one with `api_key_env`.
 
-# A profile is a model and its tuning; two profiles may run the same model with
-# different tuning. Fields a profile leaves out take the values shown here.
+# A profile is a model and its tuning. Fields it leaves out take these values.
 # [profiles.opus-high]
 # provider = "anthropic"
 # model = "claude-opus-5-5"
 # reasoning_effort = "medium"    # none, minimal, low, medium, high, xhigh, max; false leaves it out
-# timeout_seconds = 120          # time limit of one model request
+# timeout_seconds = 120
 # max_retries = 0                # retries of a request refused as busy (429, 5xx)
 # efforts = { xhigh = "high" }   # send levels under other names, for this model
 
 [roles]
-# The profile, or <provider>:<model>, each role runs: plan, implement, review,
-# refactor, rebase, triage, pull_request, commit, reply, lessons. `default`
-# covers the roles not listed; unset, it is gpt-5.6-Terra. WONKA_MODEL
-# replaces `default` for one run.
+# The profile, or <provider>:<model>, each role runs; `default` covers the
+# roles not listed.
 # default = "opus-high"
 # triage = "anthropic:claude-haiku-5-5"
 
 [max_agent_steps]
 # Step limit of one agent, by role; `default` sets every role not listed.
-# default = 20                   # built in for every role but review
-# review = 40                    # built in for the review
-# implement = 80                 # single-call roles take none: triage, pull_request, commit, reply, lessons
+# default = 20
+# review = 40
+# implement = 80
 
 [github]
-url = "https://github.com"       # the GitHub host, such as https://github.acme.com
+url = "https://github.com"
 # What `wonka work` with no repository takes: these repositories, in order...
 # repositories = ["acme/widgets", "acme/gadgets"]
 # ...or, without them, every repository of this organisation it can see:
@@ -35,7 +32,7 @@ url = "https://github.com"       # the GitHub host, such as https://github.acme.
 # The repositories issues may change instead of their own; a label
 # `<label>:<owner>/<repository>` picks one for each issue:
 # code_repositories = ["acme/widgets", "acme/gadgets"]
-label = "wonka"                  # label of the issues `wonka work` takes on
+label = "wonka"
 status_label_prefix = "wk-"      # wk-planned, wk-stuck, wk-cancelled; "" for none
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
 branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
@@ -68,7 +65,7 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 
 [paths]
 # Relative paths are relative to the folder of this file.
-workspace = "~/.wonka/workspace" # one sub-folder per issue
+workspace = "~/.wonka/workspace"
 prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
 
 # Built-in providers keep the fields a table leaves out:
