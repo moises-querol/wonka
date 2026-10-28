@@ -56,10 +56,10 @@ works on repositories that use **Python, uv, and pytest**.
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands.
 
-## Run your own Wonka
+## Set up Wonka for your team
 
-This part is for the person who operates Wonka for the team, or for trying it
-alone on your own repository.
+One person installs Wonka and runs it for everyone, on a machine that stays
+on. The rest of the team only uses it from GitHub.
 
 ### What you need
 
@@ -92,7 +92,9 @@ missing. Wonka needs Python 3.11 or later, which uv provides when the system
 has none. Update it with
 `uv tool upgrade wonka-factory`.
 
-### Try it on one issue
+### Check it on one issue
+
+Before you turn it on for everyone, take one issue through by hand:
 
 ```bash
 wonka plan https://github.com/<owner>/<repository>/issues/<number>
@@ -110,7 +112,7 @@ This takes a few minutes and prints each step as it starts, then the URL of
 the draft pull request. After you review it, run the same `apply` command
 again to have Wonka address your comments.
 
-### Run it for the team
+### Turn it on for the team
 
 `wonka work` takes the next step of every open issue labelled `wonka`: it
 plans new issues, carries out approved plans, and follows up on pull
