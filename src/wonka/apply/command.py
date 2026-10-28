@@ -15,7 +15,7 @@ from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
 from wonka.apply.draft import hold, release
-from wonka.apply.learn import learn
+from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
@@ -200,24 +200,27 @@ def _report_idle(
 
 
 def _check_recorded_pull_request(
-    reference: IssueReference, log: IssueLog
+    workspace: IssueWorkspace, reference: IssueReference, log: IssueLog
 ) -> tuple[bool, GitHub | None]:
     """Check a recorded pull request before touching the clone.
 
     Return whether the issue is finished and the client used for the lookup,
-    so the normal workflow can reuse it.
+    so the normal workflow can reuse it. Unfinished work that was merged is
+    learned from first.
     """
     recorded = log.data.get("pull_request")
     if not recorded:
         return False, None
     url = recorded["url"]
     if log.data.get("status") == "merged":
+        learn_merged(workspace, log)
         print(f"Pull request merged: {url}. Nothing more to do.")
         return True, None
     github = GitHub(github_account())
     state = github.pull_request_state(reference.slug, recorded["number"])
     if state == "merged":
         log.set(status="merged")
+        learn_merged(workspace, log)
         print(f"Pull request merged: {url}. Nothing more to do.")
         return True, None
     if state == "closed":
@@ -235,7 +238,7 @@ def _check_recorded_pull_request(
 
 def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
-    finished, github = _check_recorded_pull_request(reference, log)
+    finished, github = _check_recorded_pull_request(workspace, reference, log)
     if finished:
         return 0
     repository, conflicted = _prepare_repository(

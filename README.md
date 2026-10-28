@@ -26,8 +26,9 @@ CI fails, it comes back and fixes them.
 - **Follows up.** It addresses your review comments, replying in each thread,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
-- **Learns your repository.** Mistakes caught in review become lessons that
-  later issues of the same repository follow.
+- **Learns your repository.** Mistakes caught in review, and what blocked
+  work that you finished by hand, become lessons that later issues of the
+  same repository follow.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
 - **Picks a model for each job.** Planning, coding, review, and the small
@@ -137,7 +138,7 @@ GitHub App identity.
 | `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on: status, pull request, last update, and input and output tokens; `--all` adds finished ones |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed |
+| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, learning first from merged work that stopped unfinished |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

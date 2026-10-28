@@ -192,7 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
-        # Local inspection and cleaning need no model. `plan` uses the plan
+        # Local inspection needs no model, and `clean` only the lessons role
+        # when it learns, which reports its own failure. `plan` uses the plan
         # role only; `apply`, `work`, and `serve` use them all. Doctor reports
         # configuration failures as checklist lines instead of aborting here.
         if args.command not in ("status", "clean", "doctor", "setup"):

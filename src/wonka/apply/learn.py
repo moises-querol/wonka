@@ -1,4 +1,4 @@
-"""Lessons from a published run: what blocked it, and what reviewers caught."""
+"""Lessons from published or merged work: what blocked it, and what reviewers caught."""
 
 from __future__ import annotations
 
@@ -11,10 +11,21 @@ from wonka.agent import complete
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.work import Work
-from wonka.git import Comment
+from wonka.git import Comment, Repository
 from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
-from wonka.workspace import LearnedLesson, LessonKind, Log, Round, Run, audit_log
+from wonka.settings import model_settings
+from wonka.workspace import (
+    IssueLog,
+    IssueWorkspace,
+    LearnedLesson,
+    LessonKind,
+    Log,
+    Round,
+    Run,
+    audit_log,
+    deciding_runs,
+)
 
 _KINDS: dict[LessonKind, str] = {
     "implement": (
@@ -27,7 +38,21 @@ _KINDS: dict[LessonKind, str] = {
         "comments caught."
     ),
 }
+_MERGED = (
+    "None of these runs published: they stopped unfinished, and a person "
+    "finished the work and merged its pull request. The audit log does not show "
+    "what the person changed, so learn only from what blocked the runs and what "
+    "got a later round past it."
+)
 logger = logging.getLogger(__name__)
+
+
+def _unpublished(runs: Sequence[Run], end: int) -> list[Run]:
+    """The runs before `end` back to the last published one, which they follow."""
+    start = end
+    while start > 0 and runs[start - 1]["outcome"] != "published":
+        start -= 1
+    return list(runs[start:end])
 
 
 def _unlearned(runs: Sequence[Run]) -> list[Run]:
@@ -36,10 +61,14 @@ def _unlearned(runs: Sequence[Run]) -> list[Run]:
     A run that failed taught nothing on its own, since nothing fixed what
     blocked it; the run that publishes after it shows what did.
     """
-    start = len(runs) - 1
-    while start > 0 and runs[start - 1]["outcome"] != "published":
-        start -= 1
-    return list(runs[start:])
+    return [*_unpublished(runs, len(runs) - 1), runs[-1]]
+
+
+def _teaches_implement(runs: Sequence[Run]) -> bool:
+    """Whether failed CI checks or a blocked round show something to avoid."""
+    return any(
+        run.get("ci_failures") or any(map(_blocked, run["rounds"])) for run in runs
+    )
 
 
 def _blocked(entry: Round) -> bool:
@@ -54,9 +83,10 @@ def _people(work: Work) -> list[Comment]:
     return [comment for comment in work.comments if not comment.bot]
 
 
-def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
+def _request(work: Work, kind: LessonKind, runs: list[Run], merged: bool) -> str:
     pieces = [
         _KINDS[kind],
+        _MERGED if merged else "",
         work.lessons.section(kind) or "No lessons of this kind were learned yet.",
         work.guidelines,
     ]
@@ -71,7 +101,7 @@ def _request(work: Work, kind: LessonKind, runs: list[Run]) -> str:
         )
     log: Log = {**work.log.data, "runs": runs}
     pieces.append(prompts.fence("audit_log", audit_log(log)))
-    return "\n\n".join(pieces)
+    return "\n\n".join(piece for piece in pieces if piece)
 
 
 def _compile(work: Work, compilation: Compilation) -> None:
@@ -107,7 +137,9 @@ def _compile(work: Work, compilation: Compilation) -> None:
         logger.debug("lessons: %s", lesson)
 
 
-def _learn(work: Work, kind: LessonKind, runs: list[Run]) -> list[str]:
+def _learn(
+    work: Work, kind: LessonKind, runs: list[Run], merged: bool = False
+) -> list[str]:
     compilation = work.lessons.compilation(kind)
     if compilation is not None:
         _compile(work, compilation)
@@ -122,7 +154,7 @@ def _learn(work: Work, kind: LessonKind, runs: list[Run]) -> list[str]:
         text, call["usage"] = complete(
             model=ModelFactory.create(work.models["lessons"]),
             system_prompt=prompts.load("lessons.md"),
-            request=_request(work, kind, runs),
+            request=_request(work, kind, runs, merged),
         )
     return work.lessons.add(kind, text, work.log.data["issue"]["number"])
 
@@ -137,22 +169,72 @@ def learn(work: Work) -> None:
     """
     runs = _unlearned(work.log.data["runs"])
     kinds: list[LessonKind] = []
-    if any(run.get("ci_failures") or any(map(_blocked, run["rounds"])) for run in runs):
+    if _teaches_implement(runs):
         kinds.append("implement")
     if _people(work):
         kinds.append("review")
-    learned: list[LearnedLesson] = []
-    for kind in kinds:
-        lessons = _learn(work, kind, runs)
-        if lessons:
-            logger.info(
-                "lessons: learned %d, added to %s",
-                len(lessons),
-                work.lessons.path(kind),
-            )
-        for lesson in lessons:
-            logger.debug("lessons: %s", lesson)
-            learned.append({"kind": kind, "lesson": lesson})
+    learned = [
+        lesson for kind in kinds for lesson in _learned(work, kind, runs, merged=False)
+    ]
     if learned:
         work.log.data["runs"][-1]["lessons"] = learned
         work.log.save()
+
+
+def _learned(
+    work: Work, kind: LessonKind, runs: list[Run], merged: bool
+) -> list[LearnedLesson]:
+    """Learn one kind of lessons from `runs`, logging each that was added."""
+    lessons = _learn(work, kind, runs, merged)
+    if lessons:
+        logger.info(
+            "lessons: learned %d, added to %s", len(lessons), work.lessons.path(kind)
+        )
+    for lesson in lessons:
+        logger.debug("lessons: %s", lesson)
+    return [{"kind": kind, "lesson": lesson} for lesson in lessons]
+
+
+def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
+    """Learn implement lessons from unfinished work once its pull request merged.
+
+    `learn` sees only work that published, so the runs since the last
+    published one teach nothing until a person decides their fate. They are
+    learned from once: `merged_lessons` records it, even when none was
+    learned. Returns False when learning failed, so a later call tries again.
+    """
+    if "merged_lessons" in log.data:
+        return True
+    runs = log.data.get("runs", [])
+    deciding = deciding_runs(runs)
+    if not deciding or deciding[-1]["outcome"] == "published":
+        return True
+    unpublished = _unpublished(runs, len(runs))
+    learned: list[LearnedLesson] = []
+    if _teaches_implement(unpublished):
+        plan = (
+            workspace.plan.read_text(encoding="utf-8")
+            if workspace.plan.is_file()
+            else ""
+        )
+        work = Work(
+            repository=Repository(workspace.repository),
+            workspace=workspace,
+            log=log,
+            plan=plan,
+            comments=(),
+            checks=(),
+            models=model_settings(),
+            cancelled=lambda: False,
+        )
+        try:
+            learned = _learned(work, "implement", unpublished, merged=True)
+        except Exception as error:  # a failed lesson must not stop the command
+            print(
+                f"{workspace.root}: could not learn from the merged pull request's "
+                f"unfinished runs: {error or type(error).__name__}",
+                file=sys.stderr,
+            )
+            return False
+    log.set(merged_lessons=learned)
+    return True

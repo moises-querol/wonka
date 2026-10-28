@@ -4,8 +4,9 @@ that work on its next issues do not repeat a mistake.
 The request says which kind of lessons to write and who follows them. It
 carries the lessons of that kind already learned, the repository's guidelines
 for contributors in `<guidelines>` tags when it has any, and the evidence: the
-audit log of the rounds that led to the published work, with their reports,
-test results, and review verdicts, and, depending on the kind, the CI checks
+audit log of the rounds that led to the published work, or to unfinished work
+a person finished and merged, with their reports, test results, and review
+verdicts, and, depending on the kind, the CI checks
 that failed or the review comments people left on the pull request.
 
 Find what blocked a round, or what a reviewer caught, and what fixed it.

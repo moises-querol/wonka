@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any
 
 import pytest
 from helpers import (
@@ -273,3 +274,97 @@ def test_failed_ci_checks_teach_an_implement_lesson(
     assert request.startswith("Write implement lessons.")
     assert "E501 line too long" in fenced(request, "ci_check")
     assert lessons_file(plan, "implement").read_text() == f"{FORMAT} (#42)\n"
+
+
+@pytest.fixture
+def stalled(plan: Path, agent_runs: FakeAgentRuns) -> Path:
+    """A plan whose work was published unfinished, its review blocking it."""
+    unmet = verdict(False, "Docs are updated", "README has no section")
+    agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
+    assert cli.main(["apply", str(plan)]) == 1
+    assert lesson_requests(agent_runs) == []
+    return plan
+
+
+@pytest.mark.parametrize("command", ["apply", "clean"])
+def test_unfinished_work_teaches_implement_lessons_once_its_pull_request_merges(
+    stalled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    github.pull_request_states[read_log(stalled)["pull_request"]["number"]] = "merged"
+    capsys.readouterr()
+
+    arguments = ["apply", str(stalled)] if command == "apply" else ["clean"]
+    assert cli.main(arguments) == 0
+
+    (request,) = lesson_requests(agent_runs)
+    assert request.startswith("Write implement lessons.")
+    assert "a person finished the work and merged its pull request" in request
+    history = json.loads(fenced(request, "audit_log"))
+    assert {item["run"] for item in history["rounds"]} == {1}
+    learned = f"{FORMAT} (#42)"
+    assert lessons_file(stalled, "implement").read_text() == f"{learned}\n"
+    assert not lessons_file(stalled, "review").exists()
+    logged = steps(capsys.readouterr().out)
+    assert (
+        f"lessons: learned 1, added to {lessons_file(stalled, 'implement')}" in logged
+    )
+    log = read_log(stalled)
+    assert log["status"] == "merged"
+    assert log["merged_lessons"] == [{"kind": "implement", "lesson": learned}]
+
+    # Neither command learns from the same pull request again.
+    assert cli.main(["apply", str(stalled)]) == 0
+    assert cli.main(["clean"]) == 0
+    assert len(lesson_requests(agent_runs)) == 1
+
+
+@pytest.mark.parametrize("command", ["apply", "clean"])
+def test_unfinished_work_whose_pull_request_closed_teaches_nothing(
+    stalled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, command: str
+) -> None:
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    github.pull_request_states[read_log(stalled)["pull_request"]["number"]] = "closed"
+
+    arguments = ["apply", str(stalled)] if command == "apply" else ["clean"]
+    assert cli.main(arguments) == 0
+
+    assert lesson_requests(agent_runs) == []
+    assert not lessons_file(stalled, "implement").exists()
+    assert "merged_lessons" not in read_log(stalled)
+
+
+def test_a_failed_lesson_after_a_merge_keeps_the_clone_for_the_next_clean(
+    stalled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.pull_request_states[read_log(stalled)["pull_request"]["number"]] = "merged"
+    invoke = agent_runs.model.invoke
+    down = [True]
+
+    def maybe_down(messages: Any) -> Any:
+        if down:
+            raise RuntimeError("the model is down")
+        return invoke(messages)
+
+    monkeypatch.setattr(agent_runs.model, "invoke", maybe_down)
+
+    assert cli.main(["clean"]) == 0
+
+    assert "the model is down" in capsys.readouterr().err
+    assert (stalled.parent / "repo").exists()
+    assert "merged_lessons" not in read_log(stalled)
+    assert read_log(stalled)["status"] == "pr_open"
+
+    down.clear()
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    assert cli.main(["clean"]) == 0
+    assert not (stalled.parent / "repo").exists()
+    assert len(read_log(stalled)["merged_lessons"]) == 1

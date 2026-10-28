@@ -149,7 +149,9 @@ Each lesson is a line starting `- Always` or `- Never`, in
 `~/.wonka/workspace/<owner>/<repository>/lessons/`:
 
 - `implement.md`: from rounds whose tests or review failed and from failed CI
-  checks, learned once the work publishes;
+  checks, learned once the work publishes, or, for work that stopped
+  unfinished, once `clean` or `apply` finds its pull request merged; a pull
+  request closed without merging teaches nothing;
 - `review.md`: from pull request comments that asked for a change.
 
 At most three are added per run, each ending with its issue, such as `(#42)`.
@@ -331,6 +333,9 @@ looked it up, so until then it lists the issue with its last status, such as
 
 `clean` keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone.
+Before it deletes the clone of unfinished work whose pull request merged, it
+learns implement lessons from it with the `lessons` role's model; when that
+fails, the clone stays and the next `clean` tries again.
 
 ### Setting up
 

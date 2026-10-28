@@ -181,6 +181,7 @@ class LogFields(TypedDict, total=False):
     cancelled: bool
     notice: str
     commands: list[HandledCommand]
+    merged_lessons: list[LearnedLesson]
 
 
 class Log(LogFields):

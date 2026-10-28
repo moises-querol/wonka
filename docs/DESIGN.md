@@ -409,6 +409,7 @@ fields below are the ones whose meaning the shape does not show.
 | `retry_after_run` | The number of runs when `/wonka apply` came, which lets `work` try again after a run that did not finish |
 | `cancelled` | Set by `/wonka cancel`, cleared by `/wonka apply` and `/wonka plan` |
 | `commands` | The `/wonka` comments acted on: kind, id, name, and `done` or `refused` |
+| `merged_lessons` | The lessons learned from unfinished work once its pull request merged, with their kind; present, even empty, once they were learned |
 | `planning` | One entry per `plan` call, refused and failed calls included, with its model and token usage |
 
 **Run fields:**
@@ -882,6 +883,17 @@ one repository cannot lose each other's lessons, and people's edits are kept.
 The count and file are logged at INFO, each lesson at DEBUG, and every lesson
 is recorded in the run's `lessons`. A run without evidence makes no call.
 
+**Merged unfinished work.** Work whose last run, other than an `updated` one,
+did not publish teaches nothing at publish time. `learn_merged` learns from it
+once a person merged its pull request: `apply` calls it when it finds the pull
+request merged, and `clean` before it deletes the clone. It takes every run
+since the last published one, and only `implement` lessons, by the same
+evidence, limits, file, compilation, and prompt; the request adds that a person
+finished the work, which the audit log does not show. The lessons go to the
+log's `merged_lessons`, which is written even when none was learned, so the
+pull request is learned from once. A failed call writes nothing and is printed,
+and the command goes on. A closed pull request teaches nothing.
+
 ### Compiling
 
 Before learning, a full file is compiled, as the user guide describes:
@@ -1081,9 +1093,11 @@ unusable log is named on its folder's line and does not stop the others.
    client only for the first lookup. A log already `merged` or `closed` is not
    looked up again, and without `--purge` its folder is skipped once its clone
    is gone.
-4. Only `merged` and `closed` delete: the state is written to the log's
-   `status`, keeping its `updated_at` so `status` shows when work last
-   happened, then `repo/` is deleted, keeping the log, plan, and report; with
+4. Only `merged` and `closed` delete. A merged pull request of unfinished
+   work is first learned from (see Learning), which updates `updated_at`; when
+   that fails, the folder is kept for the next call. The state is written to
+   the log's `status`, keeping its `updated_at` so `status` shows when work
+   last happened, then `repo/` is deleted, keeping the log, plan, and report; with
    `--purge`, the whole folder. Open pull requests and lookup failures never
    delete.
 

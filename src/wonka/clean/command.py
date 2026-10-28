@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import shutil
 
+from wonka.apply.learn import learn_merged
 from wonka.git import GitHub
 from wonka.settings import github_account, workspace_root
-from wonka.workspace import FINISHED, IssueWorkspace, Log
+from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
 
 
 def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:
@@ -29,7 +30,8 @@ def run(args: argparse.Namespace) -> int:
 
     The log, plan, and report stay, and the log records how the pull request
     ended, so a cleaned issue is not looked up again. With `--purge`, the
-    issue's whole folder goes instead.
+    issue's whole folder goes instead. Unfinished work that was merged is
+    learned from first; when that fails, its clone stays for the next call.
     """
     deleted = 0
     github: GitHub | None = None
@@ -49,6 +51,10 @@ def run(args: argparse.Namespace) -> int:
                         github = GitHub(github_account())
                     state = github.pull_request_state(workspace.slug, number)
                     if state not in FINISHED:
+                        continue
+                    if state == "merged" and not learn_merged(
+                        workspace, IssueLog(workspace, log)
+                    ):
                         continue
                     log["status"] = state
                     workspace.write_log(log, touch=False)
