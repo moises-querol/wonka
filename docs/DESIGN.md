@@ -117,11 +117,9 @@ problem. A `Config` holds:
 - **Providers.** A table with a built-in name changes only the fields it
   sets.
 - **Profiles.** Each `Profile` has a name, provider, model, effort, timeout,
-  retries, and `efforts`. Fields a profile leaves out take `medium`, 120
-  seconds, and 0 retries.
+  retries, and `efforts`.
 - **Roles.** A role, or `default`, maps to its `Profile`.
-- **Step limits.** `max_agent_steps` maps a role, or `default`, to its limit;
-  `default` is 20 when unset.
+- **Step limits.** `max_agent_steps` maps a role, or `default`, to its limit.
 - **Typed sections.** `[github]` becomes `GitHubSettings`: the `GitHubHost`
   of `url`, the `org` and `repositories` that `work` takes, the label, branch
   prefix, draft mode, squash, skipped checks, trusted associations and
@@ -130,12 +128,10 @@ problem. A `Config` holds:
   `ApplySettings` and `[paths]` becomes `Paths`; a relative path is
   relative to the file's folder.
 
-Retired sections are refused with a message naming the old section and where
-its settings go now: `[models]`, `[default]`, and `[roles.<role>]` tables,
-which profiles replaced, and `[implement]`, now `[apply]`.
-`settings.py` reads the file for each accessor, such as
-`max_rounds()` or `prefix()`, and refuses the variables that held settings
-before the file existed, naming where each one went.
+`config.py` refuses retired sections, and `settings.py` the variables that
+held settings before the file existed, each naming where its settings went.
+`settings.py` reads the file for each accessor, such as `max_rounds()` or
+`prefix()`.
 
 ### Resolving a role's model
 
@@ -145,14 +141,11 @@ A model reference, in `[roles]` or `WONKA_MODEL`, resolves in this order:
 2. `<provider>:<model>`, when the part before the first `:` is a known
    provider. The rest is the model, so `ollama:qwen3:8b` sends `qwen3:8b`. It
    runs with the built-in tuning.
-3. For `WONKA_MODEL` only, a guess by name: `claude*` is `anthropic`,
-   `mimo-*` is `mimo`, `kimi-*` and `moonshot-*` are `moonshot`, `deepseek-*`
-   is `deepseek`, and anything else is `openai`. Names inside the file are
-   never guessed.
+3. For `WONKA_MODEL` only, a provider guessed from the model's name.
 
 `settings.model_settings` gives each role the profile of its line in
-`[roles]`, else `WONKA_MODEL`, else `default` in `[roles]`, else
-`gpt-5.6-Terra`. Every tuning setting comes from that one profile, so no
+`[roles]`, else `WONKA_MODEL`, else `default` in `[roles]`, else the built-in
+default. Every tuning setting comes from that one profile, so no
 setting outlives a move to another profile. The step limit is the role's in
 `[max_agent_steps]`, else its `default`. `ModelSettings.profile` keeps the
 profile's name for `wonka doctor`.
@@ -169,9 +162,7 @@ speaks one of three APIs:
 | OpenAI Responses | `openai-responses` |
 | Anthropic Messages | `anthropic` |
 
-`anthropic`, `openai`, `mimo` (Xiaomi MiMo), `moonshot` (Moonshot AI's
-Kimi), `deepseek`, and `ollama` (a local server) are built in. Adding a
-provider is a table in the config file, not code.
+Adding a provider is a table in the config file, not code.
 
 `deepseek` speaks DeepSeek's Anthropic-compatible API. Once a request carries
 tools, DeepSeek refuses every later request that does not send back the
@@ -185,13 +176,11 @@ to leave the field out), a timeout, and a step limit.
 `ModelFactory.create` builds the LangChain chat model for one of them,
 choosing the client by the provider's API.
 
-**Reasoning effort.** `reasoning_effort` takes the levels in `models.EFFORTS`
-(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) for every
-provider. Each model is sent its own name for the level: `Profile.effort`
-applies the profile's `efforts` first, then `Provider.effort` renames the
-levels the provider lacks to the nearest one it has, rounding up. Moonshot
-and DeepSeek lack some levels through their built-in `efforts`, and Anthropic
-through its API.
+**Reasoning effort.** Every provider takes the levels in `models.EFFORTS`.
+Each model is sent its own name for the level: `Profile.effort` applies the
+profile's `efforts` first, then `Provider.effort` renames the levels the
+provider lacks to the nearest one it has. Moonshot and DeepSeek lack some
+levels through their built-in `efforts`, and Anthropic through its API.
 
 **Retries.** The SDKs' own retries are off, so every retry is Wonka's and is
 logged. A request the provider refuses as busy, a `ModelRateLimitError` or
@@ -228,14 +217,10 @@ but keep full history.
 
 **The base branch** is the branch work starts from and pull requests target:
 `[github]` `base_branch`, or the remote's default branch when unset.
-`Repository` takes it when it is built, so every operation relative to it
-uses it without callers naming a branch: creating the issue's branch,
-updating the branch, the diff, the changed files, the commits ahead, the
-squash, and the baseline tree. All of them compare with the remote base
-branch. `require_base` fails when the fetched remote lacks it. The pull
-request targets it, and the requests of the rebase, review, and
-implementation agents and the fallback commit subjects name it. The process
-wrapper also runs `git ls-remote --symref ... HEAD`, to find the default
+`Repository` takes it when it is built, so every operation relative to it,
+from creating the issue's branch to the baseline tree, compares with the
+remote base branch without callers naming one. `require_base` fails when the
+fetched remote lacks it. `git ls-remote --symref ... HEAD` finds the default
 branch without a clone.
 
 **Updating the branch.** `update_onto_base` brings the branch up to date with
@@ -255,28 +240,19 @@ Resolving conflicts uses these operations:
 An update that fails before it starts, or stops without conflicted files, is
 reported with git's own message. Pulling the branch's own remote rebases with
 `--rebase-merges`, so a merge commit not pushed yet is kept; a conflict there
-is aborted and reported. Opening an existing clone aborts a rebase or merge
-an interrupted call left in it.
+is aborted and reported.
 
 ### GitHub API
 
-`GitHub` wraps `gh api`. It:
+`GitHub` wraps `gh api` for issues, pull requests, comments, reactions,
+review threads, and check runs. Three choices are not obvious from the API:
 
-- reads an issue with its comments, adds a comment, and takes a label off an
-  issue;
-- finds or creates a pull request (a draft by default), and turns one into a
-  draft or marks it ready, through GraphQL, which the REST API lacks;
-- reads a pull request's conversation comments, file comments, and review
-  summaries;
-- edits a conversation comment and adds a reaction, through the issue comment
-  endpoints, which serve a pull request's conversation too;
-- replies in the thread of a file comment, and reads and resolves review
-  threads, through GraphQL, since REST does not show threads;
-- reads a pull request's state with one GET: a non-null `merged_at` means
-  merged, otherwise the API's open or closed state stands;
-- reads the check runs of a commit and, for a failed GitHub Actions job, its
-  log, with timestamps removed and cut to the 4,000 characters before its
-  last `##[error]` line, since the steps after a failure say nothing about it.
+- Draft changes and review threads go through GraphQL, since REST can neither
+  change a draft nor show threads.
+- A pull request is merged when `merged_at` is not null; otherwise its open or
+  closed state stands.
+- A failed GitHub Actions job's log is cut to the part before its last
+  `##[error]` line, since the steps after a failure say nothing about it.
 
 The branch is pushed to the issue's own repository, and its pull request is
 opened there. Forks are out of scope by decision: Wonka is for repositories
@@ -388,11 +364,8 @@ Before anything is cloned, the command stops with a CLI error when:
 ### Folders
 
 `workspace.py` maps each issue to its own folder, whose layout is in the user
-guide. Each issue has its own clone, so issues of one repository share no
-state. Beside the issue folders, each repository has:
-
-- `lessons/`, the lessons every issue of the repository reads;
-- `baseline`, the base-branch tree whose tests last passed.
+guide. Each issue has its own clone, so issues of one repository share only
+the repository's `lessons/` and `baseline`.
 
 `IssueWorkspace.all` finds only direct numeric issue folders, in sorted path
 order. It skips `lessons/`, other names, and symbolic links, so no caller
@@ -410,91 +383,10 @@ hold the lock for a whole step and call the unlocked forms, `plan_held` and
 
 `log.json` is the issue's status and the state `apply` resumes from. It is
 replaced atomically after every agent step and every phase change. A log with
-another `version`, or JSON that is not an object, is rejected.
-
-```json
-{
-  "version": 1,
-  "repository": "acme/widgets",
-  "issue": {"url": "...", "number": 42, "title": "Add a feature"},
-  "branch": "wonka/42-add-a-feature",
-  "status": "pr_open",
-  "updated_at": "2026-10-14T10:05:40+00:00",
-  "plan_sha256": "...",
-  "head_commit": "...",
-  "ci_reviewed_commit": "...",
-  "pull_request": {"number": 7, "url": "..."},
-  "criteria": [{"criterion": "...", "met": true, "evidence": "..."}],
-  "addressed_comments": [
-    {"kind": "review_comment", "id": 1, "updated_at": "...", "action": "addressed"}
-  ],
-  "planning": [
-    {
-      "model": "anthropic:claude-opus-5-5",
-      "usage": {},
-      "started_at": "...",
-      "finished_at": "..."
-    }
-  ],
-  "runs": [
-    {
-      "run": 1,
-      "trigger": "plan",
-      "started_at": "...",
-      "finished_at": "...",
-      "outcome": "published",
-      "baseline": {"started_at": "...", "finished_at": "..."},
-      "model_calls": [
-        {
-          "purpose": "pull_request",
-          "model": "anthropic:claude-opus-5-5",
-          "usage": {},
-          "started_at": "...",
-          "finished_at": "..."
-        }
-      ],
-      "refactor": {
-        "round": "refactor",
-        "model": "anthropic:claude-opus-5-5",
-        "outcome": "applied",
-        "report": "...",
-        "started_at": "...",
-        "finished_at": "..."
-      },
-      "lessons": [
-        {"kind": "implement", "lesson": "- Always run `ruff format`. (#42)"}
-      ],
-      "rounds": [
-        {
-          "round": 1,
-          "input": "plan",
-          "model": "anthropic:claude-opus-5-5",
-          "tool_calls": [{"tool": "write_file", "path": "src/app.py"}],
-          "usage": {},
-          "started_at": "...",
-          "finished_at": "...",
-          "report": "...",
-          "tests": {
-            "exit_code": 0,
-            "output_tail": "",
-            "started_at": "...",
-            "finished_at": "..."
-          },
-          "review": {
-            "model": "ollama:qwen3-coder",
-            "passed": true,
-            "criteria": [],
-            "tool_calls": [],
-            "usage": {},
-            "started_at": "...",
-            "finished_at": "..."
-          }
-        }
-      ]
-    }
-  ]
-}
-```
+another `version`, or JSON that is not an object, is rejected. Its full shape
+is the `TypedDict`s in `workspace.py`: issue fields at the top, and a list of
+`runs`, each with its `rounds` of implementation, `tests`, and `review`. The
+fields below are the ones whose meaning the shape does not show.
 
 **Issue fields:**
 
@@ -831,15 +723,8 @@ Once the tests pass and every criterion is met:
 
 `commit.py` accepts a subject line only when it is not empty, has at most 100
 characters, and, without guidelines, follows Conventional Commits. Otherwise
-it falls back:
-
-| Commit | Fallback |
-| --- | --- |
-| The pull request's title | `feat: <issue title>` |
-| Review comments | `fix: address review comments (#<number>)` |
-| Failed checks | `fix: make CI pass (#<number>)` |
-| Conflicts | `fix: resolve conflicts with <base branch> (#<number>)` |
-| An update of the work | `feat: update implementation (#<number>)` |
+it falls back to a fixed Conventional Commits subject for what the commit is
+for, such as `fix: make CI pass (#<number>)`.
 
 When there is nothing to commit and no pull request exists, the run fails:
 the agent changed nothing.
@@ -867,8 +752,8 @@ published either way.
    limit, discard the changes and restore the verdicts of the committed
    work; the outcome is `reverted`.
 
-An error that ends the call during the refactor leaves its changes
-uncommitted; the next call discards them when it opens the clone.
+An error during the refactor leaves its changes for the next call to discard
+when it [opens the clone](#prepare-the-clone).
 
 ### Publish
 
@@ -918,36 +803,22 @@ stays published; only its lessons are lost.
 
 ## Drafts
 
-`apply/draft.py` keeps the pull request's draft state as `[github]` `draft`
-says:
+`apply/draft.py` manages the draft state when `[github]` `draft` is
+`until-green`; the user guide describes the behavior. How it decides:
 
-| `draft` | Behavior |
-| --- | --- |
-| `until-green`, the default | Managed as below |
-| `always` | Opens as a draft; Wonka never changes it |
-| `never` | Opens ready for review; Wonka never changes it |
-
-With `until-green`:
-
-1. **Ready when green.** When a call finds nothing to do and every check on
-   the head concluded `success`, `neutral`, or `skipped` (checks that
-   `skip_checks` names never count), or there are none, a draft is marked
-   ready. Never in the call that pushed, since CI may not have registered its
-   checks yet. A token that cannot read checks never sees them pass, so the
-   pull request stays a draft.
-2. **Squash once.** With `[github]` `squash`, the first time only, the commits
-   since the base branch, merges included, are first folded into one titled
-   like the pull request, force-pushed with a lease, and recorded as
-   `head_commit`. Its files are those whose checks passed, so it is marked
-   ready without waiting for new checks. A branch of one commit, one with a
-   commit by another author, or one whose files in the clone differ from the
-   head whose checks passed, is left as it is.
-3. **Draft while working.** A run that starts on a ready pull request turns
-   it back into a draft first, until a later call finds its new commit green.
-4. **Hands off once changed.** Before changing anything, Wonka compares the
-   pull request's state with `draft_state`. When they differ, a person
-   changed it: `draft_state` becomes `manual`, and Wonka never changes the
-   state again.
+- **Green** means every check on the head concluded `success`, `neutral`, or
+  `skipped`, or there are none. It is never judged in the call that pushed,
+  since CI may not have registered its checks yet. A token that cannot read
+  checks never sees them pass.
+- **The squash** folds the commits since the base branch, merges included,
+  into one, force-pushed with a lease and recorded as `head_commit`. Its
+  files are those whose checks passed, so it is marked ready without waiting
+  for new checks. `squashed` keeps it to once. A branch of one commit, or one
+  whose files in the clone differ from the head whose checks passed, is left
+  as it is.
+- **A person's change** is found by comparing the pull request's state with
+  `draft_state` before changing anything; on a difference, `draft_state`
+  becomes `manual`.
 
 ## Lessons
 
@@ -961,9 +832,7 @@ folder, one per kind:
 | `implement.md` | The agents that plan, write, and refactor code |
 | `review.md` | The review agent |
 
-A lesson is a line matching `- Always …` or `- Never …`. Every other line is
-ignored, so people can edit the files freely. Each lesson reaches an agent
-inside a `<lessons kind="…">` fence.
+Each lesson reaches an agent inside a `<lessons kind="…">` fence.
 
 ### Learning
 
@@ -991,23 +860,15 @@ is recorded in the run's `lessons`. A run without evidence makes no call.
 
 ### Compiling
 
-Before learning, a file with no room for three more lessons is compiled:
-
-1. `Lessons.compilation` picks the lessons Wonka learned (ending `(#<issue>)`
-   or `(compiled)`), except the newest 20. A person's lessons are never
-   picked.
-2. One model call with the `compile_lessons.md` prompt gets them, the lessons
-   that stay, and the guidelines, and rewrites them as at most half as many.
-3. `Lessons.compile` accepts the answer only when every line is a valid
-   lesson, there are no more than allowed, and the file has not changed since
-   the lessons were picked. Otherwise the file stays as it is.
-4. It appends the replaced lessons to `<kind>.archive.md`, which no agent
-   reads, then writes the file through a temporary file and a rename, with the
-   compiled lessons, each ending `(compiled)`, where the oldest replaced one
-   was, and every other line unchanged.
-
-Both outcomes are logged at INFO. A file still at 40 lessons afterwards gets
-no learning call, and a message asks the user to prune it.
+Before learning, a full file is compiled, as the user guide describes:
+`Lessons.compilation` picks the lessons, one `compile_lessons.md` model call
+rewrites them with the lessons that stay and the guidelines as context, and
+`Lessons.compile` accepts the answer only when the file has not changed since
+the lessons were picked. It archives the replaced lessons first, then writes
+the file through a temporary file and a rename, with the compiled lessons
+where the oldest replaced one was and every other line unchanged. A file
+still full afterwards gets no learning call, and a message asks the user to
+prune it.
 
 ## `work`
 
@@ -1042,11 +903,10 @@ An issue is skipped, without counting a failure, when:
 - **It is blocked.** The listing's dependency summary gives each issue's
   blocker count. Only for a nonzero count are its blocking issues read; open
   ones are printed, as a number in the same repository or a URL in another.
-- **The pull request limit is reached.** With `[github]`
-  `max_open_pull_requests` set, the repository's open pull requests are listed
-  once, and those on a `<prefix><number>-...` branch mark their issue as in
-  review. An issue not in review prints `Waiting:` while that many are open.
-  An issue whose step leaves an open pull request joins them.
+- **The pull request limit is reached.** The repository's open pull requests
+  are listed once per call, and those on a `<prefix><number>-...` branch mark
+  their issue as in review. An issue whose step leaves an open pull request
+  joins them.
 
 ### One issue's step
 
@@ -1080,33 +940,25 @@ its folder.
 ### Commands
 
 `work/commands.py` reads the conversation comments of the issue, and of its
-open pull request, that are not yet in `commands`. A comment is a command when
-its first line starts with `/wonka`, its author's association is in
-`[github]` `trusted_associations`, and it carries no reply marker. Logins
-trusted only through `trusted_logins` cannot command. Commands run in the
-order they were written, each reacted to with 👀, then 👍, or 😕 with a reply
-saying why.
+open pull request, that are not yet in `commands`, and runs the commands the
+user guide lists in the order they were written. A comment carrying the reply
+marker is never a command. What each records:
 
-| Command | Effect |
+| Command | Log |
 | --- | --- |
 | `apply` | Records the plan's hash as `approved_plan_sha256`, sets `retry_after_run`, and clears `cancelled` |
-| `plan [guidance]` | Plans again at once, with the rest of the comment fenced as guidance at the end of the planning request; clears the approval and `cancelled` |
-| `cancel` | Sets `cancelled`. A `plan` or `apply` written before a later unhandled `cancel` is refused |
-| `help`, or an unknown command | Replies with the list of commands |
+| `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears the approval and `cancelled` |
+| `cancel` | Sets `cancelled` |
 
-A `/wonka` line in a file comment or a review summary is not acted on: it gets
-one reply in the conversation and is recorded as `refused`.
+Every command, and a `/wonka` line in a file comment or review summary, is
+recorded in `commands` as `done` or `refused`.
 
 ### Status comment
 
 `work/status.py` posts one status comment per issue, marked
-`<!-- wonka:status -->`, and edits it in place afterwards. It shows the
-issue's status, the plan, each acceptance criterion as met or unmet, the pull
-request, the end of the last failure, and the next command. Editing notifies
-no one, so when a person has to act (a plan to approve, a refused plan, a run
-that did not finish, or a failed step) a short notice is also posted, unless
-`notice` shows the same was asked before. A failure to post or edit is printed
-and the step goes on.
+`<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
+place afterwards. A notice is posted only when `notice` shows the same was not
+asked before. A failure to post or edit is printed and the step goes on.
 
 ### Failures and exit code
 
@@ -1147,14 +999,14 @@ repository's `full_name` and default branch, the action, the label's name,
 issue and pull request numbers, issue labels, a comment's id, head branches,
 and commits:
 
-| Event | Read from the payload | Issues |
-| --- | --- | --- |
-| `issues` | action `labeled`, the label's name, the issue's number | The issue, when the label is `[github]` `label` |
-| `issue_comment` on an issue | action `created` or `edited`, the issue's number and labels | The issue, when it carries the label |
-| `issue_comment` on a pull request | the action and the pull request's number; its head branch is read from GitHub | The issue the branch names |
-| `pull_request_review`, `pull_request_review_comment` | the action, unless `deleted`, and the head branch | The issue the branch names |
-| `check_suite` | action `completed`, its head commit, and each pull request's head branch and commit | The issue of a pull request whose head is that commit |
-| `push` | `ref` and the default branch | With `ref` the base branch, the labelled issues with an open pull request, from GitHub |
+| Event | Issues |
+| --- | --- |
+| `issues` `labeled` | The issue, when the label is `[github]` `label` |
+| `issue_comment` `created` or `edited` on an issue | The issue, when it carries the label |
+| `issue_comment` on a pull request | The issue its head branch names, read from GitHub |
+| `pull_request_review`, `pull_request_review_comment`, unless `deleted` | The issue the head branch names |
+| `check_suite` `completed` | The issue of a pull request whose head is that commit |
+| `push` to the base branch | The labelled issues with an open pull request, from GitHub |
 
 A branch names an issue when it is `<branch_prefix><number>-...`.
 
@@ -1226,13 +1078,9 @@ confirmation, so an interrupt leaves the files untouched; with
 again. Keys go only to `~/.wonka/.env`,
 never to the config file or standard output.
 
-`gh auth login` runs through `process.attached`, on the terminal, because it
-prompts; `gh repo list` and `gh label create` run through `process.run`.
-Setup ends with `doctor.local_checks`, the checks `wonka doctor` starts with,
-and on request `doctor.model_probes`, the request `wonka doctor --models`
-sends. Both examples
-ship inside the wheel's `wonka` package (`force-include`) and are read with
-`importlib.resources`.
+`gh auth login` runs attached to the terminal, because it prompts. Setup ends
+with `doctor.local_checks` and, on request, `doctor.model_probes`. Both
+examples ship inside the wheel and are read with `importlib.resources`.
 
 `cli.py` loads `~/.wonka/.env` after the `.env` found from the working folder,
 through `settings.load_home_env()`, which sets only variables still unset or
@@ -1422,12 +1270,9 @@ permissions, network and filesystem included. Every such process starts in
   `WONKA_WEBHOOK_SECRET`.
 - It drops `SSH_AUTH_SOCK`, so that code cannot sign in with an SSH agent
   forwarded by `ssh -A`.
-- A GitHub App's installation tokens never enter Wonka's own environment, so
-  they are withheld as `GH_TOKEN` is.
 
-Credentials stored in files, such as a `gh auth login` session or a GitHub
-App's key file, are still readable by that code. An App's key acts on every
-repository the App is installed on.
+A GitHub App's installation tokens never enter Wonka's own environment, so
+they need no dropping. Credentials stored in files are not protected.
 
 ### Webhooks
 
@@ -1442,28 +1287,18 @@ repository the App is installed on.
 
 ### Releases
 
-Releases go to PyPI as `wonka-factory` through
-`.github/workflows/publish.yml`, which only a pushed `v*` tag starts:
+`.github/workflows/publish.yml`, the release CONTRIBUTING describes, keeps
+these boundaries:
 
-1. `build` checks that the tag is `v` plus the version in `pyproject.toml`,
-   builds the sdist and wheel with `uv build --no-sources`, and uploads
-   `dist/` as an artifact. Nothing else builds.
-2. `publish-to-testpypi`, then `publish-to-pypi`, download that artifact and
-   upload it with `pypa/gh-action-pypi-publish`, which attaches PEP 740
-   attestations, so PyPI gets exactly the files TestPyPI got.
-
-The boundaries:
-
-- Uploads use Trusted Publishing: PyPI trusts an OIDC token GitHub mints for
-  this workflow and environment, so the repository stores no PyPI token and no
-  step reads a secret.
+- One `build` job builds the sdist and wheel with `uv build --no-sources`.
+  The publish jobs only download that artifact and upload it with
+  `pypa/gh-action-pypi-publish`, which attaches PEP 740 attestations, so PyPI
+  gets exactly the files TestPyPI got.
 - The workflow's default permission is `contents: read`. Only the two publish
-  jobs get `id-token: write`, and they run no code from the repository, only
-  the download and upload actions.
+  jobs get `id-token: write`, for Trusted Publishing, and they run no code
+  from the repository.
 - Each checkout sets `persist-credentials: false`, so no token stays in the
   build's git config.
-- `publish-to-pypi` runs in the `pypi` environment, whose required reviewers
-  approve every release after TestPyPI took it.
 
 The `package` job of `ci.yml` builds the same way on every pull request,
 checks the metadata with `twine check --strict`, and runs `wonka --version`
@@ -1477,21 +1312,13 @@ Errors go to stderr. The step log and the result, a plan path or pull request
 URL, go to stdout, the result last. Unexpected errors propagate without
 custom recovery.
 
-| Condition | Behavior |
-| --- | --- |
-| An invalid config file, or `WONKA_CONFIG` naming a missing file | CLI error naming the file and the problem |
-| A reasoning effort outside `models.EFFORTS` and `false`, or `efforts` renaming a level outside it | Config error naming the table |
-| A retired variable is set, such as `WONKA_MAX_ROUNDS` | CLI error naming the setting that replaces it |
-| A provider's key is missing | CLI error before any model client is built |
-| A model is unavailable to the key | CLI error pointing to `WONKA_MODEL` or the config file |
-| A rate limit or spent quota | CLI error: retry later, or check billing |
-| Anthropic's credit balance is too low | CLI error: buy credits or upgrade the plan; other invalid requests show the provider's message |
-| A rejected key, a timeout, an unreachable provider, or a server failure | CLI error; running `apply` again continues from the log |
-| Any other model error | The provider's message |
-| The tests fail before any change, or pytest is missing | CLI error before a run starts |
-| A `git` or `gh` command fails, is missing, or times out | CLI error with the command's message |
-| The planning agent reaches its step limit | Exit nonzero with a CLI error; no plan is written. In `apply`, the limit ends the round, not the command |
-| One issue fails in `work` | Printed; the next issue goes on (see [`work`](#failures-and-exit-code)) |
+`cli.py` turns the known failures into CLI errors: config and retired-setting
+errors, missing keys, model errors (each with what to do, such as checking
+billing for a spent quota, or the provider's message otherwise), a failing
+baseline, `git` and `gh` failures, and a planning agent's step limit. In
+`apply`, the step limit ends the round, not the command, and in `work` one
+issue's failure does not stop the others (see
+[`work`](#failures-and-exit-code)).
 
 ## Logging
 
@@ -1500,12 +1327,10 @@ libraries stay quiet. Each module logs through its own
 `logging.getLogger(__name__)`. INFO shows the step being worked on, and
 `--debug` adds DEBUG, the full log.
 
-| Level | Logged |
-| --- | --- |
-| INFO | Each status change and the start of runs and rounds, from `workspace.py`, so the step log follows `log.json`; each agent's start; the issue `plan` plans; installing dependencies and the baseline in `apply` |
-| DEBUG | Every `git` and `gh` command, from `git/process.py`, with long arguments cut short; every tool call, without file content, and each agent's end with its token usage; each command's decisions: branch, pull request, triage, CI checks, test results, verdicts, commits, the refactor, draft changes, the reply, and the end of a run; doctor's redacted details |
-
-Tokens are never command arguments, so none can appear in the log.
+Status changes and the start of runs and rounds are logged at INFO from
+`workspace.py`, so the step log follows `log.json`. Every `git` and `gh`
+command is logged at DEBUG from `git/process.py`, and tool calls without file
+content.
 
 ## Testing
 
@@ -1521,23 +1346,3 @@ request:
 - Config tests use files in a temporary folder. The test environment points
   `WONKA_CONFIG` at one that sets only `[paths]` inside the test's folder, and
   runs from a folder without `.env`. `helpers.configure` adds tables to it.
-
-| Area | Covered |
-| --- | --- |
-| Workspace | Plan persistence, the issue workspace, the log, and the lock |
-| Git and GitHub | The wrapper operations |
-| `apply` | Triggers, rounds, publishing, and replies; the baseline; comment triage; failed, running, and stale CI checks |
-| Refactor | The step, its revert, and discarding an unfinished one |
-| Rebase and merge | Conflicts resolved commit by commit or in one merge, retried, or given up with the branch restored |
-| Drafts | Ready only when every check passed, back to draft while a run works, hands off once a person changed it, each `draft` mode, the first-time squash, and `squash = false` |
-| Guidelines | Which files are read, the cut, each agent and call receiving them, their verdict, and commit messages in the repository's format with their fallbacks |
-| Lessons | When they are learned, de-duplication, the cap, appending, which agents receive them, and the lessons verdict |
-| Security | Credential stripping, the security rules before every prompt, fencing and its escaping, refused issues in `plan`, `apply`, and `work`, and every review's security verdict |
-| Tools | Scoped reads and writes, refused paths, each agent's tool set, running commands, and error reporting |
-| Configuration | Provider selection, the config file and its errors, and each role's model and step limit |
-| Setup | The guided run, the `~/.wonka/.env` it writes, the packaged examples, the first-run offer, and `--non-interactive` |
-| `work` | Blockers, the pull request limit, approval, the status comment and notices, the commands and who may give them, and cancelling a running step |
-| `serve` | Signatures, routing each event, the queue, and cancels |
-| Trust and bots | Whose comments are read, and the bot run limit |
-| Packaging | The built wheel and `wonka --version` |
-| CLI | Its behavior |
