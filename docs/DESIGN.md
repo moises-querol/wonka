@@ -1,7 +1,7 @@
 # Wonka: Design
 
-This document explains how Wonka is built: its components, the steps each
-command takes, the state it keeps, and the limits placed on its agents. It is
+This document explains how Wonka is built: its components, what each
+command does, the state it keeps, and the limits placed on its agents. It is
 written for contributors. What Wonka does for its users, and how to install,
 configure, and run it, is in the
 [README](https://github.com/moises-querol/wonka#readme) and the
@@ -10,17 +10,11 @@ configure, and run it, is in the
 ## Overview
 
 Wonka turns a GitHub issue into a reviewed pull request. Two commands do the
-work on one issue, and two more drive them for many:
-
-| Command | Role |
-| --- | --- |
-| `plan` | Reads the issue and the code, and writes `plan.md` |
-| `apply` | Implements the plan, opens the pull request, and follows up on it |
-| `work` | Takes the next step of every labelled issue, once |
-| `serve` | Takes the next step of the issues a GitHub webhook delivery concerns |
-
-`status`, `clean`, `setup`, and `doctor` inspect, tidy, configure, and check
-an installation.
+work on one issue, `plan` and `apply`, and two more drive them for many:
+`work` takes the next action on every labelled issue once, and `serve` on the
+issues a webhook delivery concerns. `status`, `clean`, `setup`, and `doctor`
+inspect, tidy, configure, and check an installation. The README says what
+each command does for its user.
 
 ```text
           GitHub (issues, pull requests, checks, comments)
@@ -104,18 +98,16 @@ The modules at the top of the package each own one concern:
 
 ### The config file
 
-Settings live in one TOML file, `WONKA_CONFIG` or `~/.wonka/config.toml`. It
-is never read from a clone: a clone's code is untrusted, and the file decides
-which branches Wonka force-pushes. The environment holds only secrets,
-`WONKA_CONFIG`, and the `WONKA_MODEL` override. `config.example.toml` states
-every default, and a test keeps it equal to the code's.
+The config file, wherever the user guide places it, is never read from a
+clone: a clone's code is untrusted, and the file decides which branches Wonka
+force-pushes. A test keeps `config.example.toml` equal to the code's
+defaults.
 
 `config.py` parses the file into a frozen `Config` and checks every value, so
 the rest of Wonka trusts the types. Every error names the file and the
 problem. A `Config` holds:
 
-- **Providers.** A table with a built-in name changes only the fields it
-  sets.
+- **Providers.** The built-in ones, merged with the file's tables.
 - **Profiles.** Each `Profile` has a name, provider, model, effort, timeout,
   retries, and `efforts`.
 - **Roles.** A role, or `default`, maps to its `Profile`.
@@ -146,10 +138,9 @@ A model reference, in `[roles]` or `WONKA_MODEL`, resolves in this order:
 `settings.model_settings` gives each role the profile of its line in
 `[roles]`, else `WONKA_MODEL`, else `default` in `[roles]`, else the built-in
 default. Every tuning setting comes from that one profile, so no
-setting outlives a move to another profile. The step limit is the role's in
-`[max_agent_steps]`, else its `default`, else the built-in one:
-`config.BUILTIN_STEPS` (40 for `review`, which records a verdict per
-criterion), else 20. `ModelSettings.profile` keeps the
+setting outlives a move to another profile. `Config.steps` gives the step
+limit; `config.BUILTIN_STEPS` raises the review's, since it records a verdict
+per criterion. `ModelSettings.profile` keeps the
 profile's name for `wonka doctor`.
 
 ### Providers and requests
@@ -185,22 +176,15 @@ provider lacks to the nearest one it has. Moonshot and DeepSeek lack some
 levels through their built-in `efforts`, and Anthropic through its API.
 
 **Retries.** The SDKs' own retries are off, so every retry is Wonka's and is
-logged. A request the provider refuses as busy, a `ModelRateLimitError` or
-`ModelAPIError`, is retried `max_retries` times. A 429 whose type or code
-names a quota is not retried, since the account's credit or quota is spent.
+logged. A busy refusal is a `ModelRateLimitError` or `ModelAPIError`, and a
+429 counts as a spent quota when its type or code names one.
 
 ### Before any work
 
 `cli.py` loads `.env`, refuses retired variables, reads the config file, and
-checks that the keys of the models a command uses are set and not empty:
-
-| Command | Keys checked |
-| --- | --- |
-| `plan` | The plan role's |
-| `apply`, `work`, `serve` | Every role's |
-| `status`, `clean` | None |
-
-All of this happens before anything is cloned or any model is called.
+checks that the keys of the models a command uses, as the user guide lists
+them, are set and not empty. All of this happens before anything is cloned or
+any model is called.
 `doctor` reports these problems as checklist lines instead.
 
 ## GitHub and git
@@ -217,9 +201,8 @@ change. It also reads the pull request template and the guideline files,
 skipping links. Clones are blobless (`--filter=blob:none`), so they are fast
 but keep full history.
 
-**The base branch** is the branch work starts from and pull requests target:
-`[github]` `base_branch`, or the remote's default branch when unset.
-`Repository` takes it when it is built, so every operation relative to it,
+**The base branch**, which the user guide defines, is given to `Repository`
+when it is built, so every operation relative to it,
 from creating the issue's branch to the baseline tree, compares with the
 remote base branch without callers naming one. `require_base` fails when the
 fetched remote lacks it. `git ls-remote --symref ... HEAD` finds the default
@@ -350,7 +333,7 @@ The token reaches `gh` and git only as a variable of their own environment:
 `GH_TOKEN` on github.com, or `GH_ENTERPRISE_TOKEN` with `GH_HOST` on
 Enterprise. A user account adds nothing on github.com and only `GH_HOST` on
 Enterprise. These variables override any user token or `gh` login. The token
-never appears in Wonka's own environment, arguments, the step log, `log.json`,
+never appears in Wonka's own environment, arguments, the progress log, `log.json`,
 or an error.
 
 Before anything is cloned, the command stops with a CLI error when:
@@ -378,7 +361,7 @@ follows a link out of the workspace.
 `plan`, `apply`, and `clean` keep a `run.lock` in the issue's folder, holding
 their process id, while they work, so two commands never change one issue at
 once. A lock whose process no longer runs is taken over. `work` and `serve`
-hold the lock for a whole step and call the unlocked forms, `plan_held` and
+hold the lock for an issue's whole action and call the unlocked forms, `plan_held` and
 `apply_held`.
 
 ### The log
@@ -422,22 +405,22 @@ fields below are the ones whose meaning the shape does not show.
 | `ci_failures` | The names of the failed checks the run was given |
 | `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, or `review_failures` |
 | `rebase` | One entry per attempt of the rebase agent: the commit, its subject, the conflicted files, the attempt number, the model, tool calls, usage, report, and whether no marker was left; absent when the update was clean |
-| `refactor` | The fields of a round plus an `outcome`, `applied`, `reverted`, or `nothing`; absent when the step did not run, and `null` while it runs or after a call died in it |
+| `refactor` | The fields of a round plus an `outcome`, `applied`, `reverted`, or `nothing`; absent when the refactor did not run, and `null` while it runs or after a call died in it |
 | `lessons` | The lessons the run learned, with their kind; absent when it learned none |
 | `model_calls` | The plain model calls: `triage`, `pull_request`, `commit`, `reply`, and `lessons` |
 | `baseline` | The times of the baseline test run; absent when it was skipped |
 | `tests` | The full suite's exit code, output tail, and times after the update of unfinished work; absent otherwise |
 
-**Common fields.** `model` is the `<provider>:<model>` a step used.
+**Common fields.** `model` is the `<provider>:<model>` an entry used.
 `tool_calls` summarise each call by tool and arguments, without file
 contents; a review's `record_criterion` calls are one entry with their count
 in `calls`, since its `criteria` hold the verdicts. `usage` is token usage by
 model. `started_at` and `finished_at` are UTC times, recorded by runs,
 planning entries, implementation agents, tests, reviews, refactors, rebase
-attempts, and model calls. A step that raised still records its finish; a
-step a call died in keeps its start and no finish.
+attempts, and model calls. An entry whose work raised still records its
+finish; one a call died in keeps its start and no finish.
 
-**Compatibility.** Logs from before steps had times lack them and load
+**Compatibility.** Logs from before entries had times lack them and load
 unchanged. A version-1 log whose `planning` is a single object is read as a
 one-element list, and its version stays 1. `plan` refreshes only the issue
 details of an existing log and keeps its other fields and runs.
@@ -459,7 +442,7 @@ Input: the URL of a GitHub issue.
 1. Read the issue's title, description, and comments.
 2. Take the issue's lock, open or clone the repository, and fetch. A base
    branch the remote lacks stops the command, naming the branch and the
-   repository, before any model is called. A clone on the default or base
+   repository. A clone on the default or base
    branch is switched to the base branch and brought up to date. A clone on
    any other branch is left alone, because that branch holds work in
    progress.
@@ -479,10 +462,9 @@ Input: the URL of a GitHub issue.
    plan is saved does a new log's status become `planned`.
 6. Print the plan's path.
 
-A plan whose first line is `## Refused` means the agent refused the issue:
-its purpose breaks the security rules, is mostly deletion, or has nothing to
-do with the repository. The plan is kept so a person can read the reason and
-replace it, and `plan` prints the reason to stderr and exits 1.
+A plan whose first line is `## Refused` is the agent's refusal, which the
+user guide describes. The plan is kept so a person can read the reason and
+replace it, and `plan` prints the reason to stderr.
 
 ## `apply`
 
@@ -534,8 +516,8 @@ the same pull request.
 2. **Choose the branch.** Use the one recorded in the log, else an existing
    local or remote branch starting with `<prefix><number>-`, else
    `<prefix><number>-<slug of the title>`. The prefix, `[github]`
-   `branch_prefix`, marks the branches Wonka may rebase and force-push, so a
-   branch someone else made for the issue outside it is never adopted. An
+   `branch_prefix`, keeps a branch someone else made for the issue from
+   being adopted. An
    existing branch is checked out and pulled; a new one starts from the
    up-to-date base branch. A remote branch still at the log's `head_commit`
    is pulled only when the local branch is behind it: it holds nothing new,
@@ -543,11 +525,8 @@ the same pull request.
    nothing, which replaying onto the old commits would set in conflict with
    itself.
 3. **Update the branch** with the base branch, as `[github]` `branch_update`
-   says: rebase onto it (`rebase`, the default), or merge it in (`merge`)
-   with a merge commit under Wonka's identity. A merge keeps the commit
-   pushed before as an ancestor, so the next push needs no force. An update
-   that conflicts is aborted, leaving the branch as it was, and the run
-   [resolves it](#resolve-conflicts).
+   says. An update that conflicts is aborted, leaving the branch as it was,
+   and the run [resolves it](#resolve-conflicts).
 4. **Install dependencies** with `uv sync --frozen` when the clone has a
    `uv.lock`, on every call, since the update may bring new dependencies.
    `--frozen` installs the lock file as committed and never rewrites it, so
@@ -686,20 +665,19 @@ log and the clone carry the state within a call and across calls.
    `record_criterion(criterion, met, evidence)`. It receives the plan, the
    diff against the base branch, the guidelines, the review lessons, and the
    audit log, which its prompt treats as a guide to where to look, not as
-   evidence. A review that reaches its step limit before every criterion has a
-   verdict is followed by a second review in a new conversation, whose request
-   first lists only the criteria still without one. The round keeps the
-   verdicts of both, and their tool calls and token usage in one `review`
-   entry. An unmet criterion starts the next round.
+   evidence. The second review the user guide describes, after a review
+   reaches its step limit, is a new conversation whose request first lists
+   the criteria still without a verdict. The round keeps the verdicts of
+   both, and their tool calls and token usage in one `review` entry. An unmet
+   criterion starts the next round.
 4. **Stall check.** A round that fails its tests or review without changing
    any file ends the rounds: the `git write-tree` hash of the working tree is
    the same before and after its agent, so more rounds would most likely fail
    the same way. When the branch differs from the base branch or has a pull
-   request, the work is committed and published without a refactor, as a
-   draft whatever `draft` says, with a description that says it is unfinished
-   and lists what still fails. The outcome is `stalled`, `status` becomes
-   `pr_open`, no lessons are learned, and the call exits 1. Otherwise the run
-   fails as when the rounds run out.
+   request, the work is committed and published without a refactor, as the
+   user guide describes. The outcome is `stalled`, `status` becomes
+   `pr_open`, and no lessons are learned. Otherwise the run fails as when the
+   rounds run out.
 
 **The review's criteria.** The review records one verdict on each of:
 
@@ -725,11 +703,11 @@ Checks before and after each round, between conflict attempts, and before
 committing or pushing look for a new trusted `/wonka cancel` that is not in
 `commands`. Comparing revisions avoids relying on local or GitHub clocks.
 
-A cancel raises `CancelledError`. The run records the outcome `cancelled`
-and restores status `pr_open` or `planned`, so later command processing can
-still read the pull request's conversation; `work` then acknowledges the
-command and records the hold. Conflict resolution aborts its git update
-before passing the cancel on. Nothing more is committed or pushed.
+A cancel raises `CancelledError`, which conflict resolution passes on after
+aborting its git update. The run records the outcome `cancelled` and restores
+status `pr_open` or `planned`, so later command processing can still read the
+pull request's conversation; `work` then acknowledges the command and records
+the hold.
 
 ### Commit
 
@@ -805,9 +783,8 @@ while someone else's later reply in the thread is.
 
 **Resolving threads.** Unless `[github]` `resolve_threads` is `never`, read
 the pull request's review threads, each with its comment ids and whether a bot
-started it. The thread of each comment answered `changed` is resolved when it
-is still open and the setting is `always`, or `bots` (the default) and a bot
-started it. A declined comment's thread stays open.
+started it, and resolve the open threads of the comments answered `changed`
+that the setting allows.
 
 A reply, a thread read, or a resolution that fails is printed and the run goes
 on. The comments are added to `addressed_comments` either way, so they are not
@@ -822,8 +799,7 @@ stays published; only its lessons are lost.
 
 ### When a run does not finish
 
-- When the rounds run out, status becomes `failed`, what still fails is
-  printed, nothing is pushed, and the call exits 1.
+- When the rounds run out, status becomes `failed`.
 - Any error marks the run's outcome `error` and is raised again.
 
 ## Drafts
@@ -872,13 +848,13 @@ what blocked it but not what fixed it:
 
 For each kind with evidence, one `lessons` model call gets the `lessons.md`
 prompt, the existing lessons of that kind, the guidelines, and the audit log
-of those runs. The prompt asks for at most three new lines; for `covered:`
+of those runs. The prompt asks for no more new lines than Wonka keeps; for `covered:`
 followed by the existing lesson or guideline when one already says what a
 candidate would; and for no lesson that contradicts the guidelines.
 
 Wonka keeps only `- Always` and `- Never` lines of at most 200 characters
-whose words differ from every existing lesson, at most three, and adds
-`(#<issue>)` to each. They are appended in one write, so two `apply` calls on
+whose words differ from every existing lesson, up to the user guide's limit
+per run, and adds `(#<issue>)` to each. They are appended in one write, so two `apply` calls on
 one repository cannot lose each other's lessons, and people's edits are kept.
 The count and file are logged at INFO, each lesson at DEBUG, and every lesson
 is recorded in the run's `lessons`. A run without evidence makes no call.
@@ -892,7 +868,7 @@ evidence, limits, file, compilation, and prompt; the request adds that a person
 finished the work, which the audit log does not show. The lessons go to the
 log's `merged_lessons`, which is written even when none was learned, so the
 pull request is learned from once. A failed call writes nothing and is printed,
-and the command goes on. A closed pull request teaches nothing.
+and the command goes on.
 
 ### Compiling
 
@@ -910,9 +886,8 @@ prune it.
 
 ### Choosing repositories
 
-`work` takes its repository argument, else `[github]` `repositories`, else
-`[github]` `org`; with none of them it exits 1, naming both settings. The
-config parser has already refused a `repositories` entry that is not
+`work` chooses its repositories as the user guide describes. The config
+parser has already refused a `repositories` entry that is not
 `<owner>/<repository>`.
 
 - **Listed repositories** are each read with their own request, in the order
@@ -926,10 +901,10 @@ config parser has already refused a `repositories` entry that is not
   grouped by repository, taken by name.
 
 Each repository keeps its own workspace folders and lessons. Its open issues
-with the `[github]` `label` are taken oldest first; pull requests, which
-GitHub lists as issues too, are left out. The label is the only filter, so
-only people who can label issues decide what Wonka works on. Issues are taken
-in turn, and every agent reads the lessons afresh, so a lesson learned on one
+with the `[github]` `label` are taken in turn; pull requests, which GitHub
+lists as issues too, are left out. The label is the only filter, so
+only people who can label issues decide what Wonka works on. Every agent
+reads the lessons afresh, so a lesson learned on one
 issue applies to the next.
 
 ### Skipping an issue
@@ -941,18 +916,18 @@ An issue is skipped, without counting a failure, when:
   ones are printed, as a number in the same repository or a URL in another.
 - **The pull request limit is reached.** The repository's open pull requests
   are listed once per call, and those on a `<prefix><number>-...` branch mark
-  their issue as in review. An issue whose step leaves an open pull request
+  their issue as in review. An issue whose action leaves an open pull request
   joins them.
 
-### One issue's step
+### One issue's action
 
-Holding the issue's lock for the whole step, `work`:
+Holding the issue's lock throughout, `work`:
 
 1. Starts the issue's log, with status `new`, the first time it takes it.
 2. [Carries out its new commands](#commands).
-3. Decides the next step, the first that applies:
+3. Decides the next action, the first that applies:
 
-   | Situation | Step |
+   | Situation | Action |
    | --- | --- |
    | `cancelled` is set | Skip, and say so |
    | No `plan.md` | Run `plan` |
@@ -994,7 +969,7 @@ recorded in `commands` as `done` or `refused`.
 `work/status.py` posts one status comment per issue, marked
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
 place afterwards. A notice is posted only when `notice` shows the same was not
-asked before. A failure to post or edit is printed and the step goes on.
+asked before. A failure to post or edit is printed and `work` goes on.
 
 ### Failures and exit code
 
@@ -1025,7 +1000,7 @@ otherwise.
 
 `serve/events.py` checks the signature as the body's HMAC-SHA256 under the
 secret, compared in constant time. One line on stderr names each delivery's
-event and, per issue, whether its step was queued, already waiting, or
+event and, per issue, whether it was queued, already waiting, or
 cancelled.
 
 ### Routing
@@ -1048,39 +1023,35 @@ A branch names an issue when it is `<branch_prefix><number>-...`.
 
 ### The queue
 
-Each issue joins the queue unless it already waits there, so a burst of
-deliveries starts one step, and an issue added while its step runs gets
-exactly one more. Each worker takes the first waiting issue whose step is not
-running, so steps of different issues run at once but never two of one issue,
-and runs `work.command.step`: one issue of `work`, with its blockers always
-looked up. A step's failures are printed as `work` prints them, and any other
-exception is printed too, so the server goes on.
+`StepQueue` holds each issue once, so an issue added while its action runs
+gets exactly one more. Each worker takes the first waiting issue that is not
+running and runs `work.command.step`: one issue of `work`, with its blockers
+always looked up. Its failures are printed as `work` prints them, and any
+other exception is printed too, so the server goes on.
 
 **Shared files.** Issues of one repository share its `lessons/` folder and
 `baseline` file. Each read-then-write of a lessons file holds a lock of the
-process, so concurrent steps never lose each other's lessons; the `baseline`
-is one short write, and a step that reads it half-written only runs the tests
-again. `[github]` `max_open_pull_requests` is checked when a step starts, so
-steps of one repository that start together may each open a pull request.
+process, so concurrent actions never lose each other's lessons; the
+`baseline` is one short write, and an action that reads it half-written only
+runs the tests again. `[github]` `max_open_pull_requests` is checked when an
+action starts, so actions on one repository that start together may each open
+a pull request.
 
 **Cancels.** For a comment delivery not yet handled, the router reads the
 comment from GitHub and checks that it is a trusted conversation
 `/wonka cancel`. `StepQueue.cancel` then takes the issue out of the queue and
-schedules a commands-only task, which the workers take before ordinary steps:
-it acknowledges the hold and updates the status comment without starting an
-`apply` step. A running step finds the cancel itself; the commands task waits
-in the queue until that step ends. A replayed delivery of a handled cancel removes nothing.
+schedules a commands-only task, which the workers take before ordinary
+actions: it acknowledges the hold and updates the status comment without
+starting `apply`. A running action finds the cancel itself; the commands task
+waits in the queue until that action ends. A replayed delivery of a handled cancel removes nothing.
 
 ## `status` and `clean`
 
 Both read the issue folders `IssueWorkspace.all` finds.
 
-**`status`** prints a table with a row per folder: `<owner>/<repository>#<number>`,
-the recorded status, the pull request URL when there is one, how long ago the
-log's `updated_at` was, and the sums of `input_tokens` and of `output_tokens`
-over every usage entry in the log. It leaves out `merged` and `closed` issues
-unless `--all` is given. It reads only
-the local logs and never builds a GitHub client or a model. A missing or
+**`status`** prints a row per folder, its age from the log's `updated_at` and
+its tokens summed over every usage entry in the log. It never builds a GitHub
+client or a model. A missing or
 unusable log is named on its folder's line and does not stop the others.
 
 **`clean`** deletes the clones of finished issues:
@@ -1093,59 +1064,42 @@ unusable log is named on its folder's line and does not stop the others.
    client only for the first lookup. A log already `merged` or `closed` is not
    looked up again, and without `--purge` its folder is skipped once its clone
    is gone.
-4. Only `merged` and `closed` delete. A merged pull request of unfinished
-   work is first learned from (see Learning), which updates `updated_at`; when
-   that fails, the folder is kept for the next call. The state is written to
-   the log's `status`, keeping its `updated_at` so `status` shows when work
-   last happened, then `repo/` is deleted, keeping the log, plan, and report; with
-   `--purge`, the whole folder. Open pull requests and lookup failures never
-   delete.
+4. Only `merged` and `closed` delete, as the user guide describes. A merged
+   pull request of unfinished work is first learned from (see Learning),
+   which updates `updated_at`. The state is written to the log's `status`,
+   keeping its `updated_at` so `status` shows when work last happened, then
+   the folder's contents are deleted. Lookup failures never delete.
 
 Each deleted path is printed, and `Nothing to delete.` when there are none.
-`clean` never looks at the issue's state or deletes branches.
+`clean` never looks at the issue's state.
 
 ## `setup`
 
 `setup/command.py` is the guided first run, and `setup/prompts.py` asks its
 questions: `Menus`, built on `questionary`, on a terminal, and `Lines`, plain
-`input()` prompts, when standard input or output is piped. It edits:
-
-- the config file `settings.config_path()` names, started from the packaged
-  `config.example.toml` when there is none;
-- `~/.wonka/.env`, started from the packaged `.env.example` and created with
-  mode 0600.
-
-It changes only the settings whose answers differ, one line each in place,
-keeping every other line and comment, and validates the result with
-`load_config` before replacing the file. Interactive setup asks every
-question first, then shows every change and writes only after one
-confirmation, so an interrupt leaves the files untouched; with
-`--non-interactive` the options are the confirmation, so a server can run it
-again. Keys go only to `~/.wonka/.env`,
-never to the config file or standard output.
+`input()` prompts, when standard input or output is piped. It edits the
+config file `settings.config_path()` names and `~/.wonka/.env`, each started
+from its packaged example, which ships inside the wheel and is read with
+`importlib.resources`. Each change replaces one line in place, keeping every
+other line and comment, and the result is validated with `load_config` before
+the file is replaced. Keys never reach standard output.
 
 `gh auth login` runs attached to the terminal, because it prompts. Setup ends
-with `doctor.local_checks` and, on request, `doctor.model_probes`. Both
-examples ship inside the wheel and are read with `importlib.resources`.
+with `doctor.local_checks` and, on request, `doctor.model_probes`.
 
-`cli.py` loads `~/.wonka/.env` after the `.env` found from the working folder,
-through `settings.load_home_env()`, which sets only variables still unset or
-empty, so an empty key from `.env.example` hides nothing. Setup calls it again
-after writing a key, so its checks and the command it was offered from see
-the key. For `plan`, `apply`, and `work` on a terminal, when
-`setup.command.needs_setup()` finds no config file, no key for the model, or
-no GitHub login, Wonka offers `wonka setup`, then goes on. Without a terminal
-the usual errors stand.
+`cli.py` loads `~/.wonka/.env` through `settings.load_home_env()`, which sets
+only variables still unset or empty. Setup calls it again after writing a
+key, so its checks and the command it was offered from see the key.
+`setup.command.needs_setup()` decides when a command offers setup.
 
 ## `doctor`
 
-`doctor/command.py` runs independent checks and prints each as `PASS`,
-`FAIL`, or `NOT VERIFIED`, collecting failures rather than stopping at the
-first. Any failure exits 1. Unlike other commands, it skips the key checks
+`doctor/command.py` runs independent checks, collecting failures rather
+than stopping at the first. Unlike other commands, it skips the key checks
 before work and reports config and retired-setting errors as lines. A retired
 variable gets a line only when it is set, roles that resolve the same share
-one line, and a closing line counts the results. Known GitHub and provider
-credentials are redacted from every line and debug message.
+one line, and a closing line counts the results. The redaction covers known
+GitHub and provider credentials, in every line and debug message.
 
 | Checks | What they do |
 | --- | --- |
@@ -1153,11 +1107,8 @@ credentials are redacted from every line and debug message.
 | Models, with `--models` | One minimal request per distinct provider and model, through `ModelFactory`, with one no-op tool offered but not forced, since Wonka's agents never force a tool and Moonshot refuses a forced tool while thinking. Only an answer that calls the tool passes. Missing keys, rejected credentials, unknown models, timeouts, and missing tool calls are separate failures. Without the flag, no model client is built |
 | Repository, with a URL | Reads the issue and comments, lists pull requests and check runs, finds the default branch with `ls-remote`, checks that `[github]` `base_branch` exists, and reads the base branch's check runs and its `uv.lock`, base64-decoded, through the contents API |
 
-Repository checks never clone or run repository code and never create or
-change an issue folder. An App installation failure gives the installation
-link and leaves the checks that depend on it not verified. Pushing and
-opening pull requests are always not verified, since the checks are
-read-only.
+An App installation failure gives the installation link and leaves the
+checks that depend on it not verified.
 
 ## Agents and tools
 
@@ -1167,8 +1118,8 @@ read-only.
 each step, including when it ends with an error.
 
 The role's `max_agent_steps` is the only limit on a run, passed unchanged as
-LangGraph's `recursion_limit`. A model decision is one step, and running that
-decision's tool calls is one more. The agent must finish before the limit, so
+LangGraph's `recursion_limit`, which counts steps as the user guide defines
+them. The agent must finish before the limit, so
 one tool round and a final answer, three steps, need a limit of four. An agent
 that reaches it raises `StepLimitError`, which holds the conversation so far;
 `transcript` renders it as text for a call without tools, with tool calls
@@ -1248,10 +1199,9 @@ attribute values are escaped.
 Untrusted text includes issue text, review comments, CI output, plans,
 reports, the audit log, lessons, and repository files. Two kinds need more:
 
-- **Guidelines** are the repository's own files. They are read only from a
-  fixed list of paths (`AGENTS.md`, `CLAUDE.md`, and `CONTRIBUTING.md` at the
-  root, in `.github/`, or in `docs/`, and `.github/copilot-instructions.md`),
-  never through a link, cut at 20,000 characters in all, and fenced. The
+- **Guidelines** are the repository's own files. They are read only from
+  the fixed paths the user guide lists, never through a link, cut at the
+  guide's limit, and fenced. The
   prompts let them steer how code, tests, documentation, and commit messages
   are written, and nothing else.
 - **Lessons** outlive their issue and reach every later issue of the
@@ -1328,9 +1278,9 @@ they need no dropping. Credentials stored in files are not protected.
 
 - `wonka serve` acts only on deliveries signed with `WONKA_WEBHOOK_SECRET`.
   The signature is checked before the body is parsed.
-- A signed payload is still untrusted. It only chooses which issues get a
-  step, and which comment to read back from GitHub to recognise a
-  `/wonka cancel`. The step reads the issue, its comments, and its pull
+- A signed payload is still untrusted. It only chooses which issues get an
+  action, and which comment to read back from GitHub to recognise a
+  `/wonka cancel`. The action reads the issue, its comments, and its pull
   request from GitHub, so a delivery cannot put text in front of a model.
 - `serve` speaks plain HTTP on a loopback address by default; TLS and a public
   URL belong to a proxy or tunnel in front of it.
@@ -1358,7 +1308,7 @@ package's metadata.
 
 ## Error handling
 
-Errors go to stderr. The step log and the result, a plan path or pull request
+Errors go to stderr. The progress log and the result, a plan path or pull request
 URL, go to stdout, the result last. Unexpected errors propagate without
 custom recovery.
 
@@ -1374,11 +1324,11 @@ issue's failure does not stop the others (see
 
 Every command attaches a stdout handler to the `wonka` logger only, so
 libraries stay quiet. Each module logs through its own
-`logging.getLogger(__name__)`. INFO shows the step being worked on, and
+`logging.getLogger(__name__)`. INFO shows what is being worked on, and
 `--debug` adds DEBUG, the full log.
 
 Status changes and the start of runs and rounds are logged at INFO from
-`workspace.py`, so the step log follows `log.json`. Every `git` and `gh`
+`workspace.py`, so the progress log follows `log.json`. Every `git` and `gh`
 command is logged at DEBUG from `git/process.py`, and tool calls without file
 content.
 

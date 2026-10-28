@@ -74,8 +74,8 @@ on. The rest of the team only uses it from GitHub.
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Wonka runs the repository's tests on its machine, so use it only on
-repositories and issues you trust.
+Wonka runs the repository's tests on its machine without a sandbox, so read
+the user guide's safety rules before you turn it on.
 
 ### Install and set up
 
@@ -84,14 +84,10 @@ uv tool install git+https://github.com/moises-querol/wonka
 wonka setup
 ```
 
-`wonka setup` walks you through four steps with arrow-key menus: the GitHub
-login, your model and its key, how pull requests open, and the repositories
-to create the issue label on. It shows what it will write to
-`~/.wonka/config.toml` and `~/.wonka/.env`, writes once you confirm, and ends
-with the `wonka doctor` checks. Other commands offer to run it when setup is
-missing. Wonka needs Python 3.11 or later, which uv provides when the system
-has none. Update it with
-`uv tool upgrade wonka-factory`.
+`wonka setup` asks for the GitHub login, your model and its key, how pull
+requests open, and the repositories to create the issue label on, then checks
+the result. Wonka needs Python 3.11 or later, which uv provides when the system
+has none. Update it with `uv tool upgrade wonka-factory`.
 
 ### Check it on one issue
 
@@ -109,13 +105,13 @@ anything you would do differently, then carry it out:
 wonka apply ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
 ```
 
-This takes a few minutes and prints each step as it starts, then the URL of
+This takes a few minutes and prints its progress, then the URL of
 the draft pull request. After you review it, run the same `apply` command
 again to have Wonka address your comments.
 
 ### Turn it on for the team
 
-`wonka work` takes the next step of every open issue labelled `wonka`: it
+`wonka work` takes the next action on every open issue labelled `wonka`: it
 plans new issues, carries out approved plans, and follows up on pull
 requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
 as they arrive:
@@ -135,7 +131,7 @@ GitHub App identity.
 | `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next step of every open issue labelled `wonka` |
+| `wonka work [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on: status, pull request, last update, and input and output tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, learning first from merged work that stopped unfinished |

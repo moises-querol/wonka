@@ -28,11 +28,11 @@ HELP = "\n".join(
         "| Command | Effect |",
         "| --- | --- |",
         "| `/wonka apply` | Approves the plan shown in the status comment and "
-        "has it carried out at the next step. Run it again to try again after "
+        "has Wonka carry it out. Run it again to try again after "
         "a run that did not finish, or to go on after `/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance; clears any approval |",
-        "| `/wonka cancel` | Removes queued work, ends a running step at a round "
+        "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
         "boundary, and holds "
         "the issue until a later `/wonka apply` or `/wonka plan` |",
         "| `/wonka help` | Replies with this list |",

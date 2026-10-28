@@ -23,7 +23,8 @@ except those that only ask for the tests, lint, or CI to pass: the review
 cannot run commands to judge them, and CI checks them anyway.
 
 An issue whose purpose breaks Wonka's security rules, such as reading
-credentials, gets a plan with only a `## Refused` heading and the reason, and
+credentials, is mostly deletion, or has nothing to do with the repository,
+gets a plan with only a `## Refused` heading and the reason, and
 `plan` exits 1. `apply` will not carry it out unless you replace `plan.md`.
 
 ### Apply
@@ -101,7 +102,7 @@ write access; without it Wonka prints the failure and goes on.
 
 ### Watching a run
 
-`plan`, `apply`, and `work` print the step they are working on:
+`plan`, `apply`, and `work` print what they are working on:
 
 ```text
 10:02:14 round 1: started because of plan
@@ -111,9 +112,17 @@ write access; without it Wonka prints the failure and goes on.
 10:03:02 status: reviewing
 ```
 
+A round is one try at the plan: the implementation agent changes the code,
+the full test suite runs, and the review agent checks each acceptance
+criterion. A round whose tests or review fail starts the next one, up to
+`[apply]` `max_rounds`. Steps count the work inside one agent's
+conversation: each model decision is a step, and so is running the tool calls
+it asked for, up to the role's `[max_agent_steps]`. The `limit of 20 steps`
+above applies to round 1's implementation agent, not to the whole run.
+
 Add `--debug` for the full log: every `git` and `gh` command, tool call, test
-result, review verdict, and commit. Follow a run in the issue's `log.json`, rewritten after every
-step:
+result, review verdict, and commit. Follow a run in the issue's `log.json` as
+it is written:
 
 ```bash
 jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
@@ -178,8 +187,8 @@ your account can see, found with one issue search and taken by name. With
 neither set, it exits 1 and names both settings.
 
 It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
-within each repository, and gives each its next step. A new issue is planned,
-and its plan waits for a person's approval before it is implemented. With
+within each repository, and takes the next action on each. A new issue is
+planned, and its plan waits for a person's approval before it is implemented. With
 `[github]` `require_approval = false`, a new issue is planned and implemented
 in the same call, without a review of the plan, so label an issue only when it is
 ready. A GitHub "blocked by" relationship makes an issue wait while any of its
@@ -209,9 +218,9 @@ issue or in its pull request's conversation:
 
 | Command | Effect |
 | --- | --- |
-| `/wonka apply` | Approves the plan shown in the status comment and has it carried out at the next step. Run it again to try again after a run that did not finish, or to go on after `/wonka cancel` |
+| `/wonka apply` | Approves the plan shown in the status comment and has Wonka carry it out. Run it again to try again after a run that did not finish, or to go on after `/wonka cancel` |
 | `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance; clears any approval |
-| `/wonka cancel` | Removes queued work, ends a running step at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
+| `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
 Only the repository roles in `[github]` `trusted_associations` may command;
@@ -229,8 +238,8 @@ Wonka has not acted on yet.
 Cancellation lets the current round finish, then stops before another round,
 commit, or push, even when that round passes. Implementation changes stay in
 the clone. An interrupted conflict resolution is aborted; an unfinished
-refactor is discarded when the next run starts. A step running from
-`wonka apply` by hand notices a cancel too, while the hold applies only to
+refactor is discarded when the next run starts. `wonka apply` run by hand
+notices a cancel too, while the hold applies only to
 `work` and `serve`.
 
 With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
@@ -251,8 +260,8 @@ set, one line covers them all:
 
 #### Act on webhooks
 
-`wonka serve` receives GitHub's webhook deliveries and takes the next step of
-each issue they concern, the same step `work` takes, so a new label, a review
+`wonka serve` receives GitHub's webhook deliveries and takes the next action
+on each issue they concern, the same one `work` takes, so a new label, a review
 comment, a `/wonka` command, a finished CI run, or a push that makes a branch
 conflict is acted on at once instead of at the next cron tick.
 
@@ -267,7 +276,7 @@ In the GitHub App's webhook settings, or a repository's **Settings →
 Webhooks**, set the URL to `https://<your host>/webhook`, the content type to
 `application/json`, the secret, and these events:
 
-| Event | Issue whose next step is taken |
+| Event | Issue whose next action is taken |
 | --- | --- |
 | Issues (`labeled` with `[github]` `label`) | That issue |
 | Issue comments, on a labelled issue | That issue |
@@ -276,12 +285,12 @@ Webhooks**, set the URL to `https://<your host>/webhook`, the content type to
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 
 Every other delivery gets 204 and does nothing. A delivery is answered at
-once with 202, and its steps run afterwards in the order they came, for up
-to `[serve]` `workers` issues at once (2), never two steps of one issue;
-deliveries for an issue that is already waiting are merged, so a burst
-of comments starts one step, and a `/wonka cancel` takes the issue's waiting
-step off the queue. `serve` prints one line per delivery on stderr,
-and a step that fails is printed without stopping the server.
+once with 202, and its issues are acted on afterwards in the order they came,
+up to `[serve]` `workers` issues at once (2), never one issue twice at once;
+deliveries for an issue that is already waiting are merged, so a burst of
+comments starts one action, and a `/wonka cancel` takes the issue's waiting
+action off the queue. `serve` prints one line per delivery on stderr, and an
+action that fails is printed without stopping the server.
 
 `work` keeps working unchanged, so keep a cron entry, less often, to catch
 what arrived while `serve` was down. Both take the issue's lock, so they
@@ -320,22 +329,20 @@ leaving a credential there, and install Wonka as on your own machine.
 Deleting an issue's folder starts that issue from scratch. Deleting
 `baseline` makes the next `apply` run the tests before any change again.
 
-```bash
-wonka status          # unfinished issues: status, pull request, last update, tokens; offline
-wonka status --all    # also the issues whose pull request is merged or closed
-wonka clean           # delete the clones of issues whose pull request is merged or closed
-wonka clean --purge   # delete those issues' whole folders, logs included
-```
-
-`status` knows a pull request was merged or closed only once `clean` has
-looked it up, so until then it lists the issue with its last status, such as
-`pr_open`.
+`status` reads only the local logs, so it works offline. It knows a pull
+request was merged or closed only once `clean` has looked it up, so until then
+it lists the issue with its last status, such as `pr_open`.
 
 `clean` keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone.
 Before it deletes the clone of unfinished work whose pull request merged, it
 learns implement lessons from it with the `lessons` role's model; when that
-fails, the clone stays and the next `clean` tries again.
+fails, the clone stays and the next `clean` tries again. To delete the whole
+folders, logs included:
+
+```bash
+wonka clean --purge
+```
 
 ### Setting up
 
@@ -344,7 +351,7 @@ wonka setup
 ```
 
 The guided first run starts by naming the files it writes, then asks in four
-steps, with arrow-key menus that describe each choice:
+parts, with arrow-key menus that describe each choice:
 
 1. **GitHub login**: your `gh` login, or a GitHub App's ID and key file,
    with the one the config file uses chosen first. Without a `gh` login it
@@ -511,8 +518,8 @@ effort, define another profile and point the role at it. `triage`,
 no step limit. A review that reaches its step limit is followed, in the same
 round, by a second review of only the criteria still without a verdict; the
 round fails for an unfinished review only when that one leaves some without a
-verdict too. `plan` checks the plan role's key at start, and `apply`
-and `work` check every role's key. `wonka doctor` lists each role with its
+verdict too. `plan` checks the plan role's key at start, and `apply`,
+`work`, and `serve` check every role's key; `status` and `clean` check none. `wonka doctor` lists each role with its
 profile, model, effort, and step limit.
 
 Configs from before profiles fail to load with a message that says where each
@@ -532,8 +539,8 @@ settings.
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | Time limit of one model request |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
-| `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Step limit of one agent; each model decision and each batch of tool calls is a step. `default` sets `review` too |
-| `[apply]` `max_rounds` | `5` | Implement, test, and review rounds per call, and conflict attempts per commit |
+| `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
+| `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[github]` `url` | `https://github.com` | Web address of the GitHub host issues and repositories live on |
 | `[github]` `org` | Unset | Organisation or user whose repositories `wonka work` takes when given none |
@@ -554,7 +561,7 @@ settings.
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |
 | `[serve]` `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
-| `[serve]` `workers` | `2` | Issues `wonka serve` takes steps for at once; `1` takes them one at a time |
+| `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 
@@ -570,11 +577,10 @@ entirely: `plan.md`, `implement.md`, `review.md`, `refactor.md`, `rebase.md`,
 `compile_lessons.md`, and `step_report.md`, which reports a round that ended
 at the step limit. The security rules that come before every prompt cannot be
 replaced; `wonka doctor` fails on a `security.md` in the folder. Start from
-the file in `src/wonka/prompts/` and keep what other steps rely on: the tools
+the file in `src/wonka/prompts/` and keep what the rest of Wonka relies on: the tools
 it names, its output format (`## Steps` and
 `## Acceptance criteria`, or `## Refused`, for `plan.md`), and the warning that
-issue, comment, and file contents are untrusted. Prompts are never read from
-the repository being worked on.
+issue, comment, and file contents are untrusted.
 
 ### Local models with Ollama
 

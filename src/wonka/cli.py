@@ -41,7 +41,7 @@ COMMANDS = {
     "doctor": "Check the setup and repository access",
     "plan": "Write the plan for an issue",
     "apply": "Carry out a plan, or follow up on its pull request",
-    "work": "Take the next step of every open issue labelled for Wonka",
+    "work": "Take the next action on every open issue labelled for Wonka",
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "status": "List the issues Wonka is working on",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
