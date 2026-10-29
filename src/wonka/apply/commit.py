@@ -13,6 +13,8 @@ MAX_SUBJECT_CHARS = 100
 _CONVENTIONAL_SUBJECT = re.compile(
     r"(feat|fix|build|chore|ci|docs|style|refactor|perf|test)(\([\w./-]+\))?!?: \S.*"
 )
+# An answer a model wrapped whole in a code block, such as ```text ... ```.
+_FENCED = re.compile(r"```[\w-]*\n(?P<text>.*?)\n?```", re.DOTALL)
 # What each kind of commit does, and its message when no usable one is written.
 _COMMITS = {
     "pr_comments": (
@@ -38,14 +40,22 @@ _COMMITS = {
 }
 
 
+def unfenced(answer: str) -> str:
+    """Return a model's answer without a code block wrapping all of it."""
+    answer = answer.strip()
+    if fenced := _FENCED.fullmatch(answer):
+        return fenced["text"].strip()
+    return answer
+
+
 def usable_subject(subject: str, guidelines: str) -> bool:
     """Whether a model's subject line can head a commit or pull request.
 
     Without guidelines of the repository's own, it must follow Conventional
     Commits, as Wonka's prompts ask; with them, their format is the
-    repository's to choose.
+    repository's to choose, but a code fence is never a subject.
     """
-    if not subject or len(subject) > MAX_SUBJECT_CHARS:
+    if not subject or len(subject) > MAX_SUBJECT_CHARS or subject.startswith("```"):
         return False
     return bool(guidelines) or _CONVENTIONAL_SUBJECT.fullmatch(subject) is not None
 
@@ -76,7 +86,7 @@ def commit_message(work: Work, kind: str, report: str) -> str:
             system_prompt=prompts.load("commit.md"),
             request=request,
         )
-    message = text.strip()
+    message = unfenced(text)
     if usable_subject(message.partition("\n")[0].strip(), guidelines):
         return message
     return fallback.format(issue=work.log.mention)

@@ -780,8 +780,10 @@ Once the tests pass and every criterion is met:
   update of the work), the issue, the guidelines, the files it changes, and
   the implementer's report.
 
-`commit.py` accepts a subject line only when it is not empty, has at most 100
-characters, and, without guidelines, follows Conventional Commits. Otherwise
+`commit.py` first drops a code block that wraps the model's whole answer. It
+accepts a subject line only when it is not empty, has at most 100 characters,
+does not open a code block, and, without guidelines, follows Conventional
+Commits. Otherwise
 it falls back to a fixed Conventional Commits subject for what the commit is
 for, such as `fix: make CI pass (#<number>)`.
 

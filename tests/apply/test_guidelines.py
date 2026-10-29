@@ -23,6 +23,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 
 from wonka import cli
+from wonka.apply.commit import usable_subject
 from wonka.apply.publish import pull_request_text
 from wonka.apply.review import GUIDELINES_CRITERION
 from wonka.git import Comment, Repository
@@ -198,6 +199,42 @@ def test_a_commit_message_that_cannot_be_used_falls_back_to_wonka_s_own(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert subjects(origin)[0] == "fix: address review comments (#42)"
+
+
+@pytest.mark.parametrize("guidelines", [AGENTS, ""])
+def test_a_message_wrapped_in_a_code_block_is_unwrapped(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    request: pytest.FixtureRequest,
+    guidelines: str,
+) -> None:
+    if guidelines:
+        request.getfixturevalue("guided")
+    agent_runs.model.answers["pull_request.md"] = (
+        "```markdown\nfeat: add the feature\n\nAdds it.\n```"
+    )
+    agent_runs.model.answers["commit.md"] = "```text\nrefactor: tidy the feature\n```"
+    agent_runs.script = [
+        writes("feature.py"),
+        guidelines_verdict() if guidelines else verdict(),
+        writes("feature.py", "VALUE = 2\n", "Tidied."),
+        guidelines_verdict() if guidelines else verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert subjects(origin) == [
+        "refactor: tidy the feature",
+        "feat: add the feature (#42)",
+    ]
+    assert github.created[0]["body"].startswith("Adds it.\n\nCloses #42")
+
+
+def test_a_code_fence_is_never_a_subject() -> None:
+    assert not usable_subject("```text", AGENTS)
+    assert not usable_subject("```", "")
 
 
 def test_a_title_in_the_repository_s_format_is_kept_only_with_guidelines(

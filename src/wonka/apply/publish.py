@@ -11,7 +11,7 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import bot, prompts
 from wonka.agent import complete
-from wonka.apply.commit import commit_message, usable_subject
+from wonka.apply.commit import commit_message, unfenced, usable_subject
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
@@ -70,7 +70,7 @@ def pull_request_text(
             ]
         ),
     )
-    title, _, body = text.strip().partition("\n")
+    title, _, body = unfenced(text).partition("\n")
     title = title.strip()
     if not usable_subject(title, guidelines):
         title = f"feat: {issue['title']}"
