@@ -15,7 +15,7 @@ from wonka.agent import AgentProgress, StepLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Issue, IssueReference
 from wonka.plan import command as plan_command
-from wonka.plan.command import refusal
+from wonka.plan.sections import refusal
 
 
 def _folder(tmp_path: Path) -> Path:

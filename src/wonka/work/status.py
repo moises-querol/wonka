@@ -16,7 +16,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.plan.command import refusal
+from wonka.plan.sections import refusal
 from wonka.settings import status_label_prefix
 from wonka.workspace import IssueLog, deciding_runs
 

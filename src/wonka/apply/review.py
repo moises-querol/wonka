@@ -11,6 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import prompts
 from wonka.agent import AgentProgress, StepLimitError, combined_usage, run_agent
 from wonka.git import Repository
+from wonka.plan.sections import acceptance_criteria
 from wonka.tools import reading_tools
 from wonka.workspace import Criterion
 
@@ -21,43 +22,6 @@ SECURITY_CRITERION = "The changes follow Wonka's security rules"
 LESSONS_CRITERION = "The changes follow the repository's review lessons"
 # Recorded besides them when the repository has guidelines of its own.
 GUIDELINES_CRITERION = "The changes follow the repository's guidelines"
-_HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
-# A list item, with an optional task-list checkbox before its text.
-_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
-
-
-def plan_section(plan: str, title: str) -> list[str] | None:
-    """Return the lines under the plan's heading `title`, or None without one.
-
-    The heading matches at any level and whatever its case; its section ends
-    at the next heading.
-    """
-    lines = plan.splitlines()
-    for start, line in enumerate(lines):
-        heading = _HEADING.fullmatch(line)
-        if heading and heading["title"].lower() == title.lower():
-            end = start + 1
-            while end < len(lines) and not _HEADING.fullmatch(lines[end]):
-                end += 1
-            return lines[start + 1 : end]
-    return None
-
-
-def acceptance_criteria(plan: str) -> list[str]:
-    """Return the items listed under the plan's "Acceptance criteria" heading.
-
-    A line that continues an item, indented below it, is part of that item.
-    A plan without the section yields no criteria.
-    """
-    criteria: list[str] = []
-    for line in plan_section(plan, "Acceptance criteria") or []:
-        if not line.strip():
-            continue
-        if item := _ITEM.fullmatch(line):
-            criteria.append(item["text"].strip())
-        elif criteria and line[0].isspace():
-            criteria[-1] = f"{criteria[-1]} {line.strip()}"
-    return [criterion for criterion in criteria if criterion]
 
 
 def diff_section(repository: Repository) -> str:

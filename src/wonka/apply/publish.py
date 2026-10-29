@@ -13,17 +13,14 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.commit import commit_message, usable_subject
 from wonka.apply.replies import answer, reply_texts
-from wonka.apply.review import plan_section
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
 from wonka.models import ModelFactory
+from wonka.plan.sections import for_a_person
 from wonka.settings import draft_mode
 from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
-# The plan's heading for what only a person can do; a new pull request's
-# description ends with its section.
-FOR_A_PERSON = "## For a person"
 REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
 )
@@ -37,18 +34,6 @@ UNFINISHED_NOTE = (
 def _closes(mention: str, body: str) -> bool:
     pattern = rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+{re.escape(mention)}\b"
     return re.search(pattern, body, re.IGNORECASE) is not None
-
-
-def for_a_person(text: str) -> str | None:
-    """Return the `## For a person` section of a plan or description, or None.
-
-    The section, heading included, runs to the next heading, without its
-    trailing blank lines.
-    """
-    lines = plan_section(text, FOR_A_PERSON.removeprefix("## "))
-    if lines is None:
-        return None
-    return "\n".join([FOR_A_PERSON, *lines]).strip()
 
 
 def pull_request_text(

@@ -24,7 +24,8 @@ from wonka import cli, prompts
 from wonka.agent import AgentProgress, StepLimitError
 from wonka.apply import review as review_module
 from wonka.apply import rounds
-from wonka.apply.review import SECURITY_CRITERION, acceptance_criteria
+from wonka.apply.review import SECURITY_CRITERION
+from wonka.plan.sections import acceptance_criteria
 from wonka.workspace import audit_log
 
 

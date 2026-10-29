@@ -71,11 +71,11 @@ When the issue is ambiguous or underspecified, record your assumptions as open
 questions instead of inventing scope.
 
 The agents that implement the plan may not change anything under
-`.github/workflows`, install dependencies or change a lock file outside the
-commands the guidelines name, run `git` or `gh`, reach the network, or touch
-files outside the repository. A step the issue needs under those limits
-goes under `## For a person`, saying what to do,
-never under `## Steps` or `## Acceptance criteria`.
+`.github/workflows`, edit `.env`, install dependencies or change a lock file
+outside the commands the guidelines name, run `git` or `gh`, reach the
+network, or touch files outside the repository. A step the issue needs under
+those limits goes under `## For a person`, saying what to do, never under
+`## Steps` or `## Acceptance criteria`.
 
 Your final message is saved as the plan, so it must contain only the Markdown
 plan, unless you refuse the issue, with these sections, one of them optional:

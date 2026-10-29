@@ -8,13 +8,13 @@ import pytest
 from helpers import config_file
 
 from wonka import prompts
-from wonka.apply.publish import FOR_A_PERSON
 from wonka.apply.review import (
     GUIDELINES_CRITERION,
     LESSONS_CRITERION,
     SECURITY_CRITERION,
 )
-from wonka.plan.command import REFUSED
+from wonka.plan.sections import FOR_A_PERSON, REFUSED
+from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
 
 TOOLS = {
     "plan.md": ("list_files", "read_file", "search_files"),
@@ -135,11 +135,12 @@ def test_prompts_name_what_the_code_looks_for() -> None:
 
 
 def test_plan_prompt_names_the_implementers_limits() -> None:
-    plan = PACKAGED["plan.md"]
+    plan = " ".join(PACKAGED["plan.md"].split())
 
-    assert ".github/workflows" in plan
+    assert f"`{'/'.join(WORKFLOWS)}`" in plan
+    for name in [*EXCLUDED_NAMES, *RESERVED_PROGRAMS]:
+        assert f"`{name}`" in plan
     assert "install dependencies or change a lock file" in plan
-    assert "run `git` or `gh`" in plan
     assert "reach the network" in plan
     assert "files outside the repository" in plan
     assert f"goes under `{FOR_A_PERSON}`" in plan

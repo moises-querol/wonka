@@ -17,7 +17,8 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.publish import FOR_A_PERSON, for_a_person, pull_request_text
+from wonka.apply.publish import pull_request_text
+from wonka.plan.sections import FOR_A_PERSON, for_a_person
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
