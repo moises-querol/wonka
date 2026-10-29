@@ -107,10 +107,10 @@ def category(plan: str) -> Category:
             continue
         type_half, _, size_half = line.strip().partition(",")
         found: Category = {}
-        if type_half.strip() in CATEGORIES:
-            found["type"] = type_half.strip()
-        if size_half.strip() in SIZES:
-            found["size"] = size_half.strip()
+        if (type_name := type_half.strip()) in CATEGORIES:
+            found["type"] = type_name
+        if (size_name := size_half.strip()) in SIZES:
+            found["size"] = size_name
         return found
     return {}
 

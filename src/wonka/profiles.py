@@ -7,9 +7,11 @@ documentation rule, so their values compare directly.
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Sequence
+from pathlib import Path
 
-from wonka.git import PullRequestFile
+from wonka.git import GitHub, PullRequestFile
 from wonka.plan import sections
 from wonka.workspace import MergedProfile, PlannedProfile
 
@@ -33,13 +35,13 @@ def modules(paths: Sequence[str]) -> list[str]:
     slash; a file directly in the source root, or anywhere outside it, lies
     in no module.
     """
-    split = [path.split("/") for path in paths]
-    packages = {parts[1] for parts in split if parts[0] == "src" and len(parts) > 2}
-    root = ["src"] if len(packages) != 1 else ["src", packages.pop()]
+    segments = [path.split("/") for path in paths]
+    packages = {parts[1] for parts in segments if parts[0] == "src" and len(parts) > 2}
+    root = ["src", *packages] if len(packages) == 1 else ["src"]
     return sorted(
         {
             "/".join(parts[: len(root) + 1]) + "/"
-            for parts in split
+            for parts in segments
             if parts[: len(root)] == root and len(parts) > len(root) + 1
         }
     )
@@ -58,11 +60,11 @@ def planned_profile(plan: str, plan_sha256: str) -> PlannedProfile:
     naming it has a create verb before it. The same plan text always gives
     the same profile.
     """
-    found = sections.category(plan)
+    category = sections.category(plan)
     named, created = _plan_files(plan)
     return {
         "plan_sha256": plan_sha256,
-        **found,
+        **category,
         "steps": len(sections.steps(plan)),
         "named": named,
         "created": created,
@@ -86,6 +88,26 @@ def merged_profile(files: Sequence[PullRequestFile]) -> MergedProfile:
         "additions": sum(file.additions for file in files),
         "deletions": sum(file.deletions for file in files),
     }
+
+
+def read_merged_profile(
+    github: GitHub, slug: str, number: int, root: Path
+) -> MergedProfile | None:
+    """Read a merged pull request's profile from its files on GitHub.
+
+    A read that fails is printed to stderr and yields None, so the caller
+    records nothing and a later call retries it.
+    """
+    try:
+        files = github.pull_request_files(slug, number)
+    except Exception as error:  # a failed read must not stop the caller
+        print(
+            f"{root}: could not read the merged pull request's files: "
+            f"{error or type(error).__name__}",
+            file=sys.stderr,
+        )
+        return None
+    return merged_profile(files)
 
 
 def _plan_files(plan: str) -> tuple[list[str], list[str]]:

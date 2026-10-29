@@ -34,7 +34,7 @@ from wonka.git import (
     RepositoryReference,
 )
 from wonka.plan.sections import refusal
-from wonka.profiles import merged_profile, planned_profile
+from wonka.profiles import planned_profile, read_merged_profile
 from wonka.settings import (
     base_branch,
     branch_update,
@@ -257,16 +257,12 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
             if log.data.get("status") == "closed":
                 log.set(status="pr_open")
             return False
-        try:
-            files = github.pull_request_files(log.code_slug, recorded["number"])
-        except Exception as error:  # a failed read stops nothing, records nothing
-            print(
-                f"{workspace.root}: could not read the merged pull request's "
-                f"files: {error or type(error).__name__}",
-                file=sys.stderr,
-            )
+        profile = read_merged_profile(
+            github, log.code_slug, recorded["number"], workspace.root
+        )
+        if profile is None:
             return True
-        log.set(status="merged", merged=merged_profile(files))
+        log.set(status="merged", merged=profile)
     learn_merged(workspace, log)
     print(f"Pull request merged: {url}. Nothing more to do.")
     return True

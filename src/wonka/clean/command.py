@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import argparse
 import shutil
-import sys
 
 from wonka.apply.learn import learn_merged
 from wonka.git import GitHub
-from wonka.profiles import merged_profile
+from wonka.profiles import read_merged_profile
 from wonka.settings import github_account, workspace_root
 from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
 
@@ -57,17 +56,12 @@ def run(args: argparse.Namespace) -> int:
                     if state not in FINISHED:
                         continue
                     if state == "merged":
-                        try:
-                            files = github.pull_request_files(log["repository"], number)
-                        except Exception as error:  # a failed read must not delete
-                            print(
-                                f"{workspace.root}: could not read the merged "
-                                f"pull request's files: "
-                                f"{error or type(error).__name__}",
-                                file=sys.stderr,
-                            )
+                        profile = read_merged_profile(
+                            github, log["repository"], number, workspace.root
+                        )
+                        if profile is None:
                             continue
-                        log["merged"] = merged_profile(files)
+                        log["merged"] = profile
                         if not learn_merged(workspace, IssueLog(workspace, log)):
                             continue
                     log["status"] = state
