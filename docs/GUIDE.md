@@ -772,7 +772,7 @@ Relative paths are relative to the config file.
 | `[roles]` `default` | `gpt-5.6-Terra` | Profile, or `<provider>:<model>`, of the roles not listed |
 | `[roles]` `<role>` | `default` | Profile, or `<provider>:<model>`, the role runs |
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
-| `[profiles.<name>]` `timeout_seconds` | `120` | Time limit of one model request |
+| `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
 | `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
 

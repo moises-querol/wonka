@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,8 +14,13 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    ToolMessage,
+)
+from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -33,6 +39,7 @@ def describe(model: BaseChatModel) -> dict[str, Any]:
             "reasoning_effort": model.reasoning_effort,
             "timeout": model.default_request_timeout,
             "max_retries": model.max_retries,
+            "streaming": (model.streaming, model.stream_usage),
         }
     assert isinstance(model, ChatOpenAI)
     assert isinstance(model.openai_api_key, SecretStr)
@@ -45,6 +52,7 @@ def describe(model: BaseChatModel) -> dict[str, Any]:
         "timeout": model.request_timeout,
         "max_retries": model.max_retries,
         "use_responses_api": model.use_responses_api,
+        "streaming": (model.streaming, model.stream_usage),
     }
 
 
@@ -71,6 +79,7 @@ def test_without_a_config_file_names_resolve_as_before(
         "timeout": 120,
         "max_retries": 0,
         "use_responses_api": True,
+        "streaming": (True, True),
     }
     expected = {
         "gpt-5.6-Terra": {**openai, "model": "gpt-5.6-Terra"},
@@ -83,6 +92,7 @@ def test_without_a_config_file_names_resolve_as_before(
             "reasoning_effort": "medium",
             "timeout": 120,
             "max_retries": 0,
+            "streaming": (True, True),
         },
         "mimo-v2.6-pro": {
             **openai,
@@ -114,6 +124,7 @@ def test_without_a_config_file_names_resolve_as_before(
             "reasoning_effort": "high",
             "timeout": 120,
             "max_retries": 0,
+            "streaming": (True, True),
         },
         "ollama:qwen3:8b": {
             **openai,
@@ -211,6 +222,7 @@ def test_factory_leaves_out_a_reasoning_effort_of_none(
         "timeout": 600,
         "max_retries": 0,
         "use_responses_api": False,
+        "streaming": (True, True),
     }
     assert isinstance(model, ChatOpenAI)
     assert "reasoning_effort" not in model._default_params
@@ -250,13 +262,15 @@ def fail_then_answer(
     """Make the client's requests raise `errors` in turn, then answer "Done."."""
     calls: list[int] = []
 
-    def generate(self: object, messages: object, *args: object, **kwargs: object):
+    def stream(
+        self: object, messages: object, *args: object, **kwargs: object
+    ) -> Iterator[ChatGenerationChunk]:
         calls.append(1)
         if len(calls) <= len(errors):
             raise errors[len(calls) - 1]
-        return ChatResult(generations=[ChatGeneration(message=AIMessage("Done."))])
+        yield ChatGenerationChunk(message=AIMessageChunk(content="Done."))
 
-    monkeypatch.setattr(client, "_generate", generate)
+    monkeypatch.setattr(client, "_stream", stream)
     return calls
 
 
@@ -324,6 +338,28 @@ def test_no_retry_without_retries_after_a_timeout_or_on_a_spent_quota(
     )
 
     with pytest.raises(type(error)):
+        model.invoke("hi")
+
+    assert len(calls) == 1
+    assert sleeps == []
+
+
+def test_a_failure_after_the_answer_began_is_not_retried(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def stream(
+        self: object, messages: object, *args: object, **kwargs: object
+    ) -> Iterator[ChatGenerationChunk]:
+        calls.append(1)
+        yield ChatGenerationChunk(message=AIMessageChunk(content="Do"))
+        raise ModelAPIError("connection reset")
+
+    monkeypatch.setattr(ChatOpenAI, "_stream", stream)
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 3))
+
+    with pytest.raises(ModelAPIError, match="connection reset"):
         model.invoke("hi")
 
     assert len(calls) == 1

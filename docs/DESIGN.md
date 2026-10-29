@@ -208,9 +208,15 @@ profile's `efforts` first, then `Provider.effort` renames the levels the
 provider lacks to the nearest one it has. Moonshot and DeepSeek lack some
 levels through their built-in `efforts`, and Anthropic through its API.
 
+**Streaming.** Every model streams its answers, with usage, so the timeout
+waits on each chunk instead of on an answer that reasons for minutes.
+LangChain then calls the client's `_stream` and never its `_generate`.
+
 **Retries.** The SDKs' own retries are off, so every retry is Wonka's and is
 logged. A busy refusal is a `ModelRateLimitError` or `ModelAPIError`, and a
-429 counts as a spent quota when its type or code names one.
+429 counts as a spent quota when its type or code names one. Only a refusal
+before the first chunk is retried, since a retry would repeat what was
+already streamed.
 
 ### Before any work
 

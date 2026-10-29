@@ -6,7 +6,7 @@ import functools
 import logging
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -14,7 +14,7 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
-from langchain_core.outputs import ChatResult
+from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -75,6 +75,10 @@ def builtin_providers() -> dict[str, Provider]:
         "openai": Provider("openai", "openai-responses", api_key_env="OPENAI_API_KEY"),
         "mimo": Provider(
             "mimo",
+            # Not in MiMo's documentation, but it keeps the model's reasoning
+            # across tool calls, as MiMo asks; the OpenAI Chat Completions
+            # client drops it. Its documented Anthropic API at /anthropic
+            # keeps it too.
             "openai-responses",
             base_url="https://api.xiaomimimo.com/v1",
             api_key_env="MIMO_API_KEY",
@@ -154,10 +158,20 @@ def _quota_spent(error: Exception) -> bool:
     return any(isinstance(kind, str) and _SPENT in kind for kind in kinds)
 
 
-def _with_retries(request: Callable[[], ChatResult], retries: int) -> ChatResult:
+def _with_retries(
+    stream: Callable[[], Iterator[ChatGenerationChunk]], retries: int
+) -> Iterator[ChatGenerationChunk]:
+    """Stream an answer, retrying a busy provider until its first chunk.
+
+    A failure after the first chunk is raised, since a retry would repeat what
+    was already streamed.
+    """
     for retry in range(1, retries + 1):
+        chunks = stream()
         try:
-            return request()
+            first = next(chunks)
+        except StopIteration:
+            return
         except _RETRYABLE as error:
             if _quota_spent(error):
                 raise
@@ -166,27 +180,31 @@ def _with_retries(request: Callable[[], ChatResult], retries: int) -> ChatResult
                 "model: %s; retry %d of %d in %ds", error, retry, retries, delay
             )
             time.sleep(delay)
-    return request()
+            continue
+        yield first
+        yield from chunks
+        return
+    yield from stream()
 
 
 class _RetryingChatOpenAI(ChatOpenAI):
     retries: int = 0
 
-    def _generate(
+    def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
-    ) -> ChatResult:
-        request = functools.partial(super()._generate, messages, *args, **kwargs)
-        return _with_retries(request, self.retries)
+    ) -> Iterator[ChatGenerationChunk]:
+        stream = functools.partial(super()._stream, messages, *args, **kwargs)
+        return _with_retries(stream, self.retries)
 
 
 class _RetryingChatAnthropic(ChatAnthropic):
     retries: int = 0
 
-    def _generate(
+    def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
-    ) -> ChatResult:
-        request = functools.partial(super()._generate, messages, *args, **kwargs)
-        return _with_retries(request, self.retries)
+    ) -> Iterator[ChatGenerationChunk]:
+        stream = functools.partial(super()._stream, messages, *args, **kwargs)
+        return _with_retries(stream, self.retries)
 
 
 class ModelFactory:
@@ -210,6 +228,10 @@ class ModelFactory:
                     timeout=settings.timeout,
                     stop=None,
                     max_retries=0,
+                    # Streamed, so the timeout waits on each chunk, not on an
+                    # answer that thinks for minutes.
+                    streaming=True,
+                    stream_usage=True,
                 )
                 # Set only with a cap, so the client keeps its own default.
                 if settings.max_output_tokens:
@@ -227,6 +249,8 @@ class ModelFactory:
                     timeout=settings.timeout,
                     max_retries=0,
                     use_responses_api=provider.api == "openai-responses",
+                    streaming=True,
+                    stream_usage=True,
                 )
             case api:
                 raise ValueError(f"Unsupported model API: {api}")
