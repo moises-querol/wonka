@@ -17,8 +17,8 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.publish import pull_request_text
-from wonka.plan.sections import FOR_A_PERSON, for_a_person
+from wonka.apply.publish import REFACTOR_NOTE, pull_request_text
+from wonka.plan.sections import FOR_A_PERSON
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
@@ -93,46 +93,41 @@ def test_pull_request_text_keeps_a_valid_title_and_an_existing_issue_link(
     )
 
 
-def test_for_a_person_returns_the_section_until_the_next_heading() -> None:
-    plan = (
-        "# Plan\n\n"
-        "## For a person\n\n"
-        "- Enable the feature flag.\n\n"
-        "## Risks and open questions\n\n"
-        "Nothing.\n"
-    )
-
-    assert for_a_person(plan) == "## For a person\n\n- Enable the feature flag."
-
-
-def test_for_a_person_is_none_without_the_section() -> None:
-    assert for_a_person("# Plan\n\n## Summary\n\nOne paragraph.\n") is None
-
-
-PLAN_FOR_A_PERSON = (
-    "# Plan\n\n## For a person\n\n- Enable the feature flag.\n\n## Risks\n\nNone.\n"
-)
-
-
-def test_pull_request_text_ends_with_the_plans_for_a_person_section(
-    agent_runs: FakeAgentRuns,
-) -> None:
-    assert _text(agent_runs, "feat: add it\n\nBody.", PLAN_FOR_A_PERSON)[1] == (
-        "Body.\n\n## For a person\n\n- Enable the feature flag.\n\nCloses #42"
-    )
-
-
-def test_pull_request_text_without_a_for_a_person_section(
-    agent_runs: FakeAgentRuns,
-) -> None:
-    assert FOR_A_PERSON not in _text(agent_runs, "feat: add it\n\nBody.")[1]
-
-
-def test_pull_request_text_keeps_the_writers_for_a_person_section(
+def test_pull_request_text_drops_the_writers_for_a_person_section(
     agent_runs: FakeAgentRuns,
 ) -> None:
     answer = "feat: add it\n\nBody.\n\n## For a Person\n\n- Enable it.\n\nCloses #42"
 
-    assert _text(agent_runs, answer, PLAN_FOR_A_PERSON)[1] == (
-        "Body.\n\n## For a Person\n\n- Enable it.\n\nCloses #42"
+    assert _text(agent_runs, answer)[1] == "Body.\n\nCloses #42"
+
+
+def test_the_for_a_person_section_ends_the_description_after_the_notes(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    plan.write_text(
+        "# Generated plan\n\n## For a person\n\n- Enable the flag.\n\n## Risks\n",
+        encoding="utf-8",
     )
+    agent_runs.script = [
+        writes("feature.py", "VALUE = 1\n"),
+        verdict(),
+        writes("feature.py", "VALUE = 1  # tidy\n", "Split the function."),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.created[0]["body"] == (
+        f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}\n\n"
+        "## For a person\n\n- Enable the flag.\n\n— wonka[bot]"
+    )
+
+
+def test_a_plan_without_the_section_adds_none_to_the_description(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert FOR_A_PERSON not in github.created[0]["body"]

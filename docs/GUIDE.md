@@ -146,8 +146,8 @@ lint, or CI to pass: the review cannot run commands to judge them, and CI
 checks them anyway.
 
 A step the agents cannot do, under the limits in Safety, is not planned as
-work. The plan lists it under `## For a person`, and the pull
-request description repeats that list so you see what is left to do by hand.
+work. The plan lists it under `## For a person`, and the pull request
+description ends with that list, so you see what is left to do by hand.
 
 Wonka refuses an issue whose purpose:
 

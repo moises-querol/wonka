@@ -27,8 +27,8 @@ Description:
   instructional comments.
 - Without a template, write a short summary of what changed and why, then how
   it was tested.
-- When the plan has a `## For a person` section, end the description with it,
-  copied unchanged.
+- Do not write the plan's `## For a person` section: Wonka adds it at the end
+  of the description.
 - Describe only what the report and the changed files support. Do not invent
   tests, results, or follow-up work.
 - Describe changes and results in your own words. Never copy test output, logs,

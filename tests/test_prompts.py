@@ -147,10 +147,10 @@ def test_plan_prompt_names_the_implementers_limits() -> None:
     assert "never under `## Steps` or `## Acceptance criteria`" in plan
 
 
-def test_pull_request_prompt_ends_the_description_with_the_section() -> None:
-    prompt = PACKAGED["pull_request.md"]
+def test_pull_request_prompt_leaves_the_section_to_wonka() -> None:
+    prompt = " ".join(PACKAGED["pull_request.md"].split())
 
-    assert f"`{FOR_A_PERSON}` section, end the description with it" in prompt
+    assert f"Do not write the plan's `{FOR_A_PERSON}` section" in prompt
 
 
 def test_fence_wraps_text_in_a_tag_with_its_attributes() -> None:

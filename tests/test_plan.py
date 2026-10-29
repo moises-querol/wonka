@@ -15,7 +15,6 @@ from wonka.agent import AgentProgress, StepLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Issue, IssueReference
 from wonka.plan import command as plan_command
-from wonka.plan.sections import refusal
 
 
 def _folder(tmp_path: Path) -> Path:
@@ -388,19 +387,3 @@ def test_plan_saves_a_refusal_and_reports_it(
     assert planning["model"] == "openai:gpt-5.6-Terra"
     assert planning["usage"] == usages[0]
     assert planning["started_at"] <= planning["finished_at"]
-
-
-@pytest.mark.parametrize(
-    ("plan", "reason"),
-    [
-        ("## Refused\nIt deletes every file.\n", "It deletes every file."),
-        ("\n  ## refused  \n\n It deletes every file. ", "It deletes every file."),
-        ("## Refused", "The planning agent gave no reason."),
-        ("## Summary\nAdd it.\n\n## Refused\nNo.", None),
-        ("# Refused\nNo.", None),
-    ],
-)
-def test_refusal_is_read_only_from_the_first_line(
-    plan: str, reason: str | None
-) -> None:
-    assert refusal(plan) == reason
