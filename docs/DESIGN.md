@@ -503,13 +503,10 @@ Input: the URL of a GitHub issue.
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
    Acceptance criteria, Documentation, and Risks and open questions, with an
    optional For a person section after the acceptance criteria, and with at
-   most eight acceptance criteria, since the review judges each. It names what
-   the implementers may not do (change anything under `.github/workflows`,
-   install dependencies or change a lock file outside the commands the
-   guidelines name, run `git` or `gh`, reach the network, or touch files
-   outside the repository) and routes a step under those limits to the For a
-   person section instead of Steps or Acceptance criteria. Only after a plan
-   is saved does a new log's status become `planned`.
+   most eight acceptance criteria, since the review judges each. It names the
+   limits Agent tools lists and puts a step under them in the For a person
+   section, never in Steps or Acceptance criteria. Only after a plan is saved
+   does a new log's status become `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the

@@ -145,9 +145,8 @@ keep any criteria the issue lists, except those that only ask for the tests,
 lint, or CI to pass: the review cannot run commands to judge them, and CI
 checks them anyway.
 
-A step only a person can do (a change under `.github/workflows`, installing a
-dependency, a `git` or `gh` command, anything outside the repository) is not
-planned as work. The plan lists it under `## For a person`, and the pull
+A step the agents cannot do, under the limits in Safety, is not planned as
+work. The plan lists it under `## For a person`, and the pull
 request description repeats that list so you see what is left to do by hand.
 
 Wonka refuses an issue whose purpose:

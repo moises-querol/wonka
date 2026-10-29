@@ -13,7 +13,7 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.commit import commit_message, usable_subject
 from wonka.apply.replies import answer, reply_texts
-from wonka.apply.review import HEADING
+from wonka.apply.review import plan_section
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
 from wonka.models import ModelFactory
@@ -39,23 +39,16 @@ def _closes(mention: str, body: str) -> bool:
     return re.search(pattern, body, re.IGNORECASE) is not None
 
 
-def for_a_person(plan: str) -> str | None:
-    """Return the plan's `## For a person` section, or None when it has none.
+def for_a_person(text: str) -> str | None:
+    """Return the `## For a person` section of a plan or description, or None.
 
-    The section runs from its heading to the line before the next Markdown
-    heading of any level, or the end of the plan, with its trailing blank
-    lines stripped. The heading matches whatever its case, as
-    `plan.command.refusal` does with `REFUSED`.
+    The section, heading included, runs to the next heading, without its
+    trailing blank lines.
     """
-    lines = plan.splitlines()
-    for index, line in enumerate(lines):
-        if line.strip().lower() != FOR_A_PERSON.lower():
-            continue
-        end = index + 1
-        while end < len(lines) and not HEADING.fullmatch(lines[end]):
-            end += 1
-        return "\n".join(lines[index:end]).strip()
-    return None
+    lines = plan_section(text, FOR_A_PERSON.removeprefix("## "))
+    if lines is None:
+        return None
+    return "\n".join([FOR_A_PERSON, *lines]).strip()
 
 
 def pull_request_text(
@@ -207,7 +200,7 @@ def publish(
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
         section = for_a_person(work.plan)
-        if section is not None and FOR_A_PERSON not in target.body:
+        if section is not None and for_a_person(target.body) is None:
             notes.append(section)
         logger.debug(
             "pull request: opening %s titled %r",

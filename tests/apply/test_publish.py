@@ -148,13 +148,13 @@ def test_the_for_a_person_section_is_not_duplicated(
     )
     agent_runs.model.answers["pull_request.md"] = (
         "feat: add the feature\n\nAdds the feature.\n\n"
-        "## For a person\n\n- Written by the writer.\n"
+        "## For a Person\n\n- Written by the writer.\n"
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 0
 
     body = github.created[0]["body"]
-    assert body.count(FOR_A_PERSON) == 1
+    assert body.lower().count(FOR_A_PERSON.lower()) == 1
     assert "- Written by the writer." in body
     assert "- Enable the feature flag in the repository settings." not in body
