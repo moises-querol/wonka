@@ -511,6 +511,51 @@ def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
     assert log["status"] == "failed"
 
 
+def _reads_until_the_step_limit(tools: dict[str, BaseTool]) -> str:
+    tools["read_file"].invoke({"path": "app.py", "start_line": 1})
+    raise StepLimitError("out of steps")
+
+
+def test_a_round_cut_short_while_reading_gets_one_more_round(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        _reads_until_the_step_limit,
+        verdict(False),
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    first, second = log["runs"][0]["rounds"]
+    assert first["report"].startswith("The round ended at the step limit")
+    assert second["input"] == "review_failures"
+    assert log["runs"][0]["outcome"] == "published"
+    assert len(github.created) == 1
+
+
+def test_a_second_round_cut_short_without_a_change_stops_the_work(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nmax_rounds = 5\n")
+    agent_runs.script = [
+        _reads_until_the_step_limit,
+        verdict(False),
+        _reads_until_the_step_limit,
+        verdict(False),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    log = read_log(plan)
+    assert len(log["runs"][0]["rounds"]) == 2
+    assert log["runs"][0]["outcome"] == "failed"
+    assert github.created == []
+
+
 def _strip_step_times(value: object) -> None:
     """Remove the step times a log written before they existed would lack."""
     if isinstance(value, list):

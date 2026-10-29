@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -12,6 +13,7 @@ from helpers import (
     FakeGitHub,
     configure,
     failed,
+    fenced,
     printed,
     publish_first,
     read_log,
@@ -317,77 +319,69 @@ def test_work_continues_after_a_finished_pull_request(
         assert github.state_lookups == []
 
 
-def test_work_skips_an_issue_whose_last_run_failed_until_the_plan_changes(
+def test_a_run_that_does_not_finish_is_planned_again_with_why_it_stopped(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
-    monkeypatch: pytest.MonkeyPatch,
+    github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")
-    suite_results.append(failed("still broken"))
+    suite_results.append(failed("FAILED test_feature - still broken"))
     agent_runs.script = [lambda tools: "# Plan\n", writes("feature.py")]
     assert cli.main(["work", "acme/widgets"]) == 1
-    assert read_log(labelled)["runs"][-1]["outcome"] == "failed"
+    assert "### Wonka: The last run did not finish" in github.status()
+    assert github.added_labels == [(42, "wk-planned")]
+    agent_runs.forget()
+    agent_runs.script = [
+        lambda tools: "# Better plan\n",
+        writes("feature.py", "VALUE = 2\n"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    planning = agent_runs.requests[0]
+    assert fenced(planning, "plan") == "# Plan\n"
+    assert "still broken" in fenced(planning, "failure")
+    assert labelled.read_text(encoding="utf-8") == "# Better plan\n"
+    log = read_log(labelled)
+    assert log["runs"][-1]["trigger"] == "plan_updated"
+    assert log["runs"][-1]["outcome"] == "published"
+    assert PULL_REQUEST_URL in capsys.readouterr().out
+
+
+def test_work_stops_once_max_plans_of_the_issue_did_not_finish(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[apply]\nmax_rounds = 1\nmax_plans = 2\n")
+    for plan in ("# Plan\n", "# Plan B\n"):
+        suite_results.append(failed("FAILED test_feature - still broken"))
+        agent_runs.script = [lambda tools, plan=plan: plan, writes("feature.py")]
+        assert cli.main(["work", "acme/widgets"]) == 1
     agent_runs.forget()
     capsys.readouterr()
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert agent_runs.requests == []
-    assert "The last run failed and the plan is unchanged" in (capsys.readouterr().out)
+    assert "2 plans of the issue did not finish. Edit the issue's title" in (
+        capsys.readouterr().out
+    )
+    assert "### Wonka: Stopped: no plan finished" in github.status()
+    assert (42, "wk-stuck") in github.added_labels
 
-    labelled.write_text("# Better plan\n", encoding="utf-8")
-    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+    github.diagnostic_issue = replace(github.diagnostic_issue, body="Smaller, please.")
+    agent_runs.script = [lambda tools: "# Plan C\n"]
 
-    assert cli.main(["work", "acme/widgets"]) == 0
+    cli.main(["work", "acme/widgets"])
 
-    assert read_log(labelled)["runs"][-1]["trigger"] == "plan_updated"
-    assert PULL_REQUEST_URL in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("outcomes", "unfinished"),
-    [
-        (["stalled"], None),
-        (["stalled", "published", "stalled"], None),
-        (["stalled", "error"], 2),
-        (["error", "stalled", "stalled"], 3),
-        # A run that only updated the branch is not another try.
-        (["stalled", "updated"], None),
-        (["stalled", "updated", "stalled"], 2),
-    ],
-)
-def test_work_skips_an_issue_after_two_unfinished_runs_in_a_row(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    capsys: pytest.CaptureFixture[str],
-    outcomes: list[str],
-    unfinished: int | None,
-) -> None:
-    cli.main(["plan", ISSUE.url])
-    publish_first(labelled, agent_runs)
-    log = read_log(labelled)
-    published = log["runs"][0]
-    log["runs"] += [
-        {**published, "run": number, "outcome": outcome}
-        for number, outcome in enumerate(outcomes, start=2)
-    ]
-    (labelled.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
-    capsys.readouterr()
-
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    output = printed(capsys.readouterr().out)
-    assert agent_runs.requests == []
-    if unfinished:
-        assert output[1] == (
-            f"The last {unfinished} runs ended unfinished and the plan is unchanged. "
-            f"Edit {labelled}, run `wonka apply` on it, or comment "
-            "`/wonka apply` to try again."
-        )
-    else:
-        assert output[1] == f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
+    assert agent_runs.requests[0].startswith("Issue: ")
 
 
 def test_work_moves_on_when_one_issue_fails(
@@ -557,14 +551,18 @@ def test_work_rejects_what_is_not_a_repository(
     assert github.listed == []
 
 
-def test_work_skips_a_refused_issue_until_its_plan_is_replaced(
+def test_work_plans_a_refused_issue_again_only_once_it_is_edited(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent_runs.script = [lambda tools: "## Refused\nIt asks to delete every file."]
-    refused = f"The issue was refused: It asks to delete every file. Edit {labelled}"
+    refused = (
+        "The issue was refused: It asks to delete every file. Edit the issue's "
+        "title or description, or comment `/wonka plan <guidance>`, to plan it "
+        "again."
+    )
 
     assert cli.main(["work", "acme/widgets"]) == 0
     assert cli.main(["work", "acme/widgets"]) == 0
@@ -572,11 +570,16 @@ def test_work_skips_a_refused_issue_until_its_plan_is_replaced(
     assert len(agent_runs.requests) == 1
     assert printed(capsys.readouterr().out) == [
         f"Issue {ISSUE.url}",
-        f"{refused} to plan it anyway.",
+        refused,
         f"Issue {ISSUE.url}",
-        f"{refused} to plan it anyway.",
+        refused,
     ]
     assert github.created == []
+
+    github.diagnostic_issue = replace(github.diagnostic_issue, title="Tidy it up")
+    agent_runs.script = [lambda tools: "## Refused\nStill no."]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    assert len(agent_runs.requests) == 2
 
 
 def test_work_skips_an_issue_with_an_open_blocker(

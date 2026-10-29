@@ -25,8 +25,8 @@ HELP = "\n".join(
         "",
         "| Command | Effect |",
         "| --- | --- |",
-        "| `/wonka apply` | Has Wonka try the plan again after a run that did "
-        "not finish, or go on after `/wonka cancel` |",
+        "| `/wonka apply` | Has Wonka try the last plan once more instead of "
+        "planning again, or go on after `/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance, and implements the new plan |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "

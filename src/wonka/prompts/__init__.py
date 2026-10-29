@@ -24,6 +24,7 @@ Tag = Literal[
     "lessons",
     "guidelines",
     "transcript",
+    "failure",
 ]
 # Any opening or closing tag of ours inside untrusted text, so it can neither
 # end its own fence nor forge another one.

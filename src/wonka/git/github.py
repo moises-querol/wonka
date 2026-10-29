@@ -34,6 +34,10 @@ _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 _DOTS = {".", ".."}
 
 
+class NotFoundError(GitError):
+    """GitHub answered 404: what the request names does not exist, or is hidden."""
+
+
 def is_slug(text: str) -> bool:
     """Whether text names a repository as `<owner>/<repository>`."""
     match = _SLUG.fullmatch(text)
@@ -728,17 +732,26 @@ class GitHub:
         text, such as a comment holding a plan, never meets the operating
         system's limit on the length of an argument.
         """
-        return run(
-            [
-                "gh",
-                "api",
-                *(["--hostname", self.host.hostname] if self.host.enterprise else []),
-                "--header",
-                "Accept: application/vnd.github+json",
-                *arguments,
-                *(["--input", "-"] if fields is not None else []),
-            ],
-            timeout=self.timeout,
-            environment=self.account.environment(slug),
-            stdin=None if fields is None else json.dumps(fields),
-        )
+        try:
+            return run(
+                [
+                    "gh",
+                    "api",
+                    *(
+                        ["--hostname", self.host.hostname]
+                        if self.host.enterprise
+                        else []
+                    ),
+                    "--header",
+                    "Accept: application/vnd.github+json",
+                    *arguments,
+                    *(["--input", "-"] if fields is not None else []),
+                ],
+                timeout=self.timeout,
+                environment=self.account.environment(slug),
+                stdin=None if fields is None else json.dumps(fields),
+            )
+        except GitError as error:
+            if "(HTTP 404)" in str(error):
+                raise NotFoundError(str(error)) from error
+            raise

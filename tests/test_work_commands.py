@@ -81,7 +81,7 @@ def test_a_new_plan_is_implemented_in_the_same_run(
     assert status.startswith("<!-- wonka:status -->\n\n### Wonka: `pr_open`")
     assert f"**Pull request:** {PULL_REQUEST_URL}" in status
     assert "# Plan" not in status
-    assert "- ✅ The feature works" in status
+    assert "The feature works" not in status
     assert status.endswith(REPLY_MARKER)
     assert notices(github) == []
     assert github.added_labels == [(42, "wk-planned")]
@@ -218,12 +218,11 @@ def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
     assert log["runs"][-1]["outcome"] == "published"
 
 
-def test_apply_retries_an_issue_whose_rounds_ran_out(
+def test_apply_retries_the_same_plan_instead_of_planning_again(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [lambda tools: PLAN, writes("feature.py")]
@@ -232,18 +231,19 @@ def test_apply_retries_an_issue_whose_rounds_ran_out(
     assert work() == 1
 
     status = github.status()
-    assert "### Wonka: Stopped after a run that did not finish" in status
-    assert "<details><summary>Last failure</summary>" in status
+    assert "### Wonka: The last run did not finish" in status
+    assert "**Why it stopped:**" in status
     assert "still broken" in status
-    assert any("last run did not finish" in notice for notice in notices(github))
-    capsys.readouterr()
-    assert work() == 0
-    assert "The last run failed" in capsys.readouterr().out
+    assert notices(github) == []
     github.on_issue = [command(101, "/wonka apply")]
+    agent_runs.forget()
     implements(agent_runs)
 
     assert work() == 0
 
+    assert "Guidance" not in agent_runs.requests[0]
+    assert not agent_runs.requests[0].startswith("Issue: ")
+    assert labelled.read_text(encoding="utf-8") == PLAN
     assert len(github.created) == 1
     assert read_log(labelled)["runs"][-1]["outcome"] == "published"
 

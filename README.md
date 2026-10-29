@@ -46,8 +46,8 @@ works on repositories that use **Python, uv, and pytest**.
    small enough to review in one sitting.
 2. **Wait for the pull request.** At its next run, Wonka plans the issue,
    labels it `wk-planned`, writes the code on a `wonka/<number>-…` branch, and
-   opens a draft pull request. A status comment on the issue shows the plan's acceptance
-   criteria and how far it got.
+   opens a draft pull request. A status comment on the issue shows how far it
+   got, and why it stopped if it could not finish.
 3. **Review the pull request** as you would a colleague's. Wonka addresses
    your comments and failed CI checks, and marks the pull request ready for
    review once its checks pass.

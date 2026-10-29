@@ -8,20 +8,24 @@ posts a short new comment, once per thing to act on.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
+import sys
 from dataclasses import dataclass
 from typing import Literal
 
 from wonka import bot
-from wonka.apply.review import acceptance_criteria
-from wonka.git import GitHub, IssueReference
+from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.plan.command import refusal
 from wonka.settings import status_label_prefix
 from wonka.workspace import IssueLog, deciding_runs
 
+logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
-Situation = Literal["working", "cancelled", "refused", "attention", "error"]
+Situation = Literal[
+    "working", "replanning", "cancelled", "refused", "attention", "error"
+]
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,11 @@ _SHOWN: dict[Situation, _Shown] = {
         "",
         "Nothing: Wonka goes on at its next run. `/wonka cancel` holds it.",
     ),
+    "replanning": _Shown(
+        "The last run did not finish",
+        "Nothing: Wonka plans the issue again at its next run, learning from why "
+        "it stopped. `/wonka apply` tries the same plan once more instead.",
+    ),
     "cancelled": _Shown(
         "Cancelled by `/wonka cancel`",
         "`/wonka apply` to go on, or `/wonka plan <guidance>` to plan again.",
@@ -54,18 +63,22 @@ _SHOWN: dict[Situation, _Shown] = {
     ),
     "refused": _Shown(
         "Refused",
-        "`/wonka plan <guidance>` to plan it again.",
-        "Wonka refused this issue; its status comment says why. Comment "
-        "`/wonka plan <guidance>` to plan it again.",
+        "Edit the issue's title or description, or comment `/wonka plan "
+        "<guidance>`, to plan it again.",
+        "Wonka refused this issue; its status comment says why. Edit the "
+        "issue, or comment `/wonka plan <guidance>`, to plan it again.",
         asks_about="plan",
         label="stuck",
     ),
     "attention": _Shown(
-        "Stopped after a run that did not finish",
-        "`/wonka apply` to try again, or `/wonka plan <guidance>` to plan again.",
-        "Wonka's last run did not finish; its status comment shows how it "
-        "failed. Comment `/wonka apply` to try again, or `/wonka plan "
-        "<guidance>` to plan again.",
+        "Stopped: no plan finished",
+        "Edit the issue's title or description, or comment `/wonka plan "
+        "<guidance>`, to plan it again; `/wonka apply` tries the last plan "
+        "once more.",
+        "Wonka planned this issue as many times as `[apply]` `max_plans` "
+        "allows and no plan finished; its status comment shows why the last "
+        "run stopped. Edit the issue, or comment `/wonka plan <guidance>`, to "
+        "plan it again.",
         asks_about="runs",
         label="stuck",
     ),
@@ -86,17 +99,6 @@ def _fenced(text: str) -> str:
     return f"{fence}text\n{text}\n{fence}"
 
 
-def _criteria(log: IssueLog, plan: str) -> list[str]:
-    """One line per acceptance criterion of the plan, met or unmet."""
-    met = {
-        verdict["criterion"]: verdict["met"] for verdict in log.data.get("criteria", [])
-    }
-    return [
-        f"- {'✅' if met.get(criterion) else '⬜'} {criterion}"
-        for criterion in acceptance_criteria(plan)
-    ]
-
-
 def last_failure(log: IssueLog) -> str | None:
     """What the last run failed on, when it did not publish."""
     runs = deciding_runs(log.data["runs"])
@@ -110,8 +112,8 @@ def render(
 ) -> str:
     """Write the status comment's text, without its signature.
 
-    The plan itself is not shown, only its acceptance criteria, or the reason
-    a plan that refuses the issue gives.
+    Nothing of the plan is shown but the reason a plan that refuses the issue
+    gives; what the last run failed on is shown in full.
     """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
@@ -122,14 +124,9 @@ def render(
     reason = refusal(plan) if plan else None
     if reason:
         pieces.append(f"**Refused:** {reason}")
-    elif plan:
-        criteria = _criteria(log, plan)
-        if criteria:
-            pieces.append("**Acceptance criteria**\n\n" + "\n".join(criteria))
     if failure:
         pieces.append(
-            "<details><summary>Last failure</summary>\n\n"
-            f"{_fenced(failure[-MAX_FAILURE_CHARS:].strip())}\n\n</details>"
+            "**Why it stopped:**\n\n" + _fenced(failure[-MAX_FAILURE_CHARS:].strip())
         )
     return "\n\n".join(pieces)
 
@@ -175,16 +172,23 @@ def _notice_key(
 def _comment(
     github: GitHub, reference: IssueReference, log: IssueLog, text: str
 ) -> None:
-    """Post the status comment, or edit the one the log records."""
+    """Edit the status comment the log records, or post one.
+
+    A recorded comment that is gone, because a person deleted it, is replaced
+    by a new one.
+    """
     body = bot.signed_reply(text, github.account.name())
     slug, number = reference.slug, reference.number
     comment_id = log.data.get("status_comment_id")
     if comment_id:
-        bot.post(
-            "edit the status comment",
-            lambda: github.edit_comment(slug, comment_id, body),
-        )
-        return
+        try:
+            github.edit_comment(slug, comment_id, body)
+            return
+        except NotFoundError:
+            logger.info("status comment %d is gone; posting a new one", comment_id)
+        except GitError as error:
+            print(f"Could not edit the status comment: {error}", file=sys.stderr)
+            return
     posted = bot.post(
         "post the status comment", lambda: github.add_comment(slug, number, body)
     )

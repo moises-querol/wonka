@@ -373,13 +373,17 @@ within each repository, and takes the next action on each:
   of its blockers is open. Once every blocker is closed, whatever the reason,
   the next `work` call processes it normally. A failure to read its blockers
   fails only that issue.
-- **An issue that keeps failing** (its last run failed, its last two runs
-  ended unfinished, or its plan is refused) is skipped until you edit its
-  plan, run `apply` yourself, or comment `/wonka apply`. Until then `work`
-  ignores its new pull request comments, CI failures, and conflicts too.
-- **An issue whose pull request stopped bots** has its label taken off, and
-  `work` says so once on the pull request; add the label back and comment to
-  continue.
+- **An issue whose last run did not finish** is planned again at the next
+  call, and the new plan is told why the last run stopped. No comment is
+  needed; `/wonka apply` instead tries the same plan once more.
+- **An issue no plan finished**, after `[apply]` `max_plans` plans (2) of the
+  same title and description, or **a refused issue**, gets `wk-stuck`, and
+  `work` spends nothing more on it, ignoring its pull request comments, CI
+  failures, and conflicts too, until its title or description changes or
+  someone comments `/wonka plan <guidance>` or `/wonka apply`.
+- **An issue whose pull request stopped bots** keeps its label; `work` says
+  so once on the pull request and answers bots again once it addresses a
+  person's comment or a new plan.
 
 To pause an issue, comment `/wonka cancel`, or take its label off; add it back
 to resume.
@@ -394,10 +398,10 @@ On each issue it takes, `work` keeps one comment up to date, which it edits in
 place:
 
 - the issue's status;
-- the plan's acceptance criteria, each as met or unmet, or the reason the
-  plan refuses the issue;
+- the reason the plan refuses the issue, if it does; nothing else of the
+  plan is shown;
 - the pull request, once one is open;
-- the end of the last failure;
+- why the last run stopped, when it did not finish;
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did
@@ -412,7 +416,7 @@ one stands:
 | Label | On the issue while |
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, a run did not finish, or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, no plan finished, or Wonka could not go on |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
@@ -429,7 +433,7 @@ issue or in its pull request's conversation:
 
 | Command | Effect |
 | --- | --- |
-| `/wonka apply` | Has Wonka try the plan again after a run that did not finish, or go on after `/wonka cancel` |
+| `/wonka apply` | Has Wonka try the last plan once more instead of planning again, or go on after `/wonka cancel` |
 | `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance, and implements the new plan |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
@@ -771,6 +775,7 @@ Relative paths are relative to the config file.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
+| `[apply]` `max_plans` | `2` | Plans `work` writes for the same title and description while none finishes |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 
 **GitHub**
@@ -956,14 +961,15 @@ changes stay in the clone. Then either:
 - or fix the code in the clone without committing and run `apply` to continue
   from it.
 
-`work` skips the issue until you do one of these.
+`work` instead plans the issue again at its next call, as above.
 
 ### A round changed no file
 
 Wonka stops early, since more rounds would most likely fail the same way,
 often on something its tools may not do, such as writing a workflow file. It
 pushes the work and opens a draft pull request that lists what still fails,
-and the command exits 1.
+and the command exits 1. A round that ran out of steps while still reading
+gets one more round first, once a run, which starts from what it found.
 
 Comment on the pull request to have Wonka try again, edit `plan.md`, or finish
 the work yourself. It stays a draft until a later run finishes the work or you

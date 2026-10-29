@@ -249,7 +249,7 @@ def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
     folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
     log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
     log["status"] = "pr_open"
-    log["runs"] = [{"run": 1}]
+    log["runs"] = [{"run": 1, "outcome": "published"}]
     (folder / "log.json").write_text(json.dumps(log), encoding="utf-8")
     push_to_origin("new.py", "NEW = 1\n")
 
@@ -258,7 +258,7 @@ def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
     assert (folder / "repo" / "new.py").is_file()
     log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
     assert log["status"] == "pr_open"
-    assert log["runs"] == [{"run": 1}]
+    assert log["runs"] == [{"run": 1, "outcome": "published"}]
 
 
 def test_plan_does_not_touch_a_clone_on_the_issue_branch(

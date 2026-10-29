@@ -15,6 +15,7 @@ from wonka.git import (
     GitHubHost,
     IssueReference,
     LabelledIssue,
+    NotFoundError,
     RepositoryReference,
     ReviewThread,
     Trust,
@@ -846,3 +847,15 @@ def test_add_label_posts_its_name(gh: FakeGh) -> None:
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "POST"
     assert call[call.index("--raw-field") + 1] == "labels[]=wk-stuck"
+
+
+def test_a_404_is_told_apart_from_other_failures(
+    gh: FakeGh, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(arguments: list[str], **kwargs: object) -> str:
+        raise GitError("gh failed: gh: Not Found (HTTP 404)")
+
+    monkeypatch.setattr(github, "run", missing)
+
+    with pytest.raises(NotFoundError):
+        GitHub(ACCOUNT).edit_comment("acme/widgets", 9, "status")

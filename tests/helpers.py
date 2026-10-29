@@ -243,7 +243,10 @@ class FakeGitHub:
         self.state_lookups: list[tuple[str, int]] = []
         self.current_login = "octocat"
         self.diagnostic_issue = Issue(
-            IssueReference.parse(ISSUE_URL), "Add a feature", "Body", ()
+            IssueReference.parse(ISSUE_URL),
+            "Add a feature",
+            "Please add the feature.",
+            (),
         )
         self.issue_comment_reads = 0
         self.open_pull_requests: list[PullRequest] = []

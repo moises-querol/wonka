@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from itertools import groupby, takewhile
+from itertools import groupby
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -20,12 +20,13 @@ from wonka.git import (
     LabelledIssue,
     is_slug,
 )
-from wonka.plan.command import plan_held, refusal
+from wonka.plan.command import issue_hash, plan_held, refusal
 from wonka.settings import (
     code_repositories,
     github_account,
     label,
     max_open_pull_requests,
+    max_plans,
     organisation,
     prefix,
     repositories,
@@ -40,9 +41,11 @@ from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_lo
 # Failures that concern one issue, so the next issue may still succeed. Others,
 # such as a rejected API key, would fail every issue and stop the command.
 _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutError)
-# Runs in a row that end unfinished before `work` stops retrying the issue.
-_UNFINISHED_RUN_LIMIT = 2
 logger = logging.getLogger(__name__)
+_TO_PLAN_AGAIN = (
+    "Edit the issue's title or description, or comment `/wonka plan "
+    "<guidance>`, to plan it again."
+)
 
 
 def _parse_slug(text: str) -> str:
@@ -52,31 +55,34 @@ def _parse_slug(text: str) -> str:
     return slug
 
 
-def _attention_reason(log: Log, plan: str) -> str | None:
-    """Say why the issue waits for a person, or return None when `work` may
-    try again.
+def _unfinished(log: Log, plan: str) -> bool:
+    """Whether the last run of this plan ended without finishing.
 
-    Another run with the same plan would most likely end the same way after
-    a run that used all its rounds, or after several that ended unfinished.
-    An edited plan, a `wonka apply` call made by hand, or `/wonka apply` since
-    the last run lets `work` try again.
+    Such a plan is replaced by a new one at the next step, unless a person
+    asked with `/wonka apply` since then to try it once more.
     """
-    if not log["runs"] or log.get("retry_after_run") == len(log["runs"]):
-        return None
-    # A run that only updated the branch did not try the work again.
     runs = deciding_runs(log["runs"])
-    if not runs:
-        return None
-    unfinished = sum(
-        1 for _ in takewhile(lambda r: r["outcome"] != "published", reversed(runs))
+    if not runs or runs[-1]["outcome"] in ("published", "cancelled"):
+        return False
+    if log.get("retry_after_run") == len(log["runs"]):
+        return False
+    return log.get("plan_sha256") == plan_hash(plan)
+
+
+def _plans_tried(log: Log, issue_sha256: str) -> int:
+    """Count the plans of this text of the issue since its work last published."""
+    published = [
+        run["finished_at"] or ""
+        for run in deciding_runs(log["runs"])
+        if run["outcome"] == "published"
+    ]
+    since = published[-1] if published else ""
+    return sum(
+        1
+        for entry in log.get("planning", [])
+        if entry.get("issue_sha256") == issue_sha256
+        and entry.get("started_at", "") > since
     )
-    if runs[-1]["outcome"] == "failed":
-        reason = "The last run failed"
-    elif unfinished >= _UNFINISHED_RUN_LIMIT:
-        reason = f"The last {unfinished} runs ended unfinished"
-    else:
-        return None
-    return reason if log.get("plan_sha256") == plan_hash(plan) else None
 
 
 def _open_log(
@@ -102,38 +108,46 @@ def _open_log(
 
 
 def _next_step(
-    reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
+    github: GitHub,
+    reference: IssueReference,
+    workspace: IssueWorkspace,
+    log: IssueLog,
 ) -> tuple[Situation, int]:
-    """Take the issue's next step: plan it if needed, then implement.
+    """Take the issue's next step, as its log says, then implement.
 
+    An issue without a plan is planned, and one whose last run did not finish
+    is planned again, the new plan told why. After `[apply]` `max_plans`
+    plans of the same issue text without a run that finished, or a plan that
+    refuses the issue, nothing more is spent until the issue's title or
+    description changes or a person comments `/wonka plan` or `/wonka apply`.
     `/wonka cancel` holds the issue until `/wonka apply` or `/wonka plan`.
     """
     if log.data.get("cancelled"):
         print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
         return "cancelled", 0
-    if not workspace.plan.is_file():
-        logger.debug("issue #%d: no plan yet", reference.number)
+    plan = _plan_text(workspace)
+    if plan is None or refusal(plan) is not None or _unfinished(log.data, plan):
+        tried = _plans_tried(log.data, issue_hash(github.issue_details(reference)))
+        reason = refusal(plan) if plan is not None else None
+        if reason is not None and tried:
+            print(f"The issue was refused: {reason} {_TO_PLAN_AGAIN}")
+            return "refused", 0
+        if tried >= max_plans():
+            print(f"{tried} plans of the issue did not finish. {_TO_PLAN_AGAIN}")
+            return "attention", 0
+        logger.debug("issue #%d: planning, after %d plans", reference.number, tried)
         plan_held(reference)
         log.reload()
-    plan = workspace.plan.read_text(encoding="utf-8")
-    reason = refusal(plan)
-    if reason is not None:
-        print(
-            f"The issue was refused: {reason} Edit {workspace.plan} to plan it anyway."
-        )
-        return "refused", 0
-    attention = _attention_reason(log.data, plan)
-    if attention is not None:
-        print(
-            f"{attention} and the plan is unchanged. Edit {workspace.plan}, run "
-            "`wonka apply` on it, or comment `/wonka apply` to try again."
-        )
-        return "attention", 0
+        plan = workspace.plan.read_text(encoding="utf-8")
+        reason = refusal(plan)
+        if reason is not None:
+            print(f"The issue was refused: {reason} {_TO_PLAN_AGAIN}")
+            return "refused", 0
     code = apply_held(workspace.plan)
     log.reload()
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
-    return ("attention" if _attention_reason(log.data, plan) else "working"), code
+    return ("replanning" if _unfinished(log.data, plan) else "working"), code
 
 
 def _plan_text(workspace: IssueWorkspace) -> str | None:
@@ -166,7 +180,7 @@ def _work_on(
                 )
                 code = 0
             else:
-                situation, code = _next_step(reference, workspace, log)
+                situation, code = _next_step(github, reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
                 take_commands(github, reference, workspace, log, trusted, replan)
@@ -189,33 +203,22 @@ def _work_on(
 
 
 def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
-    """Take the label off an issue whose bots were stopped, and say so once.
+    """Say once, on the pull request, that bots' comments are ignored for now.
 
-    The stop stays recorded in the log whether or not the label comes off.
+    The issue keeps its label: a person's comment or a new plan ends the stop.
     """
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     with workspace.lock():
         log = workspace.read_log()
         if log is None or log.get("bot_stop") != "stopped":
             return
-        name = label()
-        try:
-            github.remove_label(reference.slug, reference.number, name)
-            removed = f"the label `{name}` was taken off #{reference.number}"
-        except GitError as error:
-            print(
-                f"Could not remove the label '{name}' from the issue: {error}",
-                file=sys.stderr,
-            )
-            removed = f"the label `{name}` could not be taken off"
         recorded = log.get("pull_request")
         if recorded:
             text = (
                 f"Wonka stopped answering comments from bots: {log.get('bot_runs', 0)} "
                 "runs in a row were started only by them, as many as `[github]` "
-                f"`max_bot_runs` allows, and {removed}. To continue, make sure "
-                "the issue has the label and comment with what to do, or change "
-                "the plan."
+                "`max_bot_runs` allows. It answers them again once it addresses "
+                "a person's comment or a new plan."
             )
             github.add_comment(
                 log["repository"],

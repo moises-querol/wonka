@@ -421,15 +421,15 @@ fields below are the ones whose meaning the shape does not show.
 | `draft_state` | The state Wonka last gave the pull request, `draft` or `ready`, or `manual` once a person changed it |
 | `squashed` | True once the branch was considered for a squash, so it never is again |
 | `bot_runs` | Runs in a row started only by bots' comments |
-| `bot_stop` | `stopped` once `bot_runs` reached `max_bot_runs`, then `announced` once `work` took the label off and said so; both clear when the count resets |
+| `bot_stop` | `stopped` once `bot_runs` reached `max_bot_runs`, then `announced` once `work` said so on the pull request; both clear when the count resets |
 | `status_comment_id` | The comment `work` edits to show the issue's status |
 | `status_labels` | The status labels Wonka put on the issue |
 | `notice` | The last thing a notice asked a person to act on, so each is asked about once |
-| `retry_after_run` | The number of runs when `/wonka apply` came, which lets `work` try again after a run that did not finish |
+| `retry_after_run` | The number of runs when `/wonka apply` came, which has `work` try the same plan once more instead of planning again |
 | `cancelled` | Set by `/wonka cancel`, cleared by `/wonka apply` and `/wonka plan` |
 | `commands` | The `/wonka` comments acted on: kind, id, name, and `done` or `refused` |
 | `merged_lessons` | The lessons learned from unfinished work once its pull request merged, with their kind; present, even empty, once they were learned |
-| `planning` | One entry per `plan` call, refused and failed calls included, with its model and token usage |
+| `planning` | One entry per `plan` call, refused and failed calls included, with its model, token usage, and `issue_sha256`, the hash of the title and description it planned |
 
 **Run fields:**
 
@@ -714,7 +714,10 @@ log and the clone carry the state within a call and across calls.
    request, the work is committed and published without a refactor, as the
    user guide describes. The outcome is `stalled`, `status` becomes
    `pr_open`, and no lessons are learned. Otherwise the run fails as when the
-   rounds run out.
+   rounds run out. Once a run, a round whose agent reached its step limit
+   before changing a file gets one more round instead: such an agent was
+   still reading, and its step-limit report hands the next round what it
+   found.
 
 **The review's criteria.** The review records one verdict on each of:
 
@@ -992,18 +995,15 @@ Holding the issue's lock throughout, `work`:
    | Situation | Action |
    | --- | --- |
    | `cancelled` is set | Skip, and say so |
-   | No `plan.md` | Run `plan` |
-   | The plan refuses the issue | Skip and print the reason, until a person replaces `plan.md` or comments `/wonka plan` |
-   | The last run failed, or the last two ended unfinished, and `plan.md` still has the hash they recorded | Skip and say so, since another call would most likely fail the same way, until the plan is edited, `apply` runs by hand, or `/wonka apply` comes after the last run |
+   | No `plan.md`, a plan that refuses the issue, or a last run of `plan.md` that did not finish (its outcome is neither `published` nor `cancelled`, `plan_sha256` is the plan's hash, and no `/wonka apply` came since) | Count the `planning` entries for the issue's current `issue_sha256` since the last published run. A refused plan with any, or `[apply]` `max_plans` of them, skips the issue and says so; otherwise run `plan`, whose request carries the plan that did not finish and its run's `failure`, then go on as below unless the new plan refuses the issue |
    | Otherwise | Run `apply`, which decides whether there is anything to do |
 
    When the `apply` run ends `cancelled`, the new commands are carried out
    again, so the cancel that ended it holds the issue at once.
 4. [Shows the outcome](#status-comment) in the issue's status comment.
-5. When the log has `bot_stop` `stopped`, takes the issue's label off,
-   comments once on the pull request with the reason and how to continue,
-   and records `announced`. A label that cannot be removed, such as with a
-   token that may only read issues, is printed and does not lift the stop.
+5. When the log has `bot_stop` `stopped`, comments once on the pull request
+   with the reason and how bots are answered again, and records `announced`.
+   The issue keeps its label.
 
 `work` prints `Issue <url>` before each issue, then what `plan` and `apply`
 print for it. It keeps no state of its own: what each issue needs comes from
@@ -1029,8 +1029,10 @@ recorded in `commands` as `done` or `refused`.
 
 `work/status.py` posts one status comment per issue, marked
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
-place afterwards. A notice is posted only when `notice` shows the same was not
-asked before. A failure to post or edit is printed and `work` goes on.
+place afterwards. A recorded comment GitHub answers 404 for, because a person
+deleted it, is replaced by a new one. A notice is posted only when `notice`
+shows the same was not asked before. A failure to post or edit is printed
+and `work` goes on.
 
 The same call sets the issue's status labels: `planned` for a plan that does
 not refuse the issue, and the one its situation maps to, if any.

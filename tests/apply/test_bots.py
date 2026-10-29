@@ -15,7 +15,7 @@ from helpers import (
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER
-from wonka.git import Check, Comment, GitError, IssueReference, LabelledIssue
+from wonka.git import Check, Comment, IssueReference, LabelledIssue
 
 RABBIT = "coderabbitai[bot]"
 
@@ -164,36 +164,29 @@ def stopped(published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> P
     return published
 
 
-def test_work_takes_the_label_off_and_says_so_once(
+def test_work_keeps_the_label_and_says_so_once(
     stopped: Path, github: FakeGitHub
 ) -> None:
     assert cli.main(["work", "acme/widgets"]) == 0
 
-    assert github.removed_labels == [(42, "wonka")]
+    assert github.removed_labels == []
     stop_notes = [body for _, body in github.replies if "max_bot_runs" in body]
     assert len(stop_notes) == 1
-    assert "the label `wonka` was taken off #42" in stop_notes[0]
+    assert "answers them again once it addresses a person's comment" in stop_notes[0]
     assert REPLY_MARKER in stop_notes[0]
     assert read_log(stopped)["bot_stop"] == "announced"
 
     assert cli.main(["work", "acme/widgets"]) == 0
-    assert github.removed_labels == [(42, "wonka")]
     assert len([body for _, body in github.replies if "max_bot_runs" in body]) == 1
 
 
-def test_a_label_that_cannot_be_removed_keeps_the_stop(
-    stopped: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
+def test_bots_stay_ignored_after_the_stop_is_announced(
+    stopped: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
-    github.label_error = GitError("gh failed: HTTP 403")
-
     assert cli.main(["work", "acme/widgets"]) == 0
-
-    assert "Could not remove the label 'wonka'" in capsys.readouterr().err
-    assert "could not be taken off" in github.replies[-1][1]
     github.comments.append(_bot(3))
     agent_runs.forget()
+
     assert cli.main(["work", "acme/widgets"]) == 0
+
     assert agent_runs.requests == []

@@ -6,7 +6,7 @@ import pytest
 from helpers import FakeGitHub, config_file, configure
 
 from wonka.config import ConfigError
-from wonka.git import GitError, IssueReference
+from wonka.git import GitError, IssueReference, NotFoundError
 from wonka.settings import status_label_prefix
 from wonka.work.status import Situation, publish
 from wonka.workspace import IssueLog, IssueWorkspace, new_log
@@ -127,7 +127,7 @@ def test_a_status_label_prefix_that_cannot_work_is_refused(
         status_label_prefix()
 
 
-def test_the_status_comment_shows_a_refusal_s_reason_but_never_the_plan(
+def test_the_status_comment_shows_a_refusal_s_reason_but_nothing_of_a_plan(
     github: FakeGitHub, log: IssueLog
 ) -> None:
     publish(github, ISSUE, log, REFUSAL, "refused")  # type: ignore[arg-type]
@@ -136,4 +136,33 @@ def test_the_status_comment_shows_a_refusal_s_reason_but_never_the_plan(
     plan = "## Steps\n\nSecret step.\n\n## Acceptance criteria\n\n- It works\n"
     publish(github, ISSUE, log, plan, "working")  # type: ignore[arg-type]
     assert "Secret step." not in github.status()
-    assert "- ⬜ It works" in github.status()
+    assert "It works" not in github.status()
+
+
+def test_a_deleted_status_comment_is_posted_again(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "working")
+    first = log.data.get("status_comment_id")
+    github.write_failures["edit"] = NotFoundError("gh: Not Found (HTTP 404)")
+
+    _show(github, log, "working")
+
+    second = log.data.get("status_comment_id")
+    assert second is not None
+    assert second != first
+    assert "<!-- wonka:status -->" in github.posted[second][1]
+
+
+def test_a_status_comment_that_cannot_be_edited_is_not_posted_twice(
+    github: FakeGitHub, log: IssueLog, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _show(github, log, "working")
+    first = log.data.get("status_comment_id")
+    github.write_failures["edit"] = GitError("gh: Server Error (HTTP 502)")
+
+    _show(github, log, "working")
+
+    assert log.data.get("status_comment_id") == first
+    assert len(github.posted) == 1
+    assert "Could not edit the status comment" in capsys.readouterr().err

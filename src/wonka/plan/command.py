@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import sys
 from pathlib import Path
@@ -39,6 +40,7 @@ from wonka.workspace import (
     IssueWorkspace,
     Log,
     Planning,
+    deciding_runs,
     new_log,
     record_times,
 )
@@ -58,12 +60,14 @@ def _issue_text(
     lessons: Lessons,
     trusted: Trust,
     guidance: Comment | None = None,
+    earlier: str = "",
 ) -> str:
     """Render the issue, its trusted comments, the guidelines, and the lessons.
 
     `slug` is the repository the issue changes. Wonka's own comments and
     `/wonka` commands are left out, whoever posted them; the guidance of a
-    `/wonka plan` command comes last.
+    `/wonka plan` command follows them, and `earlier`, a plan that did not
+    finish, comes last.
     """
     pieces = [f"Issue: {issue.reference.url}"]
     if slug != issue.reference.slug:
@@ -88,7 +92,36 @@ def _issue_text(
         )
     pieces.append(guidelines)
     pieces.append(lessons.section("implement", "review"))
+    pieces.append(earlier)
     return prompts.join(pieces)
+
+
+def issue_hash(issue: Issue) -> str:
+    """Fingerprint the issue's title and description, so an edit is noticed."""
+    return hashlib.sha256(f"{issue.title}\n{issue.body}".encode()).hexdigest()
+
+
+def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
+    """The plan whose last run did not finish, and why, for the next plan.
+
+    Empty when the last run finished, or there is no plan yet.
+    """
+    runs = deciding_runs(log["runs"])
+    if (
+        not runs
+        or runs[-1]["outcome"] in ("published", "cancelled")
+        or not workspace.plan.is_file()
+    ):
+        return ""
+    failure = runs[-1].get("failure") or runs[-1].get("error") or "No reason was kept."
+    return prompts.join(
+        [
+            "An earlier plan of this issue was carried out and did not finish. "
+            "Write a new plan that avoids what stopped it.",
+            prompts.fence("plan", workspace.plan.read_text(encoding="utf-8")),
+            "Why its last run stopped:\n" + prompts.fence("failure", failure),
+        ]
+    )
 
 
 def refusal(plan: str) -> str | None:
@@ -137,7 +170,11 @@ def _save_log(
         # Until the plan is written, a failed planning is what the log shows.
         log["status"] = "failed"
     log["issue"] = details
-    entry: Planning = {"model": model.label, "usage": {}}
+    entry: Planning = {
+        "model": model.label,
+        "usage": {},
+        "issue_sha256": issue_hash(issue),
+    }
     log["planning"] = [*log.get("planning", []), entry]
     workspace.write_log(log)
     return log, entry, unplanned
@@ -198,6 +235,7 @@ def _write_plan(
                 Lessons(workspace.lessons(slug)),
                 trust(),
                 guidance,
+                _earlier_attempt(workspace, log),
             ),
             max_steps=model.max_agent_steps,
             on_progress=save_progress,

@@ -96,19 +96,25 @@ def _request(work: Work, reason: str) -> str:
     return prompts.join(pieces)
 
 
-def _implement(work: Work, reason: str) -> Round:
-    """Run the implementation agent for one round and return its log entry."""
+def _implement(work: Work, reason: str) -> tuple[Round, bool]:
+    """Run the implementation agent for one round.
+
+    Returns the round's log entry, and whether the agent reached its step
+    limit before it finished.
+    """
     request = _request(work, reason)
     entry = work.log.begin_round(reason)
     entry["model"] = work.models["implement"].label
+    cut_short = False
     try:
         report = work.run_agent("implement", "implementation", request, entry)
     except StepLimitError as error:
         # The round's changes are kept; the tests decide what happens next.
         report = _step_limit_report(work, error.messages, entry)
+        cut_short = True
     entry["report"] = report
     work.workspace.report.write_text(report, encoding="utf-8")
-    return entry
+    return entry, cut_short
 
 
 def _step_limit_report(
@@ -243,15 +249,19 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     Every agent starts a new conversation and receives the audit log, so it
     knows what earlier rounds and runs did. Returns None on success, otherwise
     what still fails. A round that changes no file and does not pass ends the
-    rounds early, as do the rounds running out. Raises `CancelledError` before a
-    round once a person asked to end the run.
+    rounds early, as do the rounds running out. Once a run, a round that
+    changed no file because its agent reached the step limit while still
+    finding its way gets one more round instead, which starts from its
+    report. Raises `CancelledError` before a round once a person asked to end
+    the run.
     """
     reason = trigger
     failure = ""
+    another_chance = True
     for _ in range(max_rounds()):
         work.check_cancelled()
         before = work.repository.working_tree()
-        entry = _implement(work, reason)
+        entry, cut_short = _implement(work, reason)
         stalled = work.repository.working_tree() == before
         tests, unmet = test_and_review(work, entry)
         work.check_cancelled()
@@ -264,7 +274,14 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             failure = f"Acceptance criteria are still unmet:\n{listing}"
         else:
             return None
-        if stalled:
+        if stalled and cut_short and another_chance:
+            another_chance = False
+            logger.info(
+                "round %d: reached the step limit before changing a file; "
+                "the next round starts from its report",
+                entry["round"],
+            )
+        elif stalled:
             logger.debug(
                 "round %d: changed no file, so the rounds stop", entry["round"]
             )
