@@ -15,7 +15,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
 
-from wonka import agent
+from wonka import agent, models
 from wonka.agent import (
     AgentProgress,
     CutOffError,
@@ -184,7 +184,7 @@ def test_an_agent_still_answering_at_its_time_limit_is_stopped_mid_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seconds = itertools.count()
-    monkeypatch.setattr(agent.time, "monotonic", lambda: next(seconds))
+    monkeypatch.setattr(models.time, "monotonic", lambda: next(seconds))
 
     with pytest.raises(TimeLimitError, match="time limit of 30 seconds") as raised:
         agent.run_agent(

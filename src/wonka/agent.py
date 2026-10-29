@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from langchain_core.messages.ai import UsageMetadata, add_usage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
+from wonka.models import OutOfTimeError, check_time, time_limit
 from wonka.spinner import Spinner
 
 logger = logging.getLogger(__name__)
@@ -61,31 +61,20 @@ class TimeLimitError(StepLimitError):
     """An agent ran out of time before it finished, as `StepLimitError` says."""
 
 
-class _OutOfTimeError(Exception):
-    pass
-
-
 class _Deadline(BaseCallbackHandler):
-    """Stop an agent's model calls once its time is up, even mid-answer.
+    """Check the agent's time limit as each model call starts and streams.
 
-    A model that keeps streaming never trips the request's own timeout, which
-    only waits on each piece of an answer, so every piece is checked here.
+    The model's HTTP client checks it too, between any two reads, for models
+    built by `ModelFactory`; this covers every other model.
     """
 
     raise_error = True
 
-    def __init__(self, seconds: int) -> None:
-        self.end = time.monotonic() + seconds
-
-    def _check(self) -> None:
-        if time.monotonic() > self.end:
-            raise _OutOfTimeError
-
     def on_chat_model_start(self, *args: Any, **kwargs: Any) -> None:
-        self._check()
+        check_time()
 
     def on_llm_new_token(self, *args: Any, **kwargs: Any) -> None:
-        self._check()
+        check_time()
 
 
 @dataclass(frozen=True)
@@ -246,11 +235,12 @@ def run_agent(
     with (
         get_usage_metadata_callback() as usage,
         Spinner(f"{name} agent: thinking") as spinner,
+        time_limit(max_seconds),
     ):
         try:
             for state in agent.stream(
                 {"messages": [{"role": "user", "content": request}]},
-                {"recursion_limit": max_steps, "callbacks": [_Deadline(max_seconds)]},
+                {"recursion_limit": max_steps, "callbacks": [_Deadline()]},
                 stream_mode="values",
             ):
                 spinner.stop()
@@ -277,7 +267,7 @@ def run_agent(
             raise StepLimitError(
                 f"The agent reached its limit of {max_steps} steps.", _messages(state)
             ) from error
-        except _OutOfTimeError as error:
+        except OutOfTimeError as error:
             logger.debug("%s agent: reached its time limit", name)
             raise TimeLimitError(
                 f"The agent reached its time limit of {max_seconds} seconds.",

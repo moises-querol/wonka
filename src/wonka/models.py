@@ -7,11 +7,21 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Literal, cast
 
+import anthropic
+import httpx2
+import openai
 from langchain_anthropic import ChatAnthropic
-from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
@@ -158,14 +168,75 @@ def _quota_spent(error: Exception) -> bool:
     return any(isinstance(kind, str) and _SPENT in kind for kind in kinds)
 
 
+# When the time limit of the model calls under way ends, by `time.monotonic`.
+_deadline: ContextVar[float | None] = ContextVar("deadline", default=None)
+
+
+class OutOfTimeError(Exception):
+    """A model call reached the end of the time `time_limit` gave it."""
+
+
+@contextmanager
+def time_limit(seconds: int) -> Iterator[None]:
+    """Stop the model calls made in the block once `seconds` have passed."""
+    token = _deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def check_time() -> None:
+    """Raise `OutOfTimeError` once the time of `time_limit` is up."""
+    deadline = _deadline.get()
+    if deadline is not None and time.monotonic() > deadline:
+        raise OutOfTimeError
+
+
+class _TimedStream(httpx2.SyncByteStream):
+    """A response body that ends at the time limit, between any two reads.
+
+    The clients drop events that carry no answer, such as Anthropic's pings,
+    so a server sending only those never trips the request's timeout and
+    never reaches a callback; its bytes still pass here.
+    """
+
+    def __init__(self, stream: httpx2.SyncByteStream) -> None:
+        self._stream = stream
+
+    def __iter__(self) -> Iterator[bytes]:
+        for part in self._stream:
+            check_time()
+            yield part
+
+    def close(self) -> None:
+        self._stream.close()
+
+
+def _timed(response: httpx2.Response) -> None:
+    if isinstance(response.stream, httpx2.SyncByteStream):
+        response.stream = _TimedStream(response.stream)
+
+
 def _with_retries(
     stream: Callable[[], Iterator[ChatGenerationChunk]], retries: int
 ) -> Iterator[ChatGenerationChunk]:
     """Stream an answer, retrying a busy provider until its first chunk.
 
     A failure after the first chunk is raised, since a retry would repeat what
-    was already streamed.
+    was already streamed. A read that times out while the answer streams is
+    raised as `ModelTimeoutError`, as one before it is: the Anthropic client
+    leaves it as it comes from the network.
     """
+    try:
+        yield from _retried(stream, retries)
+    except httpx2.TimeoutException as error:
+        raise ModelTimeoutError(str(error)) from error
+
+
+def _retried(
+    stream: Callable[[], Iterator[ChatGenerationChunk]], retries: int
+) -> Iterator[ChatGenerationChunk]:
     for retry in range(1, retries + 1):
         chunks = stream()
         try:
@@ -199,6 +270,13 @@ class _RetryingChatOpenAI(ChatOpenAI):
 
 class _RetryingChatAnthropic(ChatAnthropic):
     retries: int = 0
+
+    @cached_property
+    def _client(self) -> anthropic.Client:
+        # LangChain builds the HTTP client itself, taking none in.
+        client = super()._client
+        client._client.event_hooks["response"].append(_timed)
+        return client
 
     def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
@@ -248,6 +326,9 @@ class ModelFactory:
                     max_completion_tokens=settings.max_output_tokens,
                     timeout=settings.timeout,
                     max_retries=0,
+                    http_client=openai.DefaultHttpxClient(
+                        event_hooks={"response": [_timed]}
+                    ),
                     use_responses_api=provider.api == "openai-responses",
                     streaming=True,
                     stream_usage=True,

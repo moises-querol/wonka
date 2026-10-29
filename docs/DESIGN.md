@@ -212,7 +212,9 @@ levels through their built-in `efforts`, and Anthropic through its API.
 waits on each chunk instead of on an answer that reasons for minutes.
 LangChain then calls the client's `_stream` and never its `_generate`. A model
 that keeps streaming never trips that timeout; the agent's time limit stops
-it.
+it. A read that times out after the answer began comes from the Anthropic
+client as the network's own error, so Wonka raises it as `ModelTimeoutError`,
+as before the answer began.
 
 **Retries.** The SDKs' own retries are off, so every retry is Wonka's and is
 logged. A busy refusal is a `ModelRateLimitError` or `ModelAPIError`, and a
@@ -1234,9 +1236,13 @@ turns dropped first. Each agent's system prompt ends with
 its limit and the tool-calling turns it leaves, so the agent can keep its last
 turns for its checks and its report.
 
-The other is `[apply]` `agent_timeout_seconds`. A LangChain callback checks the
-clock when each model call starts and at each streamed chunk, so it stops a
-model that keeps answering, which the profile's timeout never does. It raises
+The other is `[apply]` `agent_timeout_seconds`, set for the agent's model calls
+through a context variable in `models.py`. A LangChain callback checks it when
+each call starts and at each streamed chunk, and the HTTP client of every
+model `ModelFactory` builds checks it between any two reads of an answer. So
+it stops a model that keeps answering, which the profile's timeout never
+does, and a server that keeps the connection alive with events the clients
+drop, such as Anthropic's pings, which no callback sees. It raises
 `TimeLimitError`, a `StepLimitError` holding the conversation, so every caller
 treats running out of time as running out of steps. A tool call is not
 interrupted; `command_timeout_seconds` bounds the commands.
