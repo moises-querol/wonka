@@ -23,6 +23,11 @@ MAX_AUDIT_LOG_CHARS = 30_000
 UPDATED = "updated"
 # The outcome of a run a person stopped with Ctrl+C.
 INTERRUPTED = "interrupted"
+# The files an issue's folder holds beside its clone and its folders.
+PLAN_FILE = "plan.md"
+LOG_FILE = "log.json"
+REPORT_FILE = "report.md"
+LOCK_FILE = "run.lock"
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -418,15 +423,15 @@ class IssueWorkspace:
 
     @property
     def plan(self) -> Path:
-        return self.root / "plan.md"
+        return self.root / PLAN_FILE
 
     @property
     def log(self) -> Path:
-        return self.root / "log.json"
+        return self.root / LOG_FILE
 
     @property
     def report(self) -> Path:
-        return self.root / "report.md"
+        return self.root / REPORT_FILE
 
     def lessons(self, slug: str) -> Path:
         """The folder of lessons shared by every issue that changes `slug`.
@@ -451,7 +456,7 @@ class IssueWorkspace:
         A lock left behind by a process that no longer runs is taken over.
         """
         self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "run.lock"
+        path = self.root / LOCK_FILE
         while True:
             try:
                 descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)

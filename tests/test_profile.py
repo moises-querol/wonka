@@ -22,10 +22,10 @@ feat, S
 
 
 def test_the_same_plan_text_always_gives_the_same_profile() -> None:
-    first = planned_profile(PLAN, "hash")
+    profile = planned_profile(PLAN, "hash")
 
-    assert first == planned_profile(PLAN, "hash")
-    assert first == {
+    assert profile == planned_profile(PLAN, "hash")
+    assert profile == {
         "plan_sha256": "hash",
         "type": "feat",
         "size": "S",
@@ -43,11 +43,11 @@ def test_the_same_plan_text_always_gives_the_same_profile() -> None:
 
 
 @pytest.mark.parametrize("line", [None, "banana, banana2"])
-def test_an_unreadable_category_is_left_out_and_the_rest_kept(
-    line: str | None,
-) -> None:
+def test_an_unreadable_category_is_left_out_and_the_rest_kept(line: str | None) -> None:
     category = f"## Category\n{line}\n" if line else ""
-    plan = f"# Generated plan\n\n## Steps\n1. Create `feature.py`.\n\n{category}"
+    plan = (
+        f"# Generated plan\n\n## Steps\n1. Create `src/wonka/feature.py`.\n\n{category}"
+    )
 
     profile = planned_profile(plan, "hash")
 
@@ -55,23 +55,68 @@ def test_an_unreadable_category_is_left_out_and_the_rest_kept(
     assert "size" not in profile
     assert profile.get("plan_sha256") == "hash"
     assert profile.get("steps") == 1
-    assert profile.get("named") == profile.get("created") == ["feature.py"]
+    assert profile.get("named") == ["src/wonka/feature.py"]
+    assert profile.get("created") == ["src/wonka/feature.py"]
 
 
-def test_a_file_is_created_when_its_clause_has_a_create_verb_before_it() -> None:
+def test_a_file_the_clause_introduces_as_new_is_created() -> None:
     plan = (
-        "Add `src/wonka/feature.py`. "
-        "Change `src/wonka/workspace.py`, then introduce `src/wonka/other.py`."
+        "Create `src/wonka/feature.py`. "
+        "Introduce `tests/test_feature.py` and a new file `docs/guide.md`. "
+        "Change `src/wonka/workspace.py`, then add the loader to it."
     )
 
     profile = planned_profile(plan, "")
 
     assert profile.get("named") == [
+        "docs/guide.md",
         "src/wonka/feature.py",
-        "src/wonka/other.py",
         "src/wonka/workspace.py",
+        "tests/test_feature.py",
     ]
-    assert profile.get("created") == ["src/wonka/feature.py", "src/wonka/other.py"]
+    assert profile.get("created") == [
+        "docs/guide.md",
+        "src/wonka/feature.py",
+        "tests/test_feature.py",
+    ]
+
+
+def test_a_new_marker_after_the_name_marks_the_file_created() -> None:
+    plan = (
+        "Add `src/wonka/profiles.py` (new; modelled on `src/wonka/plan/sections.py`)."
+    )
+
+    profile = planned_profile(plan, "")
+
+    assert profile.get("named") == [
+        "src/wonka/plan/sections.py",
+        "src/wonka/profiles.py",
+    ]
+    assert profile.get("created") == ["src/wonka/profiles.py"]
+
+
+@pytest.mark.parametrize(
+    "clause",
+    ["Add `src/wonka/config.py`.", "Add the loader to `src/wonka/config.py`."],
+)
+def test_an_existing_file_the_plan_adds_is_not_created(clause: str) -> None:
+    profile = planned_profile(clause, "")
+
+    assert profile.get("named") == ["src/wonka/config.py"]
+    assert profile.get("created") == []
+
+
+def test_a_new_file_the_plan_creates_is_named_and_created() -> None:
+    profile = planned_profile("Create `src/wonka/feature.py`.", "")
+
+    assert profile.get("named") == ["src/wonka/feature.py"]
+    assert profile.get("created") == ["src/wonka/feature.py"]
+
+
+def test_a_python_name_is_not_a_file() -> None:
+    profile = planned_profile("Split `cli.main` and `FakeGitHub.pull_request`.", "")
+
+    assert profile.get("named") == []
 
 
 @pytest.mark.parametrize(
@@ -80,9 +125,22 @@ def test_a_file_is_created_when_its_clause_has_a_create_verb_before_it() -> None
         ("`feature.py`", True),
         ("`config.example.toml`", True),
         ("`src/wonka/workspace.py`", True),
+        ("`pyproject.toml`", True),
+        ("`tests/test_profile.py`", True),
+        ("`README.md`", True),
+        ("`uv.lock`", True),
+        ("`Makefile`", True),
         ("`feat`", False),
         ("`S`", False),
         ("`type, size`", False),
+        ("`name.ext`", False),
+        ("`.md`", False),
+        ("`cli.main`", False),
+        ("`FakeGitHub.pull_request`", False),
+        ("`api.github.com`", False),
+        ("`log.json`", False),
+        ("`plan.md`", False),
+        ("`report.md`", False),
         ("`pulls/<number>/files`", False),
         ("`https://github.com/acme/widgets`", False),
         ("`~/.wonka/workspace`", False),

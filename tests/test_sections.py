@@ -71,6 +71,20 @@ def test_steps_are_read_with_their_continuations_folded_in() -> None:
     assert steps("# Generated plan\n") == []
 
 
+def test_a_step_with_sub_bullets_counts_once() -> None:
+    plan = """\
+## Steps
+1. Create `src/wonka/work/feature.py`.
+   - add the parser
+   - add the tests
+2. Update `docs/guide.md`.
+"""
+    assert steps(plan) == [
+        "Create `src/wonka/work/feature.py`. add the parser add the tests",
+        "Update `docs/guide.md`.",
+    ]
+
+
 def test_category_reads_the_type_and_size_whatever_the_heading_case() -> None:
     assert category("## CATEGORY\nfeat, S\n") == {"type": "feat", "size": "S"}
     assert category("# Generated plan\n") == {}
@@ -98,6 +112,25 @@ def test_category_reads_only_the_first_non_empty_line() -> None:
 )
 def test_category_keeps_the_half_it_can_read(line: str, found: dict[str, str]) -> None:
     assert category(f"## Category\n{line}\n") == found
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("`feat`, `S`", {"type": "feat", "size": "S"}),
+        ("feat, s", {"type": "feat", "size": "S"}),
+        ("**fix**, **S**", {"type": "fix", "size": "S"}),
+    ],
+)
+def test_category_reads_the_decorated_and_lower_case_formats(
+    line: str, found: dict[str, str]
+) -> None:
+    plan = f"""\
+## Category
+{line}
+"""
+
+    assert category(plan) == found
 
 
 def test_for_a_person_runs_until_the_next_heading_whatever_its_case() -> None:

@@ -336,7 +336,11 @@ def _apply(
     if not repository.changed_files():
         baseline = _check_baseline(workspace, repository, slug)
 
-    run = log.begin_run(trigger, baseline, planned=planned_profile(plan, plan_sha256))
+    run = log.begin_run(
+        trigger,
+        baseline,
+        planned=planned_profile(plan, plan_sha256),
+    )
     count_run(log, trigger, comments.actionable, max_bot_runs())
     run["model_calls"] = comments.model_calls
     if ci.failed:

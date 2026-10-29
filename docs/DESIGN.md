@@ -460,14 +460,20 @@ fields below are the ones whose meaning the shape does not show.
 | `model_calls` | The plain model calls: `triage`, `pull_request`, `commit`, `reply`, and `lessons` |
 | `baseline` | The times of the baseline test run; absent when it was skipped |
 | `tests` | The full suite's exit code, output tail, and times after the update of unfinished work; absent otherwise |
-| `planned` | The profile of the plan the run applies: its SHA-256, its type and size from the plan's `## Category` line when it states legible ones, its step count, the files it names, those it says it creates, their modules, and whether any is documentation |
+| `planned` | The profile of the plan the run applies: its SHA-256, its type and size from the plan's `## Category` line when it states legible ones, its step count, the files it names and those it creates, their modules, and whether any is documentation |
 
 **Profiles.** The `planned` and `merged` profiles record file paths, not
 only counts, and classify them with one module rule and one documentation
 rule, so their values compare directly: a file's module is the folder
 directly under the source root it lies in, recorded with a trailing slash,
 and a file is documentation when it is a Markdown file or lies under a
-`docs/` folder.
+`docs/` folder. The `planned` profile comes from the plan text alone, so the
+same plan text always gives the same profile. A named file is a backticked
+name ending in a familiar file kind, or one of the extensionless artifacts
+such as `Makefile`, so code names, placeholders, and Wonka's own runtime
+files stay out. A named file counts as created when its clause introduces it
+as new: a create verb naming the file itself, `add` only when the words say
+the file is new, or a `(new` marker after the name.
 
 **Common fields.** `model` is the `<provider>:<model>` an entry used.
 `tool_calls` summarise each call by tool and arguments, without file
