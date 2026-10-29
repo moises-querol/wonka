@@ -57,7 +57,6 @@ resolve_threads = "bots"         # threads resolved once code changed for them: 
 
 [apply]
 max_rounds = 5                   # implement, test, and review rounds per call
-max_plans = 2                    # plans `work` writes while none finishes, until the issue changes
 command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
 
 [serve]

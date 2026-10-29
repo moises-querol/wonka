@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import logging
 import sys
 from pathlib import Path
@@ -96,11 +95,6 @@ def _issue_text(
     return prompts.join(pieces)
 
 
-def issue_hash(issue: Issue) -> str:
-    """Fingerprint the issue's title and description, so an edit is noticed."""
-    return hashlib.sha256(f"{issue.title}\n{issue.body}".encode()).hexdigest()
-
-
 def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
     """The plan whose last run did not finish, and why, for the next plan.
 
@@ -170,11 +164,7 @@ def _save_log(
         # Until the plan is written, a failed planning is what the log shows.
         log["status"] = "failed"
     log["issue"] = details
-    entry: Planning = {
-        "model": model.label,
-        "usage": {},
-        "issue_sha256": issue_hash(issue),
-    }
+    entry: Planning = {"model": model.label, "usage": {}}
     log["planning"] = [*log.get("planning", []), entry]
     workspace.write_log(log)
     return log, entry, unplanned

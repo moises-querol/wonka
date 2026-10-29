@@ -8,6 +8,7 @@ import logging
 import re
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
@@ -103,21 +104,34 @@ def _prepare_branch(
     The update rebases or merges, as `[github]` `branch_update` says. Returns
     whether it applied; one that conflicts is left for the run to resolve. A
     branch that already exists for the issue under Wonka's prefix is reused,
-    even when the issue was renamed since. Branches outside the prefix belong
-    to someone else and are never touched.
+    even when the issue was renamed since, unless `/wonka plan` asked for a
+    fresh start: then what the clone holds is dropped and the work starts on
+    a branch no earlier work used. Branches outside the prefix belong to
+    someone else and are never touched.
     """
     stem = branch_stem(prefix(), reference, log.code_slug)
     repository.fetch()
     repository.require_base()
-    branch = (
-        log.data.get("branch")
-        or repository.find_branch(stem)
-        or branch_name(stem, log.data["issue"]["title"])
-    )
+    title = log.data["issue"]["title"]
+    branch = log.data.get("branch")
+    if not branch and log.data.get("fresh_branch"):
+        repository.discard_changes()
+        branch = _unused_branch(repository, branch_name(stem, title))
+    elif not branch:
+        branch = repository.find_branch(stem) or branch_name(stem, title)
     logger.debug("branch: %s", branch)
     repository.switch_to_branch(branch, log.data.get("head_commit"))
+    log.data.pop("fresh_branch", None)
     log.set(branch=branch)
     return repository.update_onto_base(branch_update())
+
+
+def _unused_branch(repository: Repository, name: str) -> str:
+    """Return `name`, or `name-2`, `name-3`, and so on, whichever is not a branch."""
+    candidate, number = name, 2
+    while repository.branch_exists(candidate):
+        candidate, number = f"{name}-{number}", number + 1
+    return candidate
 
 
 def _prepare_repository(
@@ -154,12 +168,21 @@ def _trigger(
     has_changes: bool,
     conflicted: bool,
 ) -> str | None:
-    """Decide why this call has work to do, or return None when it has none."""
-    if not log.data.get("runs"):
+    """Decide why this call has work to do, or return None when it has none.
+
+    `/wonka apply` since the last run resumes the work even when its pull
+    request is open with nothing new on it.
+    """
+    runs = log.data.get("runs")
+    if not runs:
         return "plan"
     if log.data.get("plan_sha256") != plan_sha256:
         return "plan_updated"
-    if log.data.get("status") != "pr_open" or has_changes:
+    if (
+        log.data.get("status") != "pr_open"
+        or has_changes
+        or log.data.get("retry_after_run") == len(runs)
+    ):
         return "resume"
     if comments:
         return "pr_comments"
@@ -236,7 +259,9 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
     return True
 
 
-def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
+def _apply(
+    workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool = False
+) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
@@ -270,14 +295,31 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
     plan_sha256 = plan_hash(plan)
-    trigger = _trigger(
-        log,
-        plan_sha256,
-        comments.actionable,
-        ci.failed,
-        repository.has_changes(),
-        conflicted,
-    )
+    if waiting:
+        # The work stopped unfinished and waits for a person: only their new
+        # comments on its pull request resume it, not CI, conflicts, or bots.
+        comments = replace(
+            comments,
+            actionable=[comment for comment in comments.actionable if not comment.bot],
+        )
+        ci = replace(ci, failed=[])
+        conflicted = False
+        trigger = "pr_comments" if comments.actionable else None
+    else:
+        trigger = _trigger(
+            log,
+            plan_sha256,
+            comments.actionable,
+            ci.failed,
+            repository.has_changes(),
+            conflicted,
+        )
+    if trigger is None and waiting:
+        url = log.data.get("pull_request", {}).get("url", "")
+        print(
+            f"The work stopped unfinished; it goes on once a person comments on {url}."
+        )
+        return 0
     if trigger is None:
         _report_idle(github, repository, slug, pull_request, log, comments, ci)
         return 0
@@ -313,12 +355,14 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         else:
             unfinished = run_rounds(work, trigger)
         work.check_cancelled()
-        # Stalled work is published as a draft for a person to finish, unless
-        # there is nothing to show.
+        # Work that stalled, or did not finish again on resuming, is published
+        # as a draft for a person to finish, unless there is nothing to show.
+        # Otherwise the next call resumes it once more.
         if unfinished:
             run["failure"] = unfinished.failure
         if unfinished and not (
-            unfinished.stalled and (pull_request or repository.changed_files())
+            (unfinished.stalled or trigger == "resume")
+            and (pull_request or repository.changed_files())
         ):
             log.finish_run("failed", status="failed")
             print(unfinished.failure, file=sys.stderr)
@@ -366,8 +410,8 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str) -> int:
         return 0
     if unfinished:
         print(
-            "A round changed no file, so the work stopped unfinished and its "
-            f"pull request stays a draft.\n{unfinished.failure}",
+            "The work stopped unfinished, so its pull request stays a draft."
+            f"\n{unfinished.failure}",
             file=sys.stderr,
         )
         return 1
@@ -383,8 +427,12 @@ def apply_plan(plan_path: Path) -> int:
         return apply_held(plan_path)
 
 
-def apply_held(plan_path: Path) -> int:
-    """Implement as `apply_plan` does, for a caller that holds the lock."""
+def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
+    """Implement as `apply_plan` does, for a caller that holds the lock.
+
+    `waiting` says the work stopped unfinished and waits for a person, so
+    only a person's new comments on its pull request start a run.
+    """
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
     reason = refusal(plan)
@@ -394,7 +442,7 @@ def apply_held(plan_path: Path) -> int:
             "plan to implement it."
         )
     workspace = IssueWorkspace(plan_path.parent)
-    return _apply(workspace, IssueLog.load(workspace), plan)
+    return _apply(workspace, IssueLog.load(workspace), plan, waiting)
 
 
 def run(args: argparse.Namespace) -> int:

@@ -148,11 +148,8 @@ class AddressedComment(TypedDict):
 
 
 class Planning(StepTimes, TypedDict):
-    """One `plan` call; `issue_sha256` is the issue's title and body it planned."""
-
     model: str
     usage: Usage
-    issue_sha256: NotRequired[str]
 
 
 class HandledCommand(TypedDict):
@@ -188,6 +185,8 @@ class LogFields(TypedDict, total=False):
     notice: str
     commands: list[HandledCommand]
     merged_lessons: list[LearnedLesson]
+    fresh_branch: bool
+    superseded_pull_request: PullRequestDetails
 
 
 class Log(LogFields):

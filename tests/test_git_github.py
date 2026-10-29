@@ -859,3 +859,13 @@ def test_a_404_is_told_apart_from_other_failures(
 
     with pytest.raises(NotFoundError):
         GitHub(ACCOUNT).edit_comment("acme/widgets", 9, "status")
+
+
+def test_close_pull_request_patches_its_state(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7": "{}"}
+
+    GitHub(ACCOUNT).close_pull_request("acme/widgets", 7)
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "PATCH"
+    assert json.loads(gh.inputs[0] or "") == {"state": "closed"}

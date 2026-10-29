@@ -23,9 +23,7 @@ from wonka.workspace import IssueLog, deciding_runs
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
-Situation = Literal[
-    "working", "replanning", "cancelled", "refused", "attention", "error"
-]
+Situation = Literal["working", "retrying", "cancelled", "refused", "attention", "error"]
 
 
 @dataclass(frozen=True)
@@ -34,9 +32,11 @@ class _Shown:
 
     `phase` heads the status comment; empty, the log's status does. `notice`
     asks a person to act, once for each `plan`, count of `runs`, or `failure`
-    that `asks_about` names. `label`, after `[github]` `status_label_prefix`,
-    marks an issue that waits for a person, beside `planned` on an issue with
-    a plan; Wonka at work, or a pull request, shows for itself.
+    that `asks_about` names; it goes on the pull request once there is one,
+    worded as `pr_notice` when that is set, and ends with what failed.
+    `label`, after `[github]` `status_label_prefix`, marks an issue that waits
+    for a person, beside `planned` on an issue with a plan; Wonka at work, or
+    a pull request, shows for itself.
     """
 
     phase: str
@@ -44,6 +44,7 @@ class _Shown:
     notice: str | None = None
     asks_about: Literal["plan", "runs", "failure"] | None = None
     label: str | None = None
+    pr_notice: str | None = None
 
 
 _SHOWN: dict[Situation, _Shown] = {
@@ -51,10 +52,10 @@ _SHOWN: dict[Situation, _Shown] = {
         "",
         "Nothing: Wonka goes on at its next run. `/wonka cancel` holds it.",
     ),
-    "replanning": _Shown(
+    "retrying": _Shown(
         "The last run did not finish",
-        "Nothing: Wonka plans the issue again at its next run, learning from why "
-        "it stopped. `/wonka apply` tries the same plan once more instead.",
+        "Nothing: Wonka tries once more at its next run, then publishes what it "
+        "has as a draft pull request. `/wonka cancel` holds it.",
     ),
     "cancelled": _Shown(
         "Cancelled by `/wonka cancel`",
@@ -63,24 +64,26 @@ _SHOWN: dict[Situation, _Shown] = {
     ),
     "refused": _Shown(
         "Refused",
-        "Edit the issue's title or description, or comment `/wonka plan "
-        "<guidance>`, to plan it again.",
-        "Wonka refused this issue; its status comment says why. Edit the "
-        "issue, or comment `/wonka plan <guidance>`, to plan it again.",
+        "`/wonka plan <guidance>` to plan it again.",
+        "Wonka refused this issue; its status comment says why. Comment "
+        "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
         label="stuck",
     ),
     "attention": _Shown(
-        "Stopped: no plan finished",
-        "Edit the issue's title or description, or comment `/wonka plan "
-        "<guidance>`, to plan it again; `/wonka apply` tries the last plan "
-        "once more.",
-        "Wonka planned this issue as many times as `[apply]` `max_plans` "
-        "allows and no plan finished; its status comment shows why the last "
-        "run stopped. Edit the issue, or comment `/wonka plan <guidance>`, to "
-        "plan it again.",
+        "Stopped: the work did not finish",
+        "Comment on the draft pull request with what to change, or "
+        "`/wonka apply` when there is none, to go on; `/wonka plan <guidance>` "
+        "plans afresh, on a new pull request.",
+        "Wonka could not finish this issue, and nothing was published; what is "
+        "still unmet follows. Comment `/wonka apply` to try again, or "
+        "`/wonka plan <guidance>` to plan afresh.",
         asks_about="runs",
         label="stuck",
+        pr_notice="Wonka could not finish this work; what is still unmet "
+        "follows. Comment here with what to change, and Wonka goes on. "
+        "`/wonka plan <guidance>` on the issue plans afresh, on a new pull "
+        "request that replaces this one.",
     ),
     "error": _Shown(
         "Could not go on",
@@ -153,7 +156,7 @@ def publish(
     _labels(github, reference, log, [planned, shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
-        _notice(github, reference, log, shown.notice, key)
+        _notice(github, reference, log, shown, key, failure)
 
 
 def _notice_key(
@@ -236,13 +239,30 @@ def _labels(
 
 
 def _notice(
-    github: GitHub, reference: IssueReference, log: IssueLog, text: str, key: str
+    github: GitHub,
+    reference: IssueReference,
+    log: IssueLog,
+    shown: _Shown,
+    key: str,
+    failure: str | None,
 ) -> None:
-    """Post a notice, unless the log shows the person was asked about `key`."""
+    """Post a notice, unless the log shows the person was asked about `key`.
+
+    Once the work has a pull request, the conversation is there, so the
+    notice is too.
+    """
     if log.data.get("notice") == key:
         return
+    recorded = log.data.get("pull_request")
+    if recorded:
+        slug, number = log.code_slug, recorded["number"]
+        text = shown.pr_notice or shown.notice or ""
+    else:
+        slug, number = reference.slug, reference.number
+        text = shown.notice or ""
+    if failure and shown.asks_about in ("runs", "failure"):
+        text = f"{text}\n\n{_fenced(failure[-MAX_FAILURE_CHARS:].strip())}"
     body = bot.signed_reply(text, github.account.name())
-    slug, number = reference.slug, reference.number
     posted = bot.post("post a notice", lambda: github.add_comment(slug, number, body))
     if posted is not None:
         log.set(notice=key)

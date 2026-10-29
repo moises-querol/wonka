@@ -142,11 +142,6 @@ def max_rounds() -> int:
     return config().apply.max_rounds
 
 
-def max_plans() -> int:
-    """Return how many plans of one issue text `work` writes while none finishes."""
-    return config().apply.max_plans
-
-
 def draft_mode() -> DraftMode:
     """Return when Wonka's pull requests are drafts."""
     return config().github.draft

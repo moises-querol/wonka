@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from itertools import groupby
+from itertools import groupby, takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -20,13 +20,12 @@ from wonka.git import (
     LabelledIssue,
     is_slug,
 )
-from wonka.plan.command import issue_hash, plan_held, refusal
+from wonka.plan.command import plan_held, refusal
 from wonka.settings import (
     code_repositories,
     github_account,
     label,
     max_open_pull_requests,
-    max_plans,
     organisation,
     prefix,
     repositories,
@@ -42,10 +41,8 @@ from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_lo
 # such as a rejected API key, would fail every issue and stop the command.
 _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutError)
 logger = logging.getLogger(__name__)
-_TO_PLAN_AGAIN = (
-    "Edit the issue's title or description, or comment `/wonka plan "
-    "<guidance>`, to plan it again."
-)
+# Runs in a row that end unfinished before the work waits for a person.
+_UNFINISHED_RUNS = 2
 
 
 def _parse_slug(text: str) -> str:
@@ -55,34 +52,33 @@ def _parse_slug(text: str) -> str:
     return slug
 
 
-def _unfinished(log: Log, plan: str) -> bool:
-    """Whether the last run of this plan ended without finishing.
-
-    Such a plan is replaced by a new one at the next step, unless a person
-    asked with `/wonka apply` since then to try it once more.
-    """
+def _unfinished(log: Log) -> int:
+    """Count the runs in a row, latest first, that ended without finishing."""
     runs = deciding_runs(log["runs"])
-    if not runs or runs[-1]["outcome"] in ("published", "cancelled"):
-        return False
-    if log.get("retry_after_run") == len(log["runs"]):
-        return False
-    return log.get("plan_sha256") == plan_hash(plan)
-
-
-def _plans_tried(log: Log, issue_sha256: str) -> int:
-    """Count the plans of this text of the issue since its work last published."""
-    published = [
-        run["finished_at"] or ""
-        for run in deciding_runs(log["runs"])
-        if run["outcome"] == "published"
-    ]
-    since = published[-1] if published else ""
     return sum(
         1
-        for entry in log.get("planning", [])
-        if entry.get("issue_sha256") == issue_sha256
-        and entry.get("started_at", "") > since
+        for _ in takewhile(
+            lambda run: run["outcome"] not in ("published", "cancelled"),
+            reversed(runs),
+        )
     )
+
+
+def _gave_up(log: Log, plan: str) -> bool:
+    """Whether the work on this plan stopped for a person to look at.
+
+    It stops once a run published unfinished work as a draft, or a second
+    run in a row did not finish. `/wonka apply` since then tries once more,
+    and a new plan starts over.
+    """
+    runs = deciding_runs(log["runs"])
+    if (
+        not runs
+        or log.get("retry_after_run") == len(log["runs"])
+        or log.get("plan_sha256") != plan_hash(plan)
+    ):
+        return False
+    return runs[-1]["outcome"] == "stalled" or _unfinished(log) >= _UNFINISHED_RUNS
 
 
 def _open_log(
@@ -108,46 +104,46 @@ def _open_log(
 
 
 def _next_step(
-    github: GitHub,
-    reference: IssueReference,
-    workspace: IssueWorkspace,
-    log: IssueLog,
+    reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
 ) -> tuple[Situation, int]:
-    """Take the issue's next step, as its log says, then implement.
+    """Take the issue's next step, as its log says: plan it once, then implement.
 
-    An issue without a plan is planned, and one whose last run did not finish
-    is planned again, the new plan told why. After `[apply]` `max_plans`
-    plans of the same issue text without a run that finished, or a plan that
-    refuses the issue, nothing more is spent until the issue's title or
-    description changes or a person comments `/wonka plan` or `/wonka apply`.
-    `/wonka cancel` holds the issue until `/wonka apply` or `/wonka plan`.
+    A run that does not finish is resumed at the next step; when that one
+    does not finish either, its work is published as a draft and waits for a
+    person: their comment on the draft resumes it, as does `/wonka apply`,
+    and `/wonka plan` starts over on a new branch. `/wonka cancel` holds the
+    issue until `/wonka apply` or `/wonka plan`.
     """
     if log.data.get("cancelled"):
         print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
         return "cancelled", 0
-    plan = _plan_text(workspace)
-    if plan is None or refusal(plan) is not None or _unfinished(log.data, plan):
-        tried = _plans_tried(log.data, issue_hash(github.issue_details(reference)))
-        reason = refusal(plan) if plan is not None else None
-        if reason is not None and tried:
-            print(f"The issue was refused: {reason} {_TO_PLAN_AGAIN}")
-            return "refused", 0
-        if tried >= max_plans():
-            print(f"{tried} plans of the issue did not finish. {_TO_PLAN_AGAIN}")
-            return "attention", 0
-        logger.debug("issue #%d: planning, after %d plans", reference.number, tried)
+    if not workspace.plan.is_file():
+        logger.debug("issue #%d: no plan yet", reference.number)
         plan_held(reference)
         log.reload()
-        plan = workspace.plan.read_text(encoding="utf-8")
-        reason = refusal(plan)
-        if reason is not None:
-            print(f"The issue was refused: {reason} {_TO_PLAN_AGAIN}")
-            return "refused", 0
-    code = apply_held(workspace.plan)
+    plan = workspace.plan.read_text(encoding="utf-8")
+    reason = refusal(plan)
+    if reason is not None:
+        print(
+            f"The issue was refused: {reason} Comment `/wonka plan <guidance>` "
+            "to plan it again."
+        )
+        return "refused", 0
+    waiting = _gave_up(log.data, plan)
+    if waiting and not log.data.get("pull_request"):
+        print(
+            "The work on the plan did not finish. Comment `/wonka apply` to try "
+            "again, or `/wonka plan <guidance>` to plan again."
+        )
+        return "attention", 0
+    # Unfinished work on a pull request goes on when a person comments there.
+    code = apply_held(workspace.plan, waiting=waiting)
     log.reload()
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
-    return ("replanning" if _unfinished(log.data, plan) else "working"), code
+    if _gave_up(log.data, plan):
+        return "attention", code
+    return ("retrying" if _unfinished(log.data) else "working"), code
 
 
 def _plan_text(workspace: IssueWorkspace) -> str | None:
@@ -180,7 +176,7 @@ def _work_on(
                 )
                 code = 0
             else:
-                situation, code = _next_step(github, reference, workspace, log)
+                situation, code = _next_step(reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
                 take_commands(github, reference, workspace, log, trusted, replan)

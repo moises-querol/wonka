@@ -24,9 +24,9 @@ REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
 )
 UNFINISHED_NOTE = (
-    "**Unfinished.** Wonka stopped when a round of work changed no file, so "
-    "more rounds would most likely fail the same way. This pull request stays "
-    "a draft until the work is finished."
+    "**Unfinished.** Wonka stopped before the work met its plan, since more "
+    "rounds would most likely fail the same way. This pull request stays a "
+    "draft until the work is finished; what is still unmet follows."
 )
 
 
@@ -134,6 +134,32 @@ def commit_work(
     return target
 
 
+def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> None:
+    """Close the pull request of the work a fresh plan replaced, saying by what.
+
+    It stays recorded until it is closed, so a later call tries again.
+    """
+    old = work.log.data.get("superseded_pull_request")
+    if not old:
+        return
+    note = bot.signed_reply(
+        f"Superseded by {created.url}, which carries out a new plan of the issue.",
+        github.account.name(),
+    )
+    bot.post(
+        "comment on the superseded pull request",
+        lambda: github.add_comment(slug, old["number"], note),
+    )
+
+    def close() -> bool:
+        github.close_pull_request(slug, old["number"])
+        return True
+
+    if bot.post("close the superseded pull request", close):
+        work.log.data.pop("superseded_pull_request", None)
+        work.log.save()
+
+
 def publish(
     work: Work,
     github: GitHub,
@@ -171,6 +197,7 @@ def publish(
             draft=draft,
         )
         work.log.set(draft_state="draft" if draft else "ready")
+        _supersede(work, github, slug, created)
         return created
     if work.comments:
         with work.model_call("reply") as call:

@@ -425,18 +425,20 @@ fields below are the ones whose meaning the shape does not show.
 | `status_comment_id` | The comment `work` edits to show the issue's status |
 | `status_labels` | The status labels Wonka put on the issue |
 | `notice` | The last thing a notice asked a person to act on, so each is asked about once |
-| `retry_after_run` | The number of runs when `/wonka apply` came, which has `work` try the same plan once more instead of planning again |
+| `retry_after_run` | The number of runs when `/wonka apply` came, which has `work` resume work that stopped unfinished |
 | `cancelled` | Set by `/wonka cancel`, cleared by `/wonka apply` and `/wonka plan` |
 | `commands` | The `/wonka` comments acted on: kind, id, name, and `done` or `refused` |
+| `fresh_branch` | Set by `/wonka plan` on work that had a branch, so the next `apply` drops what the clone holds and starts on a branch name no earlier work used |
+| `superseded_pull_request` | The open pull request of the work a fresh plan replaced, until the new pull request closes it |
 | `merged_lessons` | The lessons learned from unfinished work once its pull request merged, with their kind; present, even empty, once they were learned |
-| `planning` | One entry per `plan` call, refused and failed calls included, with its model, token usage, and `issue_sha256`, the hash of the title and description it planned |
+| `planning` | One entry per `plan` call, refused and failed calls included, with its model and token usage |
 
 **Run fields:**
 
 | Field | Meaning |
 | --- | --- |
 | `trigger` | `plan`, `resume`, `plan_updated`, `pr_comments`, `ci_failures`, or `conflicts` |
-| `outcome` | `published`; `stalled` (published unfinished after a round changed no file); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
+| `outcome` | `published`; `stalled` (published unfinished, after a round changed no file or a resumed run did not finish); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
 | `failure` | What a run that did not finish last failed on |
 | `ci_failures` | The names of the failed checks the run was given |
 | `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, or `review_failures` |
@@ -714,7 +716,9 @@ log and the clone carry the state within a call and across calls.
    request, the work is committed and published without a refactor, as the
    user guide describes. The outcome is `stalled`, `status` becomes
    `pr_open`, and no lessons are learned. Otherwise the run fails as when the
-   rounds run out. Once a run, a round whose agent reached its step limit
+   rounds run out. A `resume` run that does not finish, the second in a row,
+   is published the same way, so a person sees the work. Once a run, a round
+   whose agent reached its step limit
    before changing a file gets one more round instead: such an agent was
    still reading, and its step-limit report hands the next round what it
    found.
@@ -805,7 +809,9 @@ rewrote history, the push is forced with
 `--force-with-lease=<branch>:<commit>`, naming the remote commit last fetched,
 so it is refused if anyone pushed since. Without a pull request, open one, as
 a draft unless `draft` is `never`, and record its `draft_state`. A sentence
-about the refactor is added to its description when one was applied.
+about the refactor is added to its description when one was applied. A new
+pull request then closes `superseded_pull_request`, after a comment linking
+to the new one; a close that fails is printed, and the next one tries again.
 
 **Replies.** After addressing comments, `apply/replies.py` makes one `reply`
 model call with the comments numbered. It answers each number with `changed`
@@ -995,8 +1001,16 @@ Holding the issue's lock throughout, `work`:
    | Situation | Action |
    | --- | --- |
    | `cancelled` is set | Skip, and say so |
-   | No `plan.md`, a plan that refuses the issue, or a last run of `plan.md` that did not finish (its outcome is neither `published` nor `cancelled`, `plan_sha256` is the plan's hash, and no `/wonka apply` came since) | Count the `planning` entries for the issue's current `issue_sha256` since the last published run. A refused plan with any, or `[apply]` `max_plans` of them, skips the issue and says so; otherwise run `plan`, whose request carries the plan that did not finish and its run's `failure`, then go on as below unless the new plan refuses the issue |
-   | Otherwise | Run `apply`, which decides whether there is anything to do |
+   | No `plan.md` | Run `plan` |
+   | The plan refuses the issue | Skip and print the reason, until `/wonka plan` |
+   | `plan_sha256` is the plan's hash, no `/wonka apply` came since the last run, and the last run is `stalled` or the last two did not finish | With a pull request, run `apply` waiting: only a person's new comment on the pull request starts a run, as `pr_comments`, and bots, CI failures, and conflicts are left alone. Without one, skip and say so, until `/wonka apply` or `/wonka plan` |
+   | Otherwise | Run `apply`, which decides whether there is anything to do; after one run that did not finish, it is a `resume` |
+
+   A `/wonka plan` after unfinished work hands the planner the plan and its
+   last run's `failure`, so the new plan avoids what stopped it. When the
+   work had a branch, the command also clears the log's branch, pull
+   request, and the state that went with them, records an open pull request
+   as `superseded_pull_request`, and sets `fresh_branch`.
 
    When the `apply` run ends `cancelled`, the new commands are carried out
    again, so the cancel that ended it holds the issue at once.
@@ -1019,7 +1033,7 @@ marker is never a command. What each records:
 | Command | Log |
 | --- | --- |
 | `apply` | Sets `retry_after_run` and clears `cancelled` |
-| `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears `retry_after_run` and `cancelled` |
+| `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears `retry_after_run` and `cancelled`, and starts work that had a branch afresh, as above |
 | `cancel` | Sets `cancelled` |
 
 Every command, and a `/wonka` line in a file comment or review summary, is
@@ -1030,7 +1044,9 @@ recorded in `commands` as `done` or `refused`.
 `work/status.py` posts one status comment per issue, marked
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
 place afterwards. A recorded comment GitHub answers 404 for, because a person
-deleted it, is replaced by a new one. A notice is posted only when `notice`
+deleted it, is replaced by a new one. Once the work has a pull request, a
+notice goes on it rather than on the issue, and one about a failure ends
+with what failed. A notice is posted only when `notice`
 shows the same was not asked before. A failure to post or edit is printed
 and `work` goes on.
 

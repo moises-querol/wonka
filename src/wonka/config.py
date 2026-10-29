@@ -78,7 +78,7 @@ _OWNER = re.compile(r"[\w.-]+")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
-_APPLY_FIELDS = {"max_rounds", "max_plans", "command_timeout_seconds"}
+_APPLY_FIELDS = {"max_rounds", "command_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
 ResolveThreads = Literal["bots", "always", "never"]
@@ -189,12 +189,8 @@ class ServeSettings:
 
 @dataclass(frozen=True)
 class ApplySettings:
-    """`max_plans` is how many plans of the same issue text `work` writes
-    while none finishes."""
-
     max_rounds: int = 5
     command_timeout_seconds: int = 300
-    max_plans: int = 2
 
 
 def _home_path(name: str) -> Path:
@@ -614,8 +610,6 @@ class _Parser:
         return ApplySettings(
             max_rounds=self.positive("[apply]", "max_rounds", table)
             or defaults.max_rounds,
-            max_plans=self.positive("[apply]", "max_plans", table)
-            or defaults.max_plans,
             command_timeout_seconds=self.positive(
                 "[apply]", "command_timeout_seconds", table
             )

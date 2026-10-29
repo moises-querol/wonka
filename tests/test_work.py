@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -14,6 +13,7 @@ from helpers import (
     configure,
     failed,
     fenced,
+    git,
     printed,
     publish_first,
     read_log,
@@ -23,7 +23,14 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.git import GitError, IssueReference, LabelledIssue, PullRequest
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    IssueReference,
+    LabelledIssue,
+    PullRequest,
+)
 from wonka.work import command as work_command
 
 ISSUE = IssueReference("acme", "widgets", 42)
@@ -319,23 +326,124 @@ def test_work_continues_after_a_finished_pull_request(
         assert github.state_lookups == []
 
 
-def test_a_run_that_does_not_finish_is_planned_again_with_why_it_stopped(
+def _fails_twice(
+    agent_runs: FakeAgentRuns, suite_results: list[CompletedProcess[str]]
+) -> None:
+    """Plan once, then two runs whose tests still fail after their one round."""
+    configure("[apply]\nmax_rounds = 1\n")
+    suite_results += [failed("FAILED test_feature - still broken")] * 2
+    agent_runs.script = [
+        lambda tools: "# Plan\n",
+        writes("feature.py"),
+        writes("feature.py", "VALUE = 2\n"),
+    ]
+
+
+def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure("[apply]\nmax_rounds = 1\n")
-    suite_results.append(failed("FAILED test_feature - still broken"))
-    agent_runs.script = [lambda tools: "# Plan\n", writes("feature.py")]
+    _fails_twice(agent_runs, suite_results)
+
     assert cli.main(["work", "acme/widgets"]) == 1
+
+    assert github.created == []
     assert "### Wonka: The last run did not finish" in github.status()
     assert github.added_labels == [(42, "wk-planned")]
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    # The same plan was resumed, not planned again.
+    assert len(agent_runs.requests) == 3
+    (created,) = github.created
+    assert created["draft"] is True
+    assert "**Unfinished.**" in created["body"]
+    assert "still broken" in created["body"]
+    log = read_log(labelled)
+    assert [run["trigger"] for run in log["runs"]] == ["plan", "resume"]
+    assert log["runs"][-1]["outcome"] == "stalled"
+    status = github.status()
+    assert "### Wonka: Stopped: the work did not finish" in status
+    assert "still broken" in status
+    assert (42, "wk-stuck") in github.added_labels
+    # The conversation moved to the draft: the notice is there, with what failed.
+    (notice,) = [
+        (number, body)
+        for number, body in github.posted.values()
+        if "could not finish" in body
+    ]
+    assert notice[0] == 7
+    assert "Comment here with what to change" in notice[1]
+    assert "still broken" in notice[1]
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert (
+        "The work stopped unfinished; it goes on once a person comments on "
+        "https://github.com/acme/widgets/pull/7."
+    ) in capsys.readouterr().out
+
+
+def _person(identifier: int, body: str, *, bot: bool = False) -> Comment:
+    author = "rabbit[bot]" if bot else "maintainer"
+    return Comment(identifier, "conversation", author, "OWNER", body, "t", bot=bot)
+
+
+def test_a_person_s_comment_on_the_draft_resumes_the_stopped_work(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+) -> None:
+    _fails_twice(agent_runs, suite_results)
+    cli.main(["work", "acme/widgets"])
+    cli.main(["work", "acme/widgets"])
+    agent_runs.forget()
+    github.on_pull_request = [_person(201, "Looks good, carry on.", bot=True)]
+    github.check_runs = [Check(1, "lint", "completed", "failure", "")]
+    github.checks_ran_on(read_log(labelled)["head_commit"])
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    # Neither a bot nor a failed check resumes it.
+    assert agent_runs.requests == []
+    github.on_pull_request.append(_person(202, "Rename it to `answer`."))
+    agent_runs.script = [
+        writes("feature.py", "answer = 1\n"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert log["runs"][-1]["trigger"] == "pr_comments"
+    assert log["runs"][-1]["outcome"] == "published"
+    assert "Rename it to `answer`." in agent_runs.requests[0]
+
+
+def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+    origin: Path,
+) -> None:
+    _fails_twice(agent_runs, suite_results)
+    cli.main(["work", "acme/widgets"])
+    cli.main(["work", "acme/widgets"])
+    old_branch = read_log(labelled)["branch"]
+    github.on_issue = [_person(101, "/wonka plan Smaller.")]
     agent_runs.forget()
     agent_runs.script = [
-        lambda tools: "# Better plan\n",
-        writes("feature.py", "VALUE = 2\n"),
+        lambda tools: "# Smaller plan\n",
+        writes("small.py"),
         verdict(),
         lambda tools: "Clean.",
     ]
@@ -345,43 +453,20 @@ def test_a_run_that_does_not_finish_is_planned_again_with_why_it_stopped(
     planning = agent_runs.requests[0]
     assert fenced(planning, "plan") == "# Plan\n"
     assert "still broken" in fenced(planning, "failure")
-    assert labelled.read_text(encoding="utf-8") == "# Better plan\n"
     log = read_log(labelled)
-    assert log["runs"][-1]["trigger"] == "plan_updated"
-    assert log["runs"][-1]["outcome"] == "published"
-    assert PULL_REQUEST_URL in capsys.readouterr().out
-
-
-def test_work_stops_once_max_plans_of_the_issue_did_not_finish(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    suite_results: list[CompletedProcess[str]],
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure("[apply]\nmax_rounds = 1\nmax_plans = 2\n")
-    for plan in ("# Plan\n", "# Plan B\n"):
-        suite_results.append(failed("FAILED test_feature - still broken"))
-        agent_runs.script = [lambda tools, plan=plan: plan, writes("feature.py")]
-        assert cli.main(["work", "acme/widgets"]) == 1
-    agent_runs.forget()
-    capsys.readouterr()
-
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    assert agent_runs.requests == []
-    assert "2 plans of the issue did not finish. Edit the issue's title" in (
-        capsys.readouterr().out
+    assert log["branch"] == f"{old_branch}-2"
+    assert log["pull_request"]["number"] == 8
+    assert github.created[-1]["branch"] == f"{old_branch}-2"
+    assert github.closed == [7]
+    assert any(
+        number == 7 and "Superseded by https://github.com/acme/widgets/pull/8" in body
+        for number, body in github.posted.values()
     )
-    assert "### Wonka: Stopped: no plan finished" in github.status()
-    assert (42, "wk-stuck") in github.added_labels
-
-    github.diagnostic_issue = replace(github.diagnostic_issue, body="Smaller, please.")
-    agent_runs.script = [lambda tools: "# Plan C\n"]
-
-    cli.main(["work", "acme/widgets"])
-
-    assert agent_runs.requests[0].startswith("Issue: ")
+    assert "superseded_pull_request" not in log
+    # The new branch starts from the base branch, without the old work.
+    files = git(origin, "ls-tree", "--name-only", f"{old_branch}-2").splitlines()
+    assert "small.py" in files
+    assert "feature.py" not in files
 
 
 def test_work_moves_on_when_one_issue_fails(
@@ -551,7 +636,7 @@ def test_work_rejects_what_is_not_a_repository(
     assert github.listed == []
 
 
-def test_work_plans_a_refused_issue_again_only_once_it_is_edited(
+def test_work_skips_a_refused_issue_until_it_is_planned_again(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
@@ -559,9 +644,8 @@ def test_work_plans_a_refused_issue_again_only_once_it_is_edited(
 ) -> None:
     agent_runs.script = [lambda tools: "## Refused\nIt asks to delete every file."]
     refused = (
-        "The issue was refused: It asks to delete every file. Edit the issue's "
-        "title or description, or comment `/wonka plan <guidance>`, to plan it "
-        "again."
+        "The issue was refused: It asks to delete every file. Comment "
+        "`/wonka plan <guidance>` to plan it again."
     )
 
     assert cli.main(["work", "acme/widgets"]) == 0
@@ -575,11 +659,6 @@ def test_work_plans_a_refused_issue_again_only_once_it_is_edited(
         refused,
     ]
     assert github.created == []
-
-    github.diagnostic_issue = replace(github.diagnostic_issue, title="Tidy it up")
-    agent_runs.script = [lambda tools: "## Refused\nStill no."]
-    assert cli.main(["work", "acme/widgets"]) == 0
-    assert len(agent_runs.requests) == 2
 
 
 def test_work_skips_an_issue_with_an_open_blocker(

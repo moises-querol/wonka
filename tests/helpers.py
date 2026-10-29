@@ -255,6 +255,7 @@ class FakeGitHub:
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
+        self.closed: list[int] = []
         self.added_labels: list[tuple[int, str]] = []
         self.thread_replies: list[tuple[int, int, str]] = []
         self.on_issue: list[Comment] = []
@@ -331,7 +332,13 @@ class FakeGitHub:
         return tuple(self.blocking_issues.get(reference.number, []))
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
-        return self.pull_request
+        found = self.pull_request
+        return found if found and found.branch in ("", branch) else None
+
+    def close_pull_request(self, slug: str, number: int) -> None:
+        if "close" in self.write_failures:
+            raise self.write_failures["close"]
+        self.closed.append(number)
 
     def add_label(self, slug: str, number: int, label: str) -> None:
         if self.label_error:
@@ -345,12 +352,15 @@ class FakeGitHub:
 
     def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
         self.created.append({"slug": slug, **fields})
+        # The first pull request is #7, as PULL_REQUEST_URL says; later ones count up.
+        number = 6 + len(self.created)
         self.pull_request = PullRequest(
-            7,
-            PULL_REQUEST_URL,
+            number,
+            PULL_REQUEST_URL.replace("/7", f"/{number}"),
             draft=bool(fields["draft"]),
-            node_id="PR_7",
+            node_id=f"PR_{number}",
             title=str(fields["title"]),
+            branch=str(fields["branch"]),
         )
         return self.pull_request
 

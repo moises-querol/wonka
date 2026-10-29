@@ -671,6 +671,16 @@ class GitHub:
         )
         return _pull_request(payload)
 
+    def close_pull_request(self, slug: str, number: int) -> None:
+        """Close a pull request without merging it."""
+        self._api(
+            slug,
+            "--method",
+            "PATCH",
+            f"repos/{slug}/pulls/{number}",
+            fields={"state": "closed"},
+        )
+
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
         """Turn a pull request into a draft, or mark it ready for review.
 

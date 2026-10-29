@@ -373,14 +373,20 @@ within each repository, and takes the next action on each:
   of its blockers is open. Once every blocker is closed, whatever the reason,
   the next `work` call processes it normally. A failure to read its blockers
   fails only that issue.
-- **An issue whose last run did not finish** is planned again at the next
-  call, and the new plan is told why the last run stopped. No comment is
-  needed; `/wonka apply` instead tries the same plan once more.
-- **An issue no plan finished**, after `[apply]` `max_plans` plans (2) of the
-  same title and description, or **a refused issue**, gets `wk-stuck`, and
-  `work` spends nothing more on it, ignoring its pull request comments, CI
-  failures, and conflicts too, until its title or description changes or
-  someone comments `/wonka plan <guidance>` or `/wonka apply`.
+- **An issue whose last run did not finish** is resumed with the same plan at
+  the next call. An issue is planned once; only `/wonka plan` plans it again.
+- **An issue whose work stopped unfinished**, because a second run in a row
+  did not finish or a run published unfinished work, has what it did pushed
+  as a draft pull request that lists what is still unmet, and gets
+  `wk-stuck`. From then on the conversation is on the draft: Wonka's notice
+  goes there, and a person's comment on it resumes the work. Until then
+  `work` spends nothing on the issue; bots' comments, CI failures, and
+  conflicts do not resume it. With nothing to publish, there is no draft,
+  and `/wonka apply` on the issue tries again.
+- **`/wonka plan <guidance>` starts afresh**: the new plan, told why the old
+  one stopped, is carried out on a new branch, and the new pull request
+  closes the earlier one, saying it was superseded.
+- **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
@@ -416,7 +422,7 @@ one stands:
 | Label | On the issue while |
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, no plan finished, or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, its work stopped unfinished, or Wonka could not go on |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
@@ -433,8 +439,8 @@ issue or in its pull request's conversation:
 
 | Command | Effect |
 | --- | --- |
-| `/wonka apply` | Has Wonka try the last plan once more instead of planning again, or go on after `/wonka cancel` |
-| `/wonka plan [guidance]` | Plans the issue again, taking the rest of the comment as guidance, and implements the new plan |
+| `/wonka apply` | Has Wonka try the plan again after its work stopped unfinished, addressing new review comments too, or go on after `/wonka cancel` |
+| `/wonka plan [guidance]` | Plans the issue afresh, taking the rest of the comment as guidance, and implements the new plan on a new branch; its pull request closes the earlier one |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
@@ -775,7 +781,6 @@ Relative paths are relative to the config file.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
-| `[apply]` `max_plans` | `2` | Plans `work` writes for the same title and description while none finishes |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 
 **GitHub**
@@ -961,7 +966,8 @@ changes stay in the clone. Then either:
 - or fix the code in the clone without committing and run `apply` to continue
   from it.
 
-`work` instead plans the issue again at its next call, as above.
+`work` resumes the issue once at its next call; when that run does not finish
+either, it publishes the work as a draft and stops, as above.
 
 ### A round changed no file
 

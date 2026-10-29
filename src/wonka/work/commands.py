@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Reaction, Trust
 from wonka.plan.command import refusal
-from wonka.workspace import HandledCommand, IssueLog, IssueWorkspace
+from wonka.workspace import FINISHED, HandledCommand, IssueLog, IssueWorkspace
 
 logger = logging.getLogger(__name__)
 HELP = "\n".join(
@@ -25,8 +25,9 @@ HELP = "\n".join(
         "",
         "| Command | Effect |",
         "| --- | --- |",
-        "| `/wonka apply` | Has Wonka try the last plan once more instead of "
-        "planning again, or go on after `/wonka cancel` |",
+        "| `/wonka apply` | Has Wonka try the plan again after its work stopped "
+        "unfinished, addressing new review comments too, or go on after "
+        "`/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance, and implements the new plan |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
@@ -34,6 +35,19 @@ HELP = "\n".join(
         "the issue until a later `/wonka apply` or `/wonka plan` |",
         "| `/wonka help` | Replies with this list |",
     ]
+)
+# What the log holds of the work on one branch and pull request, which a
+# fresh plan starts without.
+_WORK_FIELDS = (
+    "branch",
+    "head_commit",
+    "pull_request",
+    "draft_state",
+    "squashed",
+    "ci_reviewed_commit",
+    "criteria",
+    "bot_runs",
+    "bot_stop",
 )
 MISPLACED = (
     "Commands go in the pull request's conversation, not in a comment on a "
@@ -164,6 +178,7 @@ class _Commander:
             self.replan(command.guidance)
             self.log.reload()
             self.log.data.pop("retry_after_run", None)
+            self.start_afresh()
             self.log.set(cancelled=False)
             return None
         if command.name == "cancel":
@@ -173,6 +188,22 @@ class _Commander:
             self.reply(command, HELP)
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
+
+    def start_afresh(self) -> None:
+        """Set the new plan to start on a new branch and pull request.
+
+        An open pull request of the earlier work is closed once the new one
+        opens; the runs stay in the log.
+        """
+        data = self.log.data
+        if not data.get("branch") and not data.get("pull_request"):
+            return
+        recorded = data.get("pull_request")
+        if recorded and data.get("status") not in FINISHED:
+            data["superseded_pull_request"] = recorded
+        for name in _WORK_FIELDS:
+            data.pop(name, None)
+        self.log.set(fresh_branch=True, status="planned")
 
     def apply(self) -> str | None:
         self.log.set(cancelled=False)
