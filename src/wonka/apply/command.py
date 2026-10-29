@@ -33,7 +33,7 @@ from wonka.git import (
     Repository,
     RepositoryReference,
 )
-from wonka.plan.command import refusal
+from wonka.plan.sections import refusal
 from wonka.settings import (
     base_branch,
     branch_update,

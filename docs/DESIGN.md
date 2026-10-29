@@ -501,9 +501,12 @@ Input: the URL of a GitHub issue.
    plan, and a failed first call leaves the new log `failed`.
 5. Save the agent's final message as `plan.md`, unchecked except that it must
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
-   Acceptance criteria, Documentation, and Risks and open questions, with at
-   most eight acceptance criteria, since the review judges each. Only after a
-   plan is saved does a new log's status become `planned`.
+   Acceptance criteria, Documentation, and Risks and open questions, with an
+   optional For a person section after the acceptance criteria, and with at
+   most eight acceptance criteria, since the review judges each. It names the
+   limits Agent tools lists and puts a step under them in the For a person
+   section, never in Steps or Acceptance criteria. Only after a plan is saved
+   does a new log's status become `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
@@ -770,7 +773,8 @@ Once the tests pass and every criterion is met:
   it has one (in `.github/`, the root, or `docs/`). The title is the commit
   message, so it follows the guidelines' format, or Conventional Commits
   without guidelines. `(#<number>)` is added to a title that does not name
-  the issue, and `Closes #<number>` to a description without it.
+  the issue, and `Closes #<number>` to a description without it. A
+  `## For a person` section the writer added is dropped.
 - **With a pull request,** one `commit` model call writes the message, from
   what the commit is for (review comments, failed checks, conflicts, or an
   update of the work), the issue, the guidelines, the files it changes, and
@@ -817,8 +821,9 @@ rewrote history, the push is forced with
 `--force-with-lease=<branch>:<commit>`, naming the remote commit last fetched,
 so it is refused if anyone pushed since. Without a pull request, open one, as
 a draft unless `draft` is `never`, and record its `draft_state`. A sentence
-about the refactor is added to its description when one was applied. A new
-pull request then closes `superseded_pull_request`, after a comment linking
+about the refactor is added to its description when one was applied, and
+then the plan's `## For a person` section, last so no note falls under it. A
+new pull request then closes `superseded_pull_request`, after a comment linking
 to the new one; a close that fails is printed, and the next one tries again.
 
 **Replies.** After addressing comments, `apply/replies.py` makes one `reply`

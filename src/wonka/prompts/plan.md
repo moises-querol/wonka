@@ -70,8 +70,15 @@ guidelines and conventions, including any required documentation updates.
 When the issue is ambiguous or underspecified, record your assumptions as open
 questions instead of inventing scope.
 
+The agents that implement the plan may not change anything under
+`.github/workflows`, edit `.env`, install dependencies or change a lock file
+outside the commands the guidelines name, run `git` or `gh`, reach the
+network, or touch files outside the repository. A step the issue needs under
+those limits goes under `## For a person`, saying what to do, never under
+`## Steps` or `## Acceptance criteria`.
+
 Your final message is saved as the plan, so it must contain only the Markdown
-plan, unless you refuse the issue, with exactly these sections:
+plan, unless you refuse the issue, with these sections, one of them optional:
 
 ## Summary
 One short paragraph describing the change.
@@ -95,6 +102,10 @@ passing: the rounds and CI check them, and the review cannot run commands to
 judge them. When the issue lists acceptance criteria of its own, include each
 of them but those, reworded only to make it verifiable or merged with a
 related one.
+
+## For a person
+What only a person can do for this issue, each item saying what to do.
+Omit the section when the issue needs nothing from a person.
 
 ## Documentation
 Documentation that must change, or "None".

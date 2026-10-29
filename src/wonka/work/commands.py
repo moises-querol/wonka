@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.command import refusal
+from wonka.plan.sections import refusal
 from wonka.workspace import FINISHED, HandledCommand, IssueLog, IssueWorkspace
 
 logger = logging.getLogger(__name__)

@@ -24,7 +24,7 @@ from wonka import cli, prompts
 from wonka.agent import AgentProgress, StepLimitError
 from wonka.apply import review as review_module
 from wonka.apply import rounds
-from wonka.apply.review import SECURITY_CRITERION, acceptance_criteria
+from wonka.apply.review import SECURITY_CRITERION
 from wonka.workspace import audit_log
 
 
@@ -398,15 +398,6 @@ Add a feature.
 ## Documentation
 - README.md
 """
-
-
-def test_acceptance_criteria_are_read_from_their_section_only() -> None:
-    assert acceptance_criteria(PLAN_WITH_CRITERIA) == [
-        "The feature works",
-        "`wonka --help` lists the new command",
-        "**Docs** are updated.",
-    ]
-    assert acceptance_criteria("# Generated plan\n") == []
 
 
 def test_a_review_that_skips_a_required_criterion_does_not_pass(

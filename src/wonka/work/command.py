@@ -20,7 +20,8 @@ from wonka.git import (
     LabelledIssue,
     is_slug,
 )
-from wonka.plan.command import plan_held, refusal
+from wonka.plan.command import plan_held
+from wonka.plan.sections import refusal
 from wonka.settings import (
     code_repositories,
     github_account,

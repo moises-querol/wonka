@@ -17,7 +17,8 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.publish import pull_request_text
+from wonka.apply.publish import REFACTOR_NOTE, pull_request_text
+from wonka.plan.sections import FOR_A_PERSON
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
@@ -57,13 +58,15 @@ def test_pull_request_uses_the_template_from_the_repository(
     assert "- feature.py" in request
 
 
-def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
+def _text(
+    agent_runs: FakeAgentRuns, answer: str, plan: str = "Plan"
+) -> tuple[str, str]:
     agent_runs.model.answers["pull_request.md"] = answer
     title, body, _ = pull_request_text(
         model=cast(BaseChatModel, agent_runs.model),
         issue={"url": ISSUE_URL, "number": 42, "title": "Add a feature"},
         mention="#42",
-        plan="Plan",
+        plan=plan,
         report="Report",
         changed_files=["app.py"],
         template=None,
@@ -88,3 +91,43 @@ def test_pull_request_text_keeps_a_valid_title_and_an_existing_issue_link(
         "fix(api)!: drop v1 (#42)",
         "Body.\n\nFixes #42",
     )
+
+
+def test_pull_request_text_drops_the_writers_for_a_person_section(
+    agent_runs: FakeAgentRuns,
+) -> None:
+    answer = "feat: add it\n\nBody.\n\n## For a Person\n\n- Enable it.\n\nCloses #42"
+
+    assert _text(agent_runs, answer)[1] == "Body.\n\nCloses #42"
+
+
+def test_the_for_a_person_section_ends_the_description_after_the_notes(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    plan.write_text(
+        "# Generated plan\n\n## For a person\n\n- Enable the flag.\n\n## Risks\n",
+        encoding="utf-8",
+    )
+    agent_runs.script = [
+        writes("feature.py", "VALUE = 1\n"),
+        verdict(),
+        writes("feature.py", "VALUE = 1  # tidy\n", "Split the function."),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.created[0]["body"] == (
+        f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}\n\n"
+        "## For a person\n\n- Enable the flag.\n\n— wonka[bot]"
+    )
+
+
+def test_a_plan_without_the_section_adds_none_to_the_description(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert FOR_A_PERSON not in github.created[0]["body"]

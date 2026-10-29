@@ -16,6 +16,7 @@ from wonka.apply.replies import answer, reply_texts
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
 from wonka.models import ModelFactory
+from wonka.plan.sections import for_a_person, split_for_a_person
 from wonka.settings import draft_mode
 from wonka.workspace import IssueDetails
 
@@ -50,7 +51,8 @@ def pull_request_text(
 
     The title follows the repository's guidelines, or Conventional Commits
     without them, and is also used for the commit. The body always links the
-    issue, as `mention` names it, so merging closes it.
+    issue, as `mention` names it, so merging closes it. A `## For a person`
+    section the writer added is dropped: publishing adds the plan's own.
     """
     text, usage = complete(
         model=model,
@@ -74,7 +76,7 @@ def pull_request_text(
         title = f"feat: {issue['title']}"
     if mention not in title:
         title = f"{title} ({mention})"
-    body = body.strip()
+    body, _ = split_for_a_person(body)
     if not _closes(mention, body):
         body = f"{body}\n\nCloses {mention}".strip()
     return title, body, usage
@@ -183,6 +185,9 @@ def publish(
             notes.append(REFACTOR_NOTE)
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
+        # Last, so no note reads as something left for a person.
+        if section := for_a_person(work.plan):
+            notes.append(section)
         logger.debug(
             "pull request: opening %s titled %r",
             "a draft" if draft else "one ready for review",

@@ -23,6 +23,7 @@ from wonka.git import (
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
+from wonka.plan.sections import refusal
 from wonka.settings import (
     base_branch,
     command_timeout,
@@ -45,8 +46,6 @@ from wonka.workspace import (
 )
 
 logger = logging.getLogger(__name__)
-# The first line of a plan that refuses its issue instead of planning it.
-REFUSED = "## Refused"
 # A plan is a few thousand characters; an answer far longer is a model that
 # ran on, such as one repeating a tool call it wrote as text.
 MAX_PLAN_CHARS = 50_000
@@ -116,14 +115,6 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
             "Why its last run stopped:\n" + prompts.fence("failure", failure),
         ]
     )
-
-
-def refusal(plan: str) -> str | None:
-    """Return why the planning agent refused the issue, or None for a plan."""
-    heading, _, reason = plan.strip().partition("\n")
-    if heading.strip().lower() != REFUSED.lower():
-        return None
-    return reason.strip() or "The planning agent gave no reason."
 
 
 def _prepare_repository(

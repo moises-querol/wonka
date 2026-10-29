@@ -145,6 +145,10 @@ keep any criteria the issue lists, except those that only ask for the tests,
 lint, or CI to pass: the review cannot run commands to judge them, and CI
 checks them anyway.
 
+A step the agents cannot do, under the limits in Safety, is not planned as
+work. The plan lists it under `## For a person`, and the pull request
+description ends with that list, so you see what is left to do by hand.
+
 Wonka refuses an issue whose purpose:
 
 - breaks Wonka's security rules, such as reading credentials;
@@ -831,8 +835,8 @@ Start from the file in `src/wonka/prompts/` and keep what the rest of Wonka
 relies on:
 
 - the tools it names;
-- its output format: `## Steps` and `## Acceptance criteria`, or
-  `## Refused`, for `plan.md`;
+- its output format: `## Steps` and `## Acceptance criteria`, the optional
+  `## For a person`, or `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 
 ### Configs from older versions

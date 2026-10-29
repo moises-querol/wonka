@@ -13,7 +13,8 @@ from wonka.apply.review import (
     LESSONS_CRITERION,
     SECURITY_CRITERION,
 )
-from wonka.plan.command import REFUSED
+from wonka.plan.sections import FOR_A_PERSON, REFUSED
+from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
 
 TOOLS = {
     "plan.md": ("list_files", "read_file", "search_files"),
@@ -129,6 +130,27 @@ def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
+    assert f"`{FOR_A_PERSON}`" in PACKAGED["plan.md"]
+    assert f"`{FOR_A_PERSON}`" in PACKAGED["pull_request.md"]
+
+
+def test_plan_prompt_names_the_implementers_limits() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+
+    assert f"`{'/'.join(WORKFLOWS)}`" in plan
+    for name in [*EXCLUDED_NAMES, *RESERVED_PROGRAMS]:
+        assert f"`{name}`" in plan
+    assert "install dependencies or change a lock file" in plan
+    assert "reach the network" in plan
+    assert "files outside the repository" in plan
+    assert f"goes under `{FOR_A_PERSON}`" in plan
+    assert "never under `## Steps` or `## Acceptance criteria`" in plan
+
+
+def test_pull_request_prompt_leaves_the_section_to_wonka() -> None:
+    prompt = " ".join(PACKAGED["pull_request.md"].split())
+
+    assert f"Do not write the plan's `{FOR_A_PERSON}` section" in prompt
 
 
 def test_fence_wraps_text_in_a_tag_with_its_attributes() -> None:
