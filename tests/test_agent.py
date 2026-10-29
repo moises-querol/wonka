@@ -14,7 +14,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 from wonka import agent
-from wonka.agent import AgentProgress, StepLimitError
+from wonka.agent import AgentProgress, CutOffError, StepLimitError, cut_off
 from wonka.tools import repository_tools
 
 
@@ -254,3 +254,36 @@ def test_unlogged_tools_are_counted_in_one_entry_and_left_out_of_the_log(
     ]
     calls = [message for message in caplog.messages if "(path=" in message]
     assert calls == ["test agent: list_files(path='.')"]
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}},
+        {"finish_reason": "length"},
+        {"stop_reason": "max_tokens"},
+    ],
+)
+def test_an_answer_cut_off_at_the_output_limit_is_refused_before_its_tools_run(
+    tmp_path: Path, metadata: dict[str, object]
+) -> None:
+    seen: list[AgentProgress] = []
+    looping = _tool_calls(("write_file", {"path": "app.py", "content": "x"}))
+    looping.response_metadata = metadata
+
+    with pytest.raises(CutOffError, match="planning agent's answer was cut off"):
+        _run_scripted(
+            tmp_path,
+            looping,
+            AIMessage("Done."),
+            name="planning",
+            on_progress=seen.append,
+        )
+
+    assert not (tmp_path / "app.py").exists()
+    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py"}]
+
+
+def test_a_whole_answer_is_not_cut_off() -> None:
+    assert not cut_off(AIMessage("Done.", response_metadata={"status": "completed"}))
+    assert not cut_off(AIMessage("Done.", response_metadata={"finish_reason": "stop"}))

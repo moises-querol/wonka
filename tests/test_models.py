@@ -361,3 +361,31 @@ def test_an_agent_step_is_retried_too(
 
     assert report == "Done."
     assert sleeps == [5]
+
+
+def test_mimo_caps_an_answer_unless_its_profile_says_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
+    configure(
+        '[profiles.long]\nprovider = "mimo"\nmodel = "mimo-v2.6-pro"\n'
+        "max_output_tokens = 4096\n"
+        '[roles]\ndefault = "mimo:mimo-v2.6-pro"\nplan = "long"\n'
+    )
+    roles = settings.model_settings(["implement", "plan"])
+
+    def payload(role: str) -> dict[str, object]:
+        model = models.ModelFactory.create(roles[role])
+        return model._get_request_payload([HumanMessage("Plan it.")])  # type: ignore[attr-defined]
+
+    assert payload("implement")["max_output_tokens"] == 32_768
+    assert payload("plan")["max_output_tokens"] == 4096
+
+
+def test_a_profile_s_output_cap_must_be_positive() -> None:
+    configure(
+        '[profiles.long]\nprovider = "mimo"\nmodel = "m"\nmax_output_tokens = 0\n'
+    )
+
+    with pytest.raises(ValueError, match="needs `max_output_tokens` as a positive"):
+        settings.config()

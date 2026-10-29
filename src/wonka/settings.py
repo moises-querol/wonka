@@ -116,6 +116,8 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
         timeout=profile.timeout_seconds,
         max_agent_steps=config.steps(role),
         max_retries=profile.max_retries,
+        max_output_tokens=profile.max_output_tokens
+        or profile.provider.max_output_tokens,
         profile=profile.name,
     )
 

@@ -26,6 +26,24 @@ _MAX_ARGUMENT_CHARS = 200
 _MAX_RESULT_CHARS = 500
 
 
+class CutOffError(ValueError):
+    """A model's answer stopped at its output limit, so it is not whole.
+
+    A model that falls into repeating itself runs on until the limit, and
+    what it wrote by then, such as half a tool call, is no answer.
+    """
+
+
+def cut_off(message: BaseMessage) -> bool:
+    """Whether a model's answer ended at its output limit, in any API's terms."""
+    metadata = message.response_metadata
+    return (
+        metadata.get("status") == "incomplete"  # OpenAI Responses
+        or metadata.get("finish_reason") == "length"  # OpenAI Chat Completions
+        or metadata.get("stop_reason") == "max_tokens"  # Anthropic
+    )
+
+
 class StepLimitError(Exception):
     """An agent used all of its steps before it finished.
 
@@ -173,7 +191,9 @@ def run_agent(
     system prompt ends with `step_budget`, so the agent knows its limit. A
     model decision is one step and running the tool calls it asked for is
     another, and the agent must finish before it reaches the limit; otherwise
-    `StepLimitError` is raised, holding the conversation so far.
+    `StepLimitError` is raised, holding the conversation so far. An answer
+    cut off at the model's output limit raises `CutOffError` before any tool
+    call it holds runs.
 
     `on_progress` receives the tool calls and token usage so far after every
     step, and once more when the agent stops, including when it stops with an
@@ -204,6 +224,16 @@ def run_agent(
                         logger.debug("%s agent: %s", name, _describe(call))
                 logged = len(calls)
                 on_progress(AgentProgress(calls, dict(usage.usage_metadata)))
+                messages = _messages(state)
+                if messages and cut_off(messages[-1]):
+                    logger.debug("%s agent: answer cut off", name)
+                    raise CutOffError(
+                        f"The {name} agent's answer was cut off at the model's "
+                        "output limit, most likely because the model repeated "
+                        "itself, so it was not used. Run the command again, or "
+                        "raise max_output_tokens in the profile if a whole "
+                        "answer needs more."
+                    )
                 if _awaits_model(state):
                     spinner.start()
         except GraphRecursionError as error:

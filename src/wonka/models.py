@@ -78,6 +78,9 @@ def builtin_providers() -> dict[str, Provider]:
             "openai-responses",
             base_url="https://api.xiaomimimo.com/v1",
             api_key_env="MIMO_API_KEY",
+            # Far above any plan or tool call, thinking included, and far below
+            # the ~130K tokens a model that loops writes before the server stops it.
+            max_output_tokens=32_768,
         ),
         "moonshot": Provider(
             "moonshot",
@@ -112,7 +115,8 @@ class ModelSettings:
     """Everything one agent or model call needs to know about its model.
 
     `reasoning_effort` is the provider's own name for the level, or None to
-    leave the field out of requests. `profile` names where the settings came
+    leave the field out of requests. `max_output_tokens` caps one answer, or
+    None for the client's default. `profile` names where the settings came
     from, for people to read.
     """
 
@@ -122,6 +126,7 @@ class ModelSettings:
     timeout: int
     max_agent_steps: int
     max_retries: int = 0
+    max_output_tokens: int | None = None
     profile: str = field(default="", compare=False)
 
     @property
@@ -207,8 +212,8 @@ class ModelFactory:
                     max_retries=0,
                 )
                 # Set only with a cap, so the client keeps its own default.
-                if provider.max_output_tokens:
-                    model.max_tokens = provider.max_output_tokens
+                if settings.max_output_tokens:
+                    model.max_tokens = settings.max_output_tokens
                 return model
             case "openai-responses" | "openai-chat":
                 return _RetryingChatOpenAI(
@@ -217,6 +222,8 @@ class ModelFactory:
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
                     reasoning_effort=effort,
+                    # Sent as max_output_tokens on the Responses API.
+                    max_completion_tokens=settings.max_output_tokens,
                     timeout=settings.timeout,
                     max_retries=0,
                     use_responses_api=provider.api == "openai-responses",

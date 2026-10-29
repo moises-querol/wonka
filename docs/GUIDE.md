@@ -629,7 +629,7 @@ Three sections choose the models, each answering one question:
 
 | Section | Answers |
 | --- | --- |
-| `[profiles.<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the built-in value: effort `medium`, 120 seconds, no retries |
+| `[profiles.<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, `max_output_tokens`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the built-in value: effort `medium`, 120 seconds, no retries, and the provider's cap on one answer (32,768 tokens for `mimo`, 65,536 for `deepseek`, the client's own for the others) |
 | `[roles]` | Which profile each role runs, one line per role, or `<provider>:<model>` with the built-in tuning. `default` covers every role not listed; without it, `gpt-5.6-Terra` |
 | `[max_agent_steps]` | How many steps each role's agent may take, with `default` for the roles not listed |
 
@@ -1004,6 +1004,15 @@ an unpushed one.
 
 Raise its role's limit in `[max_agent_steps]`, such as `plan = 40`, and run
 the command again.
+
+### An agent's answer was cut off
+
+The model wrote up to its profile's `max_output_tokens` without finishing,
+most often because it fell into repeating itself. Wonka uses nothing from
+that answer: no tool call in it runs, and no plan or report is kept. Run the
+command again. If it keeps happening, give the profile some thinking, such as
+`reasoning_effort = "low"`, or, when a whole answer needs more room, a larger
+`max_output_tokens`.
 
 ### The call was interrupted, or the provider failed or timed out
 

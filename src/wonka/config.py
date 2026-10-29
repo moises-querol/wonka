@@ -45,6 +45,7 @@ _PROFILE_FIELDS = {
     "reasoning_effort",
     "timeout_seconds",
     "max_retries",
+    "max_output_tokens",
     "efforts",
 }
 # The step limit of a role that neither [max_agent_steps] nor its default sets.
@@ -99,6 +100,7 @@ class Profile:
 
     A `reasoning_effort` of False leaves the field out of requests. `efforts`
     are the model's own names for levels of EFFORTS, over its provider's.
+    `max_output_tokens` caps one answer; None leaves the provider's cap.
     """
 
     name: str
@@ -108,6 +110,7 @@ class Profile:
     timeout_seconds: int = 120
     max_retries: int = 0
     efforts: Mapping[str, str] = field(default_factory=dict)
+    max_output_tokens: int | None = None
 
     def effort(self) -> str | None:
         """Return what this model is sent for its effort, or None for nothing."""
@@ -420,6 +423,7 @@ class _Parser:
             self.positive(where, "timeout_seconds", table) or defaults.timeout_seconds,
             self.count(where, "max_retries", table) or defaults.max_retries,
             self.efforts(where, table.get("efforts", {})),
+            self.positive(where, "max_output_tokens", table),
         )
 
     def efforts(self, where: str, value: object) -> dict[str, str]:

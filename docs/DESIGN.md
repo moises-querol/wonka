@@ -188,11 +188,17 @@ Adding a provider is a table in the config file, not code.
 tools, DeepSeek refuses every later request that does not send back the
 model's reasoning; the Anthropic client sends it back as thinking blocks,
 while the OpenAI client drops it. The provider caps an answer at 65,536
-tokens, sent as `max_tokens`, because the Anthropic client would otherwise cut
-an unknown model at 4,096 tokens, reasoning included.
+tokens, because the Anthropic client would otherwise cut an unknown model at
+4,096 tokens, reasoning included. `mimo` caps one at 32,768, so a model that
+loops is stopped long before the ~130K tokens MiMo's server allows.
+
+**Output cap.** A profile's `max_output_tokens`, else its provider's, becomes
+`ModelSettings.max_output_tokens`, sent as `max_tokens` to Anthropic and as
+`max_output_tokens` on the Responses API; without one, the client's default
+stands.
 
 `ModelSettings` holds a provider, a model name, a reasoning effort (or none,
-to leave the field out), a timeout, and a step limit.
+to leave the field out), a timeout, a step limit, and an output cap.
 `ModelFactory.create` builds the LangChain chat model for one of them,
 choosing the client by the provider's API.
 
@@ -1192,6 +1198,15 @@ reduced as in the log, each tool result cut to 500 characters, and the oldest
 turns dropped first. Each agent's system prompt ends with
 its limit and the tool-calling turns it leaves, so the agent can keep its last
 turns for its checks and its report.
+
+An answer that ended at the model's output limit (`status` `incomplete` on the
+Responses API, `finish_reason` `length` on chat completions, `stop_reason`
+`max_tokens` on Anthropic) raises `CutOffError` as soon as it arrives, before
+the tools run any call in it. Such an answer is what a model that loops
+leaves, and a tool call cut short comes back from MiMo as plain text, which
+would otherwise read as the agent's final answer. `CutOffError` is a
+`ValueError`, so it fails only the issue's call. Calls without tools keep
+their fallbacks instead.
 
 ### Roles
 

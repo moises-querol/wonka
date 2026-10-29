@@ -9,6 +9,7 @@
 # reasoning_effort = "medium"    # none, minimal, low, medium, high, xhigh, max; false leaves it out
 # timeout_seconds = 120
 # max_retries = 0                # retries of a request refused as busy (429, 5xx)
+# max_output_tokens = 32768      # cap of one answer; unset, the provider's
 # efforts = { xhigh = "high" }   # send levels under other names, for this model
 
 [roles]
