@@ -444,7 +444,7 @@ fields below are the ones whose meaning the shape does not show.
 | Field | Meaning |
 | --- | --- |
 | `trigger` | `plan`, `resume`, `plan_updated`, `pr_comments`, `ci_failures`, or `conflicts` |
-| `outcome` | `published`; `stalled` (published unfinished, after a round changed no file or a resumed run did not finish); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
+| `outcome` | `published`; `stalled` (published unfinished, after a round changed no file or a resumed run did not finish); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); `interrupted` (by Ctrl+C); or `error`, with an `error` message |
 | `failure` | What a run that did not finish last failed on |
 | `ci_failures` | The names of the failed checks the run was given |
 | `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, `review_failures`, or `no_change` |
@@ -598,7 +598,7 @@ wildcard).
 
 | Condition | Trigger |
 | --- | --- |
-| No previous run | `plan` |
+| No previous run, or only `interrupted` ones | `plan` |
 | `plan.md` differs from `plan_sha256` | `plan_updated` |
 | Status is not `pr_open`, or the clone has uncommitted changes | `resume` |
 | New or edited comments that ask for something | `pr_comments` |
@@ -606,8 +606,9 @@ wildcard).
 | The branch conflicts with the base branch | `conflicts`; after a `stalled` run, see [Resolve conflicts](#resolve-conflicts) |
 | None of the above | No run: mark a green draft ready (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks still run |
 
-An `updated` run did not try the work again, so the checks that read the last
-run's outcome skip it: `work`'s count of runs in a row that ended unfinished,
+An `updated` run did not try the work again, and an `interrupted` one was
+stopped by a person, so the checks that read the last run's outcome skip
+them: `work`'s count of runs in a row that ended unfinished,
 the status comment's last failure, and whether the last run stalled.
 
 Wonka never waits for checks. Failed checks join the request of any run,

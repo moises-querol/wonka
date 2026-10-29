@@ -47,6 +47,7 @@ from wonka.settings import (
 )
 from wonka.targets import branch_stem
 from wonka.workspace import (
+    INTERRUPTED,
     UPDATED,
     IssueLog,
     IssueWorkspace,
@@ -174,7 +175,7 @@ def _trigger(
     request is open with nothing new on it.
     """
     runs = log.data.get("runs")
-    if not runs:
+    if not runs or not deciding_runs(runs):
         return "plan"
     if log.data.get("plan_sha256") != plan_sha256:
         return "plan_updated"
@@ -388,6 +389,9 @@ def _apply(
             "and the work so far stays in the clone."
         )
         return 0
+    except KeyboardInterrupt:
+        log.finish_run(INTERRUPTED, status="pr_open" if pull_request else "planned")
+        raise
     except BaseException as error:
         run["error"] = str(error) or type(error).__name__
         log.finish_run("error", status="failed")

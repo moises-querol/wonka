@@ -684,7 +684,7 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
         "wonka: interrupted. Run the same command again to continue.\n"
     )
     log = read_log(plan)
-    assert log["status"] == "failed"
-    assert log["runs"][0]["outcome"] == "error"
-    assert log["runs"][0]["error"] == "KeyboardInterrupt"
+    assert log["status"] == "planned"
+    assert log["runs"][0]["outcome"] == "interrupted"
+    assert "error" not in log["runs"][0]
     assert not (plan.parent / "run.lock").exists()

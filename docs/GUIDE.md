@@ -1031,7 +1031,8 @@ command again. If it keeps happening, give the profile some thinking, such as
 
 Ctrl+C stops any command with exit code 130. Run the same command again; it
 continues from the log, and pushes and opens the pull request if that had not
-happened yet.
+happened yet. An interrupted run does not count as one that did not finish,
+and Wonka posts nothing about it.
 
 ### The pull request was closed without merging
 

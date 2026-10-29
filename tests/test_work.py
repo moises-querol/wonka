@@ -390,6 +390,38 @@ def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     ) in capsys.readouterr().out
 
 
+def _interrupt(tools: object) -> str:
+    raise KeyboardInterrupt
+
+
+def test_an_interrupted_run_is_not_counted_as_unfinished(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+) -> None:
+    configure("[apply]\nmax_rounds = 1\n")
+    suite_results.append(failed("FAILED test_feature - still broken"))
+    agent_runs.script = [lambda tools: "# Plan\n", _interrupt, writes("feature.py")]
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["work", "acme/widgets"])
+    assert stopped.value.code == 130
+    assert read_log(labelled)["runs"][0]["outcome"] == "interrupted"
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    log = read_log(labelled)
+    assert [run["trigger"] for run in log["runs"]] == ["plan", "plan"]
+    assert github.created == []
+    status = github.status()
+    assert "### Wonka: The last run did not finish" in status
+    assert "KeyboardInterrupt" not in status
+    assert not [
+        body for _, body in github.posted.values() if "could not finish" in body
+    ]
+
+
 def _person(identifier: int, body: str, *, bot: bool = False) -> Comment:
     author = "rabbit[bot]" if bot else "maintainer"
     return Comment(identifier, "conversation", author, "OWNER", body, "t", bot=bot)

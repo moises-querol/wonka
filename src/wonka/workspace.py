@@ -21,6 +21,8 @@ MAX_AUDIT_LOG_CHARS = 30_000
 # The outcome of a run that only brought unfinished work up to date with the
 # base branch, running no round.
 UPDATED = "updated"
+# The outcome of a run a person stopped with Ctrl+C.
+INTERRUPTED = "interrupted"
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -293,8 +295,8 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
 
 
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
-    """The runs that decided how the work stands: all but those `UPDATED`."""
-    return [run for run in runs if run["outcome"] != UPDATED]
+    """The runs that decided how the work stands: not `UPDATED` or `INTERRUPTED`."""
+    return [run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED)]
 
 
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
