@@ -21,8 +21,8 @@ from wonka.settings import draft_mode
 from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
-# The plan's heading for what only a person can do; its section is copied
-# into a new pull request's description.
+# The plan's heading for what only a person can do; a new pull request's
+# description ends with its section.
 FOR_A_PERSON = "## For a person"
 REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
@@ -66,7 +66,8 @@ def pull_request_text(
 
     The title follows the repository's guidelines, or Conventional Commits
     without them, and is also used for the commit. The body always links the
-    issue, as `mention` names it, so merging closes it.
+    issue, as `mention` names it, so merging closes it, and ends with the
+    plan's `## For a person` section when it has one.
     """
     text, usage = complete(
         model=model,
@@ -91,6 +92,9 @@ def pull_request_text(
     if mention not in title:
         title = f"{title} ({mention})"
     body = body.strip()
+    section = for_a_person(plan)
+    if section and for_a_person(body) is None:
+        body = f"{body}\n\n{section}".strip()
     if not _closes(mention, body):
         body = f"{body}\n\nCloses {mention}".strip()
     return title, body, usage
@@ -199,9 +203,6 @@ def publish(
             notes.append(REFACTOR_NOTE)
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
-        section = for_a_person(work.plan)
-        if section is not None and for_a_person(target.body) is None:
-            notes.append(section)
         logger.debug(
             "pull request: opening %s titled %r",
             "a draft" if draft else "one ready for review",

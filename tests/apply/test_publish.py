@@ -57,13 +57,15 @@ def test_pull_request_uses_the_template_from_the_repository(
     assert "- feature.py" in request
 
 
-def _text(agent_runs: FakeAgentRuns, answer: str) -> tuple[str, str]:
+def _text(
+    agent_runs: FakeAgentRuns, answer: str, plan: str = "Plan"
+) -> tuple[str, str]:
     agent_runs.model.answers["pull_request.md"] = answer
     title, body, _ = pull_request_text(
         model=cast(BaseChatModel, agent_runs.model),
         issue={"url": ISSUE_URL, "number": 42, "title": "Add a feature"},
         mention="#42",
-        plan="Plan",
+        plan=plan,
         report="Report",
         changed_files=["app.py"],
         template=None,
@@ -106,55 +108,30 @@ def test_for_a_person_is_none_without_the_section() -> None:
     assert for_a_person("# Plan\n\n## Summary\n\nOne paragraph.\n") is None
 
 
-def test_pull_request_description_repeats_the_for_a_person_section(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+PLAN_FOR_A_PERSON = (
+    "# Plan\n\n## For a person\n\n- Enable the feature flag.\n\n## Risks\n\nNone.\n"
+)
+
+
+def test_pull_request_text_ends_with_the_plans_for_a_person_section(
+    agent_runs: FakeAgentRuns,
 ) -> None:
-    plan.write_text(
-        "# Generated plan\n\n"
-        "## For a person\n\n"
-        "- Enable the feature flag in the repository settings.\n",
-        encoding="utf-8",
+    assert _text(agent_runs, "feat: add it\n\nBody.", PLAN_FOR_A_PERSON)[1] == (
+        "Body.\n\n## For a person\n\n- Enable the feature flag.\n\nCloses #42"
     )
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    body = github.created[0]["body"]
-    section = "## For a person\n\n- Enable the feature flag in the repository settings."
-    assert body.count(FOR_A_PERSON) == 1
-    assert body.count(section) == 1
-    assert body.count("- Enable the feature flag in the repository settings.") == 1
-    assert body.index("Closes #42") < body.index(FOR_A_PERSON)
 
 
-def test_pull_request_description_without_a_for_a_person_section(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+def test_pull_request_text_without_a_for_a_person_section(
+    agent_runs: FakeAgentRuns,
 ) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert FOR_A_PERSON not in github.created[0]["body"]
+    assert FOR_A_PERSON not in _text(agent_runs, "feat: add it\n\nBody.")[1]
 
 
-def test_the_for_a_person_section_is_not_duplicated(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+def test_pull_request_text_keeps_the_writers_for_a_person_section(
+    agent_runs: FakeAgentRuns,
 ) -> None:
-    plan.write_text(
-        "# Generated plan\n\n"
-        "## For a person\n\n"
-        "- Enable the feature flag in the repository settings.\n",
-        encoding="utf-8",
-    )
-    agent_runs.model.answers["pull_request.md"] = (
-        "feat: add the feature\n\nAdds the feature.\n\n"
-        "## For a Person\n\n- Written by the writer.\n"
-    )
-    agent_runs.script = [writes("feature.py"), verdict()]
+    answer = "feat: add it\n\nBody.\n\n## For a Person\n\n- Enable it.\n\nCloses #42"
 
-    assert cli.main(["apply", str(plan)]) == 0
-
-    body = github.created[0]["body"]
-    assert body.lower().count(FOR_A_PERSON.lower()) == 1
-    assert "- Written by the writer." in body
-    assert "- Enable the feature flag in the repository settings." not in body
+    assert _text(agent_runs, answer, PLAN_FOR_A_PERSON)[1] == (
+        "Body.\n\n## For a Person\n\n- Enable it.\n\nCloses #42"
+    )

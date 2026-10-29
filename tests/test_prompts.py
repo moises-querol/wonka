@@ -146,12 +146,10 @@ def test_plan_prompt_names_the_implementers_limits() -> None:
     assert "never under `## Steps` or `## Acceptance criteria`" in plan
 
 
-def test_pull_request_prompt_says_the_section_is_repeated() -> None:
+def test_pull_request_prompt_ends_the_description_with_the_section() -> None:
     prompt = PACKAGED["pull_request.md"]
 
-    assert f"`{FOR_A_PERSON}`" in prompt
-    assert "repeated at the end of the description" in prompt
-    assert "do not write it" in prompt
+    assert f"`{FOR_A_PERSON}` section, end the description with it" in prompt
 
 
 def test_fence_wraps_text_in_a_tag_with_its_attributes() -> None:

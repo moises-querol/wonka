@@ -772,7 +772,8 @@ Once the tests pass and every criterion is met:
   it has one (in `.github/`, the root, or `docs/`). The title is the commit
   message, so it follows the guidelines' format, or Conventional Commits
   without guidelines. `(#<number>)` is added to a title that does not name
-  the issue, and `Closes #<number>` to a description without it.
+  the issue, and `Closes #<number>` to a description without it. The plan's
+  `## For a person` section is added to a description without it.
 - **With a pull request,** one `commit` model call writes the message, from
   what the commit is for (review comments, failed checks, conflicts, or an
   update of the work), the issue, the guidelines, the files it changes, and
@@ -819,10 +820,8 @@ rewrote history, the push is forced with
 `--force-with-lease=<branch>:<commit>`, naming the remote commit last fetched,
 so it is refused if anyone pushed since. Without a pull request, open one, as
 a draft unless `draft` is `never`, and record its `draft_state`. A sentence
-about the refactor is added to its description when one was applied. The
-plan's `## For a person` section is repeated at the end of a new description
-when the plan has one and the writer did not write it. A new pull request
-then closes `superseded_pull_request`, after a comment linking
+about the refactor is added to its description when one was applied. A new
+pull request then closes `superseded_pull_request`, after a comment linking
 to the new one; a close that fails is printed, and the next one tries again.
 
 **Replies.** After addressing comments, `apply/replies.py` makes one `reply`
