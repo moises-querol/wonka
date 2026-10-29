@@ -27,6 +27,9 @@ Description:
   instructional comments.
 - Without a template, write a short summary of what changed and why, then how
   it was tested.
+- The plan's `## For a person` section, when it has one, is
+  repeated at the end of the description automatically; do not write it
+  yourself.
 - Describe only what the report and the changed files support. Do not invent
   tests, results, or follow-up work.
 - Describe changes and results in your own words. Never copy test output, logs,

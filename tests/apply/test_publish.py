@@ -17,7 +17,7 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.publish import pull_request_text
+from wonka.apply.publish import FOR_A_PERSON, for_a_person, pull_request_text
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
@@ -88,3 +88,73 @@ def test_pull_request_text_keeps_a_valid_title_and_an_existing_issue_link(
         "fix(api)!: drop v1 (#42)",
         "Body.\n\nFixes #42",
     )
+
+
+def test_for_a_person_returns_the_section_until_the_next_heading() -> None:
+    plan = (
+        "# Plan\n\n"
+        "## For a person\n\n"
+        "- Enable the feature flag.\n\n"
+        "## Risks and open questions\n\n"
+        "Nothing.\n"
+    )
+
+    assert for_a_person(plan) == "## For a person\n\n- Enable the feature flag."
+
+
+def test_for_a_person_is_none_without_the_section() -> None:
+    assert for_a_person("# Plan\n\n## Summary\n\nOne paragraph.\n") is None
+
+
+def test_pull_request_description_repeats_the_for_a_person_section(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    plan.write_text(
+        "# Generated plan\n\n"
+        "## For a person\n\n"
+        "- Enable the feature flag in the repository settings.\n",
+        encoding="utf-8",
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    body = github.created[0]["body"]
+    section = "## For a person\n\n- Enable the feature flag in the repository settings."
+    assert body.count(FOR_A_PERSON) == 1
+    assert body.count(section) == 1
+    assert body.count("- Enable the feature flag in the repository settings.") == 1
+    assert body.index("Closes #42") < body.index(FOR_A_PERSON)
+
+
+def test_pull_request_description_without_a_for_a_person_section(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert FOR_A_PERSON not in github.created[0]["body"]
+
+
+def test_the_for_a_person_section_is_not_duplicated(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    plan.write_text(
+        "# Generated plan\n\n"
+        "## For a person\n\n"
+        "- Enable the feature flag in the repository settings.\n",
+        encoding="utf-8",
+    )
+    agent_runs.model.answers["pull_request.md"] = (
+        "feat: add the feature\n\nAdds the feature.\n\n"
+        "## For a person\n\n- Written by the writer.\n"
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    body = github.created[0]["body"]
+    assert body.count(FOR_A_PERSON) == 1
+    assert "- Written by the writer." in body
+    assert "- Enable the feature flag in the repository settings." not in body

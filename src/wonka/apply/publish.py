@@ -13,6 +13,7 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.commit import commit_message, usable_subject
 from wonka.apply.replies import answer, reply_texts
+from wonka.apply.review import HEADING
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
 from wonka.models import ModelFactory
@@ -20,6 +21,9 @@ from wonka.settings import draft_mode
 from wonka.workspace import IssueDetails
 
 logger = logging.getLogger(__name__)
+# The plan's heading for what only a person can do; its section is copied
+# into a new pull request's description.
+FOR_A_PERSON = "## For a person"
 REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
 )
@@ -33,6 +37,25 @@ UNFINISHED_NOTE = (
 def _closes(mention: str, body: str) -> bool:
     pattern = rf"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+{re.escape(mention)}\b"
     return re.search(pattern, body, re.IGNORECASE) is not None
+
+
+def for_a_person(plan: str) -> str | None:
+    """Return the plan's `## For a person` section, or None when it has none.
+
+    The section runs from its heading to the line before the next Markdown
+    heading of any level, or the end of the plan, with its trailing blank
+    lines stripped. The heading matches whatever its case, as
+    `plan.command.refusal` does with `REFUSED`.
+    """
+    lines = plan.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip().lower() != FOR_A_PERSON.lower():
+            continue
+        end = index + 1
+        while end < len(lines) and not HEADING.fullmatch(lines[end]):
+            end += 1
+        return "\n".join(lines[index:end]).strip()
+    return None
 
 
 def pull_request_text(
@@ -183,6 +206,9 @@ def publish(
             notes.append(REFACTOR_NOTE)
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
+        section = for_a_person(work.plan)
+        if section is not None and FOR_A_PERSON not in target.body:
+            notes.append(section)
         logger.debug(
             "pull request: opening %s titled %r",
             "a draft" if draft else "one ready for review",

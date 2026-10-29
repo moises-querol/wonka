@@ -501,9 +501,15 @@ Input: the URL of a GitHub issue.
    plan, and a failed first call leaves the new log `failed`.
 5. Save the agent's final message as `plan.md`, unchecked except that it must
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
-   Acceptance criteria, Documentation, and Risks and open questions, with at
-   most eight acceptance criteria, since the review judges each. Only after a
-   plan is saved does a new log's status become `planned`.
+   Acceptance criteria, Documentation, and Risks and open questions, with an
+   optional For a person section after the acceptance criteria, and with at
+   most eight acceptance criteria, since the review judges each. It names what
+   the implementers may not do (change anything under `.github/workflows`,
+   install dependencies or change a lock file outside the commands the
+   guidelines name, run `git` or `gh`, reach the network, or touch files
+   outside the repository) and routes a step under those limits to the For a
+   person section instead of Steps or Acceptance criteria. Only after a plan
+   is saved does a new log's status become `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
@@ -816,8 +822,10 @@ rewrote history, the push is forced with
 `--force-with-lease=<branch>:<commit>`, naming the remote commit last fetched,
 so it is refused if anyone pushed since. Without a pull request, open one, as
 a draft unless `draft` is `never`, and record its `draft_state`. A sentence
-about the refactor is added to its description when one was applied. A new
-pull request then closes `superseded_pull_request`, after a comment linking
+about the refactor is added to its description when one was applied. The
+plan's `## For a person` section is repeated at the end of a new description
+when the plan has one and the writer did not write it. A new pull request
+then closes `superseded_pull_request`, after a comment linking
 to the new one; a close that fails is printed, and the next one tries again.
 
 **Replies.** After addressing comments, `apply/replies.py` makes one `reply`

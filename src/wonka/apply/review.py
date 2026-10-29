@@ -21,7 +21,7 @@ SECURITY_CRITERION = "The changes follow Wonka's security rules"
 LESSONS_CRITERION = "The changes follow the repository's review lessons"
 # Recorded besides them when the repository has guidelines of its own.
 GUIDELINES_CRITERION = "The changes follow the repository's guidelines"
-_HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
+HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
 
@@ -35,7 +35,7 @@ def acceptance_criteria(plan: str) -> list[str]:
     criteria: list[str] = []
     inside = False
     for line in plan.splitlines():
-        if heading := _HEADING.fullmatch(line):
+        if heading := HEADING.fullmatch(line):
             inside = heading["title"].lower() == "acceptance criteria"
             continue
         if not inside or not line.strip():

@@ -17,8 +17,9 @@ CI fails, it comes back and fixes them.
 
 ## What Wonka does for you
 
-- **Plans before it codes.** It writes a plan with acceptance criteria, then
-  implements it and checks the code against them.
+- **Plans before it codes.** It writes a plan with acceptance criteria and
+  anything only a person can do left to you, then implements its part and
+  checks the code against them.
 - **Opens pull requests that pass.** Wonka runs the repository's tests and
   reviews its work against the plan, and opens the pull request only when both
   pass.

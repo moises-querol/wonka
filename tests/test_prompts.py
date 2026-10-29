@@ -8,6 +8,7 @@ import pytest
 from helpers import config_file
 
 from wonka import prompts
+from wonka.apply.publish import FOR_A_PERSON
 from wonka.apply.review import (
     GUIDELINES_CRITERION,
     LESSONS_CRITERION,
@@ -129,6 +130,28 @@ def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
+    assert f"`{FOR_A_PERSON}`" in PACKAGED["plan.md"]
+    assert f"`{FOR_A_PERSON}`" in PACKAGED["pull_request.md"]
+
+
+def test_plan_prompt_names_the_implementers_limits() -> None:
+    plan = PACKAGED["plan.md"]
+
+    assert ".github/workflows" in plan
+    assert "install dependencies or change a lock file" in plan
+    assert "run `git` or `gh`" in plan
+    assert "reach the network" in plan
+    assert "files outside the repository" in plan
+    assert f"goes under `{FOR_A_PERSON}`" in plan
+    assert "never under `## Steps` or `## Acceptance criteria`" in plan
+
+
+def test_pull_request_prompt_says_the_section_is_repeated() -> None:
+    prompt = PACKAGED["pull_request.md"]
+
+    assert f"`{FOR_A_PERSON}`" in prompt
+    assert "repeated at the end of the description" in prompt
+    assert "do not write it" in prompt
 
 
 def test_fence_wraps_text_in_a_tag_with_its_attributes() -> None:
