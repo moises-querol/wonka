@@ -301,7 +301,8 @@ provider reported them:
 - in each run, the `usage` of every round, review, refactor, and rebase
   attempt, plus `model_calls` for single calls such as commit messages.
 
-`input_tokens` includes cached tokens (`input_token_details.cache_read`), and
+`input_tokens` includes the tokens read from and written to the provider's
+prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:
 
 ```bash
@@ -310,8 +311,14 @@ jq '[.. | objects | select(has("input_tokens"))]
   ~/.wonka/workspace/<owner>/<repository>/<number>/log.json
 ```
 
-`wonka status` shows the same totals for each issue, in its `INPUT` and
-`OUTPUT` columns. `wonka clean` keeps the logs, so both work after merging.
+`wonka status` shows the totals for each issue, split by how providers bill
+them:
+
+- `INPUT`: input tokens not read from or written to the cache;
+- `CACHE READ` and `CACHE WRITE`: input tokens read from and written to it;
+- `OUTPUT`: output tokens.
+
+`wonka clean` keeps the logs, so both work after merging.
 
 ## Work on every labelled issue
 

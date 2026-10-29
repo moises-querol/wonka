@@ -1158,8 +1158,9 @@ waits in the queue until that action ends. A replayed delivery of a handled canc
 Both read the issue folders `IssueWorkspace.all` finds.
 
 **`status`** prints a row per folder, its age from the log's `updated_at` and
-its tokens summed over every usage entry in the log. It never builds a GitHub
-client or a model. A missing or
+its tokens summed over every usage entry in the log. Cache reads and writes
+are taken out of `input_tokens`, which LangChain reports with them included.
+It never builds a GitHub client or a model. A missing or
 unusable log is named on its folder's line and does not stop the others.
 
 **`clean`** deletes the clones of finished issues:

@@ -51,10 +51,19 @@ def test_status_lists_every_issue_in_sorted_order(
     assert cli.main(["status"]) == 0
 
     assert table(capsys) == [
-        ["ISSUE", "STATUS", "PR", "UPDATED", "INPUT", "OUTPUT"],
-        ["acme/gadgets#3", "failed", "0", "0"],
-        ["acme/widgets#2", "planned", "0", "0"],
-        ["acme/widgets#9", "pr_open", PULL_REQUEST_URL, "0", "0"],
+        [
+            "ISSUE",
+            "STATUS",
+            "PR",
+            "UPDATED",
+            "INPUT",
+            "CACHE READ",
+            "CACHE WRITE",
+            "OUTPUT",
+        ],
+        ["acme/gadgets#3", "failed", "0", "0", "0", "0"],
+        ["acme/widgets#2", "planned", "0", "0", "0", "0"],
+        ["acme/widgets#9", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"],
     ]
 
 
@@ -68,7 +77,15 @@ def test_status_aligns_its_columns_under_the_header(
     assert cli.main(["status"]) == 0
 
     header, *rows = capsys.readouterr().out.splitlines()
-    names = ("STATUS", "PR", "UPDATED", "INPUT", "OUTPUT")
+    names = (
+        "STATUS",
+        "PR",
+        "UPDATED",
+        "INPUT",
+        "CACHE READ",
+        "CACHE WRITE",
+        "OUTPUT",
+    )
     starts = [header.index(name) for name in names]
     assert rows[0] == (
         "acme/widgets#9".ljust(starts[0])
@@ -76,12 +93,16 @@ def test_status_aligns_its_columns_under_the_header(
         + PULL_REQUEST_URL.ljust(starts[2] - starts[1])
         + "1 hour ago".ljust(starts[3] - starts[2])
         + "0".ljust(starts[4] - starts[3])
+        + "0".ljust(starts[5] - starts[4])
+        + "0".ljust(starts[6] - starts[5])
         + "0"
     )
     assert rows[1] == (
         "acme/widgets#10".ljust(starts[0])
         + "planned".ljust(starts[3] - starts[0])
         + "0".ljust(starts[4] - starts[3])
+        + "0".ljust(starts[5] - starts[4])
+        + "0".ljust(starts[6] - starts[5])
         + "0"
     )
 
@@ -109,7 +130,47 @@ def test_status_adds_up_the_tokens_of_every_model_request(
 
     assert cli.main(["status"]) == 0
 
-    assert table(capsys)[1] == ["acme/widgets#4", "pr_open", "4.0M", "800.0K"]
+    assert table(capsys)[1] == [
+        "acme/widgets#4",
+        "pr_open",
+        "4.0M",
+        "0",
+        "0",
+        "800.0K",
+    ]
+
+
+def test_status_takes_cache_reads_and_writes_out_of_the_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cached = {
+        "input_tokens": 1_000_000,
+        "output_tokens": 20_000,
+        "input_token_details": {"cache_read": 900_000, "cache_creation": 60_000},
+    }
+    uncached = {
+        "input_tokens": 5_000,
+        "output_tokens": 300,
+        "input_token_details": {"cache_read": None},
+    }
+    log = {
+        "version": LOG_VERSION,
+        "status": "pr_open",
+        "runs": [{"rounds": [{"usage": {"model-a": cached, "model-b": uncached}}]}],
+    }
+    folder = _folder(tmp_path, 4)
+    (folder / "log.json").write_text(json.dumps(log), encoding="utf-8")
+
+    assert cli.main(["status"]) == 0
+
+    assert table(capsys)[1] == [
+        "acme/widgets#4",
+        "pr_open",
+        "45.0K",
+        "900.0K",
+        "60.0K",
+        "20.3K",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -150,14 +211,14 @@ def test_status_leaves_out_finished_issues_unless_asked_for_all(
 
     assert cli.main(["status"]) == 0
     assert table(capsys)[1:] == [
-        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0"]
+        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"]
     ]
 
     assert cli.main(["status", "--all"]) == 0
     assert table(capsys)[1:] == [
-        ["acme/widgets#1", "merged", PULL_REQUEST_URL, "0", "0"],
-        ["acme/widgets#2", "closed", PULL_REQUEST_URL, "0", "0"],
-        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0"],
+        ["acme/widgets#1", "merged", PULL_REQUEST_URL, "0", "0", "0", "0"],
+        ["acme/widgets#2", "closed", PULL_REQUEST_URL, "0", "0", "0", "0"],
+        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"],
     ]
 
 
@@ -194,7 +255,7 @@ def test_status_reports_bad_logs_and_continues(
         ["acme/widgets#3", "log.json unreadable"],
         ["acme/widgets#4", "log.json unreadable"],
         ["acme/widgets#5", "log.json unreadable"],
-        ["acme/widgets#6", "planned", "0", "0"],
+        ["acme/widgets#6", "planned", "0", "0", "0", "0"],
     ]
 
 

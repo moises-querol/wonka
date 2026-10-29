@@ -133,7 +133,7 @@ GitHub App identity.
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
-| `wonka status [--all]` | Lists the issues Wonka is working on: status, pull request, last update, and input and output tokens; `--all` adds finished ones |
+| `wonka status [--all]` | Lists the issues Wonka is working on: status, pull request, last update, and tokens: input, cache reads and writes, and output; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, learning first from merged work that stopped unfinished |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
