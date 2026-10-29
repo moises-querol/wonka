@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from wonka import bot
-from wonka.git import Comment, GitHub, IssueReference, Reaction, Trust
+from wonka.git import Comment, GitHub, IssueReference, Trust
 from wonka.plan.command import refusal
 from wonka.workspace import FINISHED, HandledCommand, IssueLog, IssueWorkspace
 
@@ -143,13 +143,6 @@ class _Commander:
             lambda: self.github.add_comment(command.slug, command.number, signed),
         )
 
-    def react(self, command: Command, reaction: Reaction) -> None:
-        slug, comment_id = command.slug, command.comment.id
-        bot.post(
-            "react to a command",
-            lambda: self.github.react(slug, comment_id, reaction),
-        )
-
     def run(self, command: Command, *, superseded: bool = False) -> None:
         if command.comment.kind != "conversation":
             logger.debug("command: %d is not in a conversation", command.comment.id)
@@ -157,17 +150,13 @@ class _Commander:
             _record(self.log, command, "refused")
             return
         logger.info("command: /wonka %s from %s", command.name, command.comment.author)
-        self.react(command, "eyes")
         refused = (
             "Superseded by a later `/wonka cancel`."
             if superseded
             else self.act(command)
         )
         if refused:
-            self.react(command, "confused")
             self.reply(command, refused)
-        else:
-            self.react(command, "+1")
         _record(self.log, command, "refused" if refused else "done")
 
     def act(self, command: Command) -> str | None:

@@ -262,7 +262,6 @@ class FakeGitHub:
         self.on_pull_request: list[Comment] = []
         self.posted: dict[int, tuple[int, str]] = {}
         self.edits: list[tuple[int, str]] = []
-        self.reactions: list[tuple[int, str]] = []
         self.threads: list[ReviewThread] = []
         self.resolved: list[str] = []
         self.write_failures: dict[str, GitError] = {}
@@ -396,9 +395,6 @@ class FakeGitHub:
             raise self.write_failures["edit"]
         assert comment_id in self.posted
         self.edits.append((comment_id, body))
-
-    def react(self, slug: str, comment_id: int, reaction: str) -> None:
-        self.reactions.append((comment_id, reaction))
 
     def status(self) -> str:
         """The latest text of Wonka's status comment."""

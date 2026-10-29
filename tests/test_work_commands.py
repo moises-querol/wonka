@@ -154,7 +154,7 @@ def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
     assert (
         git(labelled.parent / "repo", "rev-list", "--count", "origin/main..HEAD") == "0"
     )
-    assert github.reactions == [(102, "eyes"), (102, "+1")]
+    assert [(e["id"], e["outcome"]) for e in log["commands"]] == [(102, "done")]
     assert "### Wonka: Cancelled by `/wonka cancel`" in github.status()
     assert "nothing more was committed or pushed" in capsys.readouterr().out
 
@@ -249,24 +249,25 @@ def test_apply_retries_the_same_plan_instead_of_planning_again(
 
 
 @pytest.mark.parametrize(
-    ("body", "reaction", "reply"),
+    ("body", "outcome", "reply"),
     [
-        ("/wonka help", "+1", "| `/wonka apply` |"),
-        ("/wonka frobnicate", "confused", "Unknown command `/wonka frobnicate`."),
+        ("/wonka help", "done", "| `/wonka apply` |"),
+        ("/wonka frobnicate", "refused", "Unknown command `/wonka frobnicate`."),
     ],
 )
 def test_help_and_unknown_commands_reply_with_the_commands(
     labelled: Path,
     github: FakeGitHub,
     body: str,
-    reaction: str,
+    outcome: str,
     reply: str,
 ) -> None:
     github.on_issue = [command(101, body)]
 
     assert work() == 0
 
-    assert github.reactions == [(101, "eyes"), (101, reaction)]
+    (entry,) = read_log(labelled)["commands"]
+    assert (entry["id"], entry["outcome"]) == (101, outcome)
     (answer,) = [text for text in notices(github) if "| Command | Effect |" in text]
     assert reply in answer
     assert answer.endswith(REPLY_MARKER)
@@ -286,7 +287,6 @@ def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
     work()
     work()
 
-    assert github.reactions == [(104, "eyes"), (104, "+1")]
     assert [entry["id"] for entry in read_log(labelled)["commands"]] == [104]
 
 
@@ -295,7 +295,6 @@ def in_review(labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> 
     """Issue 42 is implemented and its pull request open."""
     work()
     agent_runs.forget()
-    github.reactions.clear()
     return labelled
 
 
@@ -306,8 +305,8 @@ def test_commands_in_the_pull_requests_conversation_count_too(
 
     assert work() == 0
 
-    assert github.reactions == [(201, "eyes"), (201, "+1")]
-    assert [entry["id"] for entry in read_log(in_review)["commands"]][-1] == 201
+    entry = read_log(in_review)["commands"][-1]
+    assert (entry["id"], entry["outcome"]) == (201, "done")
 
 
 def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation(
@@ -327,7 +326,6 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
         if "Commands go in the pull request's conversation" in body
     ]
     assert [number for number, _ in pointers] == [7, 7]
-    assert github.reactions == []
     log = read_log(in_review)
     assert [(entry["kind"], entry["outcome"]) for entry in log["commands"]] == [
         ("review_comment", "refused"),
@@ -348,8 +346,9 @@ def test_commands_never_reach_triage_from_apply(
     assert cli.main(["apply", str(in_review)]) == 0
 
     assert agent_runs.model.calls[calls:] == []
-    assert read_log(in_review)["addressed_comments"] == []
-    assert github.reactions == []
+    log = read_log(in_review)
+    assert log["addressed_comments"] == []
+    assert not log.get("commands")
 
 
 def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
@@ -368,7 +367,6 @@ def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
     log = read_log(in_review)
     assert log["runs"][-1]["outcome"] == "cancelled"
     assert log["cancelled"] is True
-    assert github.reactions[-2:] == [(201, "eyes"), (201, "+1")]
     assert log["commands"][-1] == {
         "kind": "conversation",
         "id": 201,

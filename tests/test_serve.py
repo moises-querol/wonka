@@ -540,7 +540,7 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is True
-    assert github.reactions == [(101, "eyes"), (101, "+1")]
+    assert [(e["id"], e["outcome"]) for e in log.get("commands", [])] == [(101, "done")]
     assert "Cancelled by `/wonka cancel`" in github.status()
 
     # A repeated delivery must not remove work queued by a later resume.
@@ -613,8 +613,9 @@ def test_cancel_in_a_pr_conversation_removes_waiting_work(
     assert waiting(receiver) == []
     receiver.queue.run_next()
     assert agent_runs.requests == []
-    assert read_log(plan)["cancelled"] is True
-    assert github.reactions == [(101, "eyes"), (101, "+1")]
+    log = read_log(plan)
+    assert log["cancelled"] is True
+    assert [(e["id"], e["outcome"]) for e in log["commands"]] == [(101, "done")]
 
 
 def test_cancel_supersedes_a_plan_that_has_not_started(

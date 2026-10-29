@@ -447,8 +447,8 @@ issue or in its pull request's conversation:
 - **Who may command.** Only the repository roles in `[github]`
   `trusted_associations`; logins trusted only through `trusted_logins`, such
   as review bots, cannot.
-- **Reactions.** Wonka reacts with 👀 when it picks up a command, then 👍 when
-  it carried it out, or 😕 with a reply saying why not.
+- **Refusals.** Wonka posts no reaction or reply when it carries out a
+  command; when it refuses one, it replies saying why.
 - **When.** Commands are handled at the next `work` call or webhook delivery;
   a running apply also checks for cancellation.
 - **Where.** A `/wonka` line in a comment on a file or in a review summary is
@@ -855,7 +855,7 @@ each old setting goes:
 ### Tokens and commit identity
 
 A token needs Issues read and write, for `work`'s status comment, notices,
-replies, and reactions. A fine-grained token works except for CI checks, which
+and replies. A fine-grained token works except for CI checks, which
 it cannot read: Wonka then skips fixing failed checks and, under
 `until-green`, leaves the pull request a draft.
 

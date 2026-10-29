@@ -28,7 +28,6 @@ MAX_LOG_CHARS = 4000
 # A JSON object from GitHub's API, read field by field where it is parsed.
 JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
-Reaction = Literal["eyes", "+1", "confused"]
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # Names that would lead a path out of its folder, which no repository has.
 _DOTS = {".", ".."}
@@ -528,17 +527,6 @@ class GitHub:
             "PATCH",
             f"repos/{slug}/issues/comments/{comment_id}",
             fields={"body": body},
-        )
-
-    def react(self, slug: str, comment_id: int, reaction: Reaction) -> None:
-        """Add a reaction, such as `eyes` or `+1`, to a conversation comment."""
-        self._api(
-            slug,
-            "--method",
-            "POST",
-            f"repos/{slug}/issues/comments/{comment_id}/reactions",
-            "--raw-field",
-            f"content={reaction}",
         )
 
     def add_label(self, slug: str, number: int, label: str) -> None:

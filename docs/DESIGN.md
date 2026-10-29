@@ -262,8 +262,8 @@ is aborted and reported.
 
 ### GitHub API
 
-`GitHub` wraps `gh api` for issues, pull requests, comments, reactions,
-review threads, and check runs. Three choices are not obvious from the API:
+`GitHub` wraps `gh api` for issues, pull requests, comments, review
+threads, and check runs. Three choices are not obvious from the API:
 
 - Draft changes and review threads go through GraphQL, since REST can neither
   change a draft nor show threads.
