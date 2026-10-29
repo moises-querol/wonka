@@ -210,7 +210,9 @@ levels through their built-in `efforts`, and Anthropic through its API.
 
 **Streaming.** Every model streams its answers, with usage, so the timeout
 waits on each chunk instead of on an answer that reasons for minutes.
-LangChain then calls the client's `_stream` and never its `_generate`.
+LangChain then calls the client's `_stream` and never its `_generate`. A model
+that keeps streaming never trips that timeout; the agent's time limit stops
+it.
 
 **Retries.** The SDKs' own retries are off, so every retry is Wonka's and is
 logged. A busy refusal is a `ModelRateLimitError` or `ModelAPIError`, and a
@@ -700,12 +702,12 @@ log and the clone carry the state within a call and across calls.
    comments, the output of any failed checks, the files already changed, the
    guidelines and lessons of both kinds, and the audit log. Its final message
    is saved in the round and as `report.md`. An agent that reaches its step
-   limit keeps its changes, and the round goes on. Its report is then written
+   or time limit keeps its changes, and the round goes on. Its report is then written
    by the same model in one call without tools, from the plan and a text
    transcript of the round's conversation: what it changed, what it was doing,
-   and what remains, after a line saying the round ended at the step limit.
+   and what remains, after a line saying the round ended at its step or time limit.
    That call's tokens count in the round's usage. When it fails or answers
-   nothing, the report says only that the round ended at the step limit
+   nothing, the report says only that the round ended at its step or time limit
    before the agent wrote its report.
 2. **Test.** Run the full pytest suite. A failure or timeout starts the next
    round without a review, since the round fails whatever the review finds.
@@ -715,7 +717,7 @@ log and the clone carry the state within a call and across calls.
    diff against the base branch, the guidelines, the review lessons, and the
    audit log, which its prompt treats as a guide to where to look, not as
    evidence. The second review the user guide describes, after a review
-   reaches its step limit, is a new conversation whose request first lists
+   reaches its step or time limit, is a new conversation whose request first lists
    the criteria still without a verdict. The round keeps the verdicts of
    both, and their tool calls and token usage in one `review` entry. An unmet
    criterion starts the next round.
@@ -729,7 +731,7 @@ log and the clone carry the state within a call and across calls.
    rounds run out. A `resume` run that does not finish, the second in a row,
    is published the same way, so a person sees the work. Once a run, a round
    that changed no file gets one more round instead. When its agent reached
-   its step limit, it was still reading, and its step-limit report hands the
+   its step or time limit, it was still reading, and its step-limit report hands the
    next round what it found. Otherwise the next round's input is `no_change`,
    which tells the agent it changed nothing, since an agent may answer with
    a plan or a description of the changes instead of making them.
@@ -748,7 +750,7 @@ log and the clone carry the state within a call and across calls.
 A verdict covers a criterion when its quote holds the criterion's words in
 order, whatever their case, punctuation, or Markdown. A criterion no verdict
 covers gets an unmet one. A review with no verdict at all, or whose second
-review is cut short by its step limit too, gets an unmet verdict naming the
+review is cut short by its step or time limit too, gets an unmet verdict naming the
 reason, so the round fails and the audit log says why. A pull request whose last run did not publish is never
 marked ready.
 
@@ -1075,7 +1077,7 @@ on is printed and left out of `status_labels`, so the next call tries again.
 
 A failure that concerns one issue is printed to stderr, and the next issue is
 taken: a `git` or `gh` error (reading blockers included), a held lock, a
-failing baseline, a step limit, or a model timeout. Other model errors, such
+failing baseline, a step or time limit, or a model timeout. Other model errors, such
 as a rejected key or a rate limit, would fail every issue, so they stop the
 command with the usual CLI error. `work` exits 1 when any issue failed, and 0
 otherwise.
@@ -1221,7 +1223,7 @@ checks that depend on it not verified.
 `agent.py` builds every agent and reports its tool calls and token usage after
 each step, including when it ends with an error.
 
-The role's `max_agent_steps` is the only limit on a run, passed unchanged as
+A run has two limits. The role's `max_agent_steps` is passed unchanged as
 LangGraph's `recursion_limit`, which counts steps as the user guide defines
 them. The agent must finish before the limit, so
 one tool round and a final answer, three steps, need a limit of four. An agent
@@ -1231,6 +1233,13 @@ reduced as in the log, each tool result cut to 500 characters, and the oldest
 turns dropped first. Each agent's system prompt ends with
 its limit and the tool-calling turns it leaves, so the agent can keep its last
 turns for its checks and its report.
+
+The other is `[apply]` `agent_timeout_seconds`. A LangChain callback checks the
+clock when each model call starts and at each streamed chunk, so it stops a
+model that keeps answering, which the profile's timeout never does. It raises
+`TimeLimitError`, a `StepLimitError` holding the conversation, so every caller
+treats running out of time as running out of steps. A tool call is not
+interrupted; `command_timeout_seconds` bounds the commands.
 
 An answer that ended at the model's output limit (`status` `incomplete` on the
 Responses API, `finish_reason` `length` on chat completions, `stop_reason`
@@ -1250,8 +1259,8 @@ settings and names its prompt file:
 | --- | --- | --- |
 | Planning agent | `plan` | Read-only |
 | Implementation agent | `implement` | Read-only and editing, plus `run_command` |
-| Report of a round at the step limit | `implement` | None; one model call |
-| Review agent, also after a refactor, and once more at its step limit | `review` | Read-only, plus `record_criterion` |
+| Report of a round at its step or time limit | `implement` | None; one model call |
+| Review agent, also after a refactor, and once more at its step or time limit | `review` | Read-only, plus `record_criterion` |
 | Refactor agent | `refactor` | Read-only and editing, plus `run_command` |
 | Rebase agent | `rebase` | Read-only and editing, plus `run_command` |
 | Comment triage | `triage` | None; one model call |
@@ -1431,8 +1440,8 @@ custom recovery.
 `cli.py` turns the known failures into CLI errors: config and retired-setting
 errors, missing keys, model errors (each with what to do, such as checking
 billing for a spent quota, or the provider's message otherwise), a failing
-baseline, `git` and `gh` failures, and a planning agent's step limit. In
-`apply`, the step limit ends the round, not the command, and in `work` one
+baseline, `git` and `gh` failures, and a planning agent's step or time limit. In
+`apply`, either limit ends the round, not the command, and in `work` one
 issue's failure does not stop the others (see
 [`work`](#failures-and-exit-code)).
 

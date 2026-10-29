@@ -1,20 +1,28 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import sys
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from helpers import FakeAgentRuns, Terminal
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 
 from wonka import agent
-from wonka.agent import AgentProgress, CutOffError, StepLimitError, cut_off
+from wonka.agent import (
+    AgentProgress,
+    CutOffError,
+    StepLimitError,
+    TimeLimitError,
+    cut_off,
+)
 from wonka.tools import repository_tools
 
 
@@ -23,6 +31,16 @@ class ScriptedModel(FakeMessagesListChatModel):
 
     def bind_tools(self, tools: object, **kwargs: object) -> ScriptedModel:
         return self
+
+
+class EndlessAnswer(ScriptedModel):
+    """A real chat model whose answer streams on and never ends."""
+
+    streaming: bool = False
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        while True:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="thinking "))
 
 
 def _tool_calls(*calls: tuple[str, dict[str, object]]) -> AIMessage:
@@ -51,6 +69,7 @@ def _run_scripted(
         tools=repository_tools(repository, 10),
         request="Do it.",
         max_steps=max_steps,
+        max_seconds=60,
         on_progress=on_progress,
         unlogged_tools=unlogged_tools,
     )
@@ -66,6 +85,7 @@ def _run(
         tools=[],
         request="Add a test.",
         max_steps=5,
+        max_seconds=60,
         on_progress=on_progress,
     )
 
@@ -79,7 +99,8 @@ def test_agent_step_limit_is_the_configured_number(agent_runs: FakeAgentRuns) ->
         "then your final message. Plan the work to fit, and keep your last turns "
         "for the final checks you were asked to run, if any."
     )
-    assert agent_runs.configs == [{"recursion_limit": 5}]
+    (config,) = agent_runs.configs
+    assert config["recursion_limit"] == 5
     assert agent_runs.requests == ["Add a test."]
 
 
@@ -157,6 +178,29 @@ def test_the_step_limit_keeps_the_conversation_for_a_transcript(
     assert text.splitlines()[0] == "Tool call: read_file(path='app.py')"
     assert "x = 1" in text
     assert agent.transcript(raised.value.messages, 40) == text.split("\n", 1)[1]
+
+
+def test_an_agent_still_answering_at_its_time_limit_is_stopped_mid_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seconds = itertools.count()
+    monkeypatch.setattr(agent.time, "monotonic", lambda: next(seconds))
+
+    with pytest.raises(TimeLimitError, match="time limit of 30 seconds") as raised:
+        agent.run_agent(
+            name="test",
+            model=EndlessAnswer(responses=[], streaming=True),
+            system_prompt="Do the work.",
+            tools=repository_tools(tmp_path, 10),
+            request="Do it.",
+            max_steps=10,
+            max_seconds=30,
+            on_progress=lambda progress: None,
+        )
+
+    # Handled as a step limit: the round keeps its work and is cut short.
+    assert isinstance(raised.value, StepLimitError)
+    assert raised.value.messages[0].text == "Do it."
 
 
 def test_usage_adds_up_per_model() -> None:

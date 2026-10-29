@@ -29,7 +29,8 @@ Everything about running and configuring Wonka beyond the first issue.
   `[apply]` `max_rounds`.
 - **Step**: the unit of an agent's work inside its own conversation. Each model
   decision is a step, and so is running the tool calls it asked for. An agent
-  may take up to its role's `[max_agent_steps]`.
+  may take up to its role's `[max_agent_steps]`, within `[apply]`
+  `agent_timeout_seconds`.
 - **Action**: what `work` or `serve` does next for an issue: plan it, carry
   out its plan, follow up on its pull request, or wait.
 
@@ -695,7 +696,7 @@ Each agent has a role, named after its prompt:
 
 - A role cannot change its profile's tuning: to run a role at another effort,
   define another profile and point the role at it.
-- A review that reaches its step limit is followed, in the same round, by a
+- A review that reaches its step or time limit is followed, in the same round, by a
   second review of only the criteria still without a verdict. The round fails
   for an unfinished review only when that one leaves some without a verdict
   too.
@@ -786,6 +787,7 @@ Relative paths are relative to the config file.
 | --- | --- | --- |
 | `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
+| `[apply]` `agent_timeout_seconds` | `3600` | Time limit of one agent: a planning, or one round's implementation, review, refactor, or conflict resolution. Unlike `timeout_seconds`, it also stops a model that keeps answering |
 
 **GitHub**
 
@@ -826,7 +828,7 @@ A file in the prompts folder replaces the packaged prompt of the same name
 entirely: `plan.md`, `implement.md`, `review.md`, `refactor.md`, `rebase.md`,
 `pull_request.md`, `commit.md`, `triage.md`, `reply.md`, `lessons.md`,
 `compile_lessons.md`, and `step_report.md`, which reports a round that ended
-at the step limit.
+at its step or time limit.
 
 The security rules that come before every prompt cannot be replaced;
 `wonka doctor` fails on a `security.md` in the folder.
@@ -1021,6 +1023,13 @@ an unpushed one.
 
 Raise its role's limit in `[max_agent_steps]`, such as `plan = 40`, and run
 the command again.
+
+### An agent ran out of time
+
+An agent stops at `[apply]` `agent_timeout_seconds`, even in the middle of an
+answer, and ends as at its step limit. Most often the model was thinking
+slowly or the provider was slow. Run the command again, try another model for
+the role, or raise the limit.
 
 ### An agent's answer was cut off
 

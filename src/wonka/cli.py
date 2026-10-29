@@ -22,7 +22,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 
-from wonka.agent import StepLimitError
+from wonka.agent import StepLimitError, TimeLimitError
 from wonka.apply import command as apply_command
 from wonka.clean import command as clean_command
 from wonka.config import ROLES
@@ -251,6 +251,13 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ModelError as error:
         _fail(parser, f"The model request failed: {error}")
+    except TimeLimitError:
+        _fail(
+            parser,
+            "The agent ran out of time before finishing. Run the command "
+            "again, or raise agent_timeout_seconds in [apply] of the config "
+            "file to allow more.",
+        )
     except StepLimitError:
         _fail(
             parser,

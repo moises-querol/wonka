@@ -392,6 +392,7 @@ def test_an_agent_step_is_retried_too(
         tools=[],
         request="Finish.",
         max_steps=5,
+        max_seconds=60,
         on_progress=lambda progress: None,
     )
 

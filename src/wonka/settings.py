@@ -156,6 +156,11 @@ def command_timeout() -> int:
     return config().apply.command_timeout_seconds
 
 
+def agent_timeout() -> int:
+    """Return how many seconds one agent may run: a plan, or a round's agent."""
+    return config().apply.agent_timeout_seconds
+
+
 def prefix() -> str:
     """Return what the names of Wonka's branches start with.
 

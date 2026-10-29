@@ -84,7 +84,7 @@ def refactor(work: Work) -> bool:
         entry["report"] = work.run_agent("refactor", "refactor", request, entry)
     except StepLimitError:
         # A refactor cut short may be half done, so none of it is kept.
-        entry["report"] = "The refactor ended at the step limit."
+        entry["report"] = "The refactor ended at its step or time limit."
         _revert(work.repository, work.log, entry, criteria)
         return False
     if not work.repository.has_changes():

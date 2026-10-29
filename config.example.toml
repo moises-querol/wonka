@@ -58,6 +58,7 @@ resolve_threads = "bots"         # threads resolved once code changed for them: 
 [apply]
 max_rounds = 5                   # implement, test, and review rounds per call
 command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
+agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
 
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front

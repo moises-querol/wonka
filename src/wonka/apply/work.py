@@ -13,7 +13,7 @@ from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
-from wonka.settings import command_timeout
+from wonka.settings import agent_timeout, command_timeout
 from wonka.tools import repository_tools
 from wonka.workspace import (
     AgentEntry,
@@ -83,9 +83,9 @@ class Work:
     def run_agent(self, role: str, name: str, request: str, entry: AgentEntry) -> str:
         """Run the agent of `role` on the clone, logging its progress in `entry`.
 
-        Its system prompt is `<role>.md`. Raises `StepLimitError` as
-        `agent.run_agent` does. `entry` records when the agent started and
-        finished, as `record_times` does.
+        Its system prompt is `<role>.md`. Raises `StepLimitError` and
+        `TimeLimitError` as `agent.run_agent` does. `entry` records when the
+        agent started and finished, as `record_times` does.
         """
         model = self.models[role]
         with record_times(entry, self.log.save):
@@ -96,6 +96,7 @@ class Work:
                 tools=repository_tools(self.repository.path, command_timeout()),
                 request=request,
                 max_steps=model.max_agent_steps,
+                max_seconds=agent_timeout(),
                 on_progress=lambda progress: self.record(entry, progress),
             )
 

@@ -23,12 +23,14 @@ from wonka.apply.review import review
 from wonka.apply.work import Work
 from wonka.environment import run_pytest
 from wonka.models import ModelFactory
-from wonka.settings import command_timeout, max_rounds
+from wonka.settings import agent_timeout, command_timeout, max_rounds
 from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
 OUTPUT_TAIL_CHARS = 4000
-STEP_LIMIT = "The round ended at the step limit."
-_NO_REPORT = "The round ended at the step limit before the agent wrote its report."
+STEP_LIMIT = "The round ended at its step or time limit."
+_NO_REPORT = (
+    "The round ended at its step or time limit before the agent wrote its report."
+)
 _MAX_TRANSCRIPT_CHARS = 40000
 logger = logging.getLogger(__name__)
 _REASONS = {
@@ -105,8 +107,8 @@ def _request(work: Work, reason: str) -> str:
 def _implement(work: Work, reason: str) -> tuple[Round, bool]:
     """Run the implementation agent for one round.
 
-    Returns the round's log entry, and whether the agent reached its step
-    limit before it finished.
+    Returns the round's log entry, and whether the agent reached its step or
+    time limit before it finished.
     """
     request = _request(work, reason)
     entry = work.log.begin_round(reason)
@@ -145,7 +147,7 @@ def _step_limit_report(
             request=request,
         )
     except Exception as error:  # the round goes on without the summary
-        logger.debug("implementation: no report at the step limit: %s", error)
+        logger.debug("implementation: no report at the step or time limit: %s", error)
         return _NO_REPORT
     entry["usage"] = combined_usage(entry.get("usage", {}), usage)
     work.log.save()
@@ -204,6 +206,7 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
             lessons=work.lessons.section("review"),
             history=work.history(),
             max_steps=model.max_agent_steps,
+            max_seconds=agent_timeout(),
             on_progress=progress,
         )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
@@ -256,7 +259,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     knows what earlier rounds and runs did. Returns None on success, otherwise
     what still fails. A round that changes no file and does not pass ends the
     rounds early, as do the rounds running out. Once a run, such a round gets
-    one more round instead: one cut short at the step limit starts from its
+    one more round instead: one cut short at its step or time limit starts from its
     report, and any other is told it changed nothing. Raises `CancelledError`
     before a round once a person asked to end the run.
     """
@@ -283,7 +286,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             another_chance = False
             if cut_short:
                 logger.info(
-                    "round %d: reached the step limit before changing a file; "
+                    "round %d: reached its step or time limit before changing a file; "
                     "the next round starts from its report",
                     entry["round"],
                 )

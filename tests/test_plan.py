@@ -11,7 +11,7 @@ import pytest
 from helpers import ISSUE_URL, FakeAgentRuns, configure, fenced, git, printed
 
 from wonka import agent, cli, prompts
-from wonka.agent import AgentProgress, StepLimitError
+from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Issue, IssueReference
 from wonka.plan import command as plan_command
@@ -315,6 +315,23 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
     assert planning["model"] == "openai:gpt-5.6-Terra"
     assert planning["usage"] == usage
     assert planning["started_at"] <= planning["finished_at"]
+
+
+def test_planning_out_of_time_says_how_to_allow_more(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.error = TimeLimitError("The agent reached its time limit.")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    assert capsys.readouterr().err == (
+        "wonka: error: The agent ran out of time before finishing. Run the "
+        "command again, or raise agent_timeout_seconds in [apply] of the config "
+        "file to allow more.\n"
+    )
 
 
 def test_plan_refuses_an_issue_another_process_works_on(

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 
 from langchain.agents import create_agent
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -53,6 +55,37 @@ class StepLimitError(Exception):
     def __init__(self, message: str, messages: Sequence[BaseMessage] = ()) -> None:
         super().__init__(message)
         self.messages = list(messages)
+
+
+class TimeLimitError(StepLimitError):
+    """An agent ran out of time before it finished, as `StepLimitError` says."""
+
+
+class _OutOfTimeError(Exception):
+    pass
+
+
+class _Deadline(BaseCallbackHandler):
+    """Stop an agent's model calls once its time is up, even mid-answer.
+
+    A model that keeps streaming never trips the request's own timeout, which
+    only waits on each piece of an answer, so every piece is checked here.
+    """
+
+    raise_error = True
+
+    def __init__(self, seconds: int) -> None:
+        self.end = time.monotonic() + seconds
+
+    def _check(self) -> None:
+        if time.monotonic() > self.end:
+            raise _OutOfTimeError
+
+    def on_chat_model_start(self, *args: Any, **kwargs: Any) -> None:
+        self._check()
+
+    def on_llm_new_token(self, *args: Any, **kwargs: Any) -> None:
+        self._check()
 
 
 @dataclass(frozen=True)
@@ -178,6 +211,7 @@ def run_agent(
     tools: Sequence[BaseTool],
     request: str,
     max_steps: int,
+    max_seconds: int,
     on_progress: Callable[[AgentProgress], None],
     unlogged_tools: Collection[str] = (),
 ) -> str:
@@ -191,7 +225,9 @@ def run_agent(
     system prompt ends with `step_budget`, so the agent knows its limit. A
     model decision is one step and running the tool calls it asked for is
     another, and the agent must finish before it reaches the limit; otherwise
-    `StepLimitError` is raised, holding the conversation so far. An answer
+    `StepLimitError` is raised, holding the conversation so far. An agent
+    still running after `max_seconds` is stopped, even in the middle of a
+    model's answer, with `TimeLimitError`, which holds the same. An answer
     cut off at the model's output limit raises `CutOffError` before any tool
     call it holds runs.
 
@@ -214,7 +250,7 @@ def run_agent(
         try:
             for state in agent.stream(
                 {"messages": [{"role": "user", "content": request}]},
-                {"recursion_limit": max_steps},
+                {"recursion_limit": max_steps, "callbacks": [_Deadline(max_seconds)]},
                 stream_mode="values",
             ):
                 spinner.stop()
@@ -240,6 +276,12 @@ def run_agent(
             logger.debug("%s agent: reached its step limit", name)
             raise StepLimitError(
                 f"The agent reached its limit of {max_steps} steps.", _messages(state)
+            ) from error
+        except _OutOfTimeError as error:
+            logger.debug("%s agent: reached its time limit", name)
+            raise TimeLimitError(
+                f"The agent reached its time limit of {max_seconds} seconds.",
+                _messages(state),
             ) from error
         finally:
             on_progress(

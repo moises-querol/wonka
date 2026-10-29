@@ -25,6 +25,7 @@ from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.sections import refusal
 from wonka.settings import (
+    agent_timeout,
     base_branch,
     command_timeout,
     github_account,
@@ -219,6 +220,7 @@ def _write_plan(
                 _earlier_attempt(workspace, log),
             ),
             max_steps=model.max_agent_steps,
+            max_seconds=agent_timeout(),
             on_progress=save_progress,
         )
     if not plan.strip():

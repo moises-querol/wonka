@@ -68,6 +68,7 @@ def review(
     lessons: str,
     history: str,
     max_steps: int,
+    max_seconds: int,
     on_progress: Callable[[AgentProgress], None],
 ) -> list[Criterion]:
     """Ask the review agent for a verdict on every acceptance criterion.
@@ -79,7 +80,7 @@ def review(
     repository's guidelines and review lessons, if any; each that is given is
     checked as one more criterion.
 
-    A review that reaches its step limit is followed by one more, asked only
+    A review that reaches its step or time limit is followed by one more, asked only
     for the criteria still without a verdict; `on_progress` then receives the
     tool calls and token usage of both. The verdicts are unfinished only when
     that one reaches its limit too.
@@ -125,6 +126,7 @@ def review(
                 tools=[*reading_tools(repository.path), record_criterion],
                 request=request,
                 max_steps=max_steps,
+                max_seconds=max_seconds,
                 on_progress=progress,
                 # `rounds` logs the verdicts once the review ends.
                 unlogged_tools={"record_criterion"},
@@ -140,7 +142,7 @@ def review(
         finished = run(
             prompts.join(
                 [
-                    "An earlier review reached its step limit after recording "
+                    "An earlier review reached its step or time limit after recording "
                     "verdicts on the other criteria. Record a verdict on only "
                     f"these criteria, quoting each as written:\n{remaining}",
                     *sections,
@@ -153,7 +155,7 @@ def review(
         return [
             *verdicts,
             _unfinished(
-                "The review reached its step limit twice before recording all "
+                "The review reached its step or time limit twice before recording all "
                 "of its verdicts."
             ),
         ]

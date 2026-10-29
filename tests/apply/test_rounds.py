@@ -218,7 +218,7 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
     first, second = reviews.requests
     assert "step limit" not in first
     asked = second.split("\n\n", 1)[0]
-    assert "reached its step limit" in asked
+    assert "reached its step or time limit" in asked
     assert asked.splitlines()[1:] == [
         f"- {criterion}" for criterion in [*others, SECURITY_CRITERION]
     ]
@@ -263,10 +263,10 @@ def test_a_review_still_unfinished_after_the_second_one_fails_the_round(
         assert evidence == ["The review recorded no verdict on this criterion."] * 3
     else:
         assert evidence == [
-            "The review reached its step limit twice before recording all of its "
-            "verdicts."
+            "The review reached its step or time limit twice before recording "
+            "all of its verdicts."
         ]
-        assert "step limit" in unmet[-1]["evidence"]
+        assert "step or time limit" in unmet[-1]["evidence"]
 
 
 def test_a_round_that_hits_the_step_limit_still_gets_tested(
@@ -280,7 +280,7 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert "step limit" in (plan.parent / "report.md").read_text()
+    assert "step or time limit" in (plan.parent / "report.md").read_text()
     log = read_log(plan)
     assert log["status"] == "pr_open"
     (entry,) = log["runs"][0]["rounds"]
@@ -336,7 +336,10 @@ def test_a_round_at_the_step_limit_is_reported_by_its_model_without_tools(
     assert "Tool result: Wrote feature.py." in request
     assert "VALUE = 1" not in request
     assert fenced(request, "plan").strip() == plan.read_text().strip()
-    report = "The round ended at the step limit.\n\nWrote feature.py; its tests remain."
+    report = (
+        "The round ended at its step or time limit.\n\n"
+        "Wrote feature.py; its tests remain."
+    )
     first, _ = read_log(plan)["runs"][0]["rounds"]
     assert first["report"] == report
     assert first["usage"] == {
@@ -365,7 +368,7 @@ def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
 
     (entry,) = read_log(plan)["runs"][0]["rounds"]
     assert entry["report"] == (
-        "The round ended at the step limit before the agent wrote its report."
+        "The round ended at its step or time limit before the agent wrote its report."
     )
     assert entry["usage"] == {}
     assert read_log(plan)["status"] == "pr_open"
@@ -549,7 +552,7 @@ def test_a_round_cut_short_while_reading_gets_one_more_round(
 
     log = read_log(plan)
     first, second = log["runs"][0]["rounds"]
-    assert first["report"].startswith("The round ended at the step limit")
+    assert first["report"].startswith("The round ended at its step or time limit")
     assert second["input"] == "review_failures"
     assert log["runs"][0]["outcome"] == "published"
     assert len(github.created) == 1

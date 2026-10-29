@@ -372,6 +372,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         '[github]\nlabel = "ready"\nbranch_prefix = "bot/"\ndraft = "never"\n'
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
+        "agent_timeout_seconds = 900\n"
         '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
         encoding="utf-8",
     )
@@ -385,7 +386,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
-    assert loaded.apply == ApplySettings(2, 60)
+    assert loaded.apply == ApplySettings(2, 60, 900)
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
     )
@@ -635,6 +636,7 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
         ("max_agent_steps", "default"),
         ("max_agent_steps", "implement"),
         ("apply", "command_timeout_seconds"),
+        ("apply", "agent_timeout_seconds"),
         ("serve", "workers"),
     ],
 )

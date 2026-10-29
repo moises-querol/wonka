@@ -125,7 +125,7 @@ def _attempt(
         )
     except StepLimitError:
         # What the agent resolved is kept; the markers decide what is left.
-        step["report"] = "The rebase agent ended at the step limit."
+        step["report"] = "The rebase agent ended at its step or time limit."
     return step
 
 

@@ -78,7 +78,7 @@ _OWNER = re.compile(r"[\w.-]+")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
-_APPLY_FIELDS = {"max_rounds", "command_timeout_seconds"}
+_APPLY_FIELDS = {"max_rounds", "command_timeout_seconds", "agent_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
 ResolveThreads = Literal["bots", "always", "never"]
@@ -191,6 +191,7 @@ class ServeSettings:
 class ApplySettings:
     max_rounds: int = 5
     command_timeout_seconds: int = 300
+    agent_timeout_seconds: int = 3600
 
 
 def _home_path(name: str) -> Path:
@@ -614,6 +615,10 @@ class _Parser:
                 "[apply]", "command_timeout_seconds", table
             )
             or defaults.command_timeout_seconds,
+            agent_timeout_seconds=self.positive(
+                "[apply]", "agent_timeout_seconds", table
+            )
+            or defaults.agent_timeout_seconds,
         )
 
     def serve(self, table: dict[str, object]) -> ServeSettings:
