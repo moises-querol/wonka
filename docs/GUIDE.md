@@ -974,8 +974,9 @@ either, it publishes the work as a draft and stops, as above.
 Wonka stops early, since more rounds would most likely fail the same way,
 often on something its tools may not do, such as writing a workflow file. It
 pushes the work and opens a draft pull request that lists what still fails,
-and the command exits 1. A round that ran out of steps while still reading
-gets one more round first, once a run, which starts from what it found.
+and the command exits 1. Once a run, the first such round gets one more
+round first: told that it changed nothing, or, when it ran out of steps while
+still reading, starting from what it found.
 
 Comment on the pull request to have Wonka try again, edit `plan.md`, or finish
 the work yourself. It stays a draft until a later run finishes the work or you

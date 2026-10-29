@@ -66,6 +66,12 @@ _REASONS = {
         "The review of the previous round found acceptance criteria unmet. "
         "Complete them; the verdicts are in the last round of the audit log."
     ),
+    "no_change": (
+        "The previous round changed no file. Make the plan's changes now with "
+        "the tools that write files; a plan or a description of the changes "
+        "does not change the repository. When a change cannot be made, say "
+        "why in your report."
+    ),
 }
 
 
@@ -249,11 +255,10 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     Every agent starts a new conversation and receives the audit log, so it
     knows what earlier rounds and runs did. Returns None on success, otherwise
     what still fails. A round that changes no file and does not pass ends the
-    rounds early, as do the rounds running out. Once a run, a round that
-    changed no file because its agent reached the step limit while still
-    finding its way gets one more round instead, which starts from its
-    report. Raises `CancelledError` before a round once a person asked to end
-    the run.
+    rounds early, as do the rounds running out. Once a run, such a round gets
+    one more round instead: one cut short at the step limit starts from its
+    report, and any other is told it changed nothing. Raises `CancelledError`
+    before a round once a person asked to end the run.
     """
     reason = trigger
     failure = ""
@@ -274,13 +279,17 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             failure = f"Acceptance criteria are still unmet:\n{listing}"
         else:
             return None
-        if stalled and cut_short and another_chance:
+        if stalled and another_chance:
             another_chance = False
-            logger.info(
-                "round %d: reached the step limit before changing a file; "
-                "the next round starts from its report",
-                entry["round"],
-            )
+            if cut_short:
+                logger.info(
+                    "round %d: reached the step limit before changing a file; "
+                    "the next round starts from its report",
+                    entry["round"],
+                )
+            else:
+                reason = "no_change"
+                logger.info("round %d: changed no file; one more round", entry["round"])
         elif stalled:
             logger.debug(
                 "round %d: changed no file, so the rounds stop", entry["round"]

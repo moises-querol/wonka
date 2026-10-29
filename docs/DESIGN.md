@@ -441,7 +441,7 @@ fields below are the ones whose meaning the shape does not show.
 | `outcome` | `published`; `stalled` (published unfinished, after a round changed no file or a resumed run did not finish); `updated` (unfinished work brought up to date with the base branch, with no round); `failed` (rounds or conflict attempts ran out); `cancelled` (by `/wonka cancel`); or `error`, with an `error` message |
 | `failure` | What a run that did not finish last failed on |
 | `ci_failures` | The names of the failed checks the run was given |
-| `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, or `review_failures` |
+| `rounds` | One entry per round; a round's `input` is the trigger, `test_failures`, `review_failures`, or `no_change` |
 | `rebase` | One entry per attempt of the rebase agent: the commit, its subject, the conflicted files, the attempt number, the model, tool calls, usage, report, and whether no marker was left; absent when the update was clean |
 | `refactor` | The fields of a round plus an `outcome`, `applied`, `reverted`, or `nothing`; absent when the refactor did not run, and `null` while it runs or after a call died in it |
 | `lessons` | The lessons the run learned, with their kind; absent when it learned none |
@@ -718,10 +718,11 @@ log and the clone carry the state within a call and across calls.
    `pr_open`, and no lessons are learned. Otherwise the run fails as when the
    rounds run out. A `resume` run that does not finish, the second in a row,
    is published the same way, so a person sees the work. Once a run, a round
-   whose agent reached its step limit
-   before changing a file gets one more round instead: such an agent was
-   still reading, and its step-limit report hands the next round what it
-   found.
+   that changed no file gets one more round instead. When its agent reached
+   its step limit, it was still reading, and its step-limit report hands the
+   next round what it found. Otherwise the next round's input is `no_change`,
+   which tells the agent it changed nothing, since an agent may answer with
+   a plan or a description of the changes instead of making them.
 
 **The review's criteria.** The review records one verdict on each of:
 

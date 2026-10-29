@@ -475,12 +475,14 @@ def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
         unmet,
         lambda tools: "The docs cannot be written.",
         unmet,
+        lambda tools: "The docs still cannot be written.",
+        unmet,
     ]
 
     assert cli.main(["apply", str(plan)]) == 1
 
-    # Two rounds of an agent and a review; no third round and no refactor.
-    assert len(agent_runs.requests) == 4
+    # Three rounds of an agent and a review; no fourth round and no refactor.
+    assert len(agent_runs.requests) == 6
     created = github.created[0]
     assert created["draft"] is True
     assert "**Unfinished.**" in created["body"]
@@ -497,18 +499,43 @@ def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
 def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
+    unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [
         lambda tools: "Nothing can be done.",
-        verdict(False, "Docs are updated", "README has no section"),
+        unmet,
+        lambda tools: "Nothing can be done.",
+        unmet,
     ]
 
     assert cli.main(["apply", str(plan)]) == 1
 
-    assert len(agent_runs.requests) == 2
+    assert len(agent_runs.requests) == 4
     assert github.created == []
     log = read_log(plan)
     assert log["runs"][0]["outcome"] == "failed"
     assert log["status"] == "failed"
+
+
+def test_a_round_that_answers_without_changing_a_file_is_told_so(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        lambda tools: "## Summary\n\nThe plan, repeated instead of carried out.",
+        verdict(False),
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    first, second = log["runs"][0]["rounds"]
+    assert first["input"] == "plan"
+    assert second["input"] == "no_change"
+    assert "The previous round changed no file." in agent_runs.requests[2]
+    assert log["runs"][0]["outcome"] == "published"
+    assert len(github.created) == 1
 
 
 def _reads_until_the_step_limit(tools: dict[str, BaseTool]) -> str:
