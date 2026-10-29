@@ -8,6 +8,7 @@ import pytest
 from helpers import FakeGitHub
 
 from wonka import cli
+from wonka.git import GitError, PullRequestFile
 from wonka.workspace import LOG_VERSION, IssueWorkspace
 
 
@@ -73,6 +74,7 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     assert cli.main(["status", "--all"]) == 0
 
     assert github.state_lookups == [("acme/widgets", 7)]
+    assert github.file_lookups == [("acme/widgets", 7)]
     output = capsys.readouterr().out.splitlines()
     assert output[0] == "Nothing to delete."
     assert output[2].split()[:3] == ["acme/widgets#42", "merged", "https://example/pr"]
@@ -88,12 +90,49 @@ def test_clean_keeps_the_time_of_the_last_update(
     data["updated_at"] = "2026-10-01T12:00:00+00:00"
     log_file.write_text(json.dumps(data), encoding="utf-8")
     github.pull_request_states[7] = "merged"
+    github.pull_request_file_list = (PullRequestFile("src/app.py", "added", 3, 0),)
 
     assert cli.main(["clean"]) == 0
 
     data = json.loads(log_file.read_text(encoding="utf-8"))
     assert data["status"] == "merged"
     assert data["updated_at"] == "2026-10-01T12:00:00+00:00"
+    assert data["merged"] == {
+        "changed": ["src/app.py"],
+        "added": ["src/app.py"],
+        "modules": [],
+        "documentation": False,
+        "additions": 3,
+        "deletions": 0,
+    }
+    assert not (folder / "repo").exists()
+
+
+def test_a_failed_files_read_after_a_merge_keeps_the_clone_for_the_next_clean(
+    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = _folder(tmp_path, 42)
+    _log(folder)
+    github.pull_request_states[7] = "merged"
+    github.file_error = GitError("gh failed: HTTP 403")
+    capsys.readouterr()
+
+    assert cli.main(["clean"]) == 0
+
+    assert (folder / "repo").exists()
+    assert _status(folder) == "pr_open"
+    assert "could not read the merged pull request's files" in capsys.readouterr().err
+
+    github.file_error = None
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 2, 0),)
+
+    assert cli.main(["clean"]) == 0
+
+    assert not (folder / "repo").exists()
+    data = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    assert data["status"] == "merged"
+    assert data["merged"]["changed"] == ["feature.py"]
+    assert github.file_lookups == [("acme/widgets", 7)] * 2
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])

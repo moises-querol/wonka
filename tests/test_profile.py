@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import pytest
+
+from wonka.git import PullRequestFile
+from wonka.profiles import is_documentation, merged_profile, modules, planned_profile
+
+PLAN = """\
+# Generated plan
+
+## Summary
+Add a feature.
+
+## Steps
+1. Create `src/wonka/work/feature.py`.
+2. Change `src/wonka/workspace.py` and `docs/guide.md`.
+3. Introduce `tests/test_feature.py`.
+
+## Category
+feat, S
+"""
+
+
+def test_the_same_plan_text_always_gives_the_same_profile() -> None:
+    first = planned_profile(PLAN, "hash")
+
+    assert first == planned_profile(PLAN, "hash")
+    assert first == {
+        "plan_sha256": "hash",
+        "type": "feat",
+        "size": "S",
+        "steps": 3,
+        "named": [
+            "docs/guide.md",
+            "src/wonka/work/feature.py",
+            "src/wonka/workspace.py",
+            "tests/test_feature.py",
+        ],
+        "created": ["src/wonka/work/feature.py", "tests/test_feature.py"],
+        "modules": ["src/wonka/work/"],
+        "documentation": True,
+    }
+
+
+@pytest.mark.parametrize("line", [None, "banana, banana2"])
+def test_an_unreadable_category_is_left_out_and_the_rest_kept(
+    line: str | None,
+) -> None:
+    category = f"## Category\n{line}\n" if line else ""
+    plan = f"# Generated plan\n\n## Steps\n1. Create `feature.py`.\n\n{category}"
+
+    profile = planned_profile(plan, "hash")
+
+    assert "type" not in profile
+    assert "size" not in profile
+    assert profile.get("plan_sha256") == "hash"
+    assert profile.get("steps") == 1
+    assert profile.get("named") == profile.get("created") == ["feature.py"]
+
+
+def test_a_file_is_created_when_its_clause_has_a_create_verb_before_it() -> None:
+    plan = (
+        "Add `src/wonka/feature.py`. "
+        "Change `src/wonka/workspace.py`, then introduce `src/wonka/other.py`."
+    )
+
+    profile = planned_profile(plan, "")
+
+    assert profile.get("named") == [
+        "src/wonka/feature.py",
+        "src/wonka/other.py",
+        "src/wonka/workspace.py",
+    ]
+    assert profile.get("created") == ["src/wonka/feature.py", "src/wonka/other.py"]
+
+
+@pytest.mark.parametrize(
+    ("token", "path"),
+    [
+        ("`feature.py`", True),
+        ("`config.example.toml`", True),
+        ("`src/wonka/workspace.py`", True),
+        ("`feat`", False),
+        ("`S`", False),
+        ("`type, size`", False),
+        ("`pulls/<number>/files`", False),
+        ("`https://github.com/acme/widgets`", False),
+        ("`~/.wonka/workspace`", False),
+        ("`src/../secret.py`", False),
+    ],
+)
+def test_only_a_backticked_repository_path_names_a_file(token: str, path: bool) -> None:
+    profile = planned_profile(f"Use {token} here.", "")
+
+    assert (profile.get("named") == [token.strip("`")]) is path
+
+
+def test_modules_are_the_folders_under_the_source_root() -> None:
+    assert modules(
+        ["src/wonka/workspace.py", "src/wonka/work/command.py", "src/wonka/deep/x.py"]
+    ) == ["src/wonka/deep/", "src/wonka/work/"]
+    assert modules(["src/one/a.py", "src/two/b.py", "src/top.py"]) == [
+        "src/one/",
+        "src/two/",
+    ]
+    assert modules(["tests/test_x.py", "docs/guide.md", "README.md"]) == []
+    assert modules([]) == []
+
+
+def test_documentation_is_a_markdown_file_or_one_under_a_docs_folder() -> None:
+    assert is_documentation("README.md")
+    assert is_documentation("docs/guide.md")
+    assert is_documentation("src/wonka/docs/notes.txt")
+    assert not is_documentation("src/wonka/workspace.py")
+    assert not is_documentation("mydocs/notes.txt")
+
+
+def test_merged_profile_takes_paths_and_line_sums_from_the_files() -> None:
+    files = [
+        PullRequestFile("src/wonka/work/feature.py", "added", 40, 0),
+        PullRequestFile("src/wonka/workspace.py", "modified", 3, 1),
+        PullRequestFile("docs/guide.md", "removed", 0, 12),
+    ]
+
+    assert merged_profile(files) == {
+        "changed": [
+            "docs/guide.md",
+            "src/wonka/work/feature.py",
+            "src/wonka/workspace.py",
+        ],
+        "added": ["src/wonka/work/feature.py"],
+        "modules": ["src/wonka/work/"],
+        "documentation": True,
+        "additions": 43,
+        "deletions": 13,
+    }
+
+
+def test_planned_and_merged_profiles_classify_the_same_paths_alike() -> None:
+    paths = ["src/wonka/work/feature.py", "src/wonka/workspace.py", "docs/guide.md"]
+    plan = " ".join(f"Change `{path}`." for path in paths)
+
+    planned = planned_profile(plan, "")
+    merged = merged_profile([PullRequestFile(path, "modified", 1, 0) for path in paths])
+
+    assert planned.get("modules") == merged["modules"] == ["src/wonka/work/"]
+    assert planned.get("documentation") is merged["documentation"] is True

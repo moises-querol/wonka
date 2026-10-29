@@ -4,9 +4,11 @@ import pytest
 
 from wonka.plan.sections import (
     acceptance_criteria,
+    category,
     for_a_person,
     refusal,
     split_for_a_person,
+    steps,
 )
 
 PLAN = """\
@@ -50,6 +52,52 @@ def test_acceptance_criteria_are_read_from_their_section_only() -> None:
         "**Docs** are updated.",
     ]
     assert acceptance_criteria("# Generated plan\n") == []
+
+
+def test_steps_are_read_with_their_continuations_folded_in() -> None:
+    plan = """\
+## Steps
+1. Change `src/wonka/workspace.py`.
+   Keep the change small.
+2. Add a test.
+
+## Acceptance criteria
+- [x] It works
+"""
+    assert steps(plan) == [
+        "Change `src/wonka/workspace.py`. Keep the change small.",
+        "Add a test.",
+    ]
+    assert steps("# Generated plan\n") == []
+
+
+def test_category_reads_the_type_and_size_whatever_the_heading_case() -> None:
+    assert category("## CATEGORY\nfeat, S\n") == {"type": "feat", "size": "S"}
+    assert category("# Generated plan\n") == {}
+    assert category("## Category\n\n  \n") == {}
+
+
+def test_category_reads_only_the_first_non_empty_line() -> None:
+    assert category("## Category\n\nfeat, S\nbanana, L\n") == {
+        "type": "feat",
+        "size": "S",
+    }
+    assert category("## Category\nbanana\nfeat, S\n") == {}
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("feat, S", {"type": "feat", "size": "S"}),
+        ("banana, S", {"size": "S"}),
+        ("feat, banana", {"type": "feat"}),
+        ("feat", {"type": "feat"}),
+        ("banana", {}),
+        ("", {}),
+    ],
+)
+def test_category_keeps_the_half_it_can_read(line: str, found: dict[str, str]) -> None:
+    assert category(f"## Category\n{line}\n") == found
 
 
 def test_for_a_person_runs_until_the_next_heading_whatever_its_case() -> None:

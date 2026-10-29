@@ -113,6 +113,38 @@ class LearnedLesson(TypedDict):
     lesson: str
 
 
+class PlannedProfile(TypedDict):
+    """What a run is about to apply: the plan's identity, shape, and files.
+
+    `type` and `size` are the plan's `## Category` line, each left out when
+    the plan states no legible one. `named` holds every file the plan names
+    and `created` those it says it creates.
+    """
+
+    plan_sha256: str
+    type: NotRequired[str]
+    size: NotRequired[str]
+    steps: int
+    named: list[str]
+    created: list[str]
+    modules: list[str]
+    documentation: bool
+
+
+class MergedProfile(TypedDict):
+    """What a merged pull request changed, read from its files on GitHub.
+
+    `changed` holds every file it touched and `added` those it added.
+    """
+
+    changed: list[str]
+    added: list[str]
+    modules: list[str]
+    documentation: bool
+    additions: int
+    deletions: int
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -121,6 +153,7 @@ class Run(TypedDict):
     outcome: str | None
     rounds: list[Round]
     model_calls: list[ModelCall]
+    planned: NotRequired[PlannedProfile]
     baseline: NotRequired[StepTimes]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
@@ -186,6 +219,7 @@ class LogFields(TypedDict, total=False):
     cancelled: bool
     notice: str
     commands: list[HandledCommand]
+    merged: MergedProfile
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
     superseded_pull_request: PullRequestDetails
@@ -515,8 +549,15 @@ class IssueLog:
         self.data.update(cast(Log, fields))
         self.save()
 
-    def begin_run(self, trigger: str, baseline: StepTimes | None = None) -> Run:
-        """Start a run; `baseline` holds the times of the tests run before it."""
+    def begin_run(
+        self,
+        trigger: str,
+        baseline: StepTimes | None = None,
+        planned: PlannedProfile | None = None,
+    ) -> Run:
+        """Start a run; `baseline` holds the times of the tests run before it,
+        and `planned` the profile of the plan the run applies.
+        """
         runs = self.data["runs"]
         run: Run = {
             "run": len(runs) + 1,
@@ -529,6 +570,8 @@ class IssueLog:
         }
         if baseline is not None:
             run["baseline"] = baseline
+        if planned is not None:
+            run["planned"] = planned
         runs.append(run)
         logger.info("run %d: started because of %s", run["run"], trigger)
         self.save()

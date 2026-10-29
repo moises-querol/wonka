@@ -844,8 +844,8 @@ Start from the file in `src/wonka/prompts/` and keep what the rest of Wonka
 relies on:
 
 - the tools it names;
-- its output format: `## Steps` and `## Acceptance criteria`, the optional
-  `## For a person`, or `## Refused`, for `plan.md`;
+- its output format: `## Steps`, `## Acceptance criteria`, and `## Category`,
+  the optional `## For a person`, or `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 
 ### Configs from older versions

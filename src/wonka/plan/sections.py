@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import re
+from typing import NotRequired, TypedDict
 
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
+# The plan's heading for the kind and size of the change it plans.
+CATEGORY = "## Category"
+# The Conventional Commit types and the sizes a category line may name.
+CATEGORIES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
+SIZES = ("S", "M", "L")
 _HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
@@ -48,18 +54,65 @@ def plan_section(plan: str, title: str) -> list[str] | None:
 def acceptance_criteria(plan: str) -> list[str]:
     """Return the items listed under the plan's "Acceptance criteria" heading.
 
-    A line that continues an item, indented below it, is part of that item.
     A plan without the section yields no criteria.
     """
-    criteria: list[str] = []
-    for line in plan_section(plan, "Acceptance criteria") or []:
+    return _items(plan_section(plan, "Acceptance criteria") or [])
+
+
+def steps(plan: str) -> list[str]:
+    """Return the items listed under the plan's "Steps" heading.
+
+    A plan without the section yields no steps, so its step count is the
+    length of this list.
+    """
+    return _items(plan_section(plan, "Steps") or [])
+
+
+def _items(lines: list[str]) -> list[str]:
+    """Return the list items of the lines, each with its continuations folded in.
+
+    A line that continues an item, indented below it, is part of that item.
+    """
+    items: list[str] = []
+    for line in lines:
         if not line.strip():
             continue
         if item := _ITEM.fullmatch(line):
-            criteria.append(item["text"].strip())
-        elif criteria and line[0].isspace():
-            criteria[-1] = f"{criteria[-1]} {line.strip()}"
-    return [criterion for criterion in criteria if criterion]
+            items.append(item["text"].strip())
+        elif items and line[0].isspace():
+            items[-1] = f"{items[-1]} {line.strip()}"
+    return [item for item in items if item]
+
+
+class Category(TypedDict):
+    """The type and size the plan's `## Category` line states.
+
+    A half the plan leaves out or states off-list is left out of the result.
+    """
+
+    type: NotRequired[str]
+    size: NotRequired[str]
+
+
+def category(plan: str) -> Category:
+    """Return the type and size the plan's "Category" section states.
+
+    The first non-empty line of the section reads as `type, size`; a half
+    missing from it or outside its list is left out and the other half is
+    kept. A plan without the section, or without a readable line, yields no
+    category.
+    """
+    for line in plan_section(plan, CATEGORY.removeprefix("## ")) or []:
+        if not line.strip():
+            continue
+        type_half, _, size_half = line.strip().partition(",")
+        found: Category = {}
+        if type_half.strip() in CATEGORIES:
+            found["type"] = type_half.strip()
+        if size_half.strip() in SIZES:
+            found["size"] = size_half.strip()
+        return found
+    return {}
 
 
 def split_for_a_person(text: str) -> tuple[str, str | None]:

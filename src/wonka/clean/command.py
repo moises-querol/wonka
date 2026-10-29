@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 
 from wonka.apply.learn import learn_merged
 from wonka.git import GitHub
+from wonka.profiles import merged_profile
 from wonka.settings import github_account, workspace_root
 from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
 
@@ -30,8 +32,10 @@ def run(args: argparse.Namespace) -> int:
 
     The log, plan, and report stay, and the log records how the pull request
     ended, so a cleaned issue is not looked up again. With `--purge`, the
-    issue's whole folder goes instead. Unfinished work that was merged is
-    learned from first; when that fails, its clone stays for the next call.
+    issue's whole folder goes instead. A merged state is recorded with the
+    pull request's merged profile, read from its files on GitHub; unfinished
+    work that was merged is learned from first. A read or a lesson that fails
+    is printed and keeps the clone for the next call.
     """
     deleted = 0
     github: GitHub | None = None
@@ -52,10 +56,20 @@ def run(args: argparse.Namespace) -> int:
                     state = github.pull_request_state(log["repository"], number)
                     if state not in FINISHED:
                         continue
-                    if state == "merged" and not learn_merged(
-                        workspace, IssueLog(workspace, log)
-                    ):
-                        continue
+                    if state == "merged":
+                        try:
+                            files = github.pull_request_files(log["repository"], number)
+                        except Exception as error:  # a failed read must not delete
+                            print(
+                                f"{workspace.root}: could not read the merged "
+                                f"pull request's files: "
+                                f"{error or type(error).__name__}",
+                                file=sys.stderr,
+                            )
+                            continue
+                        log["merged"] = merged_profile(files)
+                        if not learn_merged(workspace, IssueLog(workspace, log)):
+                            continue
                     log["status"] = state
                     workspace.write_log(log, touch=False)
                 if target.exists():

@@ -114,6 +114,7 @@ The modules at the top of the package each own one concern:
 | `tools.py` | The tools agents get, and which commands they may run |
 | `environment.py` | Running every process that executes the clone's code |
 | `workspace.py` | Issue folders, the lock, and `log.json` |
+| `profiles.py` | The planned and merged profiles `log.json` records, and the rules that classify their files into modules and documentation |
 | `targets.py` | Which repository an issue changes, and the branch names that lead back to the issue |
 | `lessons.py` | Reading, appending, and compiling lessons |
 | `guidelines.py` | Reading the repository's guidelines |
@@ -441,6 +442,7 @@ fields below are the ones whose meaning the shape does not show.
 | `fresh_branch` | Set by `/wonka plan` on work that had a branch, so the next `apply` drops what the clone holds and starts on a branch name no earlier work used |
 | `superseded_pull_request` | The open pull request of the work a fresh plan replaced, until the new pull request closes it |
 | `merged_lessons` | The lessons learned from unfinished work once its pull request merged, with their kind; present, even empty, once they were learned |
+| `merged` | The merged pull request's profile: the files it changed and added, their modules, whether any is documentation, and the lines it added and deleted, read from the pull request's files on GitHub when `apply` or `clean` records the merge |
 | `planning` | One entry per `plan` call, refused and failed calls included, with its model and token usage |
 
 **Run fields:**
@@ -458,6 +460,14 @@ fields below are the ones whose meaning the shape does not show.
 | `model_calls` | The plain model calls: `triage`, `pull_request`, `commit`, `reply`, and `lessons` |
 | `baseline` | The times of the baseline test run; absent when it was skipped |
 | `tests` | The full suite's exit code, output tail, and times after the update of unfinished work; absent otherwise |
+| `planned` | The profile of the plan the run applies: its SHA-256, its type and size from the plan's `## Category` line when it states legible ones, its step count, the files it names, those it says it creates, their modules, and whether any is documentation |
+
+**Profiles.** The `planned` and `merged` profiles record file paths, not
+only counts, and classify them with one module rule and one documentation
+rule, so their values compare directly: a file's module is the folder
+directly under the source root it lies in, recorded with a trailing slash,
+and a file is documentation when it is a Markdown file or lies under a
+`docs/` folder.
 
 **Common fields.** `model` is the `<provider>:<model>` an entry used.
 `tool_calls` summarise each call by tool and arguments, without file
@@ -470,7 +480,9 @@ finish; one a call died in keeps its start and no finish.
 
 **Compatibility.** Logs from before entries had times lack them and load
 unchanged. A version-1 log whose `planning` is a single object is read as a
-one-element list, and its version stays 1. `plan` refreshes only the issue
+one-element list, and its version stays 1. The two profiles are optional at
+version 1 as well: a log without them loads unchanged, and a merge recorded
+before they existed never gains one. `plan` refreshes only the issue
 details of an existing log and keeps its other fields and runs.
 
 ### The audit log
@@ -505,12 +517,12 @@ Input: the URL of a GitHub issue.
    plan, and a failed first call leaves the new log `failed`.
 5. Save the agent's final message as `plan.md`, unchecked except that it must
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
-   Acceptance criteria, Documentation, and Risks and open questions, with an
-   optional For a person section after the acceptance criteria, and with at
-   most eight acceptance criteria, since the review judges each. It names the
-   limits Agent tools lists and puts a step under them in the For a person
-   section, never in Steps or Acceptance criteria. Only after a plan is saved
-   does a new log's status become `planned`.
+   Acceptance criteria, Documentation, Risks and open questions, and
+   Category, with an optional For a person section after the acceptance
+   criteria, and with at most eight acceptance criteria, since the review
+   judges each. It names the limits Agent tools lists and puts a step under
+   them in the For a person section, never in Steps or Acceptance criteria.
+   Only after a plan is saved does a new log's status become `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
@@ -548,8 +560,11 @@ log:
 | Status `merged` | Print the merged status and URL, and exit 0 without a request |
 | Otherwise | Read its state from GitHub |
 
-A `merged` or `closed` state is saved as the log's status, printed with its
-URL and recovery guidance, and ends the call with exit 0 before anything
+A `merged` state is saved together with the pull request's merged profile,
+read from its files on GitHub; a files read that fails is printed and records
+nothing, so a later call records both. A `closed` state is saved as the log's
+status. Either is printed with
+its URL and recovery guidance, and ends the call with exit 0 before anything
 else. A recorded `closed` is looked up on every call, so a reopened pull
 request is found: an open state restores `pr_open`, and the work resumes on
 the same pull request.
@@ -1176,8 +1191,11 @@ unusable log is named on its folder's line and does not stop the others.
 4. Only `merged` and `closed` delete, as the user guide describes. A merged
    pull request of unfinished work is first learned from (see Learning),
    which updates `updated_at`. The state is written to the log's `status`,
-   keeping its `updated_at` so `status` shows when work last happened, then
-   the folder's contents are deleted. Lookup failures never delete.
+   keeping its `updated_at` so `status` shows when work last happened, and a
+   merged state is written together with the pull request's merged profile,
+   read from its files on GitHub rather than the clone. Then the folder's
+   contents are deleted. Lookup failures never delete; a files read that
+   fails is printed and keeps the clone for the next call.
 
 Each deleted path is printed, and `Nothing to delete.` when there are none.
 `clean` never looks at the issue's state.

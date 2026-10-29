@@ -30,7 +30,7 @@ from wonka import cli, environment
 from wonka.apply import command as apply_command
 from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
-from wonka.git import Check, Comment
+from wonka.git import Check, Comment, GitError, PullRequestFile
 
 
 def test_first_run_publishes_a_pull_request(
@@ -101,6 +101,62 @@ def test_first_run_publishes_a_pull_request(
         *run["model_calls"],
         run["refactor"],
     )
+
+
+def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    plan.write_text(
+        "# Generated plan\n"
+        "\n"
+        "## Steps\n"
+        "1. Create `src/wonka/work/feature.py`.\n"
+        "2. Change `docs/guide.md`.\n"
+        "\n"
+        "## Category\n"
+        "feat, S\n",
+        encoding="utf-8",
+    )
+    agent_runs.script = [writes("src/wonka/work/feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    (run,) = log["runs"]
+    assert run.get("planned") == {
+        "plan_sha256": log["plan_sha256"],
+        "type": "feat",
+        "size": "S",
+        "steps": 2,
+        "named": ["docs/guide.md", "src/wonka/work/feature.py"],
+        "created": ["src/wonka/work/feature.py"],
+        "modules": ["src/wonka/work/"],
+        "documentation": True,
+    }
+    assert len(log["plan_sha256"]) == 64
+
+
+@pytest.mark.parametrize("line", [None, "banana, banana2"])
+def test_a_plan_without_a_legible_category_runs_with_no_type_or_size(
+    plan: Path, agent_runs: FakeAgentRuns, line: str | None
+) -> None:
+    category = f"\n## Category\n{line}\n" if line else ""
+    plan.write_text(
+        f"# Generated plan\n\n## Steps\n1. Create `feature.py`.\n{category}",
+        encoding="utf-8",
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    (run,) = log["runs"]
+    planned = run.get("planned")
+    assert planned is not None
+    assert "type" not in planned
+    assert "size" not in planned
+    assert planned["steps"] == 1
 
 
 def test_an_enterprise_plan_resumes_through_its_stored_host_url(
@@ -412,6 +468,9 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     publish_first(plan, agent_runs)
     agent_runs.model.calls.clear()
     github.pull_request_states[7] = "merged"
+    github.pull_request_file_list = (
+        PullRequestFile("src/wonka/work/feature.py", "added", 40, 0),
+    )
     monkeypatch.setattr(
         apply_command,
         "_prepare_repository",
@@ -424,8 +483,18 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
     ]
-    assert read_log(plan)["status"] == "merged"
+    log = read_log(plan)
+    assert log["status"] == "merged"
+    assert log["merged"] == {
+        "changed": ["src/wonka/work/feature.py"],
+        "added": ["src/wonka/work/feature.py"],
+        "modules": ["src/wonka/work/"],
+        "documentation": False,
+        "additions": 40,
+        "deletions": 0,
+    }
     assert github.state_lookups == [("acme/widgets", 7)]
+    assert github.file_lookups == [("acme/widgets", 7)]
     assert agent_runs.requests == []
     assert agent_runs.model.calls == []
     assert github.checked_commits == []
@@ -460,11 +529,47 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
     ]
     assert github.state_lookups == []
+    assert github.file_lookups == []
     assert github.checked_commits == []
     assert len(github.created) == 1
     assert github.replies == []
     assert agent_runs.requests == []
     assert agent_runs.model.calls == []
+
+
+def test_a_failed_files_read_of_a_merge_is_printed_and_retried_by_a_later_apply(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    github.pull_request_states[7] = "merged"
+    github.file_error = GitError("gh failed: HTTP 403")
+    monkeypatch.setattr(
+        apply_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a merged pull request must not open a clone"),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "could not read the merged pull request's files" in capsys.readouterr().err
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    assert "merged" not in log
+
+    github.file_error = None
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 2, 0),)
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert log["status"] == "merged"
+    assert log["merged"]["changed"] == ["feature.py"]
+    assert github.file_lookups == [("acme/widgets", 7)] * 2
 
 
 def test_a_closed_pull_request_stops_without_examining_new_work(

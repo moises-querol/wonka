@@ -13,7 +13,7 @@ from wonka.apply.review import (
     LESSONS_CRITERION,
     SECURITY_CRITERION,
 )
-from wonka.plan.sections import FOR_A_PERSON, REFUSED
+from wonka.plan.sections import CATEGORIES, CATEGORY, FOR_A_PERSON, REFUSED, SIZES
 from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
 
 TOOLS = {
@@ -79,6 +79,24 @@ def test_plan_prompt_asks_for_the_sections_apply_relies_on() -> None:
 
     assert "## Steps" in plan
     assert "## Acceptance criteria" in plan
+    assert CATEGORY in plan
+
+
+def test_plan_prompt_names_the_category_and_what_each_size_means() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+
+    for entry in CATEGORIES:
+        assert f"`{entry}`" in plan
+    for entry in SIZES:
+        assert f"`{entry}`" in plan
+    assert "Under 100" in plan
+    assert "100 to 300" in plan
+    assert "Over 300" in plan
+    assert "1 to 3 files, one module" in plan
+    assert "Up to about 8 files, at most two modules" in plan
+    assert "One behavior" in plan
+    assert "One feature with its tests and documentation" in plan
+    assert "Likely more than one run can finish" in plan
 
 
 def test_a_prompt_in_the_prompts_folder_replaces_the_packaged_one(

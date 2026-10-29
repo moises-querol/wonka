@@ -667,6 +667,39 @@ def test_pull_request_state_reads_the_single_pull(
     assert "repos/acme/widgets/pulls/7" in call
 
 
+def test_pull_request_files_reads_every_page_of_the_changed_files(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls/7/files?per_page=100": json.dumps(
+            [{"filename": "src/app.py", "status": "added", "additions": 12}]
+        )
+        + json.dumps(
+            [
+                {
+                    "filename": "docs/guide.md",
+                    "status": "modified",
+                    "additions": 1,
+                    "deletions": 2,
+                },
+                {"filename": "old.py", "status": "removed", "deletions": 9},
+            ]
+        )
+    }
+
+    app, guide, old = GitHub(ACCOUNT).pull_request_files("acme/widgets", 7)
+
+    call = gh.calls[0]
+    assert "--paginate" in call
+    assert "repos/acme/widgets/pulls/7/files?per_page=100" in call
+    assert (app.path, app.status, app.additions, app.deletions) == (
+        "src/app.py",
+        "added",
+        12,
+        0,
+    )
+    assert (guide.path, guide.additions, guide.deletions) == ("docs/guide.md", 1, 2)
+    assert (old.status, old.additions, old.deletions) == ("removed", 0, 9)
+
+
 def test_create_pull_request_opens_a_draft(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls": json.dumps(
