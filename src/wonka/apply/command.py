@@ -22,7 +22,7 @@ from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import Work
-from wonka.environment import check_baseline, install_dependencies
+from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
     Account,
     Check,
@@ -35,6 +35,7 @@ from wonka.git import (
 )
 from wonka.plan.sections import TOO_LARGE, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
+from wonka.redact import log_tail
 from wonka.settings import (
     base_branch,
     branch_update,
@@ -69,7 +70,7 @@ def branch_name(stem: str, title: str) -> str:
 
 
 def _check_baseline(
-    workspace: IssueWorkspace, repository: Repository, slug: str
+    workspace: IssueWorkspace, repository: Repository, slug: str, log: IssueLog
 ) -> StepTimes | None:
     """Run the tests before any change, unless they passed on the same files.
 
@@ -86,7 +87,7 @@ def _check_baseline(
     logger.info("baseline: running the tests before any change")
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
-    with record_times(times, lambda: None):
+    with log.step("baseline"), record_times(times, lambda: None):
         check_baseline(repository.path, command_timeout())
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(f"{tree}\n", encoding="utf-8")
@@ -148,17 +149,20 @@ def _prepare_repository(
     the branch conflicts with the base branch.
     """
     slug = log.code_slug
-    repository = Repository.open_or_clone(
-        RepositoryReference.from_slug(slug, account.host).clone_url,
-        workspace.repository,
-        command_timeout(),
-        account.identity(slug),
-        lambda: account.environment(slug),
-        base_branch(),
-    )
-    discard_unfinished(repository, log)
-    conflicted = not _prepare_branch(repository, reference, log)
-    install_dependencies(repository.path, command_timeout())
+    with log.step("clone"):
+        repository = Repository.open_or_clone(
+            RepositoryReference.from_slug(slug, account.host).clone_url,
+            workspace.repository,
+            command_timeout(),
+            account.identity(slug),
+            lambda: account.environment(slug),
+            base_branch(),
+        )
+    with log.step("branch"):
+        discard_unfinished(repository, log)
+        conflicted = not _prepare_branch(repository, reference, log)
+    with log.step("install"):
+        install_dependencies(repository.path, command_timeout())
     return repository, conflicted
 
 
@@ -341,7 +345,7 @@ def _apply(
         return 0
     baseline = None
     if not repository.changed_files():
-        baseline = _check_baseline(workspace, repository, slug)
+        baseline = _check_baseline(workspace, repository, slug, log)
 
     run = log.begin_run(
         trigger,
@@ -379,7 +383,7 @@ def _apply(
         # as a draft for a person to finish, unless there is nothing to show.
         # Otherwise the next call resumes it once more.
         if unfinished:
-            run["failure"] = unfinished.failure
+            run["failure"] = log_tail(unfinished.failure)
         if unfinished and not (
             (unfinished.stalled or trigger == "resume")
             and (pull_request or repository.changed_files())
@@ -387,7 +391,8 @@ def _apply(
             log.finish_run("failed", status="failed")
             print(unfinished.failure, file=sys.stderr)
             return 1
-        target = commit_work(work, pull_request, trigger)
+        with log.step("commit"):
+            target = commit_work(work, pull_request, trigger)
         # A run that addresses review comments, CI failures, or conflicts must
         # change nothing else, and unfinished work is not cleaned up.
         refactored = not (
@@ -412,7 +417,7 @@ def _apply(
         log.finish_run(INTERRUPTED, status="pr_open" if pull_request else "planned")
         raise
     except BaseException as error:
-        run["error"] = str(error) or type(error).__name__
+        run["error"] = log_tail(str(error) or type(error).__name__)
         log.finish_run("error", status="failed")
         raise
     mark_checked(log, comments.actionable, "addressed")
@@ -475,7 +480,9 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
         )
         return 1
     workspace = IssueWorkspace(plan_path.parent)
-    return _apply(workspace, IssueLog.load(workspace), plan, waiting)
+    log = IssueLog.load(workspace)
+    with recording(log.code_step):
+        return _apply(workspace, log, plan, waiting)
 
 
 def run(args: argparse.Namespace) -> int:

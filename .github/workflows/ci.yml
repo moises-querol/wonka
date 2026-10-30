@@ -19,6 +19,8 @@ jobs:
           python-version: "3.11"
       - name: Lint
         run: make lint
+      - name: Build the sandbox image
+        run: make image-python
       - name: Test
         run: make test
 

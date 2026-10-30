@@ -190,8 +190,13 @@ whose process no longer runs is taken over.
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
 comments already handled, the labels and comment Wonka put on the issue, and
-token usage. It is replaced atomically after every agent step and phase change,
-so a crash loses at most one step. A log of another version is refused.
+token usage. `last_step` names the last phase reached and any error it ended
+on, apart from `status`, whose values decide what the next call does. `code_steps`
+records every process that runs the clone's code, with its command, times, exit
+code, and failed output. Any command output or error the log saves is cut to its
+last 4000 characters, after removing the credentials Wonka can recognize; that
+is a net, not a boundary. The log is replaced atomically after every agent step
+and phase change, so a crash loses at most one step. A log of another version is refused.
 
 **Profiles.** The log also records a profile of the plan a run applies, from
 the plan's text alone, and of the pull request once merged, from GitHub's list
@@ -564,7 +569,10 @@ permissions, network and filesystem included. All such processes start in
 fall back to the host. When the image is set, each process runs in its own
 disposable `podman run` container: no network, except for the dependency
 install, the clone mounted writable at its host path with `.git` read-only, and
-only a short allowlist of environment variables.
+only a short allowlist of environment variables, so no proxy setting either.
+Podman stops the container at the command's timeout, even if Wonka has died. The
+install also mounts a uv cache that the repository's issues share, so a hostile
+install can reach later installs of that repository.
 
 On the host, their environment leaves out credential variables, by the endings
 of their names, and the SSH agent socket, so that code cannot use a forwarded

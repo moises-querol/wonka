@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, Unpack, cast
 
 from wonka.git import IssueReference
+from wonka.redact import log_tail
 
 LOG_VERSION = 1
 # Statuses `clean` records once an issue's pull request is over.
@@ -54,6 +56,32 @@ class StepTimes(TypedDict):
 
     started_at: NotRequired[str]
     finished_at: NotRequired[str]
+
+
+class CodeStep(StepTimes, TypedDict):
+    """One process that ran the clone's code: the install, tests, or a tool.
+
+    `image` is None on the host. `error` says why a process could not run at
+    all; `output_tail` is kept only when it exits with a failure.
+    """
+
+    step: str
+    command: list[str]
+    image: str | None
+    exit_code: int | None
+    timed_out: bool
+    output_tail: str
+    error: NotRequired[str]
+
+
+class LastStep(StepTimes, TypedDict):
+    """The phase an issue reached: its name, and `error` if it failed there.
+
+    No `finished_at` means it is still running, or the process died in it.
+    """
+
+    step: str
+    error: NotRequired[str]
 
 
 class Criterion(TypedDict):
@@ -229,6 +257,8 @@ class LogFields(TypedDict, total=False):
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
     superseded_pull_request: PullRequestDetails
+    code_steps: list[CodeStep]
+    last_step: LastStep
 
 
 class Log(LogFields):
@@ -514,6 +544,7 @@ class IssueLog:
     def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
         self.workspace = workspace
         self.data = data
+        self._code_steps_lock = threading.Lock()
 
     @classmethod
     def load(cls, workspace: IssueWorkspace) -> IssueLog:
@@ -540,6 +571,41 @@ class IssueLog:
     def save(self) -> None:
         self.workspace.write_log(self.data)
 
+    def _reach_status(self, status: str) -> None:
+        """Make a new status the last step, unless a step's failure explains it."""
+        if "error" not in self.data.get("last_step", {}):
+            self.data["last_step"] = {"step": status, "started_at": _now()}
+
+    @contextmanager
+    def step(self, name: str) -> Iterator[None]:
+        """Log a phase that has no `status` of its own as the last step."""
+        entry: LastStep = {"step": name}
+        self.data["last_step"] = entry
+        try:
+            with record_times(entry, self.save):
+                yield
+        except Exception as error:
+            entry["error"] = log_tail(str(error) or type(error).__name__)
+            self.save()
+            raise
+
+    @contextmanager
+    def code_step(self, entry: CodeStep) -> Iterator[None]:
+        """Log one process that runs the clone's code, as `record_times` does.
+
+        Steps are kept at the top level, since the install and the baseline come
+        before a run exists. Parallel tool calls report from their own threads.
+        """
+
+        def save() -> None:
+            with self._code_steps_lock:
+                self.save()
+
+        with self._code_steps_lock:
+            self.data.setdefault("code_steps", []).append(entry)
+        with record_times(entry, save):
+            yield
+
     def reload(self) -> None:
         """Read the log again after another command of this process wrote it."""
         self.data = IssueLog.load(self.workspace).data
@@ -548,6 +614,7 @@ class IssueLog:
         """Change top-level state, such as `status` or `branch`."""
         if "status" in fields:
             logger.info("status: %s", fields["status"])
+            self._reach_status(fields["status"])
         # Every field of LogFields is a field of Log with the same type.
         self.data.update(cast(Log, fields))
         self.save()

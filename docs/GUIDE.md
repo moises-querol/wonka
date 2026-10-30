@@ -633,6 +633,12 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 - `status` is the current phase, such as `implementing`, `testing`, or
   `reviewing`.
 - `runs` holds every round, test result, review verdict, and lesson.
+- `last_step` is the last phase reached, including those before a run starts,
+  such as `clone`, `install`, and `baseline`, with the `error` if it failed
+  there. No `finished_at` means it is still running or the process died in it.
+- `code_steps` holds every process that ran the repository's code, on this
+  machine or in the sandbox: the dependency install, the tests, and the agents'
+  commands, with the exit code, whether it timed out, and any failure's output.
 
 ### Token usage
 

@@ -2,7 +2,8 @@
 
 Every process that executes code from a clone is started here, with an
 environment that carries no credentials: on the host, or with `[sandbox]`
-`image` set, in a disposable Podman container without a network.
+`image` set, in a disposable Podman container without a network. Each one is
+reported to the recorder that `recording` sets, so a run's log shows them all.
 """
 
 from __future__ import annotations
@@ -12,13 +13,17 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 
+from wonka.redact import SECRET_SUFFIXES, log_tail
 from wonka.settings import sandbox_image
+from wonka.workspace import CodeStep
 
 logger = logging.getLogger(__name__)
-_SECRET_SUFFIXES = ("_KEY", "_KEY_ID", "_TOKEN", "_SECRET", "_PASSWORD")
 # A forwarded SSH agent signs in as the user without any key in the environment.
 _SECRET_NAMES = {"SSH_AUTH_SOCK"}
 _ERROR_TAIL_CHARS = 2000
@@ -30,11 +35,19 @@ _SANDBOX_LIMITS = ("--memory=4g", "--cpus=2", "--pids-limit=512")
 _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
 _SANDBOX_HOME = "/tmp"  # noqa: S108
-# The uv cache of a clone, beside it and inside the workspace.
+# The uv cache of a repository, shared by its issues inside the workspace.
 _UV_CACHE_DIRECTORY = ".uv-cache"
-# Podman's own exit codes: a missing image, or a command the container could
-# not start, which would otherwise read as the exit code of the code under test.
-_PODMAN_ERROR_EXIT_CODES = (125, 126, 127)
+_SYNC_COMMAND = ["uv", "sync", "--frozen"]
+# Podman's exit code when it cannot run a container at all, such as a missing
+# image, which would otherwise read as the exit code of the code under test.
+_PODMAN_ERROR_EXIT_CODE = 125
+# The same for a command the container could not start: `--init` reports it with
+# exit code 1, so only its own message tells it from the code under test failing.
+_COMMAND_NOT_STARTED_MESSAGE = "failed to exec pid1"
+# Podman's exit code for a container it stopped at its `--timeout`.
+_PODMAN_TIMEOUT_EXIT_CODE = 255
+# How much longer than a container's own limit Wonka waits for podman to return.
+_PODMAN_GRACE_SECONDS = 30
 _PROBE_TIMEOUT_SECONDS = 60
 _PROBE_RAN = "ran"
 # Prints once it runs, then exits 0 only when the network is out of reach.
@@ -49,6 +62,58 @@ _PROBE_SCRIPT = (
 )
 
 
+class SandboxError(ValueError):
+    """Podman could not run a command, so it says nothing about the code.
+
+    It stops the run: an agent cannot fix it, unlike a refused tool call.
+    """
+
+
+StepRecorder = Callable[[CodeStep], AbstractContextManager[None]]
+_recorder: ContextVar[StepRecorder | None] = ContextVar("recorder", default=None)
+
+
+@contextmanager
+def recording(recorder: StepRecorder) -> Iterator[None]:
+    """Report every process the block starts to `recorder`, which times it."""
+    token = _recorder.set(recorder)
+    try:
+        yield
+    finally:
+        _recorder.reset(token)
+
+
+def _recorded(
+    step: str,
+    command: list[str],
+    image: str | None,
+    run: Callable[[], subprocess.CompletedProcess[str]],
+) -> subprocess.CompletedProcess[str]:
+    """Run one step, reporting how it ended even when it raises."""
+    entry: CodeStep = {
+        "step": step,
+        "command": command,
+        "image": image,
+        "exit_code": None,
+        "timed_out": False,
+        "output_tail": "",
+    }
+    recorder = _recorder.get()
+    with recorder(entry) if recorder else nullcontext():
+        try:
+            result = run()
+        except subprocess.TimeoutExpired:
+            entry["timed_out"] = True
+            raise
+        except Exception as error:
+            entry["error"] = log_tail(str(error))
+            raise
+        entry["exit_code"] = result.returncode
+        if result.returncode:
+            entry["output_tail"] = log_tail(f"{result.stdout}{result.stderr}")
+    return result
+
+
 def subprocess_environment() -> dict[str, str]:
     """Return the environment without credentials, for running repository code.
 
@@ -58,7 +123,7 @@ def subprocess_environment() -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.endswith(_SECRET_SUFFIXES) and name not in _SECRET_NAMES
+        if not name.endswith(SECRET_SUFFIXES) and name not in _SECRET_NAMES
     }
     # Wonka's own virtual environment must not leak into the target's tools.
     environment.pop("VIRTUAL_ENV", None)
@@ -88,6 +153,7 @@ def _sandbox_command(
     command: list[str],
     variables: Mapping[str, str],
     *,
+    timeout: int,
     repository: Path | None = None,
     network: bool = False,
     cache: Path | None = None,
@@ -96,6 +162,8 @@ def _sandbox_command(
 
     The clone is mounted at its host path, writable, and its `.git` above that
     path again read-only, so the code under test cannot rewrite its history.
+    Podman itself stops the container at `timeout`, whatever happens to Wonka,
+    and keeps the host's proxy variables, which it would pass on, out of it.
     """
     arguments = [
         "podman",
@@ -107,7 +175,13 @@ def _sandbox_command(
     ]
     if not network:
         arguments.append("--network=none")
-    arguments += [*_SANDBOX_LIMITS, "--tmpfs", _SANDBOX_HOME]
+    arguments += [
+        *_SANDBOX_LIMITS,
+        "--http-proxy=false",
+        f"--timeout={timeout}",
+        "--tmpfs",
+        _SANDBOX_HOME,
+    ]
     if repository is not None:
         arguments += ["--volume", f"{repository}:{repository}:rw"]
         arguments += [
@@ -126,33 +200,50 @@ def _sandbox_command(
 def _podman_run(
     arguments: list[str], image: str, timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run podman, raising ValueError for podman's own failures.
+    """Run podman, raising SandboxError for podman's own failures.
 
-    Podman inherits the host environment it needs for rootless storage; the
-    container itself only gets the variables passed with `--env`.
+    A container stopped at `timeout` raises `subprocess.TimeoutExpired`, as a
+    process on the host does. Podman inherits the host environment it needs for
+    rootless storage; the container itself only gets the variables passed with
+    `--env`.
     """
+    started = time.monotonic()
     try:
         result = subprocess.run(  # noqa: S603
             arguments,
             text=True,
             capture_output=True,
-            timeout=timeout,
+            timeout=timeout + _PODMAN_GRACE_SECONDS,
             check=False,
         )
     except FileNotFoundError as error:
-        raise ValueError(
+        raise SandboxError(
             "podman is required to run the repository's code in the [sandbox] "
             "image: install podman, or remove `image` from [sandbox]."
         ) from error
-    if result.returncode in _PODMAN_ERROR_EXIT_CODES:
+    if (
+        result.returncode == _PODMAN_TIMEOUT_EXIT_CODE
+        and time.monotonic() - started >= timeout
+    ):
+        raise subprocess.TimeoutExpired(
+            arguments, timeout, output=result.stdout, stderr=result.stderr
+        )
+    if _podman_failed(result):
         detail = result.stderr[-_ERROR_TAIL_CHARS:].strip()
         problem = f": {detail}" if detail else ""
-        raise ValueError(
+        raise SandboxError(
             f"podman could not run the image {image!r}{problem}. Check that "
             "the image is present locally, such as with `make image-python`, "
             "and holds the tools the repository needs."
         )
     return result
+
+
+def _podman_failed(result: subprocess.CompletedProcess[str]) -> bool:
+    """Whether podman, not the code in the container, gave this exit code."""
+    return result.returncode == _PODMAN_ERROR_EXIT_CODE or (
+        result.returncode != 0 and _COMMAND_NOT_STARTED_MESSAGE in result.stderr
+    )
 
 
 def probe_sandbox(image: str) -> str:
@@ -165,6 +256,7 @@ def probe_sandbox(image: str) -> str:
         image,
         ["python", "-c", _PROBE_SCRIPT],
         _sandbox_variables(None),
+        timeout=_PROBE_TIMEOUT_SECONDS,
     )
     result = _podman_run(arguments, image, _PROBE_TIMEOUT_SECONDS)
     if _PROBE_RAN not in result.stdout:
@@ -193,17 +285,29 @@ def install_dependencies(repository: Path, timeout: int) -> None:
         return
     logger.info("dependencies: running uv sync in %s", repository)
     image = sandbox_image()
-    if image is None:
-        _sync_on_host(repository, timeout)
-    else:
-        _sync_in_sandbox(repository, image, timeout)
+    try:
+        result = _recorded(
+            "install",
+            _SYNC_COMMAND,
+            image,
+            lambda: (
+                _sync_on_host(repository, timeout)
+                if image is None
+                else _sync_in_sandbox(repository, image, timeout)
+            ),
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"uv sync did not finish within {timeout} seconds.") from error
+    if result.returncode:
+        raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
 
 
-def _sync_on_host(repository: Path, timeout: int) -> None:
+def _sync_on_host(repository: Path, timeout: int) -> subprocess.CompletedProcess[str]:
     """Run `uv sync --frozen` with the host's own uv."""
     try:
-        result = subprocess.run(
-            ["uv", "sync", "--frozen"],  # noqa: S607
+        # uv is looked up on PATH like every tool Wonka runs.
+        return subprocess.run(  # noqa: S603
+            _SYNC_COMMAND,
             cwd=repository,
             env=subprocess_environment(),
             text=True,
@@ -215,18 +319,18 @@ def _sync_on_host(repository: Path, timeout: int) -> None:
         raise ValueError(
             "uv is required to install the repository's dependencies."
         ) from error
-    except subprocess.TimeoutExpired as error:
-        raise ValueError(f"uv sync did not finish within {timeout} seconds.") from error
-    _check_sync(result)
 
 
-def _sync_in_sandbox(repository: Path, image: str, timeout: int) -> None:
+def _sync_in_sandbox(
+    repository: Path, image: str, timeout: int
+) -> subprocess.CompletedProcess[str]:
     """Run `uv sync --frozen` in the image: the only command with a network.
 
-    The cache sits beside the clone, so it is reused by later runs and needs no
-    folder of the host's home, and the image's own Python is never downloaded.
+    The cache is the repository's, next to its issues' folders, so their runs
+    reuse it and it needs no folder of the host's home. The image's own Python
+    is never downloaded.
     """
-    cache = repository.parent / _UV_CACHE_DIRECTORY
+    cache = repository.parent.parent / _UV_CACHE_DIRECTORY
     cache.mkdir(parents=True, exist_ok=True)
     variables = _sandbox_variables(repository) | {
         "UV_CACHE_DIR": str(cache),
@@ -234,22 +338,14 @@ def _sync_in_sandbox(repository: Path, image: str, timeout: int) -> None:
     }
     arguments = _sandbox_command(
         image,
-        ["uv", "sync", "--frozen"],
+        _SYNC_COMMAND,
         variables,
+        timeout=timeout,
         repository=repository,
         network=True,
         cache=cache,
     )
-    try:
-        result = _podman_run(arguments, image, timeout)
-    except subprocess.TimeoutExpired as error:
-        raise ValueError(f"uv sync did not finish within {timeout} seconds.") from error
-    _check_sync(result)
-
-
-def _check_sync(result: subprocess.CompletedProcess[str]) -> None:
-    if result.returncode:
-        raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
+    return _podman_run(arguments, image, timeout)
 
 
 def _clone_environment(repository: Path) -> Path | None:
@@ -267,8 +363,22 @@ def run_module(
     interpreter Wonka runs on, or the image's python in a sandbox.
     """
     image = sandbox_image()
-    if image is not None:
-        return _run_module_in_sandbox(repository, image, arguments, timeout)
+    return _recorded(
+        "module",
+        arguments,
+        image,
+        lambda: (
+            _run_module_on_host(repository, arguments, timeout)
+            if image is None
+            else _run_module_in_sandbox(repository, image, arguments, timeout)
+        ),
+    )
+
+
+def _run_module_on_host(
+    repository: Path, arguments: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a Python module with the clone's python, or the one Wonka runs on."""
     environment = _clone_environment(repository)
     python = environment / "bin" / "python" if environment else Path(sys.executable)
     # The arguments come from `tools._command`, which allows pytest and Ruff only.
@@ -298,6 +408,7 @@ def _run_module_in_sandbox(
         image,
         [python, "-m", *arguments],
         _sandbox_variables(repository),
+        timeout=timeout,
         repository=repository,
     )
     return _podman_run(command, image, timeout)
@@ -311,10 +422,23 @@ def run_program(
     The clone's virtual environment comes first on PATH, so its tools are
     found, and uv installs its lock file as committed without rewriting it.
     """
-    # The arguments come from `tools._guideline_command`, a guideline's own command.
     image = sandbox_image()
-    if image is not None:
-        return _run_program_in_sandbox(repository, image, arguments, timeout)
+    return _recorded(
+        "program",
+        arguments,
+        image,
+        lambda: (
+            _run_program_on_host(repository, arguments, timeout)
+            if image is None
+            else _run_program_in_sandbox(repository, image, arguments, timeout)
+        ),
+    )
+
+
+def _run_program_on_host(
+    repository: Path, arguments: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a guideline command with the clone's tools first on PATH."""
     variables = subprocess_environment()
     environment = _clone_environment(repository)
     if environment:
@@ -322,6 +446,7 @@ def run_program(
             [str(environment / "bin"), variables.get("PATH", "")]
         )
     variables["UV_FROZEN"] = "1"
+    # The arguments come from `tools._guideline_command`, a guideline's own command.
     return subprocess.run(  # noqa: S603
         arguments,
         cwd=repository,
@@ -339,13 +464,22 @@ def _run_program_in_sandbox(
     """Run a guideline command in the image, with the clone's tools first."""
     variables = _sandbox_variables(repository)
     variables["UV_FROZEN"] = "1"
-    command = _sandbox_command(image, arguments, variables, repository=repository)
+    command = _sandbox_command(
+        image, arguments, variables, timeout=timeout, repository=repository
+    )
     return _podman_run(command, image, timeout)
 
 
 def has_xdist(repository: Path) -> bool:
-    """Whether the environment that runs the clone's tests has pytest-xdist."""
-    environment = _clone_environment(repository)
+    """Whether the environment that runs the clone's tests has pytest-xdist.
+
+    In a sandbox the clone's `python` links to an interpreter of the image, which
+    the host lacks, and Wonka's own interpreter never runs the tests.
+    """
+    if sandbox_image() is None:
+        environment = _clone_environment(repository)
+    else:
+        environment = repository / ".venv"
     if environment is None:
         return importlib.util.find_spec("xdist") is not None
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))

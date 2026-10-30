@@ -345,6 +345,136 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
     assert capsys.readouterr().out.startswith("Nothing to do.")
 
 
+def test_a_run_records_each_process_that_ran_the_clones_code(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        apply_command,
+        "install_dependencies",
+        lambda repository, timeout: environment.run_program(
+            repository, ["sh", "-c", "echo broke; exit 3"], timeout
+        ),
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    (step,) = log["code_steps"]
+    assert step["step"] == "program"
+    assert step["image"] is None
+    assert step["exit_code"] == 3
+    assert step["output_tail"] == "broke\n"
+    assert step["timed_out"] is False
+    assert step["started_at"] < step["finished_at"]
+
+
+def test_a_failed_install_is_the_last_step_though_no_run_has_started(
+    plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(repository: Path, timeout: int) -> None:
+        raise ValueError("uv sync failed: no solution")
+
+    monkeypatch.setattr(apply_command, "install_dependencies", fails)
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    log = read_log(plan)
+    assert log["runs"] == []
+    assert log["last_step"]["step"] == "install"
+    assert log["last_step"]["error"] == "uv sync failed: no solution"
+    assert log["last_step"]["finished_at"]
+
+
+def test_failing_baseline_tests_are_the_last_step(
+    plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
+    )
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    last_step = read_log(plan)["last_step"]
+    assert last_step["step"] == "baseline"
+    assert "1 failed" in last_step["error"]
+
+
+def test_a_step_a_process_dies_in_stays_open_in_the_log(
+    plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def dies(repository: Path, timeout: int) -> None:
+        last_step = read_log(plan)["last_step"]
+        assert last_step["step"] == "install"
+        assert "finished_at" not in last_step
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(apply_command, "install_dependencies", dies)
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    assert "finished_at" not in read_log(plan)["last_step"]
+
+
+def test_a_failed_commit_stays_the_last_step_after_the_run_ends(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*args: object) -> None:
+        raise ValueError("cannot commit")
+
+    monkeypatch.setattr(apply_command, "commit_work", fails)
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["last_step"]["step"] == "commit"
+    assert log["last_step"]["error"] == "cannot commit"
+
+
+def test_no_saved_test_output_or_error_keeps_a_password(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suite_results.append(CompletedProcess([], 1, "x" * 9000 + " password=hunter2", ""))
+
+    def fails(*args: object) -> None:
+        raise ValueError("push to https://bot:hunter2@example.com failed")
+
+    monkeypatch.setattr(apply_command, "commit_work", fails)
+    agent_runs.script = [writes("feature.py"), writes("other.py"), verdict()]
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    saved = plan.parent.joinpath("log.json").read_text(encoding="utf-8")
+    assert "hunter2" not in saved
+    log = read_log(plan)
+    (tests,) = [entry["tests"] for entry in log["runs"][0]["rounds"][:1]]
+    assert tests["output_tail"].endswith("password=<redacted>")
+    assert len(tests["output_tail"]) == 4000
+
+
+def test_a_published_run_ends_with_its_status_as_the_last_step(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert log["last_step"]["step"] == log["status"] == "pr_open"
+
+
 def test_dependencies_are_installed_in_the_clone(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
