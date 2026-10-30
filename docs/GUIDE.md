@@ -239,9 +239,8 @@ Wonka leaves the pull request open, for a person, when:
 - the branch holds a commit Wonka did not write.
 
 A merge GitHub refuses, such as one a branch protection rule blocks or one
-whose branch moved since its checks passed, leaves
-the pull request open and ends the command successfully; Wonka records the
-refusal and leaves the pull request to a person.
+whose branch moved since its checks passed, leaves the pull request open and
+ends the command successfully; Wonka does not try that merge again.
 
 #### Keeping up with the base branch
 
@@ -439,10 +438,9 @@ within each repository, and takes the next action on each:
   one stopped, is carried out on a new branch, and the new pull request
   closes the earlier one, saying it was superseded.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
-- **A too-large plan** gets `wk-stuck`, with the proposed split in its status
-  comment and a notice on the issue. `work` spends nothing on it until a
-  person splits the issue or comments `/wonka plan <guidance>` to plan it as
-  one pull request; `/wonka apply` is refused too.
+- **A too-large plan** gets `wk-stuck` and a notice on the issue, and `work`
+  spends nothing on it until a person acts on it, as Plan says. `/wonka apply`
+  is refused too.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
@@ -468,8 +466,8 @@ place:
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did
-not finish, a refused issue, or a failure such as a failing baseline), Wonka
-also posts a short new comment saying so, once each time.
+not finish, a refused issue, a too-large plan, or a failure such as a failing
+baseline), Wonka also posts a short new comment saying so, once each time.
 
 ### Status labels
 
@@ -480,11 +478,12 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, its work stopped unfinished, or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it or is too large, its work stopped unfinished, or Wonka could not go on |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
-  A refused issue has no plan to carry out, so it is never `wk-planned`.
+  A refused issue or a too-large plan has nothing to carry out, so it is never
+  `wk-planned`.
 - GitHub creates each label the first time Wonka puts it on.
 - A label you take off stays off until it would come off and be put on again.
 - `[github]` `status_label_prefix` sets the `wk-` prefix; `""` puts no
@@ -511,8 +510,6 @@ issue or in its pull request's conversation:
   a running apply also checks for cancellation.
 - **Where.** A `/wonka` line in a comment on a file or in a review summary is
   not acted on; Wonka replies once in the conversation that commands go there.
-- **Never sent to a model.** No `/wonka` comment ever reaches a model, in
-  `work` or in `apply`.
 - **Order.** A `/wonka cancel` refuses the `/wonka plan` and `/wonka apply`
   comments written before it that Wonka has not acted on yet.
 
@@ -562,8 +559,8 @@ To set it up:
    `cloudflared tunnel --url http://127.0.0.1:8080`. It listens on `[serve]`
    `address` (`127.0.0.1:8080`) for `POST /webhook` and serves no TLS.
 2. Set `WONKA_WEBHOOK_SECRET` in the environment or `.env` to the webhook's
-   secret. `serve` will not start without it, and answers 401 to a delivery
-   whose `X-Hub-Signature-256` does not match.
+   secret. `serve` will not start without it, and rejects a delivery whose
+   signature does not match.
 3. In the GitHub App's webhook settings, or a repository's **Settings →
    Webhooks**, set the URL to `https://<your host>/webhook`, the content type
    to `application/json`, the secret, and these events:
@@ -578,9 +575,9 @@ To set it up:
 
 How deliveries are handled:
 
-- Every other delivery gets 204 and does nothing.
-- A delivery is answered at once with 202, and its issues are acted on
-  afterwards in the order they came.
+- Every other delivery does nothing.
+- A delivery is answered at once, and its issues are acted on afterwards in
+  the order they came.
 - Up to `[serve]` `workers` issues (2) are acted on at once, never one issue
   twice at once.
 - Deliveries for an issue that is already waiting are merged, so a burst of
@@ -851,7 +848,7 @@ Relative paths are relative to the config file.
 | `[github]` `repositories` | Unset | `<owner>/<repository>` list `wonka work` takes when given none; wins over `org` |
 | `[github]` `code_repositories` | Unset | `<owner>/<repository>` list that issues may change instead of their own repository |
 | `[github]` `label` | `wonka` | Label of the issues `wonka work` takes |
-| `[github]` `status_label_prefix` | `wk-` | Prefix of the labels that show an issue waiting for a person; `""` for none |
+| `[github]` `status_label_prefix` | `wk-` | Prefix of Wonka's status labels; `""` for none |
 | `[github]` `branch_prefix` | `wonka/` | Prefix of the branches Wonka owns |
 | `[github]` `branch_update` | `rebase` | How a branch behind the base branch catches up: `rebase` or `merge` |
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
@@ -955,7 +952,7 @@ Then:
 
 - Every request, clone, and push uses a short-lived token of that
   installation, limited to the one repository; `GH_TOKEN` is not used.
-- Commits are authored as `<app-slug>[bot]`.
+- Commits are authored as `<app-slug>[bot]`, and posts are signed with it.
 - A wrong ID or key, or a repository without the App, stops the command before
   anything is cloned.
 

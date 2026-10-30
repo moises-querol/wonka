@@ -187,10 +187,10 @@ Adding a provider is a table in the config file, not code.
 `deepseek` speaks DeepSeek's Anthropic-compatible API. Once a request carries
 tools, DeepSeek refuses every later request that does not send back the
 model's reasoning; the Anthropic client sends it back as thinking blocks,
-while the OpenAI client drops it. The provider caps an answer at 65,536
-tokens, because the Anthropic client would otherwise cut an unknown model at
-4,096 tokens, reasoning included. `mimo` caps one at 32,768, so a model that
-loops is stopped long before the ~130K tokens MiMo's server allows.
+while the OpenAI client drops it. The provider caps an answer, because the
+Anthropic client would otherwise cut an unknown model at 4,096 tokens,
+reasoning included. `mimo` has a cap too, so a model that loops is stopped
+long before the ~130K tokens MiMo's server allows.
 
 **Output cap.** A profile's `max_output_tokens`, else its provider's, becomes
 `ModelSettings.max_output_tokens`, sent as `max_tokens` to Anthropic and as
@@ -341,9 +341,7 @@ signs posts. `settings.github_account()` chooses one per command:
 | --- | --- | --- |
 | When | Neither App setting is set | `[github]` sets `app_id` and `app_key_file`; one alone is an error |
 | Credentials | `GH_TOKEN`, `GH_ENTERPRISE_TOKEN`, or the `gh auth login` session | A short-lived installation token |
-| GitHub shows | The token's owner, for pushes, pull requests, and comments | `<app-slug>[bot]` for everything |
-| Commit identity | `wonka[bot] <wonka-bot@noreply.invalid>`, or `wonka-bot@<domain>` with `commit_email_domain` | `<app-slug>[bot]`, with `<id>+<app-slug>[bot]@users.noreply.<host>`, which links commits to the App's bot account |
-| Posts signed | `— wonka[bot]` | `— <app-slug>[bot]` |
+| Commit email | The one the user guide names | `<id>+<app-slug>[bot]@users.noreply.<host>`, which links commits to the App's bot account |
 
 `noreply.invalid` belongs to no GitHub account. `commit_email_domain` serves
 rulesets that restrict commit authors to the organization's domain. The
@@ -528,11 +526,10 @@ Input: the URL of a GitHub issue.
 5. Save the agent's final message as `plan.md`, unchecked except that it must
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
    Acceptance criteria, Documentation, Risks and open questions, and
-   Category, with optional For a person and `## Too large` sections after the
-   acceptance criteria, and with at most eight acceptance criteria, since the
-   review judges each. A too-large plan holds only the Too large section,
-   listing the smaller issues to file, and no Category: it is never carried
-   out, so it records no profile. The prompt names the limits Agent tools
+   Category, with an optional For a person section after the acceptance
+   criteria, and with at most eight acceptance criteria, since the review
+   judges each. A too-large plan has no Category: it is never carried out, so
+   it records no profile. The prompt names the limits Agent tools
    lists and puts a step under them in the For a person section, never in
    Steps or Acceptance criteria. Only after a plan is saved does a new log's
    status become `planned`.
@@ -540,16 +537,13 @@ Input: the URL of a GitHub issue.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
 user guide describes. The plan is kept so a person can read the reason and
-replace it, and `plan` prints the reason to stderr. A plan holding a
-`## Too large` section is not carried out while it has one: `apply` exits 1
-without touching the clone, and `work` shows the proposed split and waits for
-a person.
+replace it, and `plan` prints the reason to stderr.
 
 ## `apply`
 
 Input: the `plan.md` in an issue's folder; the folder's `log.json` names the
 issue. A plan that refuses its issue is an error before anything else. A plan
-with a `## Too large` section exits 1 there too, printing the proposed split.
+with a `## Too large` section exits 1 there too, without touching the clone.
 
 One call goes through these stages, stopping at the first that says there is
 nothing more to do:
@@ -888,10 +882,6 @@ on. The comments are added to `addressed_comments` either way, so they are not
 taken up again. After a run that was given failed checks, their commit is
 recorded as `ci_reviewed_commit`; no reply is posted for them.
 
-**Merging.** A later call with nothing else to do marks the green draft ready
-and may squash-merge it under `[github]` `auto_merge`, as [Drafts](#drafts)
-describes; it pushes and opens nothing.
-
 ### Learn
 
 Once the run is recorded as `published` and its URL printed, the run learns
@@ -922,19 +912,14 @@ stays published; only its lessons are lost.
   `draft_state` before changing anything; on a difference, `draft_state`
   becomes `manual`.
 - **The merge** happens on a call that finds the ready pull request green,
-  after the draft step. `merge` requires a plan whose `## Category` size is
-  `S` or `M` and not larger than `[github]` `auto_merge`, and a measured
-  profile from the pull request's files that fits `SIZE_LIMITS` for that size,
-  so changed lines, files, and modules each stay within it. It also requires
-  no `## For a person` section, a draft state Wonka still manages, no
-  reviewer whose latest decision is `CHANGES_REQUESTED`, and
-  `Repository.has_foreign_commit` false for the head whose checks passed, so
-  every commit on it since the merge base is Wonka's; a head the clone has
-  not fetched counts as foreign. It sends a squash merge titled like the pull
-  request and pinned to that head with `sha`, so GitHub refuses it once the
-  branch moved, and records the merged profile in the log with status
-  `merged`. A refusal is recorded as `merge_refused` and leaves the
-  pull request open, and no later call retries it.
+  after the draft step, under the conditions the user guide lists. The change
+  is measured by a profile of the pull request's files against `SIZE_LIMITS`.
+  `Repository.has_foreign_commit` checks the head whose checks passed, every
+  commit on it since the merge base; a head the clone has not fetched counts
+  as foreign. The merge is titled like the pull request and pinned to that
+  head with `sha`, so GitHub refuses it once the branch moved, and it records
+  the merged profile in the log with status `merged`. A refusal is recorded
+  as `merge_refused`.
 
 ## Lessons
 
@@ -945,8 +930,8 @@ folder, one per kind:
 
 | File | Read by |
 | --- | --- |
-| `implement.md` | The agents that plan, write, and refactor code |
-| `review.md` | The review agent |
+| `implement.md` | The planning, implementation, refactor, and rebase agents |
+| `review.md` | Those agents and the review agent |
 
 Each lesson reaches an agent inside a `<lessons kind="…">` fence.
 
@@ -1031,10 +1016,8 @@ in `work`'s first action on it, or in a `plan` call without a log. The log's
 branch, or pull request already holds. An issue it cannot choose for raises
 before any log is written, and is retried at the next call.
 
-Everything about the code goes through `repository`: the clone and its
-credentials, the branch, the pull request, its comments and checks, the
-lessons, and the baseline. The issue, its status comment, notices, and
-`/wonka` commands stay on the issue's own repository. Each `Command` records
+Everything about the code goes through `repository`, as the user guide
+lists; the rest stays on the issue's own repository. Each `Command` records
 the repository of the issue or pull request it was written on, so its reply
 goes back there. The pull request, its commit messages, and its lessons name
 the issue as `IssueLog.mention`: `#<number>` in its own repository,
@@ -1072,7 +1055,7 @@ Holding the issue's lock throughout, `work`:
    | `cancelled` is set | Skip, and say so |
    | No `plan.md` | Run `plan` |
    | The plan refuses the issue | Skip and print the reason, until `/wonka plan` |
-   | The plan has a `## Too large` section | Skip, showing the proposed split and waiting for a person to split the issue or `/wonka plan` it as one pull request |
+   | The plan has a `## Too large` section | Skip, until a person edits the plan or `/wonka plan` |
    | `plan_sha256` is the plan's hash, no `/wonka apply` came since the last run, and the last run is `stalled` or the last two did not finish | With a pull request, run `apply` waiting: only a person's new comment on the pull request starts a run, as `pr_comments`, and bots, CI failures, and conflicts are left alone. Without one, skip and say so, until `/wonka apply` or `/wonka plan` |
    | Otherwise | Run `apply`, which decides whether there is anything to do; after one run that did not finish, it is a `resume` |
 
@@ -1113,17 +1096,14 @@ recorded in `commands` as `done` or `refused`.
 
 `work/status.py` posts one status comment per issue, marked
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
-place afterwards. A plan too large for one pull request shows the proposed
-split in the comment and in its notice. A recorded comment GitHub answers 404
-for, because a person deleted it, is replaced by a new one. Once the work has a pull request, a
+place afterwards. A recorded comment GitHub answers 404 for, because a person
+deleted it, is replaced by a new one. Once the work has a pull request, a
 notice goes on it rather than on the issue, and one about a failure ends
 with what failed. A notice is posted only when `notice`
 shows the same was not asked before. A failure to post or edit is printed
 and `work` goes on.
 
-The same call sets the issue's status labels: `planned` for a plan that does
-not refuse the issue, `size-` and the size its `## Category` gives, when it
-gives a legible one, and the one its situation maps to, if any.
+The same call sets the status labels the user guide lists.
 `status_labels` records the labels Wonka put on, so only a change costs
 requests, and the issue's labels are never read. A label that cannot be put
 on is printed and left out of `status_labels`, so the next call tries again.
@@ -1268,7 +1248,7 @@ GitHub and provider credentials, in every line and debug message.
 
 | Checks | What they do |
 | --- | --- |
-| Local, always | Tools, `.env`, the config file, the GitHub identity, the workspace, prompt overrides, retired variables, and each role's model |
+| Local, always | What the user guide lists |
 | Models, with `--models` | One minimal request per distinct provider and model, through `ModelFactory`, with one no-op tool offered but not forced, since Wonka's agents never force a tool and Moonshot refuses a forced tool while thinking. Only an answer that calls the tool passes. Missing keys, rejected credentials, unknown models, timeouts, and missing tool calls are separate failures. Without the flag, no model client is built |
 | Repository, with a URL | Reads the issue and comments, lists pull requests and check runs, finds the default branch with `ls-remote`, checks that `[github]` `base_branch` exists, and reads the base branch's check runs and its `uv.lock`, base64-decoded, through the contents API |
 
@@ -1363,11 +1343,8 @@ instead of raising, so one wrong path does not end the run.
 
 ## Security boundaries
 
-Wonka merges a pull request without a person only when `[github]` `auto_merge`
-allows it and the work is small, green, and only Wonka's own: the plan's size
-fits the policy and the measured change, nothing is left in a `## For a
-person` section, no review requests changes, and every commit on the branch
-is Wonka's.
+Wonka merges a pull request without a person only under `[github]`
+`auto_merge`, on the conditions the user guide lists.
 
 ### Prompts and untrusted text
 

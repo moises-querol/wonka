@@ -27,9 +27,7 @@ CI fails, it comes back and fixes them.
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
 - **Merges the smallest work itself.** With `[github]` `auto_merge` set, it
-  squash-merges its own ready pull request once its checks pass, when the
-  plan and the measured change are small and nothing is left to a person or
-  to a review asking for changes.
+  squash-merges its own small pull requests once their checks pass.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.
@@ -48,9 +46,7 @@ Your team runs one Wonka for everyone, so there is nothing to install. It
 works on repositories that use **Python, uv, and pytest**.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
-   small enough to review in one sitting. If the plan comes back
-   `## Too large`, Wonka posts the proposed split on the issue and opens no
-   pull request until a person splits the issue or asks for one pull request.
+   small enough to review in one sitting.
 2. **Wait for the pull request.** At its next run, Wonka plans the issue,
    labels it `wk-planned`, writes the code on a `wonka/<number>-…` branch, and
    opens a draft pull request. A status comment on the issue shows how far it
@@ -139,8 +135,8 @@ GitHub App identity.
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
-| `wonka status [--all]` | Lists the issues Wonka is working on: status, pull request, last update, and tokens: input, cache reads and writes, and output; `--all` adds finished ones |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, learning first from merged work that stopped unfinished |
+| `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
+| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.
