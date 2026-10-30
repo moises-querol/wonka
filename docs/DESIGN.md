@@ -1095,7 +1095,8 @@ shows the same was not asked before. A failure to post or edit is printed
 and `work` goes on.
 
 The same call sets the issue's status labels: `planned` for a plan that does
-not refuse the issue, and the one its situation maps to, if any.
+not refuse the issue, `size-` and the size its `## Category` gives, when it
+gives a legible one, and the one its situation maps to, if any.
 `status_labels` records the labels Wonka put on, so only a change costs
 requests, and the issue's labels are never read. A label that cannot be put
 on is printed and left out of `status_labels`, so the next call tries again.

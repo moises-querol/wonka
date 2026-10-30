@@ -69,6 +69,20 @@ def test_an_issue_without_a_usable_plan_is_not_planned(
     assert log.data.get("status_labels") == ["wk-planned"]
 
 
+def test_the_plan_s_size_is_labelled_and_follows_a_new_plan(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "working", plan=f"{PLAN}\n## Category\nfeat, M\n")
+    assert github.added_labels == [(42, "wk-planned"), (42, "wk-size-M")]
+
+    _show(github, log, "working", plan=f"{PLAN}\n## Category\nfeat, S\n")
+    assert github.added_labels[-1] == (42, "wk-size-S")
+    assert github.removed_labels == [(42, "wk-size-M")]
+
+    _show(github, log, "refused", plan=REFUSAL)
+    assert (42, "wk-size-S") in github.removed_labels
+
+
 def test_an_unchanged_situation_changes_no_label(
     github: FakeGitHub, log: IssueLog
 ) -> None:

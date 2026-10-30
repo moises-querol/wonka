@@ -16,7 +16,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.plan.sections import refusal
+from wonka.plan.sections import category, refusal
 from wonka.settings import status_label_prefix
 from wonka.workspace import IssueLog, deciding_runs
 
@@ -35,8 +35,8 @@ class _Shown:
     that `asks_about` names; it goes on the pull request once there is one,
     worded as `pr_notice` when that is set, and ends with what failed.
     `label`, after `[github]` `status_label_prefix`, marks an issue that waits
-    for a person, beside `planned` on an issue with a plan; Wonka at work, or
-    a pull request, shows for itself.
+    for a person, beside `planned` and the plan's `size-` on an issue with a
+    plan; Wonka at work, or a pull request, shows for itself.
     """
 
     phase: str
@@ -153,7 +153,8 @@ def publish(
     shown = _SHOWN[situation]
     _comment(github, reference, log, render(log, plan, situation, failure))
     planned = "planned" if plan and refusal(plan) is None else None
-    _labels(github, reference, log, [planned, shown.label])
+    size = category(plan).get("size") if planned and plan else None
+    _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
         _notice(github, reference, log, shown, key, failure)

@@ -434,6 +434,7 @@ one stands:
 | Label | On the issue while |
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
+| `wk-size-S`, `wk-size-M`, `wk-size-L` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
 | `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, its work stopped unfinished, or Wonka could not go on |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
 
