@@ -42,6 +42,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "hatchling",
     "pyright>=1.1.414",
     "pytest>=8.0",
     "pytest-xdist>=3.8.0",

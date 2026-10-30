@@ -7,6 +7,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -648,7 +649,18 @@ def test_install_sh_runs_setup_on_a_terminal_and_skips_it_otherwise() -> None:
 def test_the_wheel_ships_both_examples_in_the_package(tmp_path: Path) -> None:
     root = Path(__file__).parent.parent
     subprocess.run(
-        ["uv", "build", "--wheel", "--quiet", "--out-dir", str(tmp_path)],
+        # Without isolation, this interpreter's hatchling builds it, not PyPI's.
+        [
+            "uv",
+            "build",
+            "--wheel",
+            "--quiet",
+            "--no-build-isolation",
+            "--python",
+            sys.executable,
+            "--out-dir",
+            str(tmp_path),
+        ],
         cwd=root,
         check=True,
     )
