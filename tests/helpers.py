@@ -502,6 +502,15 @@ def printed(output: str) -> list[str]:
     return [line for line in output.splitlines() if not _STEP.fullmatch(line)]
 
 
+def notices(github: FakeGitHub) -> list[str]:
+    """Return the comments Wonka posted that are not its status comment."""
+    return [
+        body
+        for _, body in github.posted.values()
+        if "<!-- wonka:status -->" not in body
+    ]
+
+
 def read_log(plan: Path) -> Any:
     return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
 

@@ -14,6 +14,7 @@ from helpers import (
     failed,
     fenced,
     git,
+    notices,
     printed,
     publish_first,
     read_log,
@@ -701,15 +702,10 @@ def test_work_does_not_implement_a_too_large_plan(
     assert "### Wonka: Too large for one pull request" in status
     assert "- Add the parser." in status
     assert "- Add the command." in status
-    notices = [
-        body
-        for _, body in github.posted.values()
-        if "<!-- wonka:status -->" not in body
-    ]
-    assert len(notices) == 1
-    assert "too large for one pull request" in notices[0]
-    assert "- Add the parser." in notices[0]
-    assert "- Add the command." in notices[0]
+    (notice,) = notices(github)
+    assert "too large for one pull request" in notice
+    assert "- Add the parser." in notice
+    assert "- Add the command." in notice
 
 
 def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(

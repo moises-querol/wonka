@@ -12,6 +12,7 @@ from helpers import (
     configure,
     failed,
     git,
+    notices,
     read_log,
     verdict,
     writes,
@@ -59,14 +60,6 @@ def implements(agent_runs: FakeAgentRuns, name: str = "feature.py") -> None:
 
 def work() -> int:
     return cli.main(["work", "acme/widgets"])
-
-
-def notices(github: FakeGitHub) -> list[str]:
-    return [
-        body
-        for _, body in github.posted.values()
-        if "<!-- wonka:status -->" not in body
-    ]
 
 
 def test_a_new_plan_is_implemented_in_the_same_run(
