@@ -13,6 +13,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
@@ -36,6 +37,7 @@ from wonka.git import (
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
+SANDBOX_IMAGE = "localhost/wonka-python"
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
 Step = Callable[[dict[str, BaseTool]], str | None]
 
@@ -49,6 +51,24 @@ def configure(text: str) -> None:
     """Add TOML tables to the config file of the test."""
     with config_file().open("a", encoding="utf-8") as file:
         file.write(f"\n{text}")
+
+
+def sandbox(image: str = SANDBOX_IMAGE) -> None:
+    """Run this test's clones in a sandbox of the given image."""
+    configure(f'[sandbox]\nimage = "{image}"\n')
+
+
+def podman_exits(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str = ""
+) -> None:
+    """Make every podman call return at once with this exit code."""
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(
+            arguments, returncode, "", stderr
+        ),
+    )
 
 
 class FakeModel:

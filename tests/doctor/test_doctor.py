@@ -107,7 +107,7 @@ def test_roles_with_their_own_settings_get_their_own_line(
 def test_doctor_passes_with_the_example_config_file(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    example = Path(__file__).parents[1] / "config.example.toml"
+    example = Path(__file__).parents[2] / "config.example.toml"
     monkeypatch.setenv("WONKA_CONFIG", str(example))
 
     assert cli.main(["doctor"]) == 0

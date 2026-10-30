@@ -75,7 +75,7 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
   git/              # git and gh: clones, GitHub API, identity
   sandbox/          # Podman: the containers that run a clone's code
   prompts/          # packaged prompts and the fencing of untrusted text
-tests/              # the tests, with apply/ in its own folder
+tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, and the documentation site
 terraform/          # one EC2 instance for running Wonka unattended

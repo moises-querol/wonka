@@ -641,13 +641,13 @@ def test_a_command_without_a_terminal_fails_with_the_usual_error(
 
 
 def test_install_sh_runs_setup_on_a_terminal_and_skips_it_otherwise() -> None:
-    script = (Path(__file__).parent.parent / "install.sh").read_text("utf-8")
+    script = (Path(__file__).parents[2] / "install.sh").read_text("utf-8")
     assert 'if [ -t 0 ]; then\n    "$(uv tool dir --bin)/wonka" setup' in script
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv to build the wheel")
 def test_the_wheel_ships_both_examples_in_the_package(tmp_path: Path) -> None:
-    root = Path(__file__).parent.parent
+    root = Path(__file__).parents[2]
     subprocess.run(
         # Without isolation, this interpreter's hatchling builds it, not PyPI's.
         [
