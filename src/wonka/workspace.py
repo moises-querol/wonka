@@ -214,6 +214,7 @@ class LogFields(TypedDict, total=False):
     criteria: list[Criterion]
     draft_state: Literal["draft", "ready", "manual"]
     squashed: bool
+    merge_refused: bool
     addressed_comments: list[AddressedComment]
     planning: list[Planning]
     bot_runs: int

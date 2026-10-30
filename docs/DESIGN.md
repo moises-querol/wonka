@@ -141,12 +141,11 @@ problem. A `Config` holds:
 - **Typed sections.** `[github]` becomes `GitHubSettings`: the `GitHubHost`
   of `url`, the `org` and `repositories` that `work` takes, the
   `code_repositories` issues may change instead of their own, the label and
-  status label prefix, branch
-  prefix, draft mode, squash, skipped checks, trusted associations and
-  logins, the bot run limit, `AppCredentials` or none, and the commit email
-  domain, which may not be set with an App. `[apply]` becomes
-  `ApplySettings` and `[paths]` becomes `Paths`; a relative path is
-  relative to the file's folder.
+  status label prefix, branch prefix, draft mode, auto-merge policy, squash,
+  skipped checks, trusted associations and logins, the bot run limit,
+  `AppCredentials` or none, and the commit email domain, which may not be set
+  with an App. `[apply]` becomes `ApplySettings` and `[paths]` becomes
+  `Paths`; a relative path is relative to the file's folder.
 
 `config.py` refuses retired sections, and `settings.py` the variables that
 held settings before the file existed, each naming where its settings went.
@@ -431,6 +430,7 @@ fields below are the ones whose meaning the shape does not show.
 | `ci_reviewed_commit` | The commit whose failed checks a run already worked on, so a failure that cannot be fixed does not start a run on every call |
 | `draft_state` | The state Wonka last gave the pull request, `draft` or `ready`, or `manual` once a person changed it |
 | `squashed` | True once the branch was considered for a squash, so it never is again |
+| `merge_refused` | Set when GitHub refused the merge `auto_merge` asked for, so later calls leave the pull request to a person |
 | `bot_runs` | Runs in a row started only by bots' comments |
 | `bot_stop` | `stopped` once `bot_runs` reached `max_bot_runs`, then `announced` once `work` said so on the pull request; both clear when the count resets |
 | `status_comment_id` | The comment `work` edits to show the issue's status |
@@ -636,7 +636,7 @@ wildcard).
 | New or edited comments that ask for something | `pr_comments` |
 | Failed checks on the pushed commit | `ci_failures` |
 | The branch conflicts with the base branch | `conflicts`; after a `stalled` run, see [Resolve conflicts](#resolve-conflicts) |
-| None of the above | No run: mark a green draft ready (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks still run |
+| None of the above | No run: mark a green draft ready, and squash-merge it when the policy allows (see [Drafts](#drafts)), print the pull request URL, and exit 0, saying so when checks still run |
 
 An `updated` run did not try the work again, and an `interrupted` one was
 stopped by a person, so the checks that read the last run's outcome skip
@@ -881,6 +881,10 @@ on. The comments are added to `addressed_comments` either way, so they are not
 taken up again. After a run that was given failed checks, their commit is
 recorded as `ci_reviewed_commit`; no reply is posted for them.
 
+**Merging.** A later call with nothing else to do marks the green draft ready
+and may squash-merge it under `[github]` `auto_merge`, as [Drafts](#drafts)
+describes; it pushes and opens nothing.
+
 ### Learn
 
 Once the run is recorded as `published` and its URL printed, the run learns
@@ -910,6 +914,20 @@ stays published; only its lessons are lost.
 - **A person's change** is found by comparing the pull request's state with
   `draft_state` before changing anything; on a difference, `draft_state`
   becomes `manual`.
+- **The merge** happens on a call that finds the ready pull request green,
+  after the draft step. `merge` requires a plan whose `## Category` size is
+  `S` or `M` and not larger than `[github]` `auto_merge`, and a measured
+  profile from the pull request's files that fits `SIZE_LIMITS` for that size,
+  so changed lines, files, and modules each stay within it. It also requires
+  no `## For a person` section, a draft state Wonka still manages, no
+  reviewer whose latest decision is `CHANGES_REQUESTED`, and
+  `Repository.has_foreign_commit` false for the head whose checks passed, so
+  every commit on it since the merge base is Wonka's; a head the clone has
+  not fetched counts as foreign. It sends a squash merge titled like the pull
+  request and pinned to that head with `sha`, so GitHub refuses it once the
+  branch moved, and records the merged profile in the log with status
+  `merged`. A refusal is recorded as `merge_refused` and leaves the
+  pull request open, and no later call retries it.
 
 ## Lessons
 
@@ -1335,6 +1353,12 @@ A call that is refused or fails returns a message starting with `Error:`
 instead of raising, so one wrong path does not end the run.
 
 ## Security boundaries
+
+Wonka merges a pull request without a person only when `[github]` `auto_merge`
+allows it and the work is small, green, and only Wonka's own: the plan's size
+fits the policy and the measured change, nothing is left in a `## For a
+person` section, no review requests changes, and every commit on the branch
+is Wonka's.
 
 ### Prompts and untrusted text
 

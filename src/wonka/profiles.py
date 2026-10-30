@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.git import GitHub, PullRequestFile
@@ -67,6 +68,42 @@ _ARTIFACTS = frozenset(
 # Wonka's own files in an issue's folder are never repository files a plan
 # changes.
 _RUNTIME = frozenset({LOCK_FILE, LOG_FILE, PLAN_FILE, REPORT_FILE})
+
+
+@dataclass(frozen=True)
+class SizeLimits:
+    """The largest change a plan size covers, as the merged profile measures it.
+
+    `max_changed_lines` counts the lines a pull request added and deleted,
+    `max_files` the files it changed, and `max_modules` the source modules
+    they lie in.
+    """
+
+    max_changed_lines: int
+    max_files: int
+    max_modules: int
+
+
+# The limits of each plan size that has an upper bound; `L` has none.
+SIZE_LIMITS = {
+    "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
+    "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),
+}
+
+
+def fits_size(profile: MergedProfile, size: str) -> bool:
+    """Whether a merged profile is a change of at most the size's limits.
+
+    A size without limits, such as `L`, or an unknown one, fits nothing.
+    """
+    limits = SIZE_LIMITS.get(size)
+    if limits is None:
+        return False
+    return (
+        profile["additions"] + profile["deletions"] <= limits.max_changed_lines
+        and len(profile["changed"]) <= limits.max_files
+        and len(profile["modules"]) <= limits.max_modules
+    )
 
 
 def modules(paths: Sequence[str]) -> list[str]:

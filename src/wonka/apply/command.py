@@ -15,7 +15,7 @@ from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
-from wonka.apply.draft import hold, release
+from wonka.apply.draft import hold, merge, release
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
@@ -216,8 +216,12 @@ def _report_idle(
     log: IssueLog,
     comments: CommentCheck,
     ci: CiReview,
+    plan: str,
 ) -> None:
-    """Say why a call has nothing to do, marking a green draft ready first."""
+    """Say why a call has nothing to do, marking a green draft ready and merging.
+
+    A pull request the policy merges is reported instead of the idle message.
+    """
     # A pull request that is no longer open is still the one in the log.
     recorded = log.data.get("pull_request", {}).get("url", "none")
     url = pull_request.url if pull_request else recorded
@@ -228,6 +232,9 @@ def _report_idle(
         print(f"{len(ci.pending)} CI check(s) are still running.")
     if release(github, repository, slug, pull_request, log, ci.passed):
         print("Every check passed; marked the pull request ready for review.")
+    if merge(github, repository, slug, pull_request, log, ci.passed, plan):
+        print(f"Merged the pull request: {url}")
+        return
     print(f"Nothing to do. Pull request: {url}")
 
 
@@ -330,7 +337,7 @@ def _apply(
         )
         return 0
     if trigger is None:
-        _report_idle(github, repository, slug, pull_request, log, comments, ci)
+        _report_idle(github, repository, slug, pull_request, log, comments, ci, plan)
         return 0
     baseline = None
     if not repository.changed_files():

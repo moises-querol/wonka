@@ -3,7 +3,15 @@ from __future__ import annotations
 import pytest
 
 from wonka.git import PullRequestFile
-from wonka.profiles import is_documentation, merged_profile, modules, planned_profile
+from wonka.profiles import (
+    SIZE_LIMITS,
+    SizeLimits,
+    fits_size,
+    is_documentation,
+    merged_profile,
+    modules,
+    planned_profile,
+)
 
 PLAN = """\
 # Generated plan
@@ -213,3 +221,50 @@ def test_planned_and_merged_profiles_classify_the_same_paths_alike() -> None:
 
     assert planned.get("modules") == merged["modules"] == ["src/wonka/work/"]
     assert planned.get("documentation") is merged["documentation"] is True
+
+
+def test_the_size_limits_are_the_documented_table() -> None:
+    assert {
+        "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
+        "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),
+    } == SIZE_LIMITS
+
+
+def test_a_change_within_a_sizes_limits_fits_it() -> None:
+    profile = merged_profile(
+        [
+            PullRequestFile("src/wonka/work/feature.py", "added", 40, 0),
+            PullRequestFile("src/wonka/feature.py", "modified", 5, 4),
+        ]
+    )
+
+    assert fits_size(profile, "S")
+    assert fits_size(profile, "M")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        [PullRequestFile("src/wonka/work/feature.py", "added", 60, 40)],
+        [
+            PullRequestFile("src/wonka/work/one.py", "added", 1, 0),
+            PullRequestFile("src/wonka/work/two.py", "added", 1, 0),
+            PullRequestFile("src/wonka/work/three.py", "added", 1, 0),
+            PullRequestFile("src/wonka/work/four.py", "added", 1, 0),
+        ],
+        [
+            PullRequestFile("src/wonka/work/one.py", "added", 1, 0),
+            PullRequestFile("src/wonka/apply/two.py", "added", 1, 0),
+        ],
+    ],
+    ids=["over the changed lines", "over the files", "over the modules"],
+)
+def test_a_change_over_any_of_a_sizes_limits_does_not_fit(
+    files: list[PullRequestFile],
+) -> None:
+    assert not fits_size(merged_profile(files), "S")
+
+
+@pytest.mark.parametrize("size", ["L", "XL", ""])
+def test_a_size_without_limits_fits_no_change(size: str) -> None:
+    assert not fits_size(merged_profile([]), size)

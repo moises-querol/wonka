@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from wonka.git import GitHub, PullRequest, Repository
-from wonka.settings import draft_mode, squash_on_ready
+from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
+from wonka.plan.sections import SIZES, category, for_a_person
+from wonka.profiles import fits_size, merged_profile
+from wonka.settings import auto_merge, draft_mode, squash_on_ready
 from wonka.workspace import IssueLog
 
 logger = logging.getLogger(__name__)
@@ -86,4 +88,86 @@ def release(
     logger.debug("draft: marking pull request #%d ready", pull_request.number)
     github.set_draft(slug, pull_request, False)
     log.set(draft_state="ready")
+    return True
+
+
+def _changes_requested(reviews: tuple[Comment, ...]) -> bool:
+    """Whether a reviewer's latest decision on the pull request asks for changes.
+
+    As on GitHub, a review that only comments leaves the reviewer's earlier
+    decision standing, and a later approval or dismissal replaces it.
+    """
+    decisions = {
+        review.author: review.state for review in reviews if review.state != "COMMENTED"
+    }
+    return "CHANGES_REQUESTED" in decisions.values()
+
+
+def _left_to_a_person(
+    github: GitHub,
+    repository: Repository,
+    slug: str,
+    pull_request: PullRequest,
+    plan: str,
+) -> str | None:
+    """Say why the pull request is left to a person, or None when it is not."""
+    if for_a_person(plan) is not None:
+        return "the plan leaves work to a person"
+    if repository.has_foreign_commit(pull_request.head_commit):
+        return "the head holds a commit Wonka did not write"
+    if _changes_requested(github.reviews(slug, pull_request.number)):
+        return "a review requests changes"
+    return None
+
+
+def merge(
+    github: GitHub,
+    repository: Repository,
+    slug: str,
+    pull_request: PullRequest | None,
+    log: IssueLog,
+    passed: bool,
+    plan: str,
+) -> bool:
+    """Squash-merge Wonka's own small, green pull request, when the policy allows.
+
+    Only a ready pull request whose draft state Wonka still manages is merged,
+    and only when its plan's size is within `[github]` `auto_merge`, its
+    measured change fits that size, and nothing leaves it to a person. The
+    merge is of the head whose checks passed. A refusal is recorded, ends the
+    command successfully, and is not retried. Returns whether it merged.
+    """
+    policy = auto_merge()
+    if (
+        pull_request is None
+        or pull_request.draft
+        or not pull_request.head_commit
+        or not passed
+        or policy == "never"
+        or log.data.get("merge_refused")
+        or not _managed(log, pull_request)
+    ):
+        return False
+    size = category(plan).get("size")
+    if size is None or SIZES.index(size) > SIZES.index(policy):
+        logger.debug("merge: the plan's size is not one Wonka merges")
+        return False
+    reason = _left_to_a_person(github, repository, slug, pull_request, plan)
+    if reason:
+        logger.debug("merge: %s", reason)
+        return False
+    profile = merged_profile(github.pull_request_files(slug, pull_request.number))
+    if not fits_size(profile, size):
+        logger.debug("merge: the change is larger than its plan size")
+        return False
+    try:
+        github.merge_pull_request(
+            slug, pull_request.number, pull_request.title, pull_request.head_commit
+        )
+    except GitError as error:
+        logger.debug("merge: GitHub refused it: %s", error)
+        log.set(merge_refused=True)
+        return False
+    logger.debug("merge: merged pull request #%d", pull_request.number)
+    log.set(status="merged", merged=profile)
     return True

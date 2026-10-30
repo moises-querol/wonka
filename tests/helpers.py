@@ -240,6 +240,9 @@ class FakeGitHub:
         self.blocking_error: GitError | None = None
         self.blocking_lookups: list[IssueReference] = []
         self.drafts: list[bool] = []
+        self.merges: list[tuple[int, str, str]] = []
+        self.merge_error: GitError | None = None
+        self.review_summaries: list[Comment] = []
         self.pull_request_states: dict[int, str] = {}
         self.state_lookups: list[tuple[str, int]] = []
         self.current_login = "octocat"
@@ -391,6 +394,17 @@ class FakeGitHub:
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
         return (*self.comments, *self.on_pull_request)
+
+    def reviews(self, slug: str, number: int) -> tuple[Comment, ...]:
+        return tuple(self.review_summaries)
+
+    def merge_pull_request(
+        self, slug: str, number: int, title: str, head_commit: str
+    ) -> None:
+        # Every attempt is recorded, so a test sees a refused merge not retried.
+        self.merges.append((number, title, head_commit))
+        if self.merge_error:
+            raise self.merge_error
 
     def add_comment(self, slug: str, number: int, body: str) -> int:
         if "comment" in self.write_failures:

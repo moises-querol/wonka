@@ -736,7 +736,13 @@ def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
         "repos/acme/widgets/pulls/7/reviews?per_page=100": json.dumps(
             [
                 _comment(5, "", updated_at=None, submitted_at="2026-10-14T11:00:00Z"),
-                _comment(6, "Needs tests.", updated_at=None, submitted_at="2026-10-15"),
+                _comment(
+                    6,
+                    "Needs tests.",
+                    updated_at=None,
+                    submitted_at="2026-10-15",
+                    state="CHANGES_REQUESTED",
+                ),
             ]
         ),
     }
@@ -750,6 +756,7 @@ def test_pull_request_comments_merge_the_three_kinds(gh: FakeGh) -> None:
     ]
     assert (comments[1].path, comments[1].line) == ("src/app.py", 3)
     assert comments[2].updated_at == "2026-10-15"
+    assert comments[2].state == "CHANGES_REQUESTED"
 
 
 def test_pull_request_comments_reads_the_three_kinds_at_once(
@@ -892,3 +899,50 @@ def test_close_pull_request_patches_its_state(gh: FakeGh) -> None:
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "PATCH"
     assert json.loads(gh.inputs[0] or "") == {"state": "closed"}
+
+
+def test_reviews_read_each_summary_whatever_it_says(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/pulls/7/reviews?per_page=100": json.dumps(
+            [
+                _comment(5, "", state="CHANGES_REQUESTED"),
+                _comment(6, "Looks good.", state="APPROVED"),
+            ]
+        )
+    }
+
+    reviews = GitHub(ACCOUNT).reviews("acme/widgets", 7)
+
+    assert [review.state for review in reviews] == ["CHANGES_REQUESTED", "APPROVED"]
+    assert "--paginate" in gh.calls[0]
+
+
+def test_merge_pull_request_squash_merges_it_titled_like_the_pull_request(
+    gh: FakeGh,
+) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7/merge": json.dumps({"merged": True})}
+
+    GitHub(ACCOUNT).merge_pull_request(
+        "acme/widgets", 7, "feat: add a feature (#42)", "abc123"
+    )
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "PUT"
+    assert "repos/acme/widgets/pulls/7/merge" in call
+    assert json.loads(gh.inputs[0] or "") == {
+        "merge_method": "squash",
+        "commit_title": "feat: add a feature (#42)",
+        "sha": "abc123",
+    }
+
+
+def test_merge_pull_request_raises_when_github_refuses_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(arguments: list[str], **kwargs: object) -> str:
+        raise GitError("gh failed: gh: Pull Request is not mergeable (HTTP 405)")
+
+    monkeypatch.setattr(github, "run", refused)
+
+    with pytest.raises(GitError, match="not mergeable"):
+        GitHub(ACCOUNT).merge_pull_request("acme/widgets", 7, "feat: x (#42)", "abc")

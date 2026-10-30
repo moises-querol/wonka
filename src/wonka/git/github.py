@@ -136,7 +136,9 @@ class Comment:
 
     `kind` is `conversation`, `review_comment` (attached to a file), or
     `review`. Identifiers are unique only within one kind. `in_reply_to` is
-    the first comment of the thread a reply on a file belongs to.
+    the first comment of the thread a reply on a file belongs to. `state` is
+    the review summary's `CHANGES_REQUESTED`, `APPROVED`, `COMMENTED`, or
+    `DISMISSED`, and empty for the other kinds.
     """
 
     id: int
@@ -149,6 +151,7 @@ class Comment:
     line: int | None = None
     bot: bool = False
     in_reply_to: int | None = None
+    state: str = ""
 
 
 @dataclass(frozen=True)
@@ -265,6 +268,7 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
         line=payload.get("line"),
         bot=user.get("type") == "Bot",
         in_reply_to=payload.get("in_reply_to_id"),
+        state=str(payload.get("state") or ""),
     )
 
 
@@ -696,6 +700,27 @@ class GitHub:
             fields={"state": "closed"},
         )
 
+    def merge_pull_request(
+        self, slug: str, number: int, title: str, head_commit: str
+    ) -> None:
+        """Squash-merge a pull request, titling its commit like the pull request.
+
+        GitHub merges only while `head_commit` is the pull request's head, so a
+        commit pushed after it was checked is never merged unseen. A refusal,
+        that one or a branch that is not mergeable, is raised as a `GitError`.
+        """
+        self._api(
+            slug,
+            "--method",
+            "PUT",
+            f"repos/{slug}/pulls/{number}/merge",
+            fields={
+                "merge_method": "squash",
+                "commit_title": title,
+                "sha": head_commit,
+            },
+        )
+
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
         """Turn a pull request into a draft, or mark it ready for review.
 
@@ -728,6 +753,14 @@ class GitHub:
             pages = pool.map(lambda source: self._comments(slug, *source), sources)
             comments = [comment for page in pages for comment in page]
         return tuple(comment for comment in comments if comment.body.strip())
+
+    def reviews(self, slug: str, number: int) -> tuple[Comment, ...]:
+        """Read every review summary of a pull request, each with its state.
+
+        A review that asks for changes counts whether or not it says why, so
+        this leaves out none, unlike `pull_request_comments`.
+        """
+        return self._comments(slug, f"repos/{slug}/pulls/{number}/reviews", "review")
 
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
         """Read the latest run of every check on a commit."""

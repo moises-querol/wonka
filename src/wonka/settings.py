@@ -15,6 +15,7 @@ from dotenv import dotenv_values
 from wonka import bot
 from wonka.config import (
     ROLES,
+    AutoMerge,
     Config,
     DraftMode,
     ResolveThreads,
@@ -150,6 +151,11 @@ def draft_mode() -> DraftMode:
 def squash_on_ready() -> bool:
     """Return whether Wonka's commits are squashed when a draft is marked ready."""
     return config().github.squash
+
+
+def auto_merge() -> AutoMerge:
+    """Return the largest plan size Wonka squash-merges, or `never`."""
+    return config().github.auto_merge
 
 
 def command_timeout() -> int:
