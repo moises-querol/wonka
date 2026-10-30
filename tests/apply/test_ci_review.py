@@ -11,6 +11,7 @@ from helpers import (
     FakeGitHub,
     configure,
     git,
+    printed,
     publish_first,
     read_log,
     subjects,
@@ -216,3 +217,26 @@ def test_checks_named_in_the_skip_setting_are_ignored(
     assert agent_runs.requests == []
     assert github.drafts == [False]
     assert len(read_log(published)["runs"]) == 1
+
+
+def test_a_commit_whose_only_checks_are_skipped_is_treated_as_unchecked(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nskip_checks = ["lint", "tests"]\n')
+    push_to_origin(".github/workflows/ci.yml", "on: push\n")
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.check_runs = [LINT, TESTS]
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.drafts == []
+    assert (
+        "Not marking the pull request ready or merging: its CI has not started yet."
+        in printed(capsys.readouterr().out)
+    )

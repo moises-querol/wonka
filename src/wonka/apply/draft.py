@@ -8,7 +8,7 @@ from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
 from wonka.plan.sections import SIZES, category, for_a_person
 from wonka.profiles import fits_size, merged_profile
 from wonka.settings import auto_merge, draft_mode, squash_on_ready
-from wonka.workspace import IssueLog
+from wonka.workspace import IssueLog, last_review, last_tests
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,40 @@ def _managed(log: IssueLog, pull_request: PullRequest) -> bool:
         log.set(draft_state="manual")
         return False
     return True
+
+
+def no_checks_passed(
+    repository: Repository, pull_request: PullRequest, log: IssueLog
+) -> tuple[bool, str]:
+    """Judge a commit GitHub reports no checks for by the run that made it.
+
+    Returns whether the log's evidence lets the commit count as green, and the
+    condition that blocks it when it does not. Where the clone has CI
+    workflows, the checks may not have registered yet, so nothing is assumed;
+    otherwise the last run must have published cleanly on the pull request's
+    latest commit, with its tests and review passing.
+    """
+    if repository.has_workflows():
+        return False, "its CI has not started yet"
+    runs = log.data.get("runs") or []
+    if not runs:
+        return False, "it has no run to judge"
+    run = runs[-1]
+    if run["outcome"] != "published":
+        return False, "its last run did not publish"
+    if run.get("error"):
+        return False, "its last run ended with an error"
+    if run.get("failure"):
+        return False, "its last run stopped unfinished"
+    tests = last_tests(run)
+    if tests is None or tests["exit_code"] != 0:
+        return False, "its last tests did not pass"
+    review = last_review(run)
+    if review is None or not review["passed"]:
+        return False, "its last review did not pass"
+    if log.data.get("head_commit") != pull_request.head_commit:
+        return False, "the commit it recorded is not the pull request's latest"
+    return True, ""
 
 
 def hold(

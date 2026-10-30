@@ -169,18 +169,20 @@ def test_commits_use_the_configured_email_domain(
     )
 
 
-def test_calling_again_without_news_does_nothing(
+def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
 
     assert capsys.readouterr().out.strip() == (
+        "Every check passed; marked the pull request ready for review.\n"
         f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
     )
     assert agent_runs.requests == []
@@ -336,6 +338,7 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
     push_to_origin("upstream.py", "UPSTREAM = 1\n")
     clone = plan.parent / "repo"
     with pytest.raises(subprocess.CalledProcessError):
@@ -347,7 +350,7 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
     assert not (clone / ".git" / "rebase-merge").exists()
     assert git(clone, "branch", "--show-current") == BRANCH
     assert (clone / "upstream.py").is_file()
-    assert capsys.readouterr().out.startswith("Nothing to do.")
+    assert "Nothing to do. Pull request:" in capsys.readouterr().out
 
 
 def failed_process(arguments: list[str]) -> CompletedProcess[str]:

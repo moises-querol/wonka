@@ -381,6 +381,26 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
     }
 
 
+def last_tests(run: Run) -> Tests | None:
+    """Return the tests of a run's latest step that ran them.
+
+    A run that only updated the branch has no rounds and keeps its tests on
+    the run itself.
+    """
+    for step in reversed(_steps(run)):
+        if step["tests"] is not None:
+            return step["tests"]
+    return run.get("tests")
+
+
+def last_review(run: Run) -> Review | None:
+    """Return the review of a run's latest step that made one."""
+    for step in reversed(_steps(run)):
+        if step["review"] is not None:
+            return step["review"]
+    return None
+
+
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
     """The runs that decided how the work stands: not `UPDATED` or `INTERRUPTED`."""
     return [run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED)]

@@ -27,7 +27,8 @@ works on repositories that use **Python, uv, and pytest**.
    got, and why it stopped if it could not finish.
 3. **Review the pull request** as you would a colleague's. Wonka addresses
    your comments and failed CI checks, and marks the pull request ready for
-   review once its checks pass.
+   review once its checks pass, or, in a repository without CI, once its last
+   run finished cleanly on the latest commit.
 
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands. An issue labelled `wk-stuck` needs a person: its status comment
@@ -128,6 +129,9 @@ see which version is installed.
 - **Follows up.** It addresses your review comments, replying in each thread,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
+- **Merges the smallest work itself.** With `[github] auto_merge` set, it
+  squash-merges its own small pull requests once their checks pass; without CI,
+  once its last run finished cleanly on the latest commit.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.
