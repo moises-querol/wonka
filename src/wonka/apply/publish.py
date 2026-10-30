@@ -153,11 +153,10 @@ def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> N
         lambda: github.add_comment(slug, old["number"], note),
     )
 
-    def close() -> bool:
-        github.close_pull_request(slug, old["number"])
-        return True
-
-    if bot.post("close the superseded pull request", close):
+    if bot.attempt(
+        "close the superseded pull request",
+        lambda: github.close_pull_request(slug, old["number"]),
+    ):
         work.log.data.pop("superseded_pull_request", None)
         work.log.save()
 

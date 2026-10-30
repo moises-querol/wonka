@@ -114,6 +114,11 @@ def _fenced(text: str) -> str:
     return f"{fence}text\n{text}\n{fence}"
 
 
+def _failure_block(failure: str) -> str:
+    """The end of what failed, as a code block."""
+    return _fenced(failure[-MAX_FAILURE_CHARS:].strip())
+
+
 def last_failure(log: IssueLog) -> str | None:
     """What the last run failed on, when it did not publish."""
     runs = deciding_runs(log.data["runs"])
@@ -144,9 +149,7 @@ def render(
     if split is not None:
         pieces.append("**Too large for one pull request:**\n\n" + _fenced(split))
     if failure:
-        pieces.append(
-            "**Why it stopped:**\n\n" + _fenced(failure[-MAX_FAILURE_CHARS:].strip())
-        )
+        pieces.append("**Why it stopped:**\n\n" + _failure_block(failure))
     return "\n\n".join(pieces)
 
 
@@ -242,16 +245,15 @@ def _labels(
                 lambda label=label: github.remove_label(slug, number, label),
             )
 
-    def put_on(label: str) -> bool:
-        github.add_label(slug, number, label)
-        return True
-
     # A label that could not be put on is left out, to try again next time.
     kept = [
         label
         for label in wanted
         if label in current
-        or bot.post(f"put the label '{label}' on", lambda label=label: put_on(label))
+        or bot.attempt(
+            f"put the label '{label}' on",
+            lambda label=label: github.add_label(slug, number, label),
+        )
     ]
     log.set(status_labels=kept)
 
@@ -282,7 +284,7 @@ def _notice(
     if split is not None:
         text = f"{text}\n\n{_fenced(split)}"
     if failure and shown.asks_about in ("runs", "failure"):
-        text = f"{text}\n\n{_fenced(failure[-MAX_FAILURE_CHARS:].strip())}"
+        text = f"{text}\n\n{_failure_block(failure)}"
     body = bot.signed_reply(text, github.account.name())
     posted = bot.post("post a notice", lambda: github.add_comment(slug, number, body))
     if posted is not None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
@@ -84,12 +85,14 @@ def _handled(log: IssueLog) -> set[tuple[str, int]]:
     return {(entry["kind"], entry["id"]) for entry in log.data.get("commands", [])}
 
 
-def _record(log: IssueLog, command: Command, outcome: str) -> None:
+def _record(
+    log: IssueLog, command: Command, outcome: Literal["done", "refused"]
+) -> None:
     entry: HandledCommand = {
         "kind": command.comment.kind,
         "id": command.comment.id,
         "command": command.name,
-        "outcome": "done" if outcome == "done" else "refused",
+        "outcome": outcome,
     }
     log.set(commands=[*log.data.get("commands", []), entry])
 
@@ -213,7 +216,7 @@ class _Commander:
                 f"smaller ones, or comment `/wonka plan <guidance>` to plan it "
                 f"as one pull request:\n\n{split}"
             )
-        self.log.set(retry_after_run=len(self.log.data["runs"]), cancelled=False)
+        self.log.set(retry_after_run=len(self.log.data["runs"]))
         return None
 
 

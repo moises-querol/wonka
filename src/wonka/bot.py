@@ -42,6 +42,16 @@ def post(action: str, call: Callable[[], T]) -> T | None:
         return None
 
 
+def attempt(action: str, call: Callable[[], object]) -> bool:
+    """Make a GitHub write as `post` does; return whether it succeeded."""
+    try:
+        call()
+    except GitError as error:
+        print(f"Could not {action}: {error}", file=sys.stderr)
+        return False
+    return True
+
+
 def is_command(body: str) -> bool:
     """Whether a comment is a `/wonka` command, which no model ever reads."""
     return body.lstrip().startswith(COMMAND_PREFIX)

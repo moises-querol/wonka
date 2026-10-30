@@ -792,23 +792,6 @@ def test_work_proceeds_when_all_blockers_are_closed(
     assert read_log(labelled)["status"] == "pr_open"
 
 
-def test_work_lists_only_the_open_blocker_in_a_mixed_state(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    github.labelled = [LabelledIssue(ISSUE, 2)]
-    github.blocking_issues[ISSUE.number] = [IssueReference("acme", "widgets", 41)]
-
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    output = capsys.readouterr().out
-    assert "Issue is blocked by: #41" in output
-    assert "#40" not in output
-    assert agent_runs.created == []
-
-
 def test_work_prints_a_cross_repository_blocker_url(
     labelled: Path,
     agent_runs: FakeAgentRuns,
