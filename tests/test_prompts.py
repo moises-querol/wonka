@@ -13,7 +13,14 @@ from wonka.apply.review import (
     LESSONS_CRITERION,
     SECURITY_CRITERION,
 )
-from wonka.plan.sections import CATEGORIES, CATEGORY, FOR_A_PERSON, REFUSED, SIZES
+from wonka.plan.sections import (
+    CATEGORIES,
+    CATEGORY,
+    FOR_A_PERSON,
+    REFUSED,
+    SIZES,
+    TOO_LARGE,
+)
 from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
 
 TOOLS = {
@@ -80,6 +87,8 @@ def test_plan_prompt_asks_for_the_sections_apply_relies_on() -> None:
     assert "## Steps" in plan
     assert "## Acceptance criteria" in plan
     assert CATEGORY in plan
+    assert TOO_LARGE in plan
+    assert f"no `{CATEGORY}`" in " ".join(plan.split())
 
 
 def test_plan_prompt_names_the_category_and_what_each_size_means() -> None:
@@ -148,6 +157,7 @@ def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
+    assert f"`{TOO_LARGE}`" in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["pull_request.md"]
 

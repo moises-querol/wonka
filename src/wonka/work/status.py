@@ -16,14 +16,16 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.plan.sections import category, refusal
+from wonka.plan.sections import category, refusal, too_large
 from wonka.settings import status_label_prefix
 from wonka.workspace import IssueLog, deciding_runs
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
-Situation = Literal["working", "retrying", "cancelled", "refused", "attention", "error"]
+Situation = Literal[
+    "working", "retrying", "cancelled", "refused", "too_large", "attention", "error"
+]
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,16 @@ _SHOWN: dict[Situation, _Shown] = {
         "`/wonka plan <guidance>` to plan it again.",
         "Wonka refused this issue; its status comment says why. Comment "
         "`/wonka plan <guidance>` to plan it again.",
+        asks_about="plan",
+        label="stuck",
+    ),
+    "too_large": _Shown(
+        "Too large for one pull request",
+        "Split the issue into the smaller issues above, or comment "
+        "`/wonka plan <guidance>` to plan it as one pull request.",
+        "Wonka judged this issue too large for one pull request; the smaller "
+        "issues it proposes follow. Split the issue into them, or comment "
+        "`/wonka plan <guidance>` to plan it as one pull request.",
         asks_about="plan",
         label="stuck",
     ),
@@ -116,7 +128,8 @@ def render(
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
-    gives; what the last run failed on is shown in full.
+    gives and the smaller issues a too-large plan proposes; what the last run
+    failed on is shown in full.
     """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
@@ -127,6 +140,9 @@ def render(
     reason = refusal(plan) if plan else None
     if reason:
         pieces.append(f"**Refused:** {reason}")
+    split = too_large(plan) if plan else None
+    if split is not None:
+        pieces.append("**Too large for one pull request:**\n\n" + _fenced(split))
     if failure:
         pieces.append(
             "**Why it stopped:**\n\n" + _fenced(failure[-MAX_FAILURE_CHARS:].strip())
@@ -157,7 +173,8 @@ def publish(
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
-        _notice(github, reference, log, shown, key, failure)
+        split = too_large(plan) if plan else None
+        _notice(github, reference, log, shown, key, failure, split)
 
 
 def _notice_key(
@@ -246,11 +263,12 @@ def _notice(
     shown: _Shown,
     key: str,
     failure: str | None,
+    split: str | None,
 ) -> None:
     """Post a notice, unless the log shows the person was asked about `key`.
 
     Once the work has a pull request, the conversation is there, so the
-    notice is too.
+    notice is too. A too-large plan's proposed split ends it.
     """
     if log.data.get("notice") == key:
         return
@@ -261,6 +279,8 @@ def _notice(
     else:
         slug, number = reference.slug, reference.number
         text = shown.notice or ""
+    if split is not None:
+        text = f"{text}\n\n{_fenced(split)}"
     if failure and shown.asks_about in ("runs", "failure"):
         text = f"{text}\n\n{_fenced(failure[-MAX_FAILURE_CHARS:].strip())}"
     body = bot.signed_reply(text, github.account.name())

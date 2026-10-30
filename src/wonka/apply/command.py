@@ -33,7 +33,7 @@ from wonka.git import (
     Repository,
     RepositoryReference,
 )
-from wonka.plan.sections import refusal
+from wonka.plan.sections import TOO_LARGE, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.settings import (
     base_branch,
@@ -464,6 +464,16 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             f"The plan refuses its issue: {reason} Replace {plan_path} with a "
             "plan to implement it."
         )
+    split = too_large(plan)
+    if split is not None:
+        print(
+            "The plan says the issue is too large for one pull request. Split "
+            f"the issue into these smaller ones, or remove the `{TOO_LARGE}` "
+            f"section from {plan_path} to implement it as one pull request:\n"
+            f"{split}",
+            file=sys.stderr,
+        )
+        return 1
     workspace = IssueWorkspace(plan_path.parent)
     return _apply(workspace, IssueLog.load(workspace), plan, waiting)
 

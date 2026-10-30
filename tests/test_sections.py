@@ -9,6 +9,7 @@ from wonka.plan.sections import (
     refusal,
     split_for_a_person,
     steps,
+    too_large,
 )
 
 PLAN = """\
@@ -101,6 +102,31 @@ def test_an_indented_list_is_read_at_its_own_indentation() -> None:
         "Add a test.",
     ]
     assert acceptance_criteria(plan) == ["The feature works", "The docs are updated"]
+
+
+def test_too_large_reads_the_proposed_split_until_the_next_heading() -> None:
+    plan = """\
+## Summary
+Split it.
+
+## TOO LARGE
+- **Add the parser**: parse one file.
+- **Add the command**: print it.
+
+## Risks
+None.
+"""
+
+    assert too_large(plan) == (
+        "- **Add the parser**: parse one file.\n- **Add the command**: print it."
+    )
+
+
+@pytest.mark.parametrize(
+    "plan", ["# Generated plan\n", "## Too small\n- Add it.\n", ""]
+)
+def test_a_plan_without_the_section_is_not_too_large(plan: str) -> None:
+    assert too_large(plan) is None
 
 
 def test_category_reads_the_type_and_size_whatever_the_heading_case() -> None:

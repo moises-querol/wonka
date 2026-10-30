@@ -21,7 +21,7 @@ from wonka.git import (
     RepositoryReference,
 )
 from wonka.plan.command import plan_held
-from wonka.plan.sections import refusal
+from wonka.plan.sections import refusal, too_large
 from wonka.settings import (
     code_repositories,
     github_account,
@@ -123,6 +123,14 @@ def _next_step(
             "to plan it again."
         )
         return "refused", 0
+    split = too_large(plan)
+    if split is not None:
+        print(
+            "The issue is too large for one pull request. Split it into these "
+            f"smaller issues, or comment `/wonka plan <guidance>` to plan it "
+            f"as one pull request:\n{split}"
+        )
+        return "too_large", 0
     waiting = _gave_up(log.data, plan)
     if waiting and not log.data.get("pull_request"):
         print(

@@ -751,6 +751,26 @@ def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
     assert github.created == []
 
 
+def test_apply_does_not_carry_out_a_too_large_plan(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    split = "- Add the parser.\n- Add the command."
+    plan.write_text(f"## Too large\n{split}\n", encoding="utf-8")
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    assert split in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert github.created == []
+    assert read_log(plan)["runs"] == []
+    assert BRANCH not in git(origin, "branch", "--list")
+    assert git(plan.parent / "repo", "status", "--porcelain") == ""
+
+
 def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:

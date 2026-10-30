@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.sections import refusal
+from wonka.plan.sections import refusal, too_large
 from wonka.workspace import FINISHED, HandledCommand, IssueLog, IssueWorkspace
 
 logger = logging.getLogger(__name__)
@@ -199,10 +199,19 @@ class _Commander:
         path = self.workspace.plan
         if not path.is_file():
             return "There is no plan yet; Wonka writes one at its next run."
-        if refusal(path.read_text(encoding="utf-8")) is not None:
+        plan = path.read_text(encoding="utf-8")
+        if refusal(plan) is not None:
             return (
                 "The plan refuses the issue, so there is nothing to implement. "
                 "Comment `/wonka plan <guidance>` to plan it again."
+            )
+        split = too_large(plan)
+        if split is not None:
+            return (
+                "The plan says the issue is too large for one pull request, so "
+                "there is nothing to implement. Split the issue into these "
+                f"smaller ones, or comment `/wonka plan <guidance>` to plan it "
+                f"as one pull request:\n\n{split}"
             )
         self.log.set(retry_after_run=len(self.log.data["runs"]), cancelled=False)
         return None
