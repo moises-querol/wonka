@@ -141,7 +141,12 @@ def check_comments(
     if not found:
         return CommentCheck()
     # No run exists yet to save the call into; the next one keeps it.
-    call: ModelCall = {"purpose": "triage", "model": model.label, "usage": {}}
+    call: ModelCall = {
+        "purpose": "triage",
+        "model": model.label,
+        "settings": model.logged,
+        "usage": {},
+    }
     with record_times(call, lambda: None):
         actionable, skipped, call["usage"] = triage(ModelFactory.create(model), found)
     logger.debug(

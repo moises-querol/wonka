@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 from helpers import (
@@ -19,6 +20,7 @@ from helpers import (
 )
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
+from langgraph.errors import GraphRecursionError
 
 from wonka import cli, prompts
 from wonka.agent import AgentProgress, StepLimitError
@@ -575,3 +577,37 @@ def test_a_second_round_cut_short_without_a_change_stops_the_work(
     assert len(log["runs"][0]["rounds"]) == 2
     assert log["runs"][0]["outcome"] == "failed"
     assert github.created == []
+
+
+def test_each_step_logs_the_settings_it_ran_with(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [writes("feature.py", "VALUE = 1\n"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    implementation = log["runs"][0]["rounds"][0]
+    review = implementation["review"]
+    settings = {"profile": ANY, "effort": ANY}
+    assert implementation["settings"] == review["settings"] == settings
+    assert implementation["max_steps"] > 0
+    assert review["max_steps"] > 0
+    assert "limit" not in implementation
+    assert log["planning"][0]["settings"] == settings
+    assert log["runs"][0]["model_calls"][0]["settings"] == settings
+    assert "settings" not in audit_log(log)
+
+
+def test_a_round_stopped_by_a_limit_logs_which_one(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    def write_then_stop(tools: dict[str, BaseTool]) -> str:
+        writes("feature.py", "VALUE = 1\n")(tools)
+        raise GraphRecursionError("out of steps")
+
+    agent_runs.script = [write_then_stop, verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["runs"][0]["rounds"][0]["limit"] == "steps"

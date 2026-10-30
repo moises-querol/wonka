@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypedDict, cast
 
 import anthropic
 import httpx2
@@ -136,6 +136,13 @@ def builtin_providers() -> dict[str, Provider]:
     }
 
 
+class LoggedSettings(TypedDict):
+    """Which of the config's settings a step of the log ran with."""
+
+    profile: str
+    effort: str | None
+
+
 @dataclass(frozen=True)
 class ModelSettings:
     """Everything one agent or model call needs to know about its model.
@@ -159,6 +166,11 @@ class ModelSettings:
     def label(self) -> str:
         """Name the model and its provider, as the log records them."""
         return f"{self.provider.name}:{self.model}"
+
+    @property
+    def logged(self) -> LoggedSettings:
+        """The profile and effort the log records beside the model."""
+        return {"profile": self.profile, "effort": self.reasoning_effort}
 
 
 def retry_delay(retry: int, error: Exception) -> int:

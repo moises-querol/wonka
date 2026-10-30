@@ -376,3 +376,20 @@ def test_an_answer_cut_off_at_the_output_limit_is_refused_before_its_tools_run(
 def test_a_whole_answer_is_not_cut_off() -> None:
     assert not cut_off(AIMessage("Done.", response_metadata={"status": "completed"}))
     assert not cut_off(AIMessage("Done.", response_metadata={"finish_reason": "stop"}))
+
+
+def test_the_last_progress_says_the_step_limit_stopped_the_agent(
+    tmp_path: Path,
+) -> None:
+    seen: list[AgentProgress] = []
+
+    with pytest.raises(StepLimitError):
+        _run_scripted(
+            tmp_path,
+            *[_tool_calls(("list_files", {"path": "."})) for _ in range(5)],
+            max_steps=3,
+            on_progress=seen.append,
+        )
+
+    assert seen[-1].limit == "steps"
+    assert all(update.limit is None for update in seen[:-1])

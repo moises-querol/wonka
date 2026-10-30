@@ -187,6 +187,8 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
     model = work.models["review"]
     outcome: Review = {
         "model": model.label,
+        "settings": model.logged,
+        "max_steps": model.max_agent_steps,
         "passed": False,
         "criteria": [],
         "tool_calls": [],

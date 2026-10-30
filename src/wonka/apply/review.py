@@ -113,6 +113,7 @@ def review(
         latest = AgentProgress(
             [*earlier.tool_calls, *update.tool_calls],
             combined_usage(earlier.usage, update.usage),
+            update.limit,
         )
         on_progress(latest)
 

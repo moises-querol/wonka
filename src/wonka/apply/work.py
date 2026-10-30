@@ -74,6 +74,7 @@ class Work:
         call: ModelCall = {
             "purpose": role,
             "model": self.models[role].label,
+            "settings": self.models[role].logged,
             "usage": {},
         }
         self.log.data["runs"][-1]["model_calls"].append(call)
@@ -88,6 +89,8 @@ class Work:
         agent started and finished, as `record_times` does.
         """
         model = self.models[role]
+        entry["settings"] = model.logged
+        entry["max_steps"] = model.max_agent_steps
         with record_times(entry, self.log.save):
             return agent.run_agent(
                 name=name,
@@ -101,7 +104,9 @@ class Work:
             )
 
     def record(self, entry: AgentEntry, progress: AgentProgress) -> None:
-        """Write an agent's tool calls and token usage so far to the log."""
+        """Write an agent's tool calls, token usage, and limit so far to the log."""
         entry["tool_calls"] = progress.tool_calls
         entry["usage"] = progress.usage
+        if progress.limit:
+            entry["limit"] = progress.limit
         self.log.save()

@@ -6,7 +6,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from langchain.agents import create_agent
 from langchain_core.callbacks import BaseCallbackHandler
@@ -77,12 +77,18 @@ class _Deadline(BaseCallbackHandler):
         check_time()
 
 
+# The limits that can stop an agent before it finishes.
+AgentLimit = Literal["steps", "time"]
+
+
 @dataclass(frozen=True)
 class AgentProgress:
     """What an agent has done so far in one run."""
 
     tool_calls: list[dict[str, object]]
     usage: dict[str, object]
+    limit: AgentLimit | None = None
+    """The limit that stopped the agent, once one has."""
 
 
 def _messages(state: object) -> list[BaseMessage]:
@@ -232,6 +238,7 @@ def run_agent(
     logger.info("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
+    limit: AgentLimit | None = None
     with (
         get_usage_metadata_callback() as usage,
         Spinner(f"{name} agent: thinking") as spinner,
@@ -264,11 +271,13 @@ def run_agent(
                     spinner.start()
         except GraphRecursionError as error:
             logger.debug("%s agent: reached its step limit", name)
+            limit = "steps"
             raise StepLimitError(
                 f"The agent reached its limit of {max_steps} steps.", _messages(state)
             ) from error
         except OutOfTimeError as error:
             logger.debug("%s agent: reached its time limit", name)
+            limit = "time"
             raise TimeLimitError(
                 f"The agent reached its time limit of {max_seconds} seconds.",
                 _messages(state),
@@ -276,7 +285,9 @@ def run_agent(
         finally:
             on_progress(
                 AgentProgress(
-                    _tool_calls(state, unlogged_tools), dict(usage.usage_metadata)
+                    _tool_calls(state, unlogged_tools),
+                    dict(usage.usage_metadata),
+                    limit,
                 )
             )
     logger.debug(

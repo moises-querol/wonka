@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, Unpack, cast
 
 from wonka.git import IssueReference
+from wonka.models import LoggedSettings
 from wonka.redact import log_tail
 
 LOG_VERSION = 1
@@ -96,10 +97,17 @@ class Criterion(TypedDict):
 
 
 class AgentEntry(StepTimes, TypedDict):
-    """What an agent run writes as it goes: its tool calls and token usage."""
+    """What an agent run writes as it goes: its tool calls and token usage.
+
+    `settings` and `max_steps` say what it ran with, and `limit` which limit
+    stopped it, if one did.
+    """
 
     tool_calls: list[ToolCall]
     usage: Usage
+    settings: NotRequired[LoggedSettings]
+    max_steps: NotRequired[int]
+    limit: NotRequired[Literal["steps", "time"]]
 
 
 class Review(AgentEntry):
@@ -144,6 +152,7 @@ class ModelCall(StepTimes, TypedDict):
     purpose: str
     model: str
     usage: Usage
+    settings: NotRequired[LoggedSettings]
 
 
 class LearnedLesson(TypedDict):
@@ -223,6 +232,9 @@ class AddressedComment(TypedDict):
 class Planning(StepTimes, TypedDict):
     model: str
     usage: Usage
+    settings: NotRequired[LoggedSettings]
+    max_steps: NotRequired[int]
+    limit: NotRequired[Literal["steps", "time"]]
 
 
 class HandledCommand(TypedDict):

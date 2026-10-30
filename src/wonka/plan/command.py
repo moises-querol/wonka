@@ -156,7 +156,12 @@ def _save_log(
         # Until the plan is written, a failed planning is what the log shows.
         log["status"] = "failed"
     log["issue"] = details
-    entry: Planning = {"model": model.label, "usage": {}}
+    entry: Planning = {
+        "model": model.label,
+        "settings": model.logged,
+        "max_steps": model.max_agent_steps,
+        "usage": {},
+    }
     log["planning"] = [*log.get("planning", []), entry]
     workspace.write_log(log)
     return log, entry, unplanned
@@ -205,6 +210,8 @@ def _write_plan(
 
     def save_progress(progress: AgentProgress) -> None:
         entry["usage"] = progress.usage
+        if progress.limit:
+            entry["limit"] = progress.limit
         workspace.write_log(log)
 
     with record_times(entry, lambda: workspace.write_log(log)):
