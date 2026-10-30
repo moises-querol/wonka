@@ -26,8 +26,6 @@ CI fails, it comes back and fixes them.
 - **Follows up.** It addresses your review comments, replying in each thread,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
-- **Merges the smallest work itself.** With `[github]` `auto_merge` set, it
-  squash-merges its own small pull requests once their checks pass.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.
@@ -76,8 +74,9 @@ on. The rest of the team only uses it from GitHub.
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Wonka runs the repository's own code, so read the user guide's safety rules
-before you turn it on.
+Wonka runs the repository's own code, on its machine with your permissions or
+in a disposable Podman container with `[sandbox]` `image` set. Read the user
+guide's safety rules before you turn it on.
 
 ### Install and set up
 
