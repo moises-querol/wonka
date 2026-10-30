@@ -345,16 +345,25 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
     assert capsys.readouterr().out.startswith("Nothing to do.")
 
 
+def failed_process(arguments: list[str]) -> CompletedProcess[str]:
+    return CompletedProcess(arguments, 3, "broke\n", "")
+
+
 def test_a_run_records_each_process_that_ran_the_clones_code(
     plan: Path,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
+        environment,
+        "_run_program_on_host",
+        lambda repository, arguments, timeout: failed_process(arguments),
+    )
+    monkeypatch.setattr(
         apply_command,
         "install_dependencies",
         lambda repository, timeout: environment.run_program(
-            repository, ["sh", "-c", "echo broke; exit 3"], timeout
+            repository, ["make", "install"], timeout
         ),
     )
     agent_runs.script = [writes("feature.py"), verdict()]

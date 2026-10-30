@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
 
-from wonka import agent, models, tools
+from wonka import agent, environment, models, tools
 from wonka.agent import (
     AgentProgress,
     CutOffError,
@@ -228,9 +229,16 @@ def command_call(command: str, call_id: str) -> dict[str, Any]:
 
 
 def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorded: list[CodeStep] = []
+    monkeypatch.setattr(
+        environment,
+        "_run_module_on_host",
+        lambda repository, arguments, timeout: subprocess.CompletedProcess(
+            arguments, 0, "", ""
+        ),
+    )
 
     @contextmanager
     def record(entry: CodeStep) -> Iterator[None]:

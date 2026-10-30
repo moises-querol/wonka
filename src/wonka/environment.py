@@ -44,8 +44,6 @@ _PODMAN_ERROR_EXIT_CODE = 125
 # The same for a command the container could not start: `--init` reports it with
 # exit code 1, so only its own message tells it from the code under test failing.
 _COMMAND_NOT_STARTED_MESSAGE = "failed to exec pid1"
-# Podman's exit code for a container it stopped at its `--timeout`.
-_PODMAN_TIMEOUT_EXIT_CODE = 255
 # How much longer than a container's own limit Wonka waits for podman to return.
 _PODMAN_GRACE_SECONDS = 30
 _PROBE_TIMEOUT_SECONDS = 60
@@ -221,10 +219,8 @@ def _podman_run(
             "podman is required to run the repository's code in the [sandbox] "
             "image: install podman, or remove `image` from [sandbox]."
         ) from error
-    if (
-        result.returncode == _PODMAN_TIMEOUT_EXIT_CODE
-        and time.monotonic() - started >= timeout
-    ):
+    # The exit code of a container stopped at `--timeout` differs by version.
+    if time.monotonic() - started >= timeout:
         raise subprocess.TimeoutExpired(
             arguments, timeout, output=result.stdout, stderr=result.stderr
         )

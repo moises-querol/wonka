@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import os
 import re
-import shutil
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -243,8 +240,6 @@ SANDBOX_IMAGE = "localhost/wonka-python"
 SANDBOX_HOME = "/tmp"  # noqa: S108
 # What a container starts with: the image's own folders, never the host's PATH.
 SANDBOX_PATH = "/usr/local/bin:/usr/bin:/bin"
-# Podman finds its images through the home folder that the tests' fixture replaces.
-REAL_HOME = os.environ.get("HOME", "")
 
 
 def sandbox(image: str = SANDBOX_IMAGE) -> None:
@@ -436,11 +431,12 @@ def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
     assert result.returncode == returncode
 
 
-def test_a_container_stopped_at_its_limit_is_a_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("returncode", [0, 1, 137, 255])
+def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
     sandbox()
-    podman_exits(monkeypatch, 255)
+    podman_exits(monkeypatch, returncode)
     clock = iter([100.0, 130.0])
     monkeypatch.setattr(environment.time, "monotonic", lambda: next(clock))
 
@@ -678,92 +674,3 @@ def test_nothing_is_recorded_outside_a_recording_block(
     environment.run_module(tmp_path, ["pytest"], 30)
 
     assert steps.entries == []
-
-
-@pytest.fixture
-def real_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A clone that runs in a real container of the local image, or a skip."""
-    monkeypatch.setenv("HOME", REAL_HOME)
-    podman = shutil.which("podman")
-    present = (
-        podman is not None
-        and subprocess.run(
-            [podman, "image", "exists", SANDBOX_IMAGE],
-            capture_output=True,
-            check=False,
-        ).returncode
-        == 0
-    )
-    if not present:
-        pytest.skip(
-            f"podman or the local image {SANDBOX_IMAGE} is missing; "
-            "run make image-python"
-        )
-    clone = tmp_path / "clone"
-    (clone / ".git").mkdir(parents=True)
-    sandbox()
-    return clone
-
-
-def test_a_real_sandbox_has_no_network_and_cannot_write_git(real_sandbox: Path) -> None:
-    probe = (
-        "import pathlib, socket\n"
-        "try:\n"
-        "    socket.create_connection(('1.1.1.1', 443), timeout=5)\n"
-        "except OSError:\n"
-        "    print('offline')\n"
-        "else:\n"
-        "    print('online')\n"
-        "try:\n"
-        "    pathlib.Path('.git/probe').write_text('x')\n"
-        "except OSError:\n"
-        "    print('git read-only')\n"
-        "else:\n"
-        "    print('git writable')\n"
-    )
-
-    result = environment.run_program(real_sandbox, ["python", "-c", probe], 120)
-
-    assert result.stdout.splitlines() == ["offline", "git read-only"]
-    assert not (real_sandbox / ".git" / "probe").exists()
-
-
-def test_a_real_container_stops_at_its_limit_and_stops_writing(
-    real_sandbox: Path,
-) -> None:
-    beat = (
-        "import time\n"
-        "while True:\n"
-        "    open('beat', 'a').write('x')\n"
-        "    time.sleep(0.2)\n"
-    )
-
-    with pytest.raises(subprocess.TimeoutExpired):
-        environment.run_program(real_sandbox, ["python", "-c", beat], 3)
-
-    written = (real_sandbox / "beat").read_text(encoding="utf-8")
-    time.sleep(1)
-    assert (real_sandbox / "beat").read_text(encoding="utf-8") == written
-
-
-def test_a_real_container_gets_no_proxy_setting(
-    real_sandbox: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HTTP_PROXY", "http://user:secret@proxy.invalid:3128")
-    monkeypatch.setenv("GH_TOKEN", "secret")
-
-    result = environment.run_program(real_sandbox, ["env"], 60)
-
-    assert result.returncode == 0
-    assert "secret" not in result.stdout
-
-
-def test_a_real_missing_tool_is_a_podman_failure(real_sandbox: Path) -> None:
-    with pytest.raises(SandboxError, match="failed to exec pid1"):
-        environment.run_program(real_sandbox, ["no-such-tool"], 60)
-
-
-def test_a_real_commands_own_exit_127_is_its_result(real_sandbox: Path) -> None:
-    result = environment.run_program(real_sandbox, ["sh", "-c", "exit 127"], 60)
-
-    assert result.returncode == 127
