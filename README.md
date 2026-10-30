@@ -145,8 +145,10 @@ see which version is installed.
 
 - [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md):
   every command and setting, lessons, running unattended, other providers, a
-  GitHub App, safety, and what to do when something goes wrong.
-- [Design](https://github.com/moises-querol/wonka/blob/main/docs/DESIGN.md):
+  GitHub App, and safety.
+- [FAQ](https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md): what
+  to do when something goes wrong.
+- [Architecture](https://github.com/moises-querol/wonka/blob/main/docs/ARCHITECTURE.md):
   how Wonka works inside.
 - [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
   work on Wonka itself.

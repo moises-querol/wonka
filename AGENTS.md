@@ -44,12 +44,12 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   a command does counts, not only a new command. Keep it short.
 - An issue's documentation criteria are a minimum: check all three documents
   whatever the issue names.
-- Update `docs/DESIGN.md` when the architecture, file layout, agent capabilities, or
+- Update `docs/ARCHITECTURE.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
 - Update `CONTRIBUTING.md` when the development setup or a `make` target
   changes.
-- State each fact in one of `README.md`, `docs/GUIDE.md`, `docs/DESIGN.md`, or
-  `CONTRIBUTING.md`, never in two, and do not link to sections of another
+- State each fact in one of `README.md`, `docs/GUIDE.md`, `docs/ARCHITECTURE.md`,
+  `docs/FAQ.md`, or `CONTRIBUTING.md`, never in two, and do not link to sections of another
   document, so a change is edited in one place. Before adding a fact to one,
   search the others: if one already states it, change it there or refer to
   that document by name instead of repeating it.

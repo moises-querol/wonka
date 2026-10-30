@@ -232,7 +232,7 @@ class LogFields(TypedDict, total=False):
 
 
 class Log(LogFields):
-    """The whole of `log.json`; docs/DESIGN.md shows an example.
+    """The whole of `log.json`.
 
     `repository` is the `<owner>/<repository>` the issue's changes go to.
     """

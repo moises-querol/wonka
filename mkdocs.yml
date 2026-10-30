@@ -29,4 +29,5 @@ markdown_extensions:
 
 nav:
   - User guide: GUIDE.md
-  - Design: DESIGN.md
+  - Architecture: ARCHITECTURE.md
+  - FAQ: FAQ.md

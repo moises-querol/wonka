@@ -1,4 +1,4 @@
-# Wonka: Design
+# Wonka: Architecture
 
 This document explains how Wonka is built: its components, what each
 command does, the state it keeps, and the limits placed on its agents. It is
@@ -97,7 +97,7 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
   git/              # git and gh: clones, GitHub API, identity
   prompts/          # packaged prompts and the fencing of untrusted text
 tests/              # the tests, with apply/ in its own folder
-docs/               # the guide, the design, and the site's home page
+docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, and the documentation site
 terraform/          # one EC2 instance for running Wonka unattended
 ```
@@ -754,7 +754,7 @@ log and the clone carry the state within a call and across calls.
    the same before and after its agent, so more rounds would most likely fail
    the same way. When the branch differs from the base branch or has a pull
    request, the work is committed and published without a refactor, as the
-   user guide describes. The outcome is `stalled`, `status` becomes
+   FAQ describes. The outcome is `stalled`, `status` becomes
    `pr_open`, and no lessons are learned. Otherwise the run fails as when the
    rounds run out. A `resume` run that does not finish, the second in a row,
    is published the same way, so a person sees the work. Once a run, a round
