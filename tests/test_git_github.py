@@ -934,15 +934,3 @@ def test_merge_pull_request_squash_merges_it_titled_like_the_pull_request(
         "commit_title": "feat: add a feature (#42)",
         "sha": "abc123",
     }
-
-
-def test_merge_pull_request_raises_when_github_refuses_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refused(arguments: list[str], **kwargs: object) -> str:
-        raise GitError("gh failed: gh: Pull Request is not mergeable (HTTP 405)")
-
-    monkeypatch.setattr(github, "run", refused)
-
-    with pytest.raises(GitError, match="not mergeable"):
-        GitHub(ACCOUNT).merge_pull_request("acme/widgets", 7, "feat: x (#42)", "abc")

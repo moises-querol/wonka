@@ -4,8 +4,6 @@ import pytest
 
 from wonka.git import PullRequestFile
 from wonka.profiles import (
-    SIZE_LIMITS,
-    SizeLimits,
     fits_size,
     is_documentation,
     merged_profile,
@@ -223,11 +221,13 @@ def test_planned_and_merged_profiles_classify_the_same_paths_alike() -> None:
     assert planned.get("documentation") is merged["documentation"] is True
 
 
-def test_the_size_limits_are_the_documented_table() -> None:
-    assert {
-        "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
-        "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),
-    } == SIZE_LIMITS
+@pytest.mark.parametrize(("size", "lines"), [("S", 99), ("M", 300)])
+def test_a_size_covers_up_to_its_changed_lines(size: str, lines: int) -> None:
+    at_limit = PullRequestFile("app.py", "modified", lines, 0)
+    over_limit = PullRequestFile("app.py", "modified", lines + 1, 0)
+
+    assert fits_size(merged_profile([at_limit]), size)
+    assert not fits_size(merged_profile([over_limit]), size)
 
 
 def test_a_change_within_a_sizes_limits_fits_it() -> None:

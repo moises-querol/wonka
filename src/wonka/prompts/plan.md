@@ -41,8 +41,7 @@ what the issue asks for and the rule it breaks.
 
 Refuse only on those grounds. An issue that is vague or hard is planned, with
 its open questions. An issue too large for one pull request is not planned as
-work: your final message holds only a `## Too large` section, listing the
-smaller issues to file, one per line, each a title and a one-line scope.
+work: your final message holds only a `## Too large` section.
 
 The request may end with an earlier plan of this issue, in a `<plan>` tag,
 whose last run did not finish, and why it stopped, in a `<failure>` tag. Write

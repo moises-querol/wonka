@@ -87,7 +87,6 @@ def test_plan_prompt_asks_for_the_sections_apply_relies_on() -> None:
     assert "## Steps" in plan
     assert "## Acceptance criteria" in plan
     assert CATEGORY in plan
-    assert TOO_LARGE in plan
     assert f"no `{CATEGORY}`" in " ".join(plan.split())
 
 

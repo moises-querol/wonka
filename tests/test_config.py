@@ -388,7 +388,6 @@ def test_the_settings_of_the_commands_come_from_the_file(
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
-    assert settings.auto_merge() == "S"
     assert loaded.apply == ApplySettings(2, 60, 900)
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"

@@ -252,7 +252,6 @@ class FakeGitHub:
             "Please add the feature.",
             (),
         )
-        self.issue_comment_reads = 0
         self.open_pull_requests: list[PullRequest] = []
         self.pull_requests_by_repository: dict[str, list[PullRequest]] = {}
         self.repository_contents: dict[tuple[str, str, str], bytes] = {}
@@ -285,7 +284,6 @@ class FakeGitHub:
         return self.diagnostic_issue
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
-        self.issue_comment_reads += 1
         if "comments" in self.read_failures:
             raise self.read_failures["comments"]
         requests = [*self.open_pull_requests]

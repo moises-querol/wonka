@@ -216,7 +216,7 @@ def _files(repository: Path, target: Path) -> list[Path]:
     ]
 
 
-def _lines_from(text: str, start_line: int, end_line: int | None = None) -> str:
+def _lines_from(text: str, start_line: int, end_line: int | None) -> str:
     """Return a file's lines from one on, cut at a line end when too long.
 
     `end_line` ends the text at that line, or at the file's last when it is
