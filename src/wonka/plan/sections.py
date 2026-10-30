@@ -7,6 +7,9 @@ from typing import NotRequired, TypedDict
 
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
+# The plan's heading for an issue too large for one pull request: it lists the
+# smaller issues to file instead of an implementation plan.
+TOO_LARGE = "## Too large"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
@@ -49,6 +52,15 @@ def plan_section(plan: str, title: str) -> list[str] | None:
     lines = plan.splitlines()
     section = _section(lines, title)
     return None if section is None else lines[section.start + 1 : section.stop]
+
+
+def too_large(plan: str) -> str | None:
+    """Return the smaller issues a too-large plan proposes, or None.
+
+    A plan whose issue fits one pull request has no `## Too large` section.
+    """
+    lines = plan_section(plan, TOO_LARGE.removeprefix("## "))
+    return None if lines is None else "\n".join(lines).strip()
 
 
 def acceptance_criteria(plan: str) -> list[str]:

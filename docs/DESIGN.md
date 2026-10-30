@@ -528,21 +528,28 @@ Input: the URL of a GitHub issue.
 5. Save the agent's final message as `plan.md`, unchecked except that it must
    not be empty. The prompt asks for fixed sections: Summary, Steps, Tests,
    Acceptance criteria, Documentation, Risks and open questions, and
-   Category, with an optional For a person section after the acceptance
-   criteria, and with at most eight acceptance criteria, since the review
-   judges each. It names the limits Agent tools lists and puts a step under
-   them in the For a person section, never in Steps or Acceptance criteria.
-   Only after a plan is saved does a new log's status become `planned`.
+   Category, with optional For a person and `## Too large` sections after the
+   acceptance criteria, and with at most eight acceptance criteria, since the
+   review judges each. A too-large plan holds the Too large section and
+   nothing else, no Category: it lists the smaller issues to file instead of
+   an implementation plan. It names the limits Agent tools lists and puts a
+   step under them in the For a person section, never in Steps or Acceptance
+   criteria. Only after a plan is saved does a new log's status become
+   `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
 user guide describes. The plan is kept so a person can read the reason and
-replace it, and `plan` prints the reason to stderr.
+replace it, and `plan` prints the reason to stderr. A plan holding a
+`## Too large` section is neither a plan nor a refusal: `apply` exits 1
+without touching the clone, and `work` shows the proposed split and waits for
+a person.
 
 ## `apply`
 
 Input: the `plan.md` in an issue's folder; the folder's `log.json` names the
-issue. A plan that refuses its issue is an error before anything else.
+issue. A plan that refuses its issue is an error before anything else. A plan
+with a `## Too large` section exits 1 there too, printing the proposed split.
 
 One call goes through these stages, stopping at the first that says there is
 nothing more to do:
@@ -1047,6 +1054,7 @@ Holding the issue's lock throughout, `work`:
    | `cancelled` is set | Skip, and say so |
    | No `plan.md` | Run `plan` |
    | The plan refuses the issue | Skip and print the reason, until `/wonka plan` |
+   | The plan has a `## Too large` section | Skip, showing the proposed split and waiting for a person to split the issue or `/wonka plan` it as one pull request |
    | `plan_sha256` is the plan's hash, no `/wonka apply` came since the last run, and the last run is `stalled` or the last two did not finish | With a pull request, run `apply` waiting: only a person's new comment on the pull request starts a run, as `pr_comments`, and bots, CI failures, and conflicts are left alone. Without one, skip and say so, until `/wonka apply` or `/wonka plan` |
    | Otherwise | Run `apply`, which decides whether there is anything to do; after one run that did not finish, it is a `resume` |
 
@@ -1076,7 +1084,7 @@ marker is never a command. What each records:
 
 | Command | Log |
 | --- | --- |
-| `apply` | Sets `retry_after_run` and clears `cancelled` |
+| `apply` | Clears `cancelled` and sets `retry_after_run`, so the next step retries the plan; refused, with a reply, when the plan refuses the issue or is too large for one pull request |
 | `plan [guidance]` | Plans again at once, with the guidance fenced as a comment at the end of the planning request; clears `retry_after_run` and `cancelled`, and starts work that had a branch afresh, as above |
 | `cancel` | Sets `cancelled` |
 
@@ -1087,8 +1095,9 @@ recorded in `commands` as `done` or `refused`.
 
 `work/status.py` posts one status comment per issue, marked
 `<!-- wonka:status -->` and recorded as `status_comment_id`, and edits it in
-place afterwards. A recorded comment GitHub answers 404 for, because a person
-deleted it, is replaced by a new one. Once the work has a pull request, a
+place afterwards. A plan too large for one pull request shows the proposed
+split in the comment and in its notice. A recorded comment GitHub answers 404
+for, because a person deleted it, is replaced by a new one. Once the work has a pull request, a
 notice goes on it rather than on the issue, and one about a failure ends
 with what failed. A notice is posted only when `notice`
 shows the same was not asked before. A failure to post or edit is printed

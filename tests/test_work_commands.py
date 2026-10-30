@@ -248,6 +248,32 @@ def test_apply_retries_the_same_plan_instead_of_planning_again(
     assert read_log(labelled)["runs"][-1]["outcome"] == "published"
 
 
+def test_apply_refuses_a_too_large_plan(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    split = "- Add the parser.\n- Add the command."
+    agent_runs.script = [lambda tools: f"## Too large\n{split}\n"]
+
+    assert work() == 0
+
+    assert github.created == []
+    github.on_issue = [command(101, "/wonka apply")]
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (101, "refused")
+    ]
+    assert "retry_after_run" not in log
+    assert github.created == []
+    (reply,) = [body for body in notices(github) if "nothing to implement" in body]
+    assert split in reply
+    assert "`/wonka plan <guidance>`" in reply
+
+
 @pytest.mark.parametrize(
     ("body", "outcome", "reply"),
     [

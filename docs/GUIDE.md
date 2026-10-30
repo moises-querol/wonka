@@ -159,6 +159,12 @@ Wonka refuses an issue whose purpose:
 The plan then holds only a `## Refused` heading and the reason, and `plan`
 exits 1. `apply` will not carry it out unless you replace `plan.md`.
 
+When the issue is too large for one pull request, the plan holds only a
+`## Too large` section instead of an implementation plan, listing the smaller
+issues to file, each a title and a one-line scope. To go on, split the issue
+into those smaller ones, or comment `/wonka plan <guidance>` to have it
+planned as one pull request.
+
 ### Apply
 
 The pull request opens once the tests pass and every acceptance criterion is
@@ -399,6 +405,10 @@ within each repository, and takes the next action on each:
   one stopped, is carried out on a new branch, and the new pull request
   closes the earlier one, saying it was superseded.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
+- **A too-large plan** gets `wk-stuck`, with the proposed split in its status
+  comment and a notice on the issue. `work` spends nothing on it until a
+  person splits the issue or comments `/wonka plan <guidance>` to plan it as
+  one pull request; `/wonka apply` is refused too.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
@@ -418,6 +428,7 @@ place:
 - the issue's status;
 - the reason the plan refuses the issue, if it does; nothing else of the
   plan is shown;
+- the smaller issues a plan too large for one pull request proposes;
 - the pull request, once one is open;
 - why the last run stopped, when it did not finish;
 - the command to run next.

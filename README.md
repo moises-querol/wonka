@@ -44,7 +44,9 @@ Your team runs one Wonka for everyone, so there is nothing to install. It
 works on repositories that use **Python, uv, and pytest**.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
-   small enough to review in one sitting.
+   small enough to review in one sitting. If the plan comes back
+   `## Too large`, Wonka posts the proposed split on the issue and opens no
+   pull request until a person splits the issue or asks for one pull request.
 2. **Wait for the pull request.** At its next run, Wonka plans the issue,
    labels it `wk-planned`, writes the code on a `wonka/<number>-…` branch, and
    opens a draft pull request. A status comment on the issue shows how far it

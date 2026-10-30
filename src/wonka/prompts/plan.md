@@ -39,8 +39,10 @@ or when it has nothing to do with the repository. Then your final message is
 two lines and nothing else: the heading `## Refused`, then one sentence saying
 what the issue asks for and the rule it breaks.
 
-Refuse only on those grounds. An issue that is merely large, vague, or hard is
-planned, with its open questions.
+Refuse only on those grounds. An issue that is vague or hard is planned, with
+its open questions. An issue too large for one pull request is not planned as
+work: your final message is a `## Too large` section only, listing the smaller
+issues to file instead, one per line, each a title and a one-line scope.
 
 The request may end with an earlier plan of this issue, in a `<plan>` tag,
 whose last run did not finish, and why it stopped, in a `<failure>` tag. Write
@@ -81,7 +83,7 @@ those limits goes under `## For a person`, saying what to do, never under
 `## Steps` or `## Acceptance criteria`.
 
 Your final message is saved as the plan, so it must contain only the Markdown
-plan, unless you refuse the issue, with these sections, one of them optional:
+plan, unless you refuse the issue, with these sections, two of them optional:
 
 ## Summary
 One short paragraph describing the change.
@@ -109,6 +111,12 @@ related one.
 ## For a person
 What only a person can do for this issue, each item saying what to do.
 Omit the section when the issue needs nothing from a person.
+
+## Too large
+The smaller issues to file instead when the issue is too large for one pull
+request, one per line, each a title and a one-line scope. An issue that fits
+one pull request gets no such section. A plan with this section has no other
+section and no `## Category`: it is never applied, so it records no profile.
 
 ## Documentation
 Documentation that must change, or "None".

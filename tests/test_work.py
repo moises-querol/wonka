@@ -682,6 +682,75 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert github.created == []
 
 
+TOO_LARGE_PLAN = "## Too large\n- Add the parser.\n- Add the command.\n"
+
+
+def test_work_does_not_implement_a_too_large_plan(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Too large for one pull request" in status
+    assert "- Add the parser." in status
+    assert "- Add the command." in status
+    notices = [
+        body
+        for _, body in github.posted.values()
+        if "<!-- wonka:status -->" not in body
+    ]
+    assert len(notices) == 1
+    assert "too large for one pull request" in notices[0]
+    assert "- Add the parser." in notices[0]
+    assert "- Add the command." in notices[0]
+
+
+def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    labelled.write_text("# Plan\n\nOne change.\n", encoding="utf-8")
+    agent_runs.forget()
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(github.created) == 1
+    assert read_log(labelled)["status"] == "pr_open"
+
+
+def test_planning_again_replaces_a_too_large_plan(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    github.on_issue = [_person(101, "/wonka plan Keep it to one pull request.")]
+    agent_runs.forget()
+    agent_runs.script = [
+        lambda tools: "# Smaller plan\n",
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(github.created) == 1
+    assert "## Too large" not in labelled.read_text(encoding="utf-8")
+
+
 def test_work_skips_an_issue_with_an_open_blocker(
     labelled: Path,
     agent_runs: FakeAgentRuns,
