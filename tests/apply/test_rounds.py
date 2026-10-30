@@ -11,6 +11,7 @@ import pytest
 from helpers import (
     FakeAgentRuns,
     FakeGitHub,
+    Step,
     assert_timed_in_order,
     configure,
     failed,
@@ -614,7 +615,7 @@ def test_a_round_stopped_by_a_limit_logs_which_one(
     assert read_log(plan)["runs"][0]["rounds"][0]["limit"] == "steps"
 
 
-def _changing(value: int) -> Callable[[dict[str, BaseTool]], str]:
+def _changing(value: int) -> Step:
     return writes("feature.py", f"VALUE = {value}\n")
 
 

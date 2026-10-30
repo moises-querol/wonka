@@ -286,9 +286,9 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     `MAX_UNMET_ROUNDS` rounds, or when a failed round tried again to change a
     workflow file, which the tools refuse. A round that changes no file and
     does not pass ends them too, as do the rounds running out. Once a run, such
-    a round gets one more round instead: one cut short at its step or time limit starts from its
-    report, and any other is told it changed nothing. Raises `CancelledError`
-    before a round once a person asked to end the run.
+    a round gets one more round instead: one cut short at its step or time
+    limit starts from its report, and any other is told it changed nothing.
+    Raises `CancelledError` before a round once a person asked to end the run.
 
     After resolved conflicts, the tests and review run first, as a round no
     agent works in and that does not count against the limit: the agents are
