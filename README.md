@@ -45,7 +45,8 @@ on. The rest of the team only uses it from GitHub.
   pytest, and its tests pass. You need push access to it; forks are not
   supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
-  DeepSeek, or Xiaomi MiMo. A local [Ollama](https://ollama.com) model works too.
+  DeepSeek, Qwen Cloud, or Xiaomi MiMo. A local [Ollama](https://ollama.com)
+  model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).

@@ -107,8 +107,9 @@ a config table and no code. Providers differ in ways Wonka smooths over:
 - **Reasoning effort.** Every provider takes the same levels, and each is sent
   its own nearest name for the level asked for.
 - **Reasoning across turns.** DeepSeek refuses a later request that does not
-  send back the model's reasoning, and only the Anthropic client sends it back,
-  so DeepSeek is spoken to through its Anthropic-compatible API.
+  send back the model's reasoning, and Qwen Cloud answers worse without it. Only
+  the Anthropic client sends it back, so both are spoken to through their
+  Anthropic-compatible APIs.
 - **Output caps.** Some providers get a cap on one answer: the Anthropic client
   would otherwise cut an unknown model very short, and a model that loops on
   MiMo would otherwise run on for a very long time.

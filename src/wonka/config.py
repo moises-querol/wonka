@@ -258,8 +258,8 @@ class Config:
         """Resolve a model name from the environment, guessing its provider last.
 
         Names starting with `claude` go to Anthropic, `mimo-` to Xiaomi MiMo,
-        `kimi-` or `moonshot-` to Moonshot AI, `deepseek-` to DeepSeek, and
-        everything else to OpenAI.
+        `kimi-` or `moonshot-` to Moonshot AI, `deepseek-` to DeepSeek, `qwen`
+        to Qwen Cloud, and everything else to OpenAI.
         """
         found = self.find(reference)
         if found:
@@ -273,6 +273,8 @@ class Config:
             provider = "moonshot"
         elif lowered.startswith("deepseek-"):
             provider = "deepseek"
+        elif lowered.startswith("qwen"):
+            provider = "qwen"
         else:
             provider = "openai"
         chosen = self.providers[provider]

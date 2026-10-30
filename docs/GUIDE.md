@@ -811,16 +811,27 @@ Describe other servers (OpenRouter, vLLM, a company gateway) as providers, as
 `[providers.openrouter]` does in the example above. The key itself never goes
 in the file.
 
-`anthropic`, `openai`, `mimo`, `moonshot`, `deepseek`, and `ollama` are built
-in. A table of the same name changes only the fields it sets, so
+`anthropic`, `openai`, `mimo`, `moonshot`, `deepseek`, `qwen`, and `ollama` are
+built in. A table of the same name changes only the fields it sets, so
 `[providers.moonshot]` with `base_url = "https://api.moonshot.cn/v1"` serves
 keys issued in mainland China.
+
+`qwen` is Qwen Cloud in Singapore. A Qwen Cloud key works only in the region
+that issued it, so for another region put its ID in the address, such as
+`eu-central-1`, and for a Token Plan key use the plan's own address:
+
+```toml
+[providers.qwen]
+base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"
+# base_url = "https://token-plan.maas.qwencloudapi.com/apps/anthropic"
+```
 
 **Reasoning effort.** `reasoning_effort` takes `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh`, or `max` for every provider.
 
-- Anthropic, Moonshot, and DeepSeek get their nearest level, rounding up (Kimi
-  K3 and DeepSeek V4 accept only `low`, `high`, and `max`).
+- Anthropic, Moonshot, DeepSeek, and Qwen Cloud get their nearest level,
+  rounding up (Kimi K3 and DeepSeek V4 accept only `low`, `high`, and `max`).
+  Qwen Cloud itself maps `high` and `max` to `xhigh` on Qwen 3.8.
 - A profile's `efforts` table renames levels for that profile only, such as
   `efforts = { xhigh = "high", max = "high" }`.
 
@@ -842,6 +853,7 @@ its provider:
 | `mimo-…` | Xiaomi MiMo | `MIMO_API_KEY` |
 | `kimi-…` or `moonshot-…` | Moonshot AI | `MOONSHOT_API_KEY` |
 | `deepseek-…` | DeepSeek | `DEEPSEEK_API_KEY` |
+| `qwen…` | Qwen Cloud | `QWEN_API_KEY` |
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
@@ -879,7 +891,7 @@ Relative paths are relative to the config file.
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
-| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek`, the client's own for the others |
+| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek` and `qwen`, the client's own for the others |
 | `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
 
 **Apply**

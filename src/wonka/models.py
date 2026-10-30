@@ -118,6 +118,18 @@ def builtin_providers() -> dict[str, Provider]:
             # V4 allows 384K.
             max_output_tokens=65_536,
         ),
+        "qwen": Provider(
+            "qwen",
+            # Qwen asks for the model's reasoning back with each tool result:
+            # the Anthropic client sends it, the OpenAI one drops it.
+            "anthropic",
+            # Keys work only in the region that issued them.
+            base_url="https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic",
+            api_key_env="QWEN_API_KEY",
+            # The Anthropic client does not know Qwen's models, so it would cut
+            # their answers at 4,096 tokens; Qwen 3.5 and later allow 64K.
+            max_output_tokens=65_536,
+        ),
         "ollama": Provider(
             "ollama", "openai-chat", base_url="http://localhost:11434/v1"
         ),

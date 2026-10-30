@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -24,6 +25,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.outputs import ChatGenerationChunk
+from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -75,6 +77,7 @@ def test_without_a_config_file_names_pick_their_provider(
     monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
+    monkeypatch.setenv("QWEN_API_KEY", "qwen-key")
     openai = {
         "client": "openai",
         "api_key": "test-key",
@@ -130,6 +133,16 @@ def test_without_a_config_file_names_pick_their_provider(
             "max_retries": 0,
             "streaming": (True, True),
         },
+        "qwen3.7-plus": {
+            "client": "anthropic",
+            "model": "qwen3.7-plus",
+            "api_key": "qwen-key",
+            "base_url": "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic",
+            "reasoning_effort": "medium",
+            "timeout": 120,
+            "max_retries": 0,
+            "streaming": (True, True),
+        },
         "ollama:qwen3:8b": {
             **openai,
             "model": "qwen3:8b",
@@ -166,6 +179,118 @@ def test_deepseek_gets_its_reasoning_back_and_room_to_answer(
 
     assert payload["max_tokens"] == 65_536
     assert payload["messages"][1]["content"][0] == thinking
+
+
+# A streamed answer as the Anthropic API words it: reasoning with no signature
+# update, as Qwen Cloud's always-empty signature allows, then a tool call.
+_THINKING_THEN_TOOL_CALL = (
+    {
+        "type": "message_start",
+        "message": {
+            "id": "m1",
+            "type": "message",
+            "role": "assistant",
+            "model": "qwen3.8-max",
+            "content": [],
+            "stop_reason": None,
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        },
+    },
+    {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {"type": "thinking", "thinking": "", "signature": ""},
+    },
+    {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {"type": "thinking_delta", "thinking": "Read it first."},
+    },
+    {"type": "content_block_stop", "index": 0},
+    {
+        "type": "content_block_start",
+        "index": 1,
+        "content_block": {
+            "type": "tool_use",
+            "id": "t1",
+            "name": "read_file",
+            "input": {},
+        },
+    },
+    {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {"type": "input_json_delta", "partial_json": '{"path": "app.py"}'},
+    },
+    {"type": "content_block_stop", "index": 1},
+    {
+        "type": "message_delta",
+        "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+        "usage": {"output_tokens": 2},
+    },
+    {"type": "message_stop"},
+)
+
+
+class _ReasoningServer(ThreadingHTTPServer):
+    """A model server that records each request and streams the same answer."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _ReasoningHandler)
+        self.requests: list[dict[str, Any]] = []
+
+
+class _ReasoningHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        cast(_ReasoningServer, self.server).requests.append(json.loads(body))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for event in _THINKING_THEN_TOOL_CALL:
+            self.wfile.write(
+                f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
+            )
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+@tool
+def read_file(path: str) -> str:
+    """Read a file."""
+    return path
+
+
+def test_qwen_gets_streamed_reasoning_back_and_room_to_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _ReasoningServer()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address[:2]
+    configure(f'[providers.qwen]\nbase_url = "http://{host!s}:{port}"\n')
+    monkeypatch.setenv("QWEN_API_KEY", "qwen-key")
+    monkeypatch.setenv("WONKA_MODEL", "qwen3.8-max")
+    model = models.ModelFactory.create(
+        settings.model_settings(["plan"])["plan"]
+    ).bind_tools([read_file])
+    question = HumanMessage("Plan it.")
+
+    try:
+        turn = model.invoke([question])
+        model.invoke([question, turn, ToolMessage("VALUE = 1", tool_call_id="t1")])
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    first, second = server.requests
+    assert first["max_tokens"] == 65_536
+    reasoning, call = second["messages"][1]["content"]
+    assert (reasoning["type"], reasoning["thinking"]) == ("thinking", "Read it first.")
+    assert (call["type"], call["id"]) == ("tool_use", "t1")
 
 
 def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
