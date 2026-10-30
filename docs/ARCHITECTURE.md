@@ -61,7 +61,8 @@ tidy, configure, and check an installation.
   lessons carry everything between calls. Agents keep no conversation between
   runs, so any call can resume where the last stopped.
 - **One mechanism per job.** There is no custom tool dispatcher, output schema,
-  agent graph, worktree, rollback, or sandbox.
+  agent graph, worktree, or rollback. The optional Podman sandbox is one wrapper
+  around the processes that run a clone's code.
 - **Untrusted text stays fenced.** Issues, comments, CI output, and repository
   files reach a model only inside fixed tags, and never decide which tools or
   commands exist.
@@ -558,12 +559,16 @@ enforce them, which is why the limits below exist.
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. All such processes start in one
-place, so a sandbox would need to replace only that.
+permissions, network and filesystem included. All such processes start in
+`environment.py`, which reads `[sandbox]` `image` itself, so no call site can
+fall back to the host. When the image is set, each process runs in its own
+disposable `podman run` container: no network, except for the dependency
+install, the clone mounted writable at its host path with `.git` read-only, and
+only a short allowlist of environment variables.
 
-Their environment leaves out credential variables, by the endings of their
-names, and the SSH agent socket, so that code cannot use a forwarded agent.
-Credentials stored in files are not protected.
+On the host, their environment leaves out credential variables, by the endings
+of their names, and the SSH agent socket, so that code cannot use a forwarded
+agent. Credentials stored in files are not protected.
 
 ### Webhook deliveries
 

@@ -76,8 +76,9 @@ on. The rest of the team only uses it from GitHub.
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Wonka runs the repository's tests on its machine without a sandbox, so read
-the user guide's safety rules before you turn it on.
+By default Wonka runs the repository's tests on its machine with your
+permissions, so read the user guide's safety rules before you turn it on;
+setting `[sandbox]` `image` runs them in a disposable Podman container instead.
 
 ### Install and set up
 

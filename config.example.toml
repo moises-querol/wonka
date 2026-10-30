@@ -65,6 +65,12 @@ agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
 workers = 2                      # issues `wonka serve` takes steps for at once
 
+[sandbox]
+# Runs the repository's tests, its commands, and `uv sync` in a disposable
+# Podman container instead of on this machine with your permissions. Unset,
+# they run here:
+# image = "localhost/wonka-python"
+
 [paths]
 # Relative paths are relative to the folder of this file.
 workspace = "~/.wonka/workspace"

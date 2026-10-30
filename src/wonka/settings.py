@@ -215,6 +215,11 @@ def serve_workers() -> int:
     return config().serve.workers
 
 
+def sandbox_image() -> str | None:
+    """Return the Podman image that runs a clone's code, or None for the host."""
+    return config().sandbox.image
+
+
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return config().paths.workspace

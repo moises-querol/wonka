@@ -37,6 +37,7 @@ _SECTIONS = {
     "apply",
     "paths",
     "serve",
+    "sandbox",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -81,6 +82,7 @@ _SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
 _APPLY_FIELDS = {"max_rounds", "command_timeout_seconds", "agent_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
+_SANDBOX_FIELDS = {"image"}
 DraftMode = Literal["until-green", "always", "never"]
 # The largest plan size whose pull request Wonka squash-merges, or `never`.
 AutoMerge = Literal["never", "S", "M"]
@@ -201,6 +203,13 @@ class ApplySettings:
     agent_timeout_seconds: int = 3600
 
 
+@dataclass(frozen=True)
+class SandboxSettings:
+    """The Podman image that runs a clone's code, or None to run it on the host."""
+
+    image: str | None = None
+
+
 def _home_path(name: str) -> Path:
     return Path("~/.wonka", name).expanduser().resolve()
 
@@ -230,6 +239,7 @@ class Config:
     apply: ApplySettings = ApplySettings()
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
+    sandbox: SandboxSettings = SandboxSettings()
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
@@ -324,6 +334,7 @@ class _Parser:
             apply=self.apply(self.table("[apply]", data.get("apply", {}))),
             paths=self.paths(self.table("[paths]", data.get("paths", {}))),
             serve=self.serve(self.table("[serve]", data.get("serve", {}))),
+            sandbox=self.sandbox(self.table("[sandbox]", data.get("sandbox", {}))),
         )
 
     def provider(
@@ -603,6 +614,11 @@ class _Parser:
             or defaults.workspace,
             prompts=self.local_path("[paths]", "prompts", table) or defaults.prompts,
         )
+
+    def sandbox(self, table: dict[str, object]) -> SandboxSettings:
+        """Read the image that runs a clone's code; unset, it runs on the host."""
+        self.fields("[sandbox]", table, _SANDBOX_FIELDS)
+        return SandboxSettings(self.string("[sandbox]", "image", table.get("image")))
 
     def local_path(
         self, where: str, name: str, table: dict[str, object]

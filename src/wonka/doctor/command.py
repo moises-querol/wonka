@@ -21,7 +21,7 @@ from langchain_core.exceptions import (
 )
 from langchain_core.tools import tool
 
-from wonka import settings
+from wonka import environment, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
 from wonka.git import (
     GITHUB_COM,
@@ -268,6 +268,26 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
             )
     if not names:
         checklist.add(State.PASS, "prompt overrides", f"none in {root}")
+
+
+def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
+    """Report where the repository's own code runs: the host, or the image."""
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            "sandbox",
+            "the config file is invalid, so its [sandbox] image cannot be checked",
+        )
+        return
+    image = loaded.sandbox.image
+    if image is None:
+        checklist.add(State.PASS, "sandbox", "disabled; commands run on the host")
+        return
+    checklist.run(
+        "sandbox",
+        lambda: environment.probe_sandbox(image),
+        "Install podman, pull [sandbox] image, and confirm it stays offline.",
+    )
 
 
 def _models(checklist: Checklist) -> dict[str, ModelSettings]:
@@ -556,6 +576,7 @@ def local_checks(
     account = _identity(checklist)
     _workspace(checklist, loaded)
     _prompts(checklist, loaded)
+    _sandbox(checklist, loaded)
     return account, _models(checklist)
 
 

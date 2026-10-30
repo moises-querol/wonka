@@ -16,6 +16,7 @@ from wonka.config import (
     ConfigError,
     GitHubSettings,
     Paths,
+    SandboxSettings,
     load_config,
 )
 from wonka.git import Trust
@@ -460,6 +461,24 @@ def test_the_commit_email_domain_comes_from_the_file(config_file: Path) -> None:
     assert settings.config().github.commit_email_domain == "acme.com"
 
 
+def test_the_sandbox_image_comes_from_the_file(config_file: Path) -> None:
+    config_file.write_text(
+        '[sandbox]\nimage = "localhost/wonka-python"\n', encoding="utf-8"
+    )
+
+    assert settings.config().sandbox == SandboxSettings("localhost/wonka-python")
+    assert settings.sandbox_image() == "localhost/wonka-python"
+
+
+def test_the_repositorys_code_runs_on_the_host_until_an_image_is_named(
+    config_file: Path,
+) -> None:
+    config_file.write_text("[sandbox]\n", encoding="utf-8")
+
+    assert settings.config().sandbox == SandboxSettings()
+    assert settings.sandbox_image() is None
+
+
 def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
     config_file.write_text("", encoding="utf-8")
 
@@ -596,6 +615,9 @@ def test_a_missing_wonka_config_file_is_an_error(
         ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
         ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
+        ("[sandbox]\nimage = 3\n", "needs `image` as a non-empty string"),
+        ('[sandbox]\nimage = ""\n', "needs `image` as a non-empty string"),
+        ("[sandbox]\nother = 1\n", "unknown field(s): other"),
     ],
 )
 def test_a_broken_config_file_stops_the_cli_before_any_work(
