@@ -12,13 +12,10 @@ README lists both. Then:
    and checks the result.
 2. **Check your repository.** `wonka doctor <repository-url>` says what is
    missing and how to fix it.
-3. **Try one issue.** `wonka plan <issue-url>` prints the path of the plan. Read
-   it, change what you would do differently, then run `wonka apply <plan.md>` to
-   get a draft pull request.
-4. **Review it.** Leave comments as you would for a colleague, and run the same
-   `apply` command again. Wonka addresses them and pushes.
-5. **Turn it on for everyone.** Label issues `wonka` and run
-   `wonka work <owner>/<repository>` from cron. People then only use GitHub.
+3. **Try one issue** by hand, as the README shows, with `wonka plan` and
+   `wonka apply`.
+4. **Turn it on for everyone** as [Run Wonka for your team](#run-wonka-for-your-team)
+   says.
 
 **Find what you need:**
 
@@ -150,16 +147,17 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs, clone access, and that `uv.lock` includes pytest | With a URL |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must run without a network; each role's profile, model, effort, step limit, and key | Always |
+| Read access to the repository: issue and comments, pull requests, check runs, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
 fix. It exits 1 if any line fails.
 
 Doctor redacts credentials, never clones or runs repository code, and changes
-nothing. Push and pull request creation always show `NOT VERIFIED`, since a
-read-only check cannot prove them.
+nothing but creating the workspace folder when it is missing. Push and pull
+request creation always show `NOT VERIFIED`, since a read-only check cannot
+prove them.
 
 ## Plan an issue
 
@@ -290,7 +288,7 @@ Run the same command again whenever something changed:
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 | The pull request is merged | Prints its merged status and URL and stops successfully |
-| The pull request was closed without merging | Prints its status, URL, and recovery guidance and stops successfully; reopen it on GitHub and run again to continue |
+| The pull request was closed without merging | Says how to recover, as the FAQ shows, and stops successfully |
 
 ### Keeping up with the base branch
 
@@ -407,7 +405,7 @@ one stands:
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
 | `wk-stuck` | It waits for a person to read the status comment: its plan refuses it or is too large, its work stopped unfinished, or Wonka could not go on |
-| `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` |
+| `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
   A refused issue or a too-large plan has nothing to carry out, so it is never
@@ -746,8 +744,8 @@ Three sections choose the models, each answering one question:
 
 | Section | Answers |
 | --- | --- |
-| `[profiles.<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, `max_output_tokens`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the built-in value: effort `medium`, 120 seconds, no retries, and the provider's cap on one answer (32,768 tokens for `mimo`, 65,536 for `deepseek`, the client's own for the others) |
-| `[roles]` | Which profile each role runs, one line per role, or `<provider>:<model>` with the built-in tuning. `default` covers every role not listed; without it, `gpt-5.6-Terra` |
+| `[profiles.<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, `max_output_tokens`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the default under [Settings](#settings) |
+| `[roles]` | Which profile each role runs, one line per role, or `<provider>:<model>` with the built-in tuning. `default` covers every role not listed |
 | `[max_agent_steps]` | How many steps each role's agent may take, with `default` for the roles not listed |
 
 Inside the config file, a model is always a profile or `<provider>:<model>`,
@@ -881,6 +879,7 @@ Relative paths are relative to the config file.
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
 | `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
+| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek`, the client's own for the others |
 | `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
 
 **Apply**

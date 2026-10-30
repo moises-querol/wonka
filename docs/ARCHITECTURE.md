@@ -150,8 +150,8 @@ folders.
 push to.
 
 **Whose comments count.** A comment is read when its author's repository role
-or login is trusted. Trusted roles stop at owners, members, and collaborators,
-since anyone has a wider role on a public repository. Untrusted comments,
+or login is trusted. No wider role than those the user guide lists can be
+trusted, since anyone has one on a public repository. Untrusted comments,
 comments carrying Wonka's reply marker whoever posted them, and `/wonka`
 commands never reach a model; only the guidance of a `/wonka plan` does, fenced
 as a comment.
@@ -197,7 +197,8 @@ records every process that runs the clone's code, with its command, times, exit
 code, and failed output. Any command output or error the log saves is cut to its
 last 4000 characters, after removing the credentials Wonka can recognize; that
 is a net, not a boundary. The log is replaced atomically after every agent step
-and phase change, so a crash loses at most one step. A log of another version is refused.
+and phase change, so a crash loses at most one step. A log of another version
+is refused.
 
 **Profiles.** The log also records a profile of the plan a run applies, from
 the plan's text alone, and of the pull request once merged, from GitHub's list
@@ -366,9 +367,10 @@ checks, since the files are the ones that passed; a clone whose files differ
 from them is not folded.
 
 Merging, when configured, needs that default draft setting, and happens on a
-later call that finds the pull request ready and green, under the conditions the user guide lists. The merge is pinned
-to the commit whose checks passed, so GitHub refuses it once the branch has
-moved. A refusal is remembered, and no later call tries again.
+later call that finds the pull request ready and green, under the conditions
+the user guide lists. The merge is pinned to the commit whose checks passed, so
+GitHub refuses it once the branch has moved. A refusal is remembered, and no
+later call tries again.
 
 ## Lessons
 
@@ -429,8 +431,8 @@ recorded, so only a change costs requests and the issue's labels are never
 read. A failed write is printed and the work goes on.
 
 **Failures.** A failure concerning one issue, such as a git error, a failing
-baseline, or a model timeout, moves on to the next issue. Model errors such as a rejected key would
-fail every issue, so they stop the command.
+baseline, or a model timeout, moves on to the next issue. Model errors such as
+a rejected key would fail every issue, so they stop the command.
 
 ## Webhooks
 
@@ -476,8 +478,8 @@ Keys never reach standard output.
 
 **`doctor`** runs independent checks, collecting every failure rather than
 stopping at the first. Unlike other commands, it reports config problems
-instead of stopping on them, and it redacts known credentials from everything
-it prints. A model check offers a tool without forcing it, as the agents do,
+instead of stopping on them, and it redacts the credentials Wonka can recognize
+from everything it prints. A model check offers a tool without forcing it, as the agents do,
 and passes only when the model calls it.
 
 ## Agents and tools
@@ -567,13 +569,13 @@ The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
 permissions, network and filesystem included. All such processes start in
 `environment.py`, which reads `[sandbox]` `image` itself and hands them to the
-`sandbox` package, so no call site can fall back to the host. When the image is set, each process runs in its own
-disposable `podman run` container: no network, except for the dependency
-install, the clone mounted writable at its host path with `.git` read-only, and
-only a short allowlist of environment variables, so no proxy setting either.
-Podman stops the container at the command's timeout, even if Wonka has died. The
-install also mounts a uv cache that the repository's issues share, so a hostile
-install can reach later installs of that repository.
+`sandbox` package, so no call site can fall back to the host. When the image is
+set, each process runs in its own disposable `podman run` container: no network,
+except for the dependency install, the clone mounted writable at its host path
+with `.git` read-only, and only a short allowlist of environment variables, so
+no proxy setting either. Podman stops the container at the command's timeout,
+even if Wonka has died. The install also mounts a uv cache that the repository's
+issues share, so a hostile install can reach later installs of that repository.
 
 On the host, their environment leaves out credential variables, by the endings
 of their names, and the SSH agent socket, so that code cannot use a forwarded
@@ -587,9 +589,6 @@ action reads everything else from GitHub, so a delivery cannot put text in
 front of a model. A branch named after another repository's issue chooses it
 only when that issue's log already records the branch's repository, so a branch
 anyone with push access creates cannot lead Wonka to an issue it never took.
-
-`serve` speaks plain HTTP on a loopback address by default; TLS and a public
-URL belong to a proxy or tunnel in front of it.
 
 ### Releases
 
@@ -620,5 +619,6 @@ The tests need no network, GitHub token, API key, or paid request:
 - Git operations run against temporary local remotes.
 - `gh` is replaced by canned responses, and any test that would run the real
   one fails, since it would use the developer's login.
+- Podman is replaced by fake subprocess results, so no test starts a container.
 - The tests use a config file in a temporary folder, and run from a folder
   without `.env`.

@@ -21,8 +21,8 @@ CI fails, it comes back and fixes them.
   implements it and checks the code against them. Steps only you can do, such
   as changing a CI workflow, are listed in the pull request for you.
 - **Opens pull requests that pass.** Wonka runs the repository's tests and
-  reviews its work against the plan, and opens the pull request only when both
-  pass.
+  reviews its work against the plan, and opens the pull request once both pass.
+  Work it cannot finish becomes a draft that lists what is still unmet.
 - **Follows up.** It addresses your review comments, replying in each thread,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
@@ -76,9 +76,8 @@ on. The rest of the team only uses it from GitHub.
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-By default Wonka runs the repository's tests on its machine with your
-permissions, so read the user guide's safety rules before you turn it on;
-setting `[sandbox]` `image` runs them in a disposable Podman container instead.
+Wonka runs the repository's own code, so read the user guide's safety rules
+before you turn it on.
 
 ### Install and set up
 
