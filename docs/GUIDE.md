@@ -284,7 +284,7 @@ Run the same command again whenever something changed:
 | New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
-| The base branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, and force-pushes |
+| The base branch conflicts with the branch | Resolves the conflicts, tests and reviews the result, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 | The pull request is merged | Prints its merged status and URL and stops successfully |

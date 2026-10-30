@@ -45,13 +45,12 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
 ) -> None:
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
-        lambda tools: "Nothing broke.",
         verdict(),
     ]
 
     assert cli.main(["apply", str(conflicted)]) == 0
 
-    rebase_request, round_request, _ = agent_runs.requests
+    rebase_request, review_request = agent_runs.requests
     assert rebase_request.startswith("Rebasing the branch onto main, the base branch")
     assert fenced(rebase_request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(rebase_request, "diff")
@@ -59,12 +58,8 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
         "any change of the branch you had to adapt or drop.\n"
         in agent_runs.created[0]["system_prompt"]
     )
-    assert round_request.startswith(
-        "The plan is implemented and its pull request is open. The branch was "
-        "just brought up to date with the base branch"
-    )
-    history = json.loads(fenced(round_request, "audit_log"))
-    assert {key: history["rounds"][-1][key] for key in ("run", "round", "report")} == {
+    history = json.loads(fenced(review_request, "audit_log"))
+    assert {key: history["rounds"][-2][key] for key in ("run", "round", "report")} == {
         "run": 2,
         "round": "rebase",
         "report": "Kept both values.",
@@ -78,8 +73,38 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
         (step["files"], step["attempt"], step["resolved"], step["report"])
         for step in run["rebase"]
     ] == [(["feature.py"], 1, True, "Kept both values.")]
-    assert_timed_in_order(*run["rebase"], *run["rounds"])
+    assert [(entry["input"], entry["tool_calls"]) for entry in run["rounds"]] == [
+        ("conflicts_check", [])
+    ]
+    assert "model" not in run["rounds"][0]
+    assert run["rounds"][0]["review"]["passed"] is True
+    assert_timed_in_order(*run["rebase"])
     assert "refactor" not in run
+
+
+def test_an_implementation_round_fixes_what_resolved_conflicts_broke(
+    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        writes("feature.py", RESOLVED, "Kept both values."),
+        verdict(met=False),
+        writes("feature.py", RESOLVED + "# fixed\n", "Fixed it."),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(conflicted)]) == 0
+
+    round_request = agent_runs.requests[2]
+    assert round_request.startswith(
+        "The plan is implemented and its pull request is open. The branch was "
+        "just brought up to date with the base branch"
+    )
+    run = read_log(conflicted)["runs"][1]
+    assert [entry["input"] for entry in run["rounds"]] == [
+        "conflicts_check",
+        "conflicts",
+    ]
+    assert run["outcome"] == "published"
 
 
 @pytest.fixture
@@ -132,7 +157,7 @@ def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
 ) -> None:
-    suite_results.append(failed("E   assert broken"))
+    suite_results.extend([failed("E   assert broken"), failed("E   assert broken")])
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
         lambda tools: "Fixed the test.",
@@ -145,7 +170,7 @@ def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
     assert round_request.startswith("The plan is implemented and its pull request")
     run = read_log(stalled_conflicted)["runs"][-1]
     assert run["tests"]["exit_code"] == 1
-    assert (run["outcome"], len(run["rounds"])) == ("published", 1)
+    assert (run["outcome"], len(run["rounds"])) == ("published", 2)
 
 
 def test_conflict_markers_left_behind_get_another_attempt(
@@ -154,7 +179,6 @@ def test_conflict_markers_left_behind_get_another_attempt(
     agent_runs.script = [
         lambda tools: "Tried.",
         writes("feature.py", RESOLVED),
-        lambda tools: "Nothing broke.",
         verdict(),
     ]
 
@@ -229,7 +253,6 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
     upstream = git(origin, "rev-parse", "main")
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
-        lambda tools: "Nothing broke.",
         verdict(),
     ]
 
@@ -249,7 +272,7 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
     run = read_log(conflicted)["runs"][1]
     assert run["rebase"][0]["subject"] == f"Merge main into {BRANCH}"
     history = json.loads(fenced(agent_runs.requests[1], "audit_log"))
-    assert history["rounds"][-1]["subject"] == f"Merge main into {BRANCH}"
+    assert history["rounds"][-2]["subject"] == f"Merge main into {BRANCH}"
 
 
 def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(

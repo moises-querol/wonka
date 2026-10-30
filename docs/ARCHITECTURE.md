@@ -292,8 +292,9 @@ them the opposite way from a rebase, and what each side meant to do. When both
 cannot hold, the base branch's behavior wins.
 
 A stop that still holds markers gets another attempt, up to the rounds limit;
-after the last, the update is aborted and the run fails. A resolved update then
-goes through the rounds, whose tests and review check the merged result.
+after the last, the update is aborted and the run fails. The tests and review
+then check the merged result, with no implementation agent. When both pass the
+branch is pushed; otherwise the rounds start, to fix what the update broke.
 
 Work that stopped unfinished is treated differently: when its tests pass after
 the update, it is pushed with no rounds, since the rounds would only fail again

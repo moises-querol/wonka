@@ -28,6 +28,8 @@ from wonka.settings import agent_timeout, command_timeout, max_rounds
 from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
 STEP_LIMIT = "The round ended at its step or time limit."
+# The `input` of the round that checks resolved conflicts with no agent.
+CONFLICTS_CHECK = "conflicts_check"
 _NO_REPORT = (
     "The round ended at its step or time limit before the agent wrote its report."
 )
@@ -57,8 +59,9 @@ _REASONS = {
     "conflicts": (
         "The plan is implemented and its pull request is open. The branch was "
         "just brought up to date with the base branch and its conflicts "
-        "resolved; the audit log shows how. Fix what resolving them broke, so "
-        "the work still does what the plan says, and change nothing else."
+        "resolved; the audit log shows how, and the last round in it shows what "
+        "then failed. Fix what resolving them broke, so the work still does "
+        "what the plan says, and change nothing else."
     ),
     "test_failures": (
         "The full test suite fails after the previous round. Fix the failures; "
@@ -242,6 +245,16 @@ def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
 
+def _failure(tests: Tests, unmet: Sequence[Criterion]) -> str | None:
+    """Say what still fails after the tests and review, or None when nothing does."""
+    if tests["exit_code"] != 0:
+        return f"The tests still fail:\n{tests['output_tail']}"
+    if unmet:
+        listing = "\n".join(f"- {verdict['criterion']}" for verdict in unmet)
+        return f"Acceptance criteria are still unmet:\n{listing}"
+    return None
+
+
 @dataclass(frozen=True)
 class Unfinished:
     """What still fails when the rounds end without passing.
@@ -264,7 +277,17 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     one more round instead: one cut short at its step or time limit starts from its
     report, and any other is told it changed nothing. Raises `CancelledError`
     before a round once a person asked to end the run.
+
+    After resolved conflicts, the tests and review run first, as a round no
+    agent works in and that does not count against the limit: the agents are
+    needed only if the update broke something.
     """
+    if trigger == "conflicts":
+        work.check_cancelled()
+        checked = work.log.begin_round(CONFLICTS_CHECK)
+        tests, unmet = test_and_review(work, checked)
+        if _failure(tests, unmet) is None:
+            return None
     reason = trigger
     failure = ""
     another_chance = True
@@ -275,15 +298,10 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         stalled = work.repository.working_tree() == before
         tests, unmet = test_and_review(work, entry)
         work.check_cancelled()
-        if tests["exit_code"] != 0:
-            reason = "test_failures"
-            failure = f"The tests still fail:\n{tests['output_tail']}"
-        elif unmet:
-            reason = "review_failures"
-            listing = "\n".join(f"- {verdict['criterion']}" for verdict in unmet)
-            failure = f"Acceptance criteria are still unmet:\n{listing}"
-        else:
+        failure = _failure(tests, unmet)
+        if failure is None:
             return None
+        reason = "test_failures" if tests["exit_code"] != 0 else "review_failures"
         if stalled and another_chance:
             another_chance = False
             if cut_short:
