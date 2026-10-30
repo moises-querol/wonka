@@ -122,8 +122,8 @@ as they arrive:
 wonka work <owner>/<repository>
 ```
 
-The user guide covers cron, webhooks, a server, and giving Wonka its own
-GitHub App identity.
+The user guide covers cron, webhooks, and giving Wonka its own GitHub App
+identity.
 
 ### Commands
 

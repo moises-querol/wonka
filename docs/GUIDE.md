@@ -529,28 +529,6 @@ How deliveries are handled:
 what arrived while `serve` was down. Both take the issue's lock, so they never
 work on the same issue at once.
 
-### On a server
-
-`terraform/main.tf` creates one Ubuntu EC2 instance in the region's default
-VPC with no IAM role and IMDSv2 only, so code under test cannot reach instance
-credentials.
-
-| Variable | Default |
-| --- | --- |
-| `ssh_cidr`, the address allowed to SSH in | Required |
-| `region` | `us-east-1` |
-| `public_key_path` | `~/.ssh/id_ed25519.pub` |
-| `instance_type` | `t3.small` |
-| `name`, for the key pair, security group, and instance | `wonka` |
-
-```bash
-terraform -chdir=terraform init
-terraform -chdir=terraform apply -var ssh_cidr=203.0.113.7/32
-```
-
-Connect with the printed `ssh` command plus `-A`, so you can clone without
-leaving a credential there, and install Wonka as on your own machine.
-
 ### Code in other repositories
 
 Issues can live in one repository, such as a team tracker, and change
