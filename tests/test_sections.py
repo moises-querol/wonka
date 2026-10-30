@@ -147,6 +147,10 @@ def test_category_reads_only_the_first_non_empty_line() -> None:
     ("line", "found"),
     [
         ("feat, S", {"type": "feat", "size": "S"}),
+        ("`feat`, `S`", {"type": "feat", "size": "S"}),
+        ("feat, s", {"type": "feat", "size": "S"}),
+        ("**fix**, **S**", {"type": "fix", "size": "S"}),
+        ("Feat, M", {"type": "feat", "size": "M"}),
         ("banana, S", {"size": "S"}),
         ("feat, banana", {"type": "feat"}),
         ("feat", {"type": "feat"}),
@@ -154,28 +158,8 @@ def test_category_reads_only_the_first_non_empty_line() -> None:
         ("", {}),
     ],
 )
-def test_category_keeps_the_half_it_can_read(line: str, found: dict[str, str]) -> None:
+def test_category_reads_each_half_it_can(line: str, found: dict[str, str]) -> None:
     assert category(f"## Category\n{line}\n") == found
-
-
-@pytest.mark.parametrize(
-    ("line", "found"),
-    [
-        ("`feat`, `S`", {"type": "feat", "size": "S"}),
-        ("feat, s", {"type": "feat", "size": "S"}),
-        ("**fix**, **S**", {"type": "fix", "size": "S"}),
-        ("Feat, M", {"type": "feat", "size": "M"}),
-    ],
-)
-def test_category_reads_the_decorated_and_lower_case_formats(
-    line: str, found: dict[str, str]
-) -> None:
-    plan = f"""\
-## Category
-{line}
-"""
-
-    assert category(plan) == found
 
 
 def test_for_a_person_runs_until_the_next_heading_whatever_its_case() -> None:

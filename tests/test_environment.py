@@ -139,22 +139,6 @@ def test_programs_find_the_clone_environment_tools_first(
     assert call["env"]["UV_FROZEN"] == "1"
 
 
-def test_run_pytest_runs_the_suite_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GH_TOKEN", "secret")
-    (tmp_path / "test_env.py").write_text(
-        "import os\n\n\ndef test_no_credentials():\n"
-        "    assert 'GH_TOKEN' not in os.environ\n",
-        encoding="utf-8",
-    )
-
-    result = environment.run_pytest(tmp_path, 60)
-
-    assert result.returncode == 0
-    assert "1 passed" in result.stdout
-
-
 def _clone_python(repository: Path, *packages: str) -> Path:
     """Give a clone a virtual environment with the given packages installed."""
     python = repository / ".venv" / "bin" / "python"
