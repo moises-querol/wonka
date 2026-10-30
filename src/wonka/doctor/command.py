@@ -396,23 +396,26 @@ def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None
             )
 
 
+def _credentials(
+    checklist: Checklist, slug: str, account: Account | None
+) -> dict[str, str] | None:
+    """Return the variables that reach the repository, or None when none can."""
+    if account is None:
+        return None
+    try:
+        return account.environment(slug)
+    except AppError as error:
+        checklist.add(State.FAIL, "GitHub App repository installation", str(error))
+        return None
+
+
 def _repository(
     checklist: Checklist,
     reference: IssueReference | RepositoryReference,
     account: Account | None,
 ) -> None:
-    slug = reference.slug
-    environment: dict[str, str] | None = None
-    available = True
-    if isinstance(account, GitHubApp):
-        try:
-            environment = account.environment(slug)
-        except AppError as error:
-            checklist.add(State.FAIL, "GitHub App repository installation", str(error))
-            available = False
-    elif account is not None:
-        environment = account.environment(slug)
-    if not available or account is None:
+    environment = _credentials(checklist, reference.slug, account)
+    if account is None or environment is None:
         for name in _repository_check_names(reference):
             checklist.add(
                 State.NOT_VERIFIED,
@@ -420,95 +423,7 @@ def _repository(
                 "GitHub authentication or App installation was not verified",
             )
     else:
-        github = GitHub(account)
-        if isinstance(reference, IssueReference):
-            checklist.run(
-                "issue read",
-                lambda: _issue_detail(github, reference),
-                "Grant read access to issues on this repository.",
-            )
-            checklist.run(
-                "issue comments read",
-                lambda: f"read {len(github.issue_comments(reference))} comments",
-                "Grant read access to issues and their comments.",
-            )
-        branch: str | None = None
-
-        def remote() -> str:
-            nonlocal branch
-            branch = default_branch(reference.clone_url, environment=environment)
-            return f"clone access verified; default branch is {branch}"
-
-        checklist.run(
-            "repository clone access",
-            remote,
-            "Grant repository contents read access and check the URL and credentials.",
-        )
-        base = settings.base_branch()
-        if base and branch is not None:
-
-            def find_base(base: str = base) -> str:
-                nonlocal branch
-                branch = None
-                if not remote_has_branch(
-                    reference.clone_url, base, environment=environment
-                ):
-                    raise GitError(f"{slug} has no branch {base!r}")
-                branch = base
-                return f"base branch {base} exists"
-
-            checklist.run(
-                "base branch present",
-                find_base,
-                "Set [github] base_branch to a branch of the repository, or remove it.",
-            )
-        checklist.run(
-            "pull requests read",
-            lambda: f"read {len(github.pull_requests(slug))} open pull requests",
-            "Grant pull requests read access on this repository.",
-        )
-        if branch is None:
-            for name in (
-                "check runs read",
-                "uv.lock present",
-                "uv.lock includes pytest",
-            ):
-                checklist.add(
-                    State.NOT_VERIFIED, name, "the base branch could not be found"
-                )
-        else:
-            checklist.run(
-                "check runs read",
-                lambda branch=branch: (
-                    f"read {len(github.checks(slug, branch))} check runs on {branch}"
-                ),
-                "Grant checks read access on this repository.",
-            )
-            lock: bytes | None = None
-
-            def read_lock(branch: str = branch) -> str:
-                nonlocal lock
-                lock = github.contents(slug, "uv.lock", branch)
-                return f"read and decoded uv.lock from {branch}"
-
-            checklist.run(
-                "uv.lock present",
-                read_lock,
-                "Commit uv.lock to the base branch and grant contents read access.",
-            )
-            if lock is None:
-                checklist.add(
-                    State.NOT_VERIFIED,
-                    "uv.lock includes pytest",
-                    "uv.lock could not be read",
-                )
-            else:
-                checklist.run(
-                    "uv.lock includes pytest",
-                    lambda: _pytest_locked(lock or b""),
-                    "Add pytest to the uv environment and commit the "
-                    "regenerated uv.lock.",
-                )
+        _repository_reads(checklist, GitHub(account), reference, environment)
     checklist.add(
         State.NOT_VERIFIED,
         "push permission",
@@ -518,6 +433,104 @@ def _repository(
         State.NOT_VERIFIED,
         "pull request creation",
         "a read-only dry run cannot prove permission to create a pull request",
+    )
+
+
+def _repository_reads(
+    checklist: Checklist,
+    github: GitHub,
+    reference: IssueReference | RepositoryReference,
+    environment: dict[str, str],
+) -> None:
+    slug = reference.slug
+    if isinstance(reference, IssueReference):
+        checklist.run(
+            "issue read",
+            lambda: (
+                f"read issue #{reference.number}: "
+                f"{github.issue_details(reference).title}"
+            ),
+            "Grant read access to issues on this repository.",
+        )
+        checklist.run(
+            "issue comments read",
+            lambda: f"read {len(github.issue_comments(reference))} comments",
+            "Grant read access to issues and their comments.",
+        )
+    branch: str | None = None
+
+    def remote() -> str:
+        nonlocal branch
+        branch = default_branch(reference.clone_url, environment=environment)
+        return f"clone access verified; default branch is {branch}"
+
+    checklist.run(
+        "repository clone access",
+        remote,
+        "Grant repository contents read access and check the URL and credentials.",
+    )
+    base = settings.base_branch()
+    if base and branch is not None:
+
+        def find_base(base: str = base) -> str:
+            nonlocal branch
+            branch = None
+            if not remote_has_branch(
+                reference.clone_url, base, environment=environment
+            ):
+                raise GitError(f"{slug} has no branch {base!r}")
+            branch = base
+            return f"base branch {base} exists"
+
+        checklist.run(
+            "base branch present",
+            find_base,
+            "Set [github] base_branch to a branch of the repository, or remove it.",
+        )
+    checklist.run(
+        "pull requests read",
+        lambda: f"read {len(github.pull_requests(slug))} open pull requests",
+        "Grant pull requests read access on this repository.",
+    )
+    if branch is None:
+        for name in ("check runs read", "uv.lock present", "uv.lock includes pytest"):
+            checklist.add(
+                State.NOT_VERIFIED, name, "the base branch could not be found"
+            )
+        return
+    checklist.run(
+        "check runs read",
+        lambda branch=branch: (
+            f"read {len(github.checks(slug, branch))} check runs on {branch}"
+        ),
+        "Grant checks read access on this repository.",
+    )
+    _lock_checks(checklist, github, slug, branch)
+
+
+def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -> None:
+    """Check that the base branch commits a uv.lock that includes pytest."""
+    lock: bytes | None = None
+
+    def read_lock() -> str:
+        nonlocal lock
+        lock = github.contents(slug, "uv.lock", branch)
+        return f"read and decoded uv.lock from {branch}"
+
+    checklist.run(
+        "uv.lock present",
+        read_lock,
+        "Commit uv.lock to the base branch and grant contents read access.",
+    )
+    if lock is None:
+        checklist.add(
+            State.NOT_VERIFIED, "uv.lock includes pytest", "uv.lock could not be read"
+        )
+        return
+    checklist.run(
+        "uv.lock includes pytest",
+        lambda: _pytest_locked(lock or b""),
+        "Add pytest to the uv environment and commit the regenerated uv.lock.",
     )
 
 
@@ -539,11 +552,6 @@ def _repository_check_names(
         "uv.lock present",
         "uv.lock includes pytest",
     )
-
-
-def _issue_detail(github: GitHub, reference: IssueReference) -> str:
-    issue = github.issue_details(reference)
-    return f"read issue #{reference.number}: {issue.title}"
 
 
 def _pytest_locked(lock: bytes) -> str:

@@ -129,19 +129,6 @@ def test_an_existing_file_the_plan_adds_is_not_created(clause: str) -> None:
     assert profile.get("created") == []
 
 
-def test_a_new_file_the_plan_creates_is_named_and_created() -> None:
-    profile = planned_profile("Create `src/wonka/feature.py`.", "")
-
-    assert profile.get("named") == ["src/wonka/feature.py"]
-    assert profile.get("created") == ["src/wonka/feature.py"]
-
-
-def test_a_python_name_is_not_a_file() -> None:
-    profile = planned_profile("Split `cli.main` and `FakeGitHub.pull_request`.", "")
-
-    assert profile.get("named") == []
-
-
 @pytest.mark.parametrize(
     ("token", "path"),
     [

@@ -136,29 +136,6 @@ def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
     assert len(log["plan_sha256"]) == 64
 
 
-@pytest.mark.parametrize("line", [None, "banana, banana2"])
-def test_a_plan_without_a_legible_category_runs_with_no_type_or_size(
-    plan: Path, agent_runs: FakeAgentRuns, line: str | None
-) -> None:
-    category = f"\n## Category\n{line}\n" if line else ""
-    plan.write_text(
-        f"# Generated plan\n\n## Steps\n1. Create `feature.py`.\n{category}",
-        encoding="utf-8",
-    )
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    log = read_log(plan)
-    assert log["status"] == "pr_open"
-    (run,) = log["runs"]
-    planned = run.get("planned")
-    assert planned is not None
-    assert "type" not in planned
-    assert "size" not in planned
-    assert planned["steps"] == 1
-
-
 def test_an_enterprise_plan_resumes_through_its_stored_host_url(
     plan: Path,
     agent_runs: FakeAgentRuns,

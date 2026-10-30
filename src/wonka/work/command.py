@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from functools import partial
 from itertools import groupby, takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
@@ -13,12 +14,11 @@ from wonka import bot
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
 from wonka.git import (
-    Comment,
     GitError,
     GitHub,
     IssueReference,
     LabelledIssue,
-    is_slug,
+    RepositoryReference,
 )
 from wonka.plan.command import plan_held
 from wonka.plan.sections import refusal
@@ -44,13 +44,6 @@ _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutEr
 logger = logging.getLogger(__name__)
 # Runs in a row that end unfinished before the work waits for a person.
 _UNFINISHED_RUNS = 2
-
-
-def _parse_slug(text: str) -> str:
-    slug = text.strip()
-    if not is_slug(slug):
-        raise ValueError(f"Not a repository: {text}. Expected <owner>/<repository>.")
-    return slug
 
 
 def _unfinished(log: Log) -> int:
@@ -164,10 +157,7 @@ def _work_on(
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     with workspace.lock():
         log = _open_log(github, reference, workspace)
-
-        def replan(guidance: Comment | None) -> None:
-            plan_held(reference, guidance)
-
+        replan = partial(plan_held, reference)
         trusted = trust()
         take_commands(github, reference, workspace, log, trusted, replan)
         try:
@@ -374,7 +364,11 @@ def _labelled_issues(
         )
         grouped = groupby(ordered, key=lambda issue: issue.reference.slug)
         return [(slug, list(issues)) for slug, issues in grouped], 0
-    slugs = [_parse_slug(argument)] if argument else list(repositories())
+    slugs = (
+        [RepositoryReference.from_slug(argument.strip()).slug]
+        if argument
+        else list(repositories())
+    )
     listed: list[tuple[str, list[LabelledIssue]]] = []
     failures = 0
     for slug in slugs:

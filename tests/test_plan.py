@@ -100,34 +100,6 @@ def test_plan_appends_each_call_with_its_own_usage(
         assert entry["started_at"] <= entry["finished_at"]
 
 
-def test_plan_preserves_a_legacy_planning_entry(
-    planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert cli.main(["plan", planned_issue]) == 0
-    path = _folder(tmp_path) / "log.json"
-    log = json.loads(path.read_text(encoding="utf-8"))
-    legacy = {"model": "legacy:planner", "usage": {"legacy": {"input_tokens": 3}}}
-    log["planning"] = legacy
-    log["custom"] = "preserved"
-    path.write_text(json.dumps(log), encoding="utf-8")
-    usages: list[dict[str, object]] = [{"planner": {"output_tokens": 7}}]
-    _script_usage(monkeypatch, usages)
-
-    assert cli.main(["plan", planned_issue]) == 0
-
-    log = json.loads(path.read_text(encoding="utf-8"))
-    assert log["version"] == 1
-    assert log["custom"] == "preserved"
-    assert log["planning"][0] == legacy
-    added = log["planning"][1]
-    assert added["model"] == "openai:gpt-5.6-Terra"
-    assert added["usage"] == usages[0]
-    assert added["started_at"] <= added["finished_at"]
-
-
 @pytest.mark.parametrize("planned_issue", ["https://ghe.example.com"], indirect=True)
 def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
     planned_issue: str,

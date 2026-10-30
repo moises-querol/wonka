@@ -110,25 +110,25 @@ def test_squash_leaves_one_commit_or_someone_elses_alone(
     )
 
 
-def test_pull_brings_remote_commits_and_keeps_local_work(
+def test_switching_to_the_current_branch_brings_remote_commits_and_keeps_local_work(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     commit_file(repository.path, "local.py", "LOCAL = 1\n")
     (repository.path / "app.py").write_text("answer = 43\n", encoding="utf-8")
     push_to_origin("remote.py", "REMOTE = 1\n")
 
-    repository.pull()
+    repository.switch_to_branch(repository.current_branch())
 
     assert (repository.path / "remote.py").is_file()
     assert (repository.path / "local.py").is_file()
     assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 43\n"
 
 
-def test_pull_leaves_a_branch_that_was_never_pushed(repository: Repository) -> None:
+def test_switching_to_a_branch_never_pushed_leaves_it(repository: Repository) -> None:
     repository.create_branch("42-add-a-feature")
     before = repository.head_commit()
 
-    repository.pull()
+    repository.switch_to_branch(repository.current_branch())
 
     assert repository.head_commit() == before
 
@@ -242,7 +242,7 @@ def test_a_conflict_when_pulling_the_branch_s_remote_is_reported(
     commit_file(repository.path, "app.py", "answer = 3\n")
 
     with pytest.raises(GitError, match="Could not rebase 42-add-a-feature"):
-        repository.pull()
+        repository.switch_to_branch(repository.current_branch())
 
     assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 3\n"
 
@@ -350,8 +350,7 @@ def test_opening_a_clone_aborts_a_rebase_left_behind(
     assert opened.head_commit() == before
     assert (repository.path / "notes.txt").read_text() == "in progress\n"
     assert "update: aborting one left behind by an interrupted call" in caplog.text
-    opened.checkout("main")
-    opened.pull()
+    opened.switch_to_base()
 
 
 def test_opening_a_clone_without_a_rebase_aborts_nothing(
@@ -682,7 +681,7 @@ def test_opening_a_clone_aborts_a_merge_left_in_it(
     assert not (repository.path / ".git" / "MERGE_HEAD").exists()
 
 
-def test_pulling_keeps_a_merge_commit_not_pushed_yet(
+def test_switching_to_a_branch_keeps_a_merge_commit_not_pushed_yet(
     repository: Repository, origin: Path, tmp_path: Path
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -697,7 +696,7 @@ def test_pulling_keeps_a_merge_commit_not_pushed_yet(
     git(other, "push", "origin", "42-add-a-feature")
     assert repository.update_onto_base("merge")
 
-    repository.pull()
+    repository.switch_to_branch(repository.current_branch())
 
     assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "1"
     for name in ("feature.py", "upstream.py", "review.py"):

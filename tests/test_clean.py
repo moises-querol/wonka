@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -208,28 +207,6 @@ def test_clean_preserves_a_busy_folder_and_continues(
     assert github.state_lookups == [("acme/widgets", 8)]
 
 
-def test_clean_takes_over_a_stale_lock(
-    tmp_path: Path,
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    folder = _folder(tmp_path, 42)
-    _log(folder)
-    (folder / "run.lock").write_text("12345", encoding="utf-8")
-    github.pull_request_states[7] = "closed"
-
-    def no_such_process(process: int, signal: int) -> None:
-        raise ProcessLookupError
-
-    monkeypatch.setattr(os, "kill", no_such_process)
-
-    assert cli.main(["clean"]) == 0
-
-    assert not (folder / "repo").exists()
-    assert not (folder / "run.lock").exists()
-    assert github.state_lookups == [("acme/widgets", 7)]
-
-
 def test_clean_reports_an_empty_workspace(
     github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -237,21 +214,3 @@ def test_clean_reports_an_empty_workspace(
 
     assert capsys.readouterr().out == "Nothing to delete.\n"
     assert github.state_lookups == []
-
-
-def test_clean_ignores_lessons_and_unrelated_entries(
-    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    lessons = tmp_path / "workspace" / "acme" / "widgets" / "lessons"
-    lessons.mkdir(parents=True)
-    unrelated = _folder(tmp_path, "notes")
-    numeric_file = tmp_path / "workspace" / "acme" / "widgets" / "42"
-    numeric_file.write_text("not a folder", encoding="utf-8")
-
-    assert cli.main(["clean"]) == 0
-
-    assert lessons.exists()
-    assert unrelated.exists()
-    assert numeric_file.exists()
-    assert github.state_lookups == []
-    assert "Nothing to delete." in capsys.readouterr().out

@@ -268,9 +268,7 @@ def _comment(payload: JsonObject, kind: str) -> Comment:
     )
 
 
-def _labelled_issue(
-    payload: JsonObject, host: GitHubHost = GITHUB_COM
-) -> LabelledIssue:
+def _labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
     summary = payload.get("issue_dependencies_summary") or {}
     return LabelledIssue(
         IssueReference.parse(str(payload["html_url"]), host),

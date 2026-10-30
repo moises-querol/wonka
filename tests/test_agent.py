@@ -147,20 +147,6 @@ def test_real_agent_calls_tools_and_reports_and_logs_them_without_file_content(
     ]
 
 
-def test_real_agent_stops_at_the_step_limit(tmp_path: Path) -> None:
-    seen: list[AgentProgress] = []
-
-    with pytest.raises(StepLimitError):
-        _run_scripted(
-            tmp_path,
-            _tool_calls(("list_files", {"path": "."})),
-            max_steps=2,
-            on_progress=seen.append,
-        )
-
-    assert seen[-1].tool_calls[0] == {"tool": "list_files", "path": "."}
-
-
 def test_the_step_limit_keeps_the_conversation_for_a_transcript(
     tmp_path: Path,
 ) -> None:

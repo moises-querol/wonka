@@ -217,15 +217,6 @@ class Repository:
     def fetch(self) -> None:
         self._git("fetch", "--prune", "origin", network=True)
 
-    def pull(self) -> None:
-        """Bring the current branch up to date with its remote, keeping local work.
-
-        Local commits are replayed on top of the remote ones. A branch that was
-        never pushed is left as is.
-        """
-        self.fetch()
-        self._update()
-
     def switch_to_base(self) -> None:
         """Switch to the base branch and bring it up to date with its remote."""
         self.fetch()

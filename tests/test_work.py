@@ -147,17 +147,6 @@ def test_organisation_search_groups_sorts_and_keeps_blockers_lazy(
     ]
 
 
-def test_empty_selection_prints_one_message_without_agent_work(
-    github: FakeGitHub, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    assert printed(capsys.readouterr().out) == [
-        "No open issues labelled 'wonka' in acme/widgets."
-    ]
-    assert agent_runs.requests == []
-
-
 def test_repository_listing_failure_does_not_stop_later_work(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,

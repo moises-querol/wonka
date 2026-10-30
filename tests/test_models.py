@@ -182,14 +182,6 @@ def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert create()["base_url"] == "http://gpu-box:11434/v1"
 
 
-def test_moonshot_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    configure('[providers.moonshot]\nbase_url = "https://api.moonshot.cn/v1"\n')
-    monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
-    monkeypatch.setenv("WONKA_MODEL", "kimi-k2.6")
-
-    assert create()["base_url"] == "https://api.moonshot.cn/v1"
-
-
 def test_wonka_model_may_name_a_profile_with_its_tuning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

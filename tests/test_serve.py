@@ -25,6 +25,10 @@ REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
 ISSUE = IssueReference("acme", "widgets", 42)
 
 
+def _ignore(reference: IssueReference) -> None:
+    """Stand in for the command acknowledgements a test does not look at."""
+
+
 def signature(body: bytes, secret: str = SECRET) -> str:
     digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
@@ -63,7 +67,7 @@ def receiver(github: FakeGitHub, steps: Steps) -> Receiver:
         return [ISSUE]
 
     router = Router(github, "wonka", "wonka/", None, in_review)  # type: ignore[arg-type]
-    return Receiver(SECRET, router, StepQueue(steps))
+    return Receiver(SECRET, router, StepQueue(steps, _ignore))
 
 
 def comment(number: int, label: str, action: str = "created") -> dict[str, Any]:
@@ -418,7 +422,7 @@ def test_workers_take_the_steps_of_different_issues_at_once(
     workers: int, most: int
 ) -> None:
     overlaps = Overlaps()
-    queue = StepQueue(overlaps)
+    queue = StepQueue(overlaps, _ignore)
     queue.add(ISSUE)
     queue.add(IssueReference("acme", "gadgets", 7))
 
@@ -439,7 +443,7 @@ def test_two_steps_of_one_issue_never_run_at_once() -> None:
             assert queue.add(ISSUE) is False
         overlaps(reference)
 
-    queue = StepQueue(take)
+    queue = StepQueue(take, _ignore)
     queue.add(ISSUE)
     queue.start(3)
     while not queue.running:
@@ -498,7 +502,7 @@ def test_a_queued_step_is_the_step_work_takes(
         verdict(),
         lambda tools: "Clean.",
     ]
-    queue = StepQueue(lambda reference: step(github, reference))  # type: ignore[arg-type]
+    queue = StepQueue(lambda reference: step(github, reference), _ignore)  # type: ignore[arg-type]
     queue.add(ISSUE)
 
     queue.run_next()

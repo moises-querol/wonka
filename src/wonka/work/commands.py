@@ -129,7 +129,7 @@ class _Commander:
         github: GitHub,
         workspace: IssueWorkspace,
         log: IssueLog,
-        replan: Callable[[Comment | None], None],
+        replan: Callable[[Comment | None], object],
     ) -> None:
         self.github = github
         self.workspace = workspace
@@ -214,7 +214,7 @@ def take_commands(
     workspace: IssueWorkspace,
     log: IssueLog,
     trust: Trust,
-    replan: Callable[[Comment | None], None],
+    replan: Callable[[Comment | None], object],
 ) -> None:
     """Carry out the issue's new commands in the order they were written.
 

@@ -263,8 +263,9 @@ def _write_config(changes: dict[tuple[str, str], str | None], path: Path) -> Non
     if path.is_file() and not changes:
         print(f"{path} already holds these settings.")
         return
-    text = path.read_text(encoding="utf-8") if path.is_file() else None
-    text = text if text is not None else example(CONFIG_EXAMPLE)
+    text = (
+        path.read_text(encoding="utf-8") if path.is_file() else example(CONFIG_EXAMPLE)
+    )
     for (table, name), value in changes.items():
         text = _set(text, table, name, value) if value else _unset(text, table, name)
     staged = _stage(path, text)
@@ -282,8 +283,8 @@ def _env_lines(path: Path, variable: str, key: str) -> list[str] | None:
 
     A new file starts from the example.
     """
-    existing = path.read_text(encoding="utf-8") if path.is_file() else None
-    lines = (existing if existing is not None else example(ENV_EXAMPLE)).splitlines()
+    text = path.read_text(encoding="utf-8") if path.is_file() else example(ENV_EXAMPLE)
+    lines = text.splitlines()
     entry = f"{variable}={key}"
     if entry in lines:
         return None

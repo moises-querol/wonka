@@ -39,7 +39,7 @@ class StepQueue:
     def __init__(
         self,
         take: Callable[[IssueReference], object],
-        commands: Callable[[IssueReference], object] | None = None,
+        commands: Callable[[IssueReference], object],
     ) -> None:
         self.take = take
         self.commands = commands
@@ -66,9 +66,7 @@ class StepQueue:
                 self.controls.append(reference)
             self.condition.notify_all()
 
-    def _pick(
-        self,
-    ) -> tuple[IssueReference, Callable[[IssueReference], object] | None] | None:
+    def _pick(self) -> tuple[IssueReference, Callable[[IssueReference], object]] | None:
         """Take the first issue not running, command acknowledgements first."""
         for queue, take in ((self.controls, self.commands), (self.waiting, self.take)):
             for reference in queue:
@@ -85,8 +83,7 @@ class StepQueue:
             reference, take = picked
             self.running.add(reference)
         try:
-            if take is not None:
-                take(reference)
+            take(reference)
         except Exception as error:  # a failed step must not stop the server
             print(
                 f"{reference.url}: the step failed: {error or type(error).__name__}",

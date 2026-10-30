@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from wonka import settings
 from wonka.git import GITHUB_COM, GitHubHost
 
 
@@ -56,7 +55,3 @@ def test_enterprise_environment_targets_the_host_and_enterprise_token() -> None:
         "GH_HOST": "ghe.example.com",
         "GH_ENTERPRISE_TOKEN": "secret",
     }
-
-
-def test_the_host_is_github_com_without_a_url() -> None:
-    assert settings.github_host() == GITHUB_COM

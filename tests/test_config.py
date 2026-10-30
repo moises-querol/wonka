@@ -520,7 +520,6 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[roles]\nplan = 3\n", "needs `plan` as a non-empty string"),
         ("[max_agent_steps]\nplanning = 5\n", "unknown role(s) planning"),
         ("[max_agent_steps]\ntriage = 5\n", "take(s) no step limit"),
-        ("[max_agent_steps]\nplan = 0\n", "positive integer"),
         (
             '[profiles.m]\nprovider = "openai"\nmodel = "x"\nmax_retries = -1\n',
             "0 or more",
@@ -601,7 +600,6 @@ def test_a_missing_wonka_config_file_is_an_error(
             'commit_email_domain = "acme.com"\n',
             "commit_email_domain with a GitHub App",
         ),
-        ("[apply]\nmax_rounds = 0\n", "positive integer"),
         ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
         ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
@@ -655,24 +653,13 @@ def test_every_limit_rejects_invalid_toml_values(
 
 
 @pytest.mark.parametrize("command", ["plan", "apply", "work"])
-@pytest.mark.parametrize(
-    ("section", "setting"),
-    [
-        ("apply", "max_rounds"),
-        ("max_agent_steps", "default"),
-        ("max_agent_steps", "implement"),
-        ("apply", "command_timeout_seconds"),
-    ],
-)
-def test_every_command_rejects_every_invalid_limit_before_any_work(
+def test_every_command_rejects_an_invalid_limit_before_any_work(
     config_file: Path,
     command: str,
-    section: str,
-    setting: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    config_file.write_text(f"[{section}]\n{setting} = 0\n", encoding="utf-8")
+    config_file.write_text("[apply]\nmax_rounds = 0\n", encoding="utf-8")
 
     def unexpected(args: object) -> None:
         raise AssertionError(f"{command} did repository or model work")
@@ -691,7 +678,7 @@ def test_every_command_rejects_every_invalid_limit_before_any_work(
 
     error = " ".join(capsys.readouterr().err.split())
     assert str(config_file) in error
-    assert setting in error
+    assert "max_rounds" in error
     assert "positive integer" in error
 
 

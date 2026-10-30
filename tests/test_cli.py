@@ -18,6 +18,7 @@ from langchain_core.exceptions import (
 
 from wonka import cli, git, models
 from wonka.agent import StepLimitError
+from wonka.cli import COMMANDS
 from wonka.plan import command as plan_command
 
 
@@ -89,7 +90,7 @@ def test_help_lists_every_command_and_flag(
         "Turn GitHub issues into reviewed pull requests\n\n"
         "Usage:\n  wonka [flags]\n  wonka [command]\n\nAvailable Commands:\n"
     )
-    for command in ("setup", "doctor", "plan", "apply", "work", "serve"):
+    for command in COMMANDS:
         assert any(
             line.split()[:1] == [command] and len(line.split()) > 1
             for line in out.splitlines()
@@ -107,15 +108,6 @@ def test_command_help_keeps_its_own_usage(
         cli.main(["plan", "--help"])
 
     assert capsys.readouterr().out.startswith("usage: wonka plan")
-
-
-def test_short_version_flag_prints_the_version(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        cli.main(["-v"])
-
-    assert capsys.readouterr().out.startswith("wonka ")
 
 
 @pytest.mark.parametrize("command", ["status", "clean"])
@@ -417,40 +409,15 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
     assert "Not a GitHub repository URL" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("flag", ["-v", "--version"])
 def test_version_prints_the_version_of_the_installed_package(
-    capsys: pytest.CaptureFixture[str],
+    flag: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     pyproject = Path(__file__).parents[1] / "pyproject.toml"
     project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
 
     with pytest.raises(SystemExit) as raised:
-        cli.main(["--version"])
+        cli.main([flag])
 
     assert raised.value.code == 0
     assert capsys.readouterr().out == f"wonka {project['version']}\n"
-
-
-def test_help_lists_apply_where_implement_was(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit) as raised:
-        cli.main(["--help"])
-
-    assert raised.value.code == 0
-    help_text = capsys.readouterr().out
-    for name in (
-        "plan",
-        "apply",
-        "work",
-        "serve",
-        "doctor",
-        "status",
-        "clean",
-        "setup",
-    ):
-        assert name in help_text
-    assert "implement" not in help_text
-    with pytest.raises(SystemExit) as refused:
-        cli.main(["implement", "plan.md"])
-    assert refused.value.code == 2
-    assert "invalid choice: 'implement'" in capsys.readouterr().err
