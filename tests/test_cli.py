@@ -4,6 +4,9 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import anthropic
+import httpx2
+import openai
 import pytest
 from helpers import ISSUE_URL, FakeAgentRuns, configure, printed, steps
 from langchain_core.exceptions import (
@@ -203,6 +206,36 @@ def test_cli_reports_anthropic_insufficient_credit(
         cli.main(["plan", planned_issue])
 
     assert "Purchase credits" in capsys.readouterr().err
+
+
+def _status_error(sdk: Any, status: int, message: str) -> Exception:
+    request = httpx2.Request("POST", "https://api.example.com/v1/messages")
+    response = httpx2.Response(status, request=request)
+    return sdk.APIStatusError(message, response=response, body=None)
+
+
+@pytest.mark.parametrize("sdk", [anthropic, openai])
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (402, "out of credit"),
+        (418, "rejected the request: I'm a teapot"),
+    ],
+)
+def test_cli_reports_unclassified_provider_statuses_without_a_traceback(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    sdk: Any,
+    status: int,
+    message: str,
+) -> None:
+    agent_runs.error = _status_error(sdk, status, "I'm a teapot")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    assert message in " ".join(capsys.readouterr().err.split())
 
 
 def test_cli_reports_other_anthropic_invalid_requests(

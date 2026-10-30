@@ -9,6 +9,8 @@ import sys
 from importlib.metadata import version
 from typing import NoReturn
 
+import anthropic
+import openai
 from dotenv import find_dotenv, load_dotenv
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import (
@@ -251,6 +253,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ModelError as error:
         _fail(parser, f"The model request failed: {error}")
+    # LangChain leaves a status it does not classify, such as DeepSeek's 402
+    # for a spent balance, as the provider SDK raised it.
+    except (anthropic.APIStatusError, openai.APIStatusError) as error:
+        if error.status_code == 402:
+            _fail(
+                parser,
+                "The model provider account is out of credit. Top up its "
+                "balance or switch to another model in the config file.",
+            )
+        _fail(parser, f"The model provider rejected the request: {error}")
     except TimeLimitError:
         _fail(
             parser,
