@@ -38,6 +38,7 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
 # Documentation
 - Update `docs/GUIDE.md` when a user-facing command, setup step, configuration
   option, or workflow changes.
+- Add a new configuration option to `config.example.toml` too.
 - Before finishing any user-facing change, read all of `README.md` and fix
   every sentence the change made false: the feature list, the first-time
   setup, the first-issue walkthrough, and the command table. A change to what
