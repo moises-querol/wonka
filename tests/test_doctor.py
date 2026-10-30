@@ -121,7 +121,6 @@ def test_a_clean_run_prints_only_checks_a_summary_and_the_url_hint(
 
     *checks, summary, hint = capsys.readouterr().out.splitlines()
     assert all(line.startswith("[PASS] ") for line in checks)
-    assert not any("WONKA_" in line for line in checks)
     assert summary == f"{len(checks)} passed, 0 failed, 0 not verified"
     assert hint == "Add an issue or repository URL to check repository access too."
 
@@ -300,42 +299,6 @@ def test_missing_explicit_config_is_a_checklist_failure(
 
     assert cli.main(["doctor"]) == 1
     assert str(missing) in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "WONKA_MAX_ROUNDS",
-        "WONKA_MAX_AGENT_STEPS",
-        "WONKA_MODEL_TIMEOUT_SECONDS",
-        "WONKA_COMMAND_TIMEOUT_SECONDS",
-    ],
-)
-@pytest.mark.parametrize("value", ["0", "-2", "1.5", "many"])
-def test_each_malformed_retired_limit_has_its_own_failure(
-    name: str,
-    value: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv(name, value)
-
-    assert cli.main(["doctor"]) == 1
-    result = lines(capsys.readouterr().out, name)[0]
-    assert result.startswith(f"[FAIL] {name}:")
-    assert "not a positive whole number" in result
-    assert "remove it and set" in result
-
-
-def test_valid_retired_limit_still_requires_migration(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "3")
-
-    assert cli.main(["doctor"]) == 1
-    result = lines(capsys.readouterr().out, "WONKA_MAX_ROUNDS")[0]
-    assert "retired variable is set" in result
-    assert "max_rounds in [apply]" in result
 
 
 def test_workspace_write_failure_is_actionable(
@@ -607,10 +570,10 @@ def test_checklist_runs_after_a_failure_and_uses_exit_codes(
     assert "[PASS] working: yes" in output
 
 
-def test_old_config_errors_have_one_full_stop(
+def test_config_errors_have_one_full_stop(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[default]\nmodel = "openai:x"\n')
+    configure('[nonsense]\nmodel = "openai:x"\n')
     checklist = doctor.Checklist()
 
     def read() -> str:
@@ -621,5 +584,5 @@ def test_old_config_errors_have_one_full_stop(
     doctor._models(checklist)
     output = capsys.readouterr().out
     assert ".." not in output
-    assert "table. Fix it." in output
-    assert "table. Correct the config file" in output
+    assert "nonsense. Fix it." in output
+    assert "nonsense. Correct the config file" in output

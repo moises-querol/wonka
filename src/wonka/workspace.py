@@ -488,9 +488,6 @@ class IssueWorkspace:
                 f"{self.log} has log version {log.get('version')}; "
                 f"this Wonka reads version {LOG_VERSION}."
             )
-        planning = log.get("planning")
-        if isinstance(planning, dict):
-            log["planning"] = [cast(Planning, planning)]
         return log
 
     def write_log(self, log: Log, *, touch: bool = True) -> None:

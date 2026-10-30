@@ -560,32 +560,10 @@ def test_a_missing_wonka_config_file_is_an_error(
             '[profiles.m]\nprovider = "openai"\nmodel = "x"\ntimeout_seconds = 0\n',
             "positive integer",
         ),
-        (
-            '[models.kimi]\nprovider = "moonshot"\nmodel = "k"\n',
-            "`[models.kimi]` is now `[profiles.kimi]`",
-        ),
-        ("[implement]\nmax_rounds = 2\n", "`[implement]` is now `[apply]`"),
-        (
-            '[default]\nmodel = "openai:x"\n',
-            "`[default]` is gone: its `model` is now `default` in [roles]",
-        ),
-        (
-            '[roles.review]\nreasoning_effort = "high"\n',
-            "`reasoning_effort` in [roles.review] belongs in the profile that "
-            "review uses",
-        ),
-        (
-            '[roles.plan]\nmodel = "openai:x"\nmax_agent_steps = 9\n',
-            "`max_agent_steps` is `plan` in [max_agent_steps]",
-        ),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
-        (
-            "[github]\nrequire_approval = true\n",
-            "`require_approval` is gone: `work` implements a plan as soon as",
-        ),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         (
             '[github]\ntrusted_associations = ["CONTRIBUTOR"]\n',

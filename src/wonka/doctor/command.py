@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import re
 import tempfile
 import tomllib
 from collections import Counter
@@ -42,13 +41,6 @@ from wonka.models import ModelFactory, ModelSettings, builtin_providers
 from wonka.prompts import SECURITY
 
 logger = logging.getLogger(__name__)
-# Retired variables that held a number, whose malformed values are named apart.
-_LIMIT_VARIABLES = {
-    "WONKA_MAX_ROUNDS",
-    "WONKA_MAX_AGENT_STEPS",
-    "WONKA_MODEL_TIMEOUT_SECONDS",
-    "WONKA_COMMAND_TIMEOUT_SECONDS",
-}
 
 
 class State(Enum):
@@ -201,27 +193,6 @@ def _configuration(checklist: Checklist) -> Config | None:
 
     checklist.run("config file", load, "Correct the named setting in this file.")
     return loaded
-
-
-def _retired_settings(checklist: Checklist) -> None:
-    """Fail on each retired variable that is set; unset ones print nothing."""
-    for name, replacement in settings.RETIRED.items():
-        value = os.getenv(name)
-        if not value:
-            continue
-        if name in _LIMIT_VARIABLES and not re.fullmatch(r"[1-9][0-9]*", value.strip()):
-            checklist.add(
-                State.FAIL,
-                name,
-                "retired variable has a value that is not a positive whole number; "
-                f"remove it and set {replacement} instead",
-            )
-        else:
-            checklist.add(
-                State.FAIL,
-                name,
-                f"retired variable is set; remove it and set {replacement} instead",
-            )
 
 
 def _workspace(checklist: Checklist, loaded: Config | None) -> None:
@@ -580,7 +551,6 @@ def local_checks(
     _environment(checklist, dotenv)
     loaded = _configuration(checklist)
     _remember_provider_secrets(checklist, loaded)
-    _retired_settings(checklist)
     for executable in ("git", "gh", "uv"):
         _version(checklist, executable)
     account = _identity(checklist)

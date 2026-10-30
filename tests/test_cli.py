@@ -350,29 +350,6 @@ def test_cli_reports_the_step_limit(
     assert "Raise its role's limit in [max_agent_steps]" in capsys.readouterr().err
 
 
-def test_variables_the_config_file_replaced_stop_the_cli(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "3")
-    monkeypatch.setenv("WONKA_REVIEW_MODEL", "claude-sonnet-4-5")
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", ISSUE_URL])
-
-    error = " ".join(capsys.readouterr().err.split())
-    assert "WONKA_REVIEW_MODEL is now review in [roles]" in error
-    assert "WONKA_MAX_ROUNDS is now max_rounds in [apply]" in error
-
-
-def test_an_empty_retired_variable_is_ignored(
-    planned_issue: str, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("WONKA_MAX_ROUNDS", "")
-
-    assert cli.main(["plan", planned_issue]) == 0
-
-
 def test_commands_log_only_their_steps_without_debug(
     planned_issue: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

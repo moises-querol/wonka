@@ -82,7 +82,6 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "GH_TOKEN",
         "GH_ENTERPRISE_TOKEN",
         "GITHUB_ENTERPRISE_TOKEN",
-        *settings_module.RETIRED,
     ):
         monkeypatch.delenv(name, raising=False)
     config = settings / "config.toml"

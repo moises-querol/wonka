@@ -25,24 +25,6 @@ from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserA
 from wonka.models import ModelSettings
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
-# Variables that the config file replaced, and where their values go now.
-RETIRED = {
-    "WONKA_REVIEW_MODEL": "review in [roles]",
-    "WONKA_REASONING_EFFORT": "reasoning_effort in [profiles.<name>]",
-    "WONKA_MODEL_TIMEOUT_SECONDS": "timeout_seconds in [profiles.<name>]",
-    "WONKA_MAX_AGENT_STEPS": "default in [max_agent_steps]",
-    "WONKA_MAX_ROUNDS": "max_rounds in [apply]",
-    "WONKA_COMMAND_TIMEOUT_SECONDS": "command_timeout_seconds in [apply]",
-    "WONKA_LABEL": "label in [github]",
-    "WONKA_PREFIX": "branch_prefix in [github]",
-    "WONKA_DRAFT": "draft in [github]",
-    "WONKA_APP_ID": "app_id in [github]",
-    "WONKA_APP_KEY_FILE": "app_key_file in [github]",
-    "WONKA_WORKSPACE": "workspace in [paths]",
-    "WONKA_PROMPTS": "prompts in [paths]",
-    "MOONSHOT_BASE_URL": "base_url in [providers.moonshot]",
-    "OLLAMA_BASE_URL": "base_url in [providers.ollama]",
-}
 
 
 def config_path() -> Path:
@@ -70,12 +52,6 @@ def load_home_env() -> None:
             os.environ[name] = value
 
 
-def validate_command_settings() -> None:
-    """Validate settings eagerly for commands that will do repository work."""
-    check_retired_variables()
-    config()
-
-
 def github_host() -> GitHubHost:
     """Return the GitHub host of `[github]` `url`, github.com by default."""
     return config().github.host
@@ -84,17 +60,6 @@ def github_host() -> GitHubHost:
 def config() -> Config:
     """Read the config file named by `WONKA_CONFIG`, or the default one if any."""
     return load_config(config_path(), required=bool(os.getenv("WONKA_CONFIG")))
-
-
-def check_retired_variables() -> None:
-    """Refuse settings still given as variables, naming where they go now."""
-    found = [name for name in RETIRED if os.getenv(name)]
-    if found:
-        moves = "; ".join(f"{name} is now {RETIRED[name]}" for name in found)
-        raise ValueError(
-            f"Settings moved to the config file {config_path()}: {moves}. "
-            "Remove the variables from the environment and .env."
-        )
 
 
 def _role_settings(config: Config, role: str) -> ModelSettings:

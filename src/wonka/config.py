@@ -305,7 +305,6 @@ class _Parser:
         return ConfigError(f"{self.path}: {problem}")
 
     def parse(self, data: dict[str, object]) -> Config:
-        self.retired(data)
         self.fields("the file", data, _SECTIONS)
         providers = builtin_providers()
         for name, table in self.tables("providers", data).items():
@@ -326,50 +325,6 @@ class _Parser:
             paths=self.paths(self.table("[paths]", data.get("paths", {}))),
             serve=self.serve(self.table("[serve]", data.get("serve", {}))),
         )
-
-    def retired(self, data: dict[str, object]) -> None:
-        """Refuse retired sections, saying where their settings go now."""
-        if "implement" in data:
-            raise self.fail(
-                "`[implement]` is now `[apply]`: rename the section; its "
-                "max_rounds and command_timeout_seconds keep their names."
-            )
-        models = data.get("models")
-        if models is not None:
-            names = list(models) if isinstance(models, dict) else []
-            old, new = (
-                (f"[models.{names[0]}]", f"[profiles.{names[0]}]")
-                if names
-                else ("[models]", "[profiles]")
-            )
-            raise self.fail(
-                f"`{old}` is now `{new}`: rename every [models.<name>] table "
-                "to [profiles.<name>]."
-            )
-        if "default" in data:
-            raise self.fail(
-                "`[default]` is gone: its `model` is now `default` in [roles], "
-                "its `max_agent_steps` is `default` in [max_agent_steps], and "
-                "reasoning_effort, timeout_seconds, and max_retries belong in "
-                "a [profiles.<name>] table."
-            )
-        roles = data.get("roles")
-        tables = roles.items() if isinstance(roles, dict) else []
-        for role, table in tables:
-            if not isinstance(table, dict):
-                continue
-            moves = [f"`[roles.{role}]` is now one line in [roles]: `{role} = ...`"]
-            for name in table:
-                if name == "model":
-                    moves.append("its `model` is that line's profile or model")
-                elif name == "max_agent_steps":
-                    moves.append(f"`max_agent_steps` is `{role}` in [max_agent_steps]")
-                else:
-                    moves.append(
-                        f"`{name}` in [roles.{role}] belongs in the profile that "
-                        f"{role} uses"
-                    )
-            raise self.fail("; ".join(moves) + ".")
 
     def provider(
         self, builtin: Provider | None, name: str, table: dict[str, object]
@@ -487,11 +442,6 @@ class _Parser:
             )
 
     def github(self, table: dict[str, object]) -> GitHubSettings:
-        if "require_approval" in table:
-            raise self.fail(
-                "[github] `require_approval` is gone: `work` implements a plan "
-                "as soon as it is written. Remove the line."
-            )
         self.fields("[github]", table, _GITHUB_FIELDS)
         defaults = GitHubSettings()
         draft: DraftMode = self.choice("draft", table, defaults.draft)

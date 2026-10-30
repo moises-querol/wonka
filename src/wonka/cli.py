@@ -33,7 +33,7 @@ from wonka.git import AppError, GitError
 from wonka.models import builtin_providers
 from wonka.plan import command as plan_command
 from wonka.serve import command as serve_command
-from wonka.settings import load_home_env, model_settings, validate_command_settings
+from wonka.settings import config, load_home_env, model_settings
 from wonka.setup import command as setup_command
 from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         # configuration failures as checklist lines instead of aborting here.
         if args.command not in ("status", "clean", "doctor", "setup"):
             _offer_setup(dotenv)
-            validate_command_settings()
+            config()
             roles = ["plan"] if args.command == "plan" else list(ROLES)
             for settings in model_settings(roles).values():
                 api_key = settings.provider.api_key_env
