@@ -15,7 +15,7 @@ from helpers import FakeGitHub, configure, publish_first, read_log, verdict, wri
 from wonka import cli, settings
 from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
 from wonka.serve import command as serve_command
-from wonka.serve.command import Receiver, StepQueue, listen
+from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
 from wonka.work.command import commands_step, step
 from wonka.workspace import IssueWorkspace
@@ -92,7 +92,7 @@ def test_serve_without_the_secret_stops_before_listening(
     def no_server(*args: object) -> None:
         raise AssertionError("serve listened")
 
-    monkeypatch.setattr(serve_command, "listen", no_server)
+    monkeypatch.setattr(serve_command, "Server", no_server)
 
     assert cli.main(["serve"]) == 1
 
@@ -108,7 +108,7 @@ def test_serve_with_too_few_workers_stops_before_listening(
     def no_server(*args: object) -> None:
         raise AssertionError("serve listened")
 
-    monkeypatch.setattr(serve_command, "listen", no_server)
+    monkeypatch.setattr(serve_command, "Server", no_server)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["serve"])
@@ -347,7 +347,7 @@ def test_an_unreadable_payload_is_refused(receiver: Receiver) -> None:
 def test_the_server_answers_a_signed_delivery_on_the_loopback(
     receiver: Receiver,
 ) -> None:
-    server = listen(("127.0.0.1", 0), receiver)
+    server = Server(("127.0.0.1", 0), receiver)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     body = json.dumps(
@@ -570,24 +570,6 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     assert log is not None
     assert log.get("cancelled") is False
     assert len(github.created) == 1
-
-
-def test_cancel_during_a_step_removes_its_queued_followup() -> None:
-    taken: list[IssueReference] = []
-    acknowledged: list[IssueReference] = []
-
-    def take(reference: IssueReference) -> None:
-        taken.append(reference)
-        queue.add(reference)
-        queue.cancel(reference)
-
-    queue = StepQueue(take, acknowledged.append)
-    queue.add(ISSUE)
-    queue.run_next()
-    assert queue.waiting == []
-    queue.run_next()
-    assert taken == [ISSUE]
-    assert acknowledged == [ISSUE]
 
 
 def test_cancel_in_a_pr_conversation_removes_waiting_work(

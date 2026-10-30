@@ -162,7 +162,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(HTTPStatus.NOT_FOUND)
             return
         length = int(self.headers.get("Content-Length") or 0)
-        status = cast(_Server, self.server).receiver.deliver(
+        status = cast(Server, self.server).receiver.deliver(
             self.headers.get("X-GitHub-Event", ""),
             self.headers.get("X-Hub-Signature-256", ""),
             self.rfile.read(length),
@@ -178,15 +178,12 @@ class _Handler(BaseHTTPRequestHandler):
         """Leave each delivery's one line to the receiver."""
 
 
-class _Server(ThreadingHTTPServer):
+class Server(ThreadingHTTPServer):
+    """The webhook server; created open, it serves once asked to."""
+
     def __init__(self, address: tuple[str, int], receiver: Receiver) -> None:
         super().__init__(address, _Handler)
         self.receiver = receiver
-
-
-def listen(address: tuple[str, int], receiver: Receiver) -> ThreadingHTTPServer:
-    """Open the server, without serving yet."""
-    return _Server(address, receiver)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -212,7 +209,7 @@ def run(args: argparse.Namespace) -> int:
     )
     queue.start(serve_workers())
     host, port = serve_address()
-    server = listen((host, port), Receiver(secret, router, queue))
+    server = Server((host, port), Receiver(secret, router, queue))
     print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
     with server:
         server.serve_forever()
