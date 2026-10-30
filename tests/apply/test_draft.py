@@ -337,7 +337,7 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert github.merges == [(7, TITLE)]
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
     log = read_log(plan)
     assert log["status"] == "merged"
     assert log["merged"] == merged_profile(files)
@@ -451,10 +451,48 @@ def test_a_review_requesting_changes_blocks_the_merge(
     assert_not_merged(plan, github, capsys.readouterr().out)
 
 
+def test_a_reviewer_who_approved_after_requesting_changes_does_not_block_it(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.review_summaries = [
+        Comment(1, "review", "maintainer", "OWNER", "", "", state="CHANGES_REQUESTED"),
+        Comment(2, "review", "maintainer", "OWNER", "", "", state="COMMENTED"),
+        Comment(3, "review", "maintainer", "OWNER", "", "", state="APPROVED"),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_a_head_pushed_after_the_clone_was_updated_is_not_merged(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    # Someone pushed after the fetch, and checks already passed on their head.
+    github.checks_ran_on("f" * 40)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert_not_merged(plan, github, capsys.readouterr().out)
+
+
 def test_a_commit_wonka_did_not_write_blocks_the_merge(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    origin: Path,
     push_to_origin: Callable[..., None],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -462,6 +500,7 @@ def test_a_commit_wonka_did_not_write_blocks_the_merge(
     publish(plan, agent_runs, github)
     mark_ready(plan)
     push_to_origin("theirs.py", "THEIRS = 1\n", branch=BRANCH)
+    github.checks_ran_on(git(origin, "rev-parse", BRANCH))
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
@@ -483,7 +522,8 @@ def test_a_merge_github_refuses_is_recorded_and_left_open(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert github.merges == [(7, TITLE)]
+    merges = [(7, TITLE, read_log(plan)["head_commit"])]
+    assert github.merges == merges
     log = read_log(plan)
     assert log["status"] == "pr_open"
     assert log["merge_refused"] is True
@@ -492,7 +532,7 @@ def test_a_merge_github_refuses_is_recorded_and_left_open(
     github.merge_error = None
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert github.merges == [(7, TITLE)]
+    assert github.merges == merges
 
 
 def test_auto_merge_never_merges_a_pull_request(

@@ -342,16 +342,19 @@ class Repository:
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
 
-    def has_foreign_commit(self) -> bool:
-        """Whether the branch holds a commit since the base branch others wrote.
+    def has_foreign_commit(self, head: str = "HEAD") -> bool:
+        """Whether `head` holds a commit since the base branch others wrote.
 
         A commit is someone else's when its author's email is not the one git
-        signs Wonka's commits with.
+        signs Wonka's commits with. A `head` the clone does not hold counts as
+        someone else's, since its authors cannot be read.
         """
-        base = self._git("merge-base", self._remote_base(), "HEAD").strip()
+        if not self._succeeds("cat-file", "-e", f"{head}^{{commit}}"):
+            return True
+        base = self._git("merge-base", self._remote_base(), head).strip()
         ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
         own = ident.partition("<")[2].partition(">")[0]
-        authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..HEAD")
+        authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..{head}")
         return any(author != own for author in authors.split())
 
     def squash(self, message: str) -> bool:

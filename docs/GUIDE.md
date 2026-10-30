@@ -228,10 +228,11 @@ Wonka leaves the pull request open, for a person, when:
 - the plan has a `## For a person` section, since something is left to do;
 - the measured change is larger than its size allows;
 - a person changed the draft state;
-- a review asks for changes;
+- a reviewer's latest review asks for changes;
 - the branch holds a commit Wonka did not write.
 
-A merge GitHub refuses, such as one a branch protection rule blocks, leaves
+A merge GitHub refuses, such as one a branch protection rule blocks or one
+whose branch moved since its checks passed, leaves
 the pull request open and ends the command successfully; Wonka records the
 refusal and leaves the pull request to a person.
 

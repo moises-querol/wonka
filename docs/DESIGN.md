@@ -919,11 +919,14 @@ stays published; only its lessons are lost.
   `S` or `M` and not larger than `[github]` `auto_merge`, and a measured
   profile from the pull request's files that fits `SIZE_LIMITS` for that size,
   so changed lines, files, and modules each stay within it. It also requires
-  no `## For a person` section, a draft state Wonka still manages, no live
-  review `CHANGES_REQUESTED`, and `Repository.has_foreign_commit` false, so
-  every commit since the merge base is Wonka's. It sends a squash merge
-  titled like the pull request and records the merged profile in the log with
-  status `merged`. A refusal is recorded as `merge_refused` and leaves the
+  no `## For a person` section, a draft state Wonka still manages, no
+  reviewer whose latest decision is `CHANGES_REQUESTED`, and
+  `Repository.has_foreign_commit` false for the head whose checks passed, so
+  every commit on it since the merge base is Wonka's; a head the clone has
+  not fetched counts as foreign. It sends a squash merge titled like the pull
+  request and pinned to that head with `sha`, so GitHub refuses it once the
+  branch moved, and records the merged profile in the log with status
+  `merged`. A refusal is recorded as `merge_refused` and leaves the
   pull request open, and no later call retries it.
 
 ## Lessons

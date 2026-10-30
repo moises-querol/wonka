@@ -700,18 +700,25 @@ class GitHub:
             fields={"state": "closed"},
         )
 
-    def merge_pull_request(self, slug: str, number: int, title: str) -> None:
+    def merge_pull_request(
+        self, slug: str, number: int, title: str, head_commit: str
+    ) -> None:
         """Squash-merge a pull request, titling its commit like the pull request.
 
-        GitHub refusing the merge, because the branch is not mergeable or a
-        check failed, is raised as a `GitError`.
+        GitHub merges only while `head_commit` is the pull request's head, so a
+        commit pushed after it was checked is never merged unseen. A refusal,
+        that one or a branch that is not mergeable, is raised as a `GitError`.
         """
         self._api(
             slug,
             "--method",
             "PUT",
             f"repos/{slug}/pulls/{number}/merge",
-            fields={"merge_method": "squash", "commit_title": title},
+            fields={
+                "merge_method": "squash",
+                "commit_title": title,
+                "sha": head_commit,
+            },
         )
 
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:

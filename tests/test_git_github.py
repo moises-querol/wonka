@@ -922,7 +922,9 @@ def test_merge_pull_request_squash_merges_it_titled_like_the_pull_request(
 ) -> None:
     gh.responses = {"repos/acme/widgets/pulls/7/merge": json.dumps({"merged": True})}
 
-    GitHub(ACCOUNT).merge_pull_request("acme/widgets", 7, "feat: add a feature (#42)")
+    GitHub(ACCOUNT).merge_pull_request(
+        "acme/widgets", 7, "feat: add a feature (#42)", "abc123"
+    )
 
     call = gh.calls[0]
     assert call[call.index("--method") + 1] == "PUT"
@@ -930,6 +932,7 @@ def test_merge_pull_request_squash_merges_it_titled_like_the_pull_request(
     assert json.loads(gh.inputs[0] or "") == {
         "merge_method": "squash",
         "commit_title": "feat: add a feature (#42)",
+        "sha": "abc123",
     }
 
 
@@ -942,4 +945,4 @@ def test_merge_pull_request_raises_when_github_refuses_it(
     monkeypatch.setattr(github, "run", refused)
 
     with pytest.raises(GitError, match="not mergeable"):
-        GitHub(ACCOUNT).merge_pull_request("acme/widgets", 7, "feat: x (#42)")
+        GitHub(ACCOUNT).merge_pull_request("acme/widgets", 7, "feat: x (#42)", "abc")

@@ -132,6 +132,17 @@ def test_has_foreign_commit_finds_whether_others_wrote_the_branch_s_commits(
     assert repository.has_foreign_commit()
 
 
+def test_has_foreign_commit_counts_a_head_the_clone_does_not_hold(
+    repository: Repository,
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "one.py", "ONE = 1\n")
+    head = git(repository.path, "rev-parse", "HEAD")
+
+    assert not repository.has_foreign_commit(head)
+    assert repository.has_foreign_commit("f" * 40)
+
+
 def test_switching_to_the_current_branch_brings_remote_commits_and_keeps_local_work(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
