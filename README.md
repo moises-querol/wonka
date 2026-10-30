@@ -10,11 +10,9 @@
   <a href="https://github.com/moises-querol/wonka/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
-Wonka turns your GitHub issues into reviewed pull requests.
-
-Label an issue, and it **plans the work**, **writes the code and tests**, and
-**opens a pull request** for you to review. When you leave comments or CI
-fails, it comes back and fixes them.
+Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
+and it **plans the work**, **writes the code and tests**, and **opens a pull
+request** for you to review.
 
 ## What Wonka does for you
 
