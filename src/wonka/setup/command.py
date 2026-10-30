@@ -346,8 +346,9 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     """Ask every question, showing what the config file holds as defaults."""
     app_id = app_key_file = ""
     host = _host(loaded)
+    github = loaded.github if loaded is not None else None
     _step(1)
-    app = loaded.github.app if loaded is not None else None
+    app = github.app if github else None
     signed_in = github_login(host)
     options = [
         Option(
@@ -405,7 +406,6 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         key = ask.secret(f"{variable} ({state}, hidden as you type)")
 
     _step(3)
-    github = loaded.github if loaded is not None else None
     draft = ask.select(
         "When pull requests stay drafts",
         [Option(mode, DRAFT_DESCRIPTIONS[mode]) for mode in DRAFT_MODES],

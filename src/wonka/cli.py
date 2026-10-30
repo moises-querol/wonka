@@ -110,11 +110,8 @@ def _offer_setup(dotenv: str) -> None:
     setup_command.run(argparse.Namespace(non_interactive=False, dotenv=dotenv))
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the Wonka CLI."""
-    dotenv = find_dotenv(usecwd=True)
-    load_dotenv(dotenv)
-    load_home_env()
+def _parser(dotenv: str) -> argparse.ArgumentParser:
+    """Build the parser of every command; `dotenv` reaches those that report it."""
     parser = _HelpParser(prog="wonka")
     parser.add_argument(
         "-v",
@@ -192,24 +189,37 @@ def main(argv: list[str] | None = None) -> int:
         help="when pull requests stay drafts",
     )
     setup.set_defaults(handler=setup_command.run, dotenv=dotenv)
+    return parser
+
+
+def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
+    """Stop unless the keys of the models the command will use are set.
+
+    Local inspection needs no model, and `clean` only the lessons role when it
+    learns, which reports its own failure. `plan` uses the plan role only;
+    `apply`, `work`, and `serve` use them all. Doctor reports configuration
+    failures as checklist lines instead of stopping here.
+    """
+    roles = ["plan"] if command == "plan" else list(ROLES)
+    for settings in model_settings(roles).values():
+        api_key = settings.provider.api_key_env
+        if api_key and not os.getenv(api_key):
+            _fail(parser, f"{api_key} is required. Add it to .env or export it.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the Wonka CLI."""
+    dotenv = find_dotenv(usecwd=True)
+    load_dotenv(dotenv)
+    load_home_env()
+    parser = _parser(dotenv)
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
-        # Local inspection needs no model, and `clean` only the lessons role
-        # when it learns, which reports its own failure. `plan` uses the plan
-        # role only; `apply`, `work`, and `serve` use them all. Doctor reports
-        # configuration failures as checklist lines instead of aborting here.
         if args.command not in ("status", "clean", "doctor", "setup"):
             _offer_setup(dotenv)
             config()
-            roles = ["plan"] if args.command == "plan" else list(ROLES)
-            for settings in model_settings(roles).values():
-                api_key = settings.provider.api_key_env
-                if api_key and not os.getenv(api_key):
-                    _fail(
-                        parser,
-                        f"{api_key} is required. Add it to .env or export it.",
-                    )
+            _require_keys(parser, args.command)
         return args.handler(args)
     except ModelNotFoundError as error:
         _fail(
@@ -287,4 +297,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

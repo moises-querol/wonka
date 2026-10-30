@@ -128,38 +128,28 @@ def test_local_commands_require_no_provider_key(
     assert cli.main([command]) == 0
 
 
-def test_cli_reports_unavailable_model(
+@pytest.mark.parametrize(
+    ("error", "advice"),
+    [
+        (ModelNotFoundError("not found"), "WONKA_MODEL"),
+        (ModelRateLimitError("rate limited"), "billing settings"),
+    ],
+)
+def test_cli_says_what_to_do_about_a_model_failure(
+    error: Exception,
+    advice: str,
     planned_issue: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        models.ModelFactory,
-        "create",
-        lambda *args: (_ for _ in ()).throw(ModelNotFoundError("not found")),
+        models.ModelFactory, "create", lambda *args: (_ for _ in ()).throw(error)
     )
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
-    assert "WONKA_MODEL" in capsys.readouterr().err
-
-
-def test_cli_reports_rate_limit(
-    planned_issue: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setattr(
-        models.ModelFactory,
-        "create",
-        lambda *args: (_ for _ in ()).throw(ModelRateLimitError("rate limited")),
-    )
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    assert "billing settings" in capsys.readouterr().err
+    assert advice in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
