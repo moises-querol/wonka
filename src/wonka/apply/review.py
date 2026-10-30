@@ -23,6 +23,9 @@ SECURITY_CRITERION = "The changes follow Wonka's security rules"
 LESSONS_CRITERION = "The changes follow the repository's review lessons"
 # Recorded besides them when the repository has guidelines of its own.
 GUIDELINES_CRITERION = "The changes follow the repository's guidelines"
+# Stand in for verdicts a review did not record, so they say nothing of the work.
+_UNFINISHED_CRITERION = "Every acceptance criterion has a verdict"
+_NO_VERDICT = "The review recorded no verdict on this criterion."
 
 
 def diff_section(repository: Repository) -> str:
@@ -46,7 +49,7 @@ def _refactor_sections(
     ]
 
 
-def _words(text: str) -> str:
+def words(text: str) -> str:
     """Text reduced to its lowercase words, ignoring Markdown and punctuation.
 
     Each word is followed by a space and the first is preceded by one, so one
@@ -55,10 +58,18 @@ def _words(text: str) -> str:
     return "".join(f" {word}" for word in re.findall(r"\w+", text.casefold())) + " "
 
 
+def judged(verdict: Criterion) -> bool:
+    """Whether a verdict is the reviewer's, not one standing in for a missing one."""
+    return (
+        verdict["criterion"] != _UNFINISHED_CRITERION
+        and verdict["evidence"] != _NO_VERDICT
+    )
+
+
 def _unfinished(evidence: str) -> Criterion:
     """An unmet verdict standing for the criteria a review did not get to."""
     return {
-        "criterion": "Every acceptance criterion has a verdict",
+        "criterion": _UNFINISHED_CRITERION,
         "met": False,
         "evidence": evidence,
     }
@@ -66,11 +77,11 @@ def _unfinished(evidence: str) -> Criterion:
 
 def _missing(required: list[str], verdicts: list[Criterion]) -> list[str]:
     """The required criteria that no verdict quotes, however it formats them."""
-    recorded = [_words(verdict["criterion"]) for verdict in verdicts]
+    recorded = [words(verdict["criterion"]) for verdict in verdicts]
     return [
         criterion
         for criterion in required
-        if not any(_words(criterion) in quoted for quoted in recorded)
+        if not any(words(criterion) in quoted for quoted in recorded)
     ]
 
 
@@ -193,7 +204,7 @@ def review(
         {
             "criterion": criterion,
             "met": False,
-            "evidence": "The review recorded no verdict on this criterion.",
+            "evidence": _NO_VERDICT,
         }
         for criterion in _missing(required, verdicts)
     )

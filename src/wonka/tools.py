@@ -8,8 +8,8 @@ import platform
 import re
 import shlex
 import subprocess
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path, PurePosixPath
 
 from langchain.tools import BaseTool, tool
 
@@ -32,6 +32,7 @@ EXCLUDED_NAMES = {".env"}
 # excluded.
 ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 WORKFLOWS = (".github", "workflows")
+_WRITING_TOOLS = frozenset({"write_file", "edit_file", "move_file", "delete_file"})
 # Ruff flags an agent may pass. Anything else that starts with a dash is refused,
 # because several Ruff options read or write a path of the caller's choosing.
 RUFF_FLAGS = {
@@ -94,6 +95,18 @@ def _unparsable(target: Path, text: str) -> str:
             f"{error.lineno}: {error.msg}. Fix it before you finish."
         )
     return ""
+
+
+def refused_writes(calls: Iterable[Mapping[str, object]]) -> set[str]:
+    """Return the workflow files logged tool calls tried and failed to change."""
+    return {
+        str(path)
+        for call in calls
+        if call.get("tool") in _WRITING_TOOLS
+        for field in ("path", "source", "destination")
+        if isinstance(path := call.get(field), str)
+        and PurePosixPath(path).parts[:2] == WORKFLOWS
+    }
 
 
 def _writable(repository: Path, path: str) -> Path:

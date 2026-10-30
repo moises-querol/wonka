@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -611,3 +612,103 @@ def test_a_round_stopped_by_a_limit_logs_which_one(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["runs"][0]["rounds"][0]["limit"] == "steps"
+
+
+def _changing(value: int) -> Callable[[dict[str, BaseTool]], str]:
+    return writes("feature.py", f"VALUE = {value}\n")
+
+
+def test_a_criterion_unmet_in_three_rounds_stops_the_work_as_a_draft(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nmax_rounds = 6\n")
+    agent_runs.script = [
+        _changing(1),
+        verdict(False, "Docs are updated"),
+        _changing(2),
+        verdict(False, "**Docs are updated.**"),
+        _changing(3),
+        verdict(False, "Docs are updated"),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    run = read_log(plan)["runs"][0]
+    assert (run["outcome"], len(run["rounds"])) == ("stalled", 3)
+    assert github.created[0]["draft"] is True
+
+
+def test_different_criteria_unmet_do_not_stop_the_rounds(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    configure("[apply]\nmax_rounds = 6\n")
+    agent_runs.script = [
+        _changing(1),
+        verdict(False, "First"),
+        _changing(2),
+        verdict(False, "Second"),
+        _changing(3),
+        verdict(False, "First"),
+        _changing(4),
+        verdict(False, "Second"),
+        _changing(5),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert len(read_log(plan)["runs"][0]["rounds"]) == 5
+
+
+def test_reviews_without_a_verdict_do_not_stop_the_rounds(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    configure("[apply]\nmax_rounds = 6\n")
+    agent_runs.script = [
+        _changing(1),
+        lambda tools: "No verdict.",
+        _changing(2),
+        lambda tools: "No verdict.",
+        _changing(3),
+        lambda tools: "No verdict.",
+        _changing(4),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert len(read_log(plan)["runs"][0]["rounds"]) == 4
+
+
+def test_a_second_refused_workflow_edit_in_a_failed_round_stops_the_work(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    configure("[apply]\nmax_rounds = 6\n")
+
+    def refused(value: int) -> Callable[[dict[str, BaseTool]], AIMessage]:
+        def step(tools: dict[str, BaseTool]) -> AIMessage:
+            _changing(value)(tools)
+            return AIMessage(
+                "Tried the workflow.",
+                tool_calls=[
+                    {
+                        "name": "edit_file",
+                        "args": {"path": ".github/workflows/ci.yml"},
+                        "id": str(value),
+                    }
+                ],
+            )
+
+        return step
+
+    agent_runs.script = [
+        refused(1),
+        verdict(False, "CI builds the image"),
+        refused(2),
+        verdict(False, "Another criterion"),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    run = read_log(plan)["runs"][0]
+    assert (run["outcome"], len(run["rounds"])) == ("stalled", 2)

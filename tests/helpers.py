@@ -127,14 +127,15 @@ class FakeAgentRuns:
     """Stand-in for LangChain agents.
 
     Each agent run takes the next step from `script`: a function that receives
-    the run's tools by name, may call them, and may return the final message.
+    the run's tools by name, may call them, and may return the final message,
+    as text or as a message carrying its tool calls for the log.
     Runs beyond the script answer with `reply`.
     """
 
     def __init__(self) -> None:
         self.reply = "# Generated plan\n"
         self.error: Exception | None = None
-        self.script: list[Callable[[dict[str, BaseTool]], str | None]] = []
+        self.script: list[Callable[[dict[str, BaseTool]], str | AIMessage | None]] = []
         self.model = FakeModel()
         self.created: list[dict[str, Any]] = []
         self.requests: list[str] = []
@@ -155,6 +156,9 @@ class FakeAgentRuns:
         tools = {item.name: item for item in self.created[-1]["tools"]}
         step = self.script.pop(0) if self.script else None
         reply = (step(tools) if step else None) or self.reply
+        if isinstance(reply, AIMessage):
+            yield {"messages": [reply]}
+            return
         yield {"messages": [AIMessage([{"type": "text", "text": reply}])]}
 
     @property

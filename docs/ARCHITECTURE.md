@@ -320,10 +320,12 @@ the repository's guidelines and review lessons when it has them. A criterion
 with no verdict counts as unmet, so a review cannot pass by saying nothing.
 
 **Stalling.** A round that fails without changing any file ends the rounds,
-since more would most likely fail the same way. Work that has something to show
+since more would most likely fail the same way, as does one criterion unmet in
+three rounds of a run, or a failed round that tries again to change a workflow
+file. A review that recorded no verdict does not count toward the three. Work that has something to show
 is published as a draft, so a person sees it, as is a resumed run that does not
-finish; with nothing to show, the run fails. Once a run, the agent gets one more
-round first, because it may have described changes instead of making them, or
+finish; with nothing to show, the run fails. Once a run, a round that changed
+no file gets one more round first, because it may have described changes instead of making them, or
 run out of steps while still reading.
 
 **Cancelling.** Wonka notices a new `/wonka cancel` between rounds and before

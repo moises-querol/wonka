@@ -20,13 +20,14 @@ changes stay in the clone. Then either:
 `work` resumes the issue once at its next call; when that run does not finish
 either, it publishes the work as a draft and stops, as the user guide says.
 
-## A round changed no file
+## A round changed no file, or the same failure came back
 
-Wonka stops early, since more rounds would most likely fail the same way,
-often on something its tools may not do, such as writing a workflow file. It
-pushes the work and opens a draft pull request that lists what still fails,
-and the command exits 1. Once a run, the first such round gets one more
-round first: told that it changed nothing, or, when it ran out of steps while
+Wonka stops early when a round changes no file, when one criterion is unmet in
+three rounds of a run, or when a failed round tries again to change a workflow
+file. More rounds would most likely fail the same way, often on something its
+tools may not do. It pushes the work and opens a draft pull request that lists what still fails,
+and the command exits 1. Once a run, the first round that changes no file gets
+one more round first: told that it changed nothing, or, when it ran out of steps while
 still reading, starting from what it found.
 
 Comment on the pull request to have Wonka try again, edit `plan.md`, or finish

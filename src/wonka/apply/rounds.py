@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -19,17 +20,20 @@ from wonka.agent import (
 )
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
-from wonka.apply.review import review
+from wonka.apply.review import judged, review, words
 from wonka.apply.work import Work
 from wonka.environment import run_pytest
 from wonka.models import ModelFactory
 from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
+from wonka.tools import refused_writes
 from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
 STEP_LIMIT = "The round ended at its step or time limit."
 # The `input` of the round that checks resolved conflicts with no agent.
 CONFLICTS_CHECK = "conflicts_check"
+# How many reviewed rounds of a run may leave one criterion unmet.
+MAX_UNMET_ROUNDS = 3
 _NO_REPORT = (
     "The round ended at its step or time limit before the agent wrote its report."
 )
@@ -265,8 +269,8 @@ def _failure(tests: Tests, unmet: Sequence[Criterion]) -> str | None:
 class Unfinished:
     """What still fails when the rounds end without passing.
 
-    `stalled` says the last round changed no file, so more rounds would most
-    likely fail the same way.
+    `stalled` says more rounds would most likely fail the same way: the last
+    changed no file, or the same failure keeps coming back.
     """
 
     failure: str
@@ -278,9 +282,11 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
 
     Every agent starts a new conversation and receives the audit log, so it
     knows what earlier rounds and runs did. Returns None on success, otherwise
-    what still fails. A round that changes no file and does not pass ends the
-    rounds early, as do the rounds running out. Once a run, such a round gets
-    one more round instead: one cut short at its step or time limit starts from its
+    what still fails. The rounds end early when one criterion is unmet in
+    `MAX_UNMET_ROUNDS` rounds, or when a failed round tried again to change a
+    workflow file, which the tools refuse. A round that changes no file and
+    does not pass ends them too, as do the rounds running out. Once a run, such
+    a round gets one more round instead: one cut short at its step or time limit starts from its
     report, and any other is told it changed nothing. Raises `CancelledError`
     before a round once a person asked to end the run.
 
@@ -297,6 +303,8 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     reason = trigger
     failure = ""
     another_chance = True
+    unmet_rounds: Counter[str] = Counter()
+    refused: set[str] = set()
     for _ in range(max_rounds()):
         work.check_cancelled()
         before = work.repository.working_tree()
@@ -308,6 +316,19 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         if failure is None:
             return None
         reason = "test_failures" if tests["exit_code"] != 0 else "review_failures"
+        unmet_rounds.update(
+            {words(verdict["criterion"]) for verdict in unmet if judged(verdict)}
+        )
+        tried = refused_writes(entry["tool_calls"])
+        if unmet and (
+            tried & refused or max(unmet_rounds.values(), default=0) >= MAX_UNMET_ROUNDS
+        ):
+            logger.info(
+                "round %d: the same failure came back, so the rounds stop",
+                entry["round"],
+            )
+            return Unfinished(failure, stalled=True)
+        refused |= tried
         if stalled and another_chance:
             another_chance = False
             if cut_short:
