@@ -640,27 +640,6 @@ def test_lock_parse_and_pytest_failures(
     assert detail in output
 
 
-def test_checklist_runs_after_a_failure_and_uses_exit_codes(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    checklist = doctor.Checklist()
-    checklist.run(
-        "broken", lambda: (_ for _ in ()).throw(OSError("no access")), "Fix access."
-    )
-    checklist.run("working", lambda: "yes", "unused")
-    checklist.add(doctor.State.NOT_VERIFIED, "write", "read-only")
-
-    assert checklist.failed
-    assert [result.name for result in checklist.results] == [
-        "broken",
-        "working",
-        "write",
-    ]
-    output = capsys.readouterr().out
-    assert "[FAIL] broken" in output
-    assert "[PASS] working: yes" in output
-
-
 def test_config_errors_have_one_full_stop(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

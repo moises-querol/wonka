@@ -37,8 +37,9 @@ from wonka.git import (
     process,
     remote_has_branch,
 )
-from wonka.models import ModelFactory, ModelSettings, builtin_providers
+from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
+from wonka.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -61,28 +62,19 @@ class Checklist:
 
     def __init__(self) -> None:
         self.results: list[Result] = []
-        self.secrets: list[str] = []
 
     def add(self, state: State, name: str, detail: str) -> None:
-        result = Result(state, name, self.redact(detail))
+        result = Result(state, name, redact(detail))
         self.results.append(result)
         print(f"[{result.state.value}] {result.name}: {result.detail}")
         logger.debug("%s: %s", result.name, result.detail)
-
-    def redact(self, text: str) -> str:
-        """Remove known credentials from local and remote error messages."""
-        for value in sorted(
-            {value for value in self.secrets if value}, key=len, reverse=True
-        ):
-            text = text.replace(value, "<redacted>")
-        return text
 
     def run(self, name: str, check: Callable[[], str], permission: str) -> None:
         try:
             self.add(State.PASS, name, check())
         except Exception as error:  # one broken check must not hide later ones
             # Tracebacks can repeat a remote credential; only log redacted text.
-            logger.debug("%s failed: %s", name, self.redact(str(error)))
+            logger.debug("%s failed: %s", name, redact(str(error)))
             self.add(State.FAIL, name, f"{str(error).rstrip('.')}. {permission}")
 
     @property
@@ -134,21 +126,6 @@ def _version(checklist: Checklist, executable: str) -> None:
     )
 
 
-def _remember_provider_secrets(
-    checklist: Checklist, loaded: Config | None = None
-) -> None:
-    providers = dict(builtin_providers())
-    if loaded is not None:
-        providers.update(loaded.providers)
-    names = {
-        "GH_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-        *(p.api_key_env for p in providers.values() if p.api_key_env),
-    }
-    checklist.secrets.extend(value for name in names if (value := os.getenv(name)))
-
-
 def _identity(checklist: Checklist) -> Account | None:
     account: Account | None = None
 
@@ -158,17 +135,17 @@ def _identity(checklist: Checklist) -> Account | None:
         if isinstance(account, GitHubApp):
             return f"GitHub App {account.name()}"
         login = GitHub(account).current_user()
-        variable = "GH_ENTERPRISE_TOKEN" if account.host.enterprise else "GH_TOKEN"
+        variable = account.host.token_variable
         source = variable if os.getenv(variable) else "gh auth login"
         return f"{login} ({source})"
 
-    enterprise = _host().enterprise
-    token = "GH_ENTERPRISE_TOKEN" if enterprise else "GH_TOKEN"
-    login = "gh auth login --hostname <host>" if enterprise else "gh auth login"
+    host = _host()
+    login = "gh auth login --hostname <host>" if host.enterprise else "gh auth login"
     checklist.run(
         "GitHub identity",
         identify,
-        f"Check {token} or run `{login}`; for an App, check app_id and app_key_file.",
+        f"Check {host.token_variable} or run `{login}`; for an App, check app_id "
+        "and app_key_file.",
     )
     return account
 
@@ -567,10 +544,8 @@ def local_checks(
     `wonka setup` ends with these too. Returns the GitHub account and each
     role's model, for the repository checks and model probes that follow.
     """
-    _remember_provider_secrets(checklist)
     _environment(checklist, dotenv)
     loaded = _configuration(checklist)
-    _remember_provider_secrets(checklist, loaded)
     for executable in ("git", "gh", "uv"):
         _version(checklist, executable)
     account = _identity(checklist)
