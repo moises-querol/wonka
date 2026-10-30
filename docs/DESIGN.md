@@ -530,18 +530,18 @@ Input: the URL of a GitHub issue.
    Acceptance criteria, Documentation, Risks and open questions, and
    Category, with optional For a person and `## Too large` sections after the
    acceptance criteria, and with at most eight acceptance criteria, since the
-   review judges each. A too-large plan holds the Too large section and
-   nothing else, no Category: it lists the smaller issues to file instead of
-   an implementation plan. It names the limits Agent tools lists and puts a
-   step under them in the For a person section, never in Steps or Acceptance
-   criteria. Only after a plan is saved does a new log's status become
-   `planned`.
+   review judges each. A too-large plan keeps every other section, Category
+   included, and lists in Too large the smaller issues to file, so removing
+   the section leaves a plan to carry out. It names the limits Agent tools
+   lists and puts a step under them in the For a person section, never in
+   Steps or Acceptance criteria. Only after a plan is saved does a new log's
+   status become `planned`.
 6. Print the plan's path.
 
 A plan whose first line is `## Refused` is the agent's refusal, which the
 user guide describes. The plan is kept so a person can read the reason and
 replace it, and `plan` prints the reason to stderr. A plan holding a
-`## Too large` section is neither a plan nor a refusal: `apply` exits 1
+`## Too large` section is not carried out while it has one: `apply` exits 1
 without touching the clone, and `work` shows the proposed split and waits for
 a person.
 

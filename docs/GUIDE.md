@@ -159,11 +159,12 @@ Wonka refuses an issue whose purpose:
 The plan then holds only a `## Refused` heading and the reason, and `plan`
 exits 1. `apply` will not carry it out unless you replace `plan.md`.
 
-When the issue is too large for one pull request, the plan holds only a
-`## Too large` section instead of an implementation plan, listing the smaller
-issues to file, each a title and a one-line scope. To go on, split the issue
-into those smaller ones, or comment `/wonka plan <guidance>` to have it
-planned as one pull request.
+When the issue is too large for one pull request, the plan adds a
+`## Too large` section listing the smaller issues to file, each a title and a
+one-line scope, and `apply` will not carry it out. To go on, split the issue
+into those smaller ones, remove the section from `plan.md` to have the rest of
+the plan carried out as one pull request, or comment `/wonka plan <guidance>`
+to plan it again.
 
 ### Apply
 
@@ -857,7 +858,8 @@ relies on:
 
 - the tools it names;
 - its output format: `## Steps`, `## Acceptance criteria`, and `## Category`,
-  the optional `## For a person`, or `## Refused`, for `plan.md`;
+  the optional `## For a person` and `## Too large`, or `## Refused`, for
+  `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 
 ### Configs from older versions

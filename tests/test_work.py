@@ -683,7 +683,8 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert github.created == []
 
 
-TOO_LARGE_PLAN = "## Too large\n- Add the parser.\n- Add the command.\n"
+SPLIT = "## Too large\n- Add the parser.\n- Add the command.\n"
+TOO_LARGE_PLAN = f"# Plan\n\nOne change.\n\n{SPLIT}"
 
 
 def test_work_does_not_implement_a_too_large_plan(
@@ -715,7 +716,7 @@ def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
 ) -> None:
     agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
     assert cli.main(["work", "acme/widgets"]) == 0
-    labelled.write_text("# Plan\n\nOne change.\n", encoding="utf-8")
+    labelled.write_text(TOO_LARGE_PLAN.replace(SPLIT, ""), encoding="utf-8")
     agent_runs.forget()
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
