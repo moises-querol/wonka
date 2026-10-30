@@ -34,7 +34,7 @@ _SANDBOX_HOME = "/tmp"  # noqa: S108
 _UV_CACHE_DIRECTORY = ".uv-cache"
 # Podman's own exit codes: a missing image, or a command the container could
 # not start, which would otherwise read as the exit code of the code under test.
-_PODMAN_FAILURES = (125, 126, 127)
+_PODMAN_ERROR_EXIT_CODES = (125, 126, 127)
 _PROBE_TIMEOUT_SECONDS = 60
 _PROBE_RAN = "ran"
 # Prints once it runs, then exits 0 only when the network is out of reach.
@@ -83,21 +83,28 @@ def _sandbox_variables(repository: Path | None) -> dict[str, str]:
     }
 
 
-def _podman_arguments(
+def _sandbox_command(
     image: str,
+    command: list[str],
     variables: Mapping[str, str],
     *,
     repository: Path | None = None,
     network: bool = False,
     cache: Path | None = None,
 ) -> list[str]:
-    """Return how to start one disposable container, yet without its command.
+    """Return the whole podman command that runs one disposable container.
 
     The clone is mounted at its host path, writable, and its `.git` above that
     path again read-only, so the code under test cannot rewrite its history.
     """
-    arguments = ["podman", "run", "--rm", "--init", "--read-only"]
-    arguments += ["--userns=keep-id"]
+    arguments = [
+        "podman",
+        "run",
+        "--rm",
+        "--init",
+        "--read-only",
+        "--userns=keep-id",
+    ]
     if not network:
         arguments.append("--network=none")
     arguments += [*_SANDBOX_LIMITS, "--tmpfs", _SANDBOX_HOME]
@@ -113,8 +120,7 @@ def _podman_arguments(
         arguments += ["--workdir", str(repository)]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
-    arguments.append(image)
-    return arguments
+    return [*arguments, image, *command]
 
 
 def _podman_run(
@@ -138,7 +144,7 @@ def _podman_run(
             "podman is required to run the repository's code in the [sandbox] "
             "image: install podman, or remove `image` from [sandbox]."
         ) from error
-    if result.returncode in _PODMAN_FAILURES:
+    if result.returncode in _PODMAN_ERROR_EXIT_CODES:
         detail = result.stderr[-_ERROR_TAIL_CHARS:].strip()
         problem = f": {detail}" if detail else ""
         raise ValueError(
@@ -155,12 +161,11 @@ def probe_sandbox(image: str) -> str:
     Returns what `wonka doctor` reports; raises ValueError when the image
     cannot be started or, worse, still reaches the network.
     """
-    arguments = [
-        *_podman_arguments(image, _sandbox_variables(None)),
-        "python",
-        "-c",
-        _PROBE_SCRIPT,
-    ]
+    arguments = _sandbox_command(
+        image,
+        ["python", "-c", _PROBE_SCRIPT],
+        _sandbox_variables(None),
+    )
     result = _podman_run(arguments, image, _PROBE_TIMEOUT_SECONDS)
     if _PROBE_RAN not in result.stdout:
         raise ValueError(
@@ -227,14 +232,14 @@ def _sync_in_sandbox(repository: Path, image: str, timeout: int) -> None:
         "UV_CACHE_DIR": str(cache),
         "UV_PYTHON_DOWNLOADS": "never",
     }
-    arguments = [
-        *_podman_arguments(
-            image, variables, repository=repository, network=True, cache=cache
-        ),
-        "uv",
-        "sync",
-        "--frozen",
-    ]
+    arguments = _sandbox_command(
+        image,
+        ["uv", "sync", "--frozen"],
+        variables,
+        repository=repository,
+        network=True,
+        cache=cache,
+    )
     try:
         result = _podman_run(arguments, image, timeout)
     except subprocess.TimeoutExpired as error:
@@ -289,14 +294,12 @@ def _run_module_in_sandbox(
     """
     environment = repository / ".venv" / "bin"
     python = str(environment / "python") if environment.is_dir() else "python"
-    command = [
-        *_podman_arguments(
-            image, _sandbox_variables(repository), repository=repository
-        ),
-        python,
-        "-m",
-        *arguments,
-    ]
+    command = _sandbox_command(
+        image,
+        [python, "-m", *arguments],
+        _sandbox_variables(repository),
+        repository=repository,
+    )
     return _podman_run(command, image, timeout)
 
 
@@ -308,16 +311,10 @@ def run_program(
     The clone's virtual environment comes first on PATH, so its tools are
     found, and uv installs its lock file as committed without rewriting it.
     """
+    # The arguments come from `tools._guideline_command`, a guideline's own command.
     image = sandbox_image()
     if image is not None:
-        variables = _sandbox_variables(repository)
-        variables["UV_FROZEN"] = "1"
-        # The arguments come from `tools._guideline_command`, a guideline's own command.
-        command = [
-            *_podman_arguments(image, variables, repository=repository),
-            *arguments,
-        ]
-        return _podman_run(command, image, timeout)
+        return _run_program_in_sandbox(repository, image, arguments, timeout)
     variables = subprocess_environment()
     environment = _clone_environment(repository)
     if environment:
@@ -325,7 +322,6 @@ def run_program(
             [str(environment / "bin"), variables.get("PATH", "")]
         )
     variables["UV_FROZEN"] = "1"
-    # The arguments come from `tools._guideline_command`, a guideline's own command.
     return subprocess.run(  # noqa: S603
         arguments,
         cwd=repository,
@@ -335,6 +331,16 @@ def run_program(
         timeout=timeout,
         check=False,
     )
+
+
+def _run_program_in_sandbox(
+    repository: Path, image: str, arguments: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a guideline command in the image, with the clone's tools first."""
+    variables = _sandbox_variables(repository)
+    variables["UV_FROZEN"] = "1"
+    command = _sandbox_command(image, arguments, variables, repository=repository)
+    return _podman_run(command, image, timeout)
 
 
 def has_xdist(repository: Path) -> bool:

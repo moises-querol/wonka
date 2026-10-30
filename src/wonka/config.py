@@ -618,7 +618,9 @@ class _Parser:
     def sandbox(self, table: dict[str, object]) -> SandboxSettings:
         """Read the image that runs a clone's code; unset, it runs on the host."""
         self.fields("[sandbox]", table, _SANDBOX_FIELDS)
-        return SandboxSettings(self.string("[sandbox]", "image", table.get("image")))
+        return SandboxSettings(
+            image=self.string("[sandbox]", "image", table.get("image"))
+        )
 
     def local_path(
         self, where: str, name: str, table: dict[str, object]
