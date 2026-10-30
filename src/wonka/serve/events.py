@@ -124,8 +124,7 @@ class Router:
         return found
 
     def _issue(self, slug: str, number: object) -> IssueReference:
-        owner, repository = slug.split("/")
-        return IssueReference(owner, repository, int(str(number)), self.github.host)
+        return IssueReference.from_slug(slug, int(str(number)), self.github.host)
 
     def _branch(self, slug: str, branch: str) -> list[IssueReference]:
         """The issue a branch under Wonka's prefix belongs to, if it is one.

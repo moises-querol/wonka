@@ -94,6 +94,12 @@ class IssueReference:
     host: GitHubHost = GITHUB_COM
 
     @classmethod
+    def from_slug(cls, slug: str, number: int, host: GitHubHost) -> IssueReference:
+        """Name issue `number` of a repository given as `<owner>/<repository>`."""
+        owner, repository = slug.split("/")
+        return cls(owner, repository, number, host)
+
+    @classmethod
     def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> IssueReference:
         match = re.fullmatch(
             re.escape(host.web_url)
@@ -400,7 +406,7 @@ class GitHub:
         return str(payload["login"])
 
     def issue_details(self, reference: IssueReference) -> Issue:
-        """Read only an issue's description, leaving comments to another check."""
+        """Read an issue without its comments."""
         path = f"repos/{reference.slug}/issues/{reference.number}"
         payload = json.loads(self._api(reference.slug, path))
         labels = tuple(
@@ -416,7 +422,7 @@ class GitHub:
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
-        """Read an issue's conversation comments for diagnostics."""
+        """Read an issue's conversation comments."""
         path = f"repos/{reference.slug}/issues/{reference.number}/comments"
         return self._comments(reference.slug, path, "conversation")
 
@@ -795,11 +801,7 @@ class GitHub:
                 [
                     "gh",
                     "api",
-                    *(
-                        ["--hostname", self.host.hostname]
-                        if self.host.enterprise
-                        else []
-                    ),
+                    *self.host.hostname_arguments,
                     "--header",
                     "Accept: application/vnd.github+json",
                     *arguments,

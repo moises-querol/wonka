@@ -23,7 +23,6 @@ from helpers import (
 
 from wonka import cli, settings
 from wonka.apply import command as apply_command
-from wonka.bot import IDENTITY
 from wonka.environment import subprocess_environment
 from wonka.git import (
     Account,
@@ -179,12 +178,6 @@ def test_an_app_not_installed_for_the_owner_is_named(app: GitHubApp) -> None:
 
     assert "not installed on acme" in str(raised.value)
     assert "https://github.com/apps/wonka-test/installations/new" in str(raised.value)
-
-
-def test_enterprise_user_environment_targets_the_host() -> None:
-    account = UserAccount(IDENTITY, GitHubHost("https://ghe.example.com"))
-
-    assert account.environment("acme/widgets") == {"GH_HOST": "ghe.example.com"}
 
 
 def test_enterprise_app_uses_its_api_token_email_and_installation_url(

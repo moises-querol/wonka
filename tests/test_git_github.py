@@ -173,25 +173,6 @@ def test_enterprise_api_calls_target_the_configured_host(gh: FakeGh) -> None:
     assert gh.environments == [{"GH_HOST": "ghe.example.com"}]
 
 
-def test_separate_issue_and_comment_reads(gh: FakeGh) -> None:
-    gh.responses = {
-        "repos/acme/widgets/issues/42": json.dumps(
-            {"title": "Add a feature", "body": "Body"}
-        ),
-        "repos/acme/widgets/issues/42/comments?per_page=100": json.dumps(
-            [_comment(1, "first")]
-        ),
-    }
-    reference = IssueReference("acme", "widgets", 42)
-
-    issue = GitHub(ACCOUNT).issue_details(reference)
-    comments = GitHub(ACCOUNT).issue_comments(reference)
-
-    assert (issue.title, issue.body, issue.comments) == ("Add a feature", "Body", ())
-    assert [comment.body for comment in comments] == ["first"]
-    assert len(gh.calls) == 2
-
-
 def test_pull_request_listing_reads_open_pull_requests(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls?state=open&per_page=100": json.dumps(

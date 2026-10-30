@@ -87,8 +87,7 @@ def branch_issue(
     issue_slug = f"{match['owner']}/{match['repository']}" if match["owner"] else slug
     if not is_slug(issue_slug):
         return None
-    owner, repository = issue_slug.split("/")
-    return IssueReference(owner, repository, int(match["number"]), host)
+    return IssueReference.from_slug(issue_slug, int(match["number"]), host)
 
 
 def changes(issue: IssueReference, slug: str) -> bool:

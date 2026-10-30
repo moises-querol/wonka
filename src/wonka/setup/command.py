@@ -91,22 +91,14 @@ def _host(loaded: Config | None) -> GitHubHost:
     return loaded.github.host if loaded is not None else GITHUB_COM
 
 
-def _hostname(host: GitHubHost) -> list[str]:
-    """The `gh auth` arguments that pick an Enterprise host; none for github.com."""
-    return ["--hostname", host.hostname] if host.enterprise else []
-
-
-def github_login(host: GitHubHost = GITHUB_COM) -> bool:
+def github_login(host: GitHubHost) -> bool:
     """Whether `host` needs no login: its token is set or `gh` is signed in."""
-    tokens = (
-        ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
-        if host.enterprise
-        else ("GH_TOKEN",)
-    )
-    if any(os.getenv(token) for token in tokens):
+    # `gh` also reads this older name of the enterprise variable.
+    aliases = ("GITHUB_ENTERPRISE_TOKEN",) if host.enterprise else ()
+    if any(os.getenv(token) for token in (host.token_variable, *aliases)):
         return True
     try:
-        process.run(["gh", "auth", "status", *_hostname(host)], timeout=10)
+        process.run(["gh", "auth", "status", *host.hostname_arguments], timeout=10)
     except GitError:
         return False
     return True
@@ -127,7 +119,7 @@ def needs_setup() -> bool:
     return loaded.github.app is None and not github_login(loaded.github.host)
 
 
-def create_label(slug: str, label: str, host: GitHubHost = GITHUB_COM) -> str:
+def create_label(slug: str, label: str, host: GitHubHost) -> str:
     """Create one repository's label and report what happened, never a key."""
     target = f"{host.hostname}/{slug}" if host.enterprise else slug
     try:
@@ -384,7 +376,7 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         if not Path(app_key_file).expanduser().is_file():
             print(f"{app_key_file} does not exist yet; save the App's key there.")
     elif login == "gh" and not signed_in:
-        if process.attached(["gh", "auth", "login", *_hostname(host)]):
+        if process.attached(["gh", "auth", "login", *host.hostname_arguments]):
             print("`gh auth login` did not finish; run it yourself later.")
 
     _step(2)

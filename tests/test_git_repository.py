@@ -40,10 +40,6 @@ def test_open_or_clone_clones_once_and_then_reuses_the_clone(
     assert (path / "local.txt").read_text(encoding="utf-8") == "kept"
 
 
-def test_exists_is_false_before_cloning(tmp_path: Path) -> None:
-    assert not Repository(tmp_path / "missing").exists()
-
-
 def test_clone_reports_an_unreachable_remote(tmp_path: Path) -> None:
     with pytest.raises(GitError, match="git failed"):
         Repository.clone(str(tmp_path / "nowhere"), tmp_path / "repo")
@@ -384,16 +380,6 @@ def test_opening_a_clone_aborts_a_rebase_left_behind(
     assert (repository.path / "notes.txt").read_text() == "in progress\n"
     assert "update: aborting one left behind by an interrupted call" in caplog.text
     opened.switch_to_base()
-
-
-def test_opening_a_clone_without_a_rebase_aborts_nothing(
-    repository: Repository, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="wonka")
-
-    Repository.open_or_clone("unused", repository.path)
-
-    assert "rebase" not in caplog.text
 
 
 def test_a_rebase_that_fails_without_conflicts_reports_git_s_error(

@@ -10,6 +10,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 _MAX_LOGGED_ARGUMENT_CHARS = 80
+_REMOTE_TIMEOUT = 60
 # Authenticate network operations through gh for one process only. Credentials
 # stay in its environment and are never written to a clone or command argument.
 CREDENTIALS = [
@@ -98,28 +99,22 @@ def run(
 
 
 def remote_has_branch(
-    url: str,
-    branch: str,
-    *,
-    timeout: int = 60,
-    environment: dict[str, str] | None = None,
+    url: str, branch: str, *, environment: dict[str, str] | None = None
 ) -> bool:
     """Return whether a reachable remote has a branch, without cloning it."""
     output = run(
         ["git", *CREDENTIALS, "ls-remote", "--heads", url, f"refs/heads/{branch}"],
-        timeout=timeout,
+        timeout=_REMOTE_TIMEOUT,
         environment=environment,
     )
     return bool(output.strip())
 
 
-def default_branch(
-    url: str, *, timeout: int = 60, environment: dict[str, str] | None = None
-) -> str:
+def default_branch(url: str, *, environment: dict[str, str] | None = None) -> str:
     """Return a reachable remote's default branch without cloning it."""
     output = run(
         ["git", *CREDENTIALS, "ls-remote", "--symref", url, "HEAD"],
-        timeout=timeout,
+        timeout=_REMOTE_TIMEOUT,
         environment=environment,
     )
     for line in output.splitlines():

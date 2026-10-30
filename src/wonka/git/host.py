@@ -59,9 +59,18 @@ class GitHubHost:
     def environment(self) -> dict[str, str]:
         return {"GH_HOST": self.hostname} if self.enterprise else {}
 
+    @property
+    def token_variable(self) -> str:
+        """The variable that holds a token for this host, as `gh` reads it."""
+        return "GH_ENTERPRISE_TOKEN" if self.enterprise else "GH_TOKEN"
+
+    @property
+    def hostname_arguments(self) -> list[str]:
+        """The `gh` arguments that pick this host; none for github.com."""
+        return ["--hostname", self.hostname] if self.enterprise else []
+
     def token_environment(self, token: str) -> dict[str, str]:
-        variable = "GH_ENTERPRISE_TOKEN" if self.enterprise else "GH_TOKEN"
-        return {**self.environment, variable: token}
+        return {**self.environment, self.token_variable: token}
 
 
 GITHUB_COM = GitHubHost()

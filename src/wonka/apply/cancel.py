@@ -35,9 +35,8 @@ def cancel_check(
     """
     places = [reference]
     if pull_request is not None:
-        owner, repository = log.code_slug.split("/")
         places.append(
-            IssueReference(owner, repository, pull_request.number, reference.host)
+            IssueReference.from_slug(log.code_slug, pull_request.number, reference.host)
         )
 
     def comments() -> list[Comment]:
