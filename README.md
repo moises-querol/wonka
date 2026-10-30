@@ -14,29 +14,6 @@ Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
 and it **plans the work**, **writes the code and tests**, and **opens a pull
 request** for you to review.
 
-## What Wonka does for you
-
-- **Plans before it codes.** It writes a plan with acceptance criteria, then
-  implements it and checks the code against them. Steps only you can do, such
-  as changing a CI workflow, are listed in the pull request for you.
-- **Opens pull requests that pass.** Wonka runs the repository's tests and
-  reviews its work against the plan, and opens the pull request once both pass.
-  Work it cannot finish becomes a draft that lists what is still unmet.
-- **Follows up.** It addresses your review comments, replying in each thread,
-  fixes failed CI checks, and resolves conflicts with the branch the pull
-  request targets.
-- **Learns your repository.** Mistakes caught in review, and what blocked
-  work that you finished by hand, become lessons that later issues follow
-  when they change the same repository.
-- **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
-  files, and writes code, tests, docs, and commit messages the way they ask.
-- **Picks a model for each job.** Planning, coding, review, and the small
-  tasks such as commit messages can each run on their own model and provider,
-  so a strong model plans while a cheaper one writes commit messages.
-- **Shows what each issue cost.** Wonka records the tokens of every model
-  request, by model, so you can work out what an issue cost and compare
-  combinations to find the most economical one that still does the job.
-
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
@@ -89,9 +66,23 @@ requests open, and the repositories to create the issue label on, then checks
 the result. Wonka needs Python 3.11 or later, which uv provides when the system
 has none. Update it with `uv tool upgrade wonka-factory`.
 
+### Turn it on for the team
+
+`wonka work` takes the next action on every open issue labelled `wonka`: it
+plans and implements new issues, and follows up on pull
+requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
+as they arrive:
+
+```bash
+wonka work <owner>/<repository>
+```
+
+The user guide covers cron, webhooks, and giving Wonka its own GitHub App
+identity.
+
 ### Check it on one issue
 
-Before you turn it on for everyone, take one issue through by hand:
+To try Wonka before the whole team uses it, take one issue through by hand:
 
 ```bash
 wonka plan https://github.com/<owner>/<repository>/issues/<number>
@@ -109,20 +100,6 @@ This takes a few minutes and prints its progress, then the URL of
 the draft pull request. After you review it, run the same `apply` command
 again to have Wonka address your comments.
 
-### Turn it on for the team
-
-`wonka work` takes the next action on every open issue labelled `wonka`: it
-plans and implements new issues, and follows up on pull
-requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
-as they arrive:
-
-```bash
-wonka work <owner>/<repository>
-```
-
-The user guide covers cron, webhooks, and giving Wonka its own GitHub App
-identity.
-
 ### Commands
 
 | Command | What it does |
@@ -138,6 +115,29 @@ identity.
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.
+
+## What Wonka does for you
+
+- **Plans before it codes.** It writes a plan with acceptance criteria, then
+  implements it and checks the code against them. Steps only you can do, such
+  as changing a CI workflow, are listed in the pull request for you.
+- **Opens pull requests that pass.** Wonka runs the repository's tests and
+  reviews its work against the plan, and opens the pull request once both pass.
+  Work it cannot finish becomes a draft that lists what is still unmet.
+- **Follows up.** It addresses your review comments, replying in each thread,
+  fixes failed CI checks, and resolves conflicts with the branch the pull
+  request targets.
+- **Learns your repository.** Mistakes caught in review, and what blocked
+  work that you finished by hand, become lessons that later issues follow
+  when they change the same repository.
+- **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
+  files, and writes code, tests, docs, and commit messages the way they ask.
+- **Picks a model for each job.** Planning, coding, review, and the small
+  tasks such as commit messages can each run on their own model and provider,
+  so a strong model plans while a cheaper one writes commit messages.
+- **Shows what each issue cost.** Wonka records the tokens of every model
+  request, by model, so you can work out what an issue cost and compare
+  combinations to find the most economical one that still does the job.
 
 ## Learn more
 
