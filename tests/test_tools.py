@@ -146,6 +146,28 @@ def test_read_file_cuts_a_long_file_at_a_line_and_continues_from_there(
     )
 
 
+def test_read_file_reads_only_the_lines_up_to_end_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "app.py").write_text("A = 1\nB = 2\nC = 3\nD = 4\n", encoding="utf-8")
+    read_file = _tools(tmp_path)["read_file"]
+
+    assert read_file.invoke({"path": "app.py", "start_line": 2, "end_line": 3}) == (
+        "B = 2\nC = 3\n"
+    )
+    assert read_file.invoke({"path": "app.py", "start_line": 4, "end_line": 9}) == (
+        "D = 4\n"
+    )
+    assert read_file.invoke({"path": "app.py", "start_line": 3, "end_line": 2}) == (
+        "Error: end_line must not come before start_line."
+    )
+    monkeypatch.setattr(tools, "MAX_OUTPUT_CHARS", 12)
+    assert read_file.invoke({"path": "app.py", "start_line": 1, "end_line": 3}) == (
+        "A = 1\nB = 2\n\n[Cut after line 2 of 4. Call read_file with start_line=3 "
+        "for what follows.]"
+    )
+
+
 def test_read_file_cuts_a_single_line_longer_than_the_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -216,20 +216,27 @@ def _files(repository: Path, target: Path) -> list[Path]:
     ]
 
 
-def _lines_from(text: str, start_line: int) -> str:
-    """Return a file's text from a line on, cut at a line end when too long."""
+def _lines_from(text: str, start_line: int, end_line: int | None = None) -> str:
+    """Return a file's lines from one on, cut at a line end when too long.
+
+    `end_line` ends the text at that line, or at the file's last when it is
+    beyond it.
+    """
     lines = text.splitlines(keepends=True)
     if start_line < 1 or start_line > max(len(lines), 1):
         raise ValueError(f"start_line must be between 1 and {max(len(lines), 1)}.")
+    if end_line is not None and end_line < start_line:
+        raise ValueError("end_line must not come before start_line.")
+    wanted = lines[start_line - 1 : end_line]
     kept: list[str] = []
     size = 0
-    for line in lines[start_line - 1 :]:
+    for line in wanted:
         if kept and size + len(line) > MAX_OUTPUT_CHARS:
             break
         kept.append(line[:MAX_OUTPUT_CHARS])
         size += len(line)
     last = start_line + len(kept) - 1
-    if last >= len(lines):
+    if len(kept) == len(wanted):
         return "".join(kept)
     return (
         f"{''.join(kept)}\n[Cut after line {last} of {len(lines)}. Call read_file "
@@ -282,16 +289,17 @@ def reading_tools(repository: Path) -> list[BaseTool]:
         )
 
     @_agent_tool
-    def read_file(path: str, start_line: int = 1) -> str:
+    def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
         """Read a UTF-8 text file within the repository, from a line on.
 
-        A long file is cut at a line end, with a note that says where to
-        continue.
+        `end_line` stops at that line, so reading one section of a long file
+        does not return the whole file. A long read is cut at a line end, with
+        a note that says where to continue.
         """
         target = _inside_repository(repository, path)
         if not target.is_file():
             raise ValueError("Path is not a file.")
-        return _lines_from(target.read_text(encoding="utf-8"), start_line)
+        return _lines_from(target.read_text(encoding="utf-8"), start_line, end_line)
 
     @_agent_tool
     def search_files(pattern: str, path: str = ".") -> str:

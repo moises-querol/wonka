@@ -1311,7 +1311,7 @@ All tools live in `tools.py`:
 | Tool | Kind | Does |
 | --- | --- | --- |
 | `list_files(path)` | Read-only | Lists the files below a path that git tracks or would track, so ignored files never appear |
-| `read_file(path, start_line)` | Read-only | Returns a text file from a line on |
+| `read_file(path, start_line, end_line)` | Read-only | Returns a text file, or the lines from `start_line` to `end_line` |
 | `search_files(pattern, path)` | Read-only | Returns the lines below a path that match a regular expression, as `path:line: text` |
 | `write_file(path, content)` | Editing | Creates a file or replaces all of it |
 | `edit_file(path, old_text, new_text)` | Editing | Replaces one piece of text that occurs exactly once |

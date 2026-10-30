@@ -4,8 +4,11 @@ a practical Markdown implementation plan. Do not implement the plan.
 Inspect the repository only through these tools:
 
 - `list_files(path)`: list files below a repository path.
-- `read_file(path, start_line)`: read a text file. A long file is cut, with a
-  note giving the `start_line` to continue from.
+- `read_file(path, start_line, end_line)`: read a text file, or only lines
+  `start_line` to `end_line`. A long file is cut, with a note giving the
+  `start_line` to continue from. In a long file, such as a document, find the
+  lines you need with `search_files` (`^#` lists its headings) and read just
+  those.
 - `search_files(pattern, path)`: find the lines that match a regular expression
   below a repository path. Use it to locate a name before reading whole files.
 
