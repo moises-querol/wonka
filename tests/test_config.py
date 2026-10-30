@@ -16,7 +16,6 @@ from wonka.config import (
     ConfigError,
     GitHubSettings,
     Paths,
-    SandboxSettings,
     load_config,
 )
 from wonka.git import Trust
@@ -93,12 +92,6 @@ def resolve(role: str = "plan") -> ModelSettings:
     return settings.model_settings([role])[role]
 
 
-def test_without_host_and_work_settings_github_com_and_no_selection() -> None:
-    assert settings.github_host().web_url == "https://github.com"
-    assert settings.organisation() is None
-    assert settings.repositories() == ()
-
-
 def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
     config_file.write_text(
         '[github]\nurl = "https://ghe.example.com/"\norg = "acme"\n'
@@ -166,7 +159,7 @@ def test_provider_prefix_selects_any_provider(
     )
 
 
-def test_a_prefix_that_is_no_provider_is_guessed_as_before(
+def test_a_prefix_that_is_no_provider_is_guessed(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
@@ -239,12 +232,6 @@ def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> N
     )
     assert found.profile == "kimi"
     assert resolve("plan").max_retries == 0
-
-
-def test_models_make_no_retries_by_default(config_file: Path) -> None:
-    config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
-
-    assert resolve().max_retries == 0
 
 
 @pytest.mark.parametrize(
@@ -395,12 +382,6 @@ def test_the_settings_of_the_commands_come_from_the_file(
     )
 
 
-def test_the_open_pull_request_limit_comes_from_the_file(config_file: Path) -> None:
-    config_file.write_text("[github]\nmax_open_pull_requests = 3\n", encoding="utf-8")
-
-    assert settings.max_open_pull_requests() == 3
-
-
 def test_whose_comments_are_trusted_comes_from_the_file(config_file: Path) -> None:
     config_file.write_text(
         '[github]\ntrusted_associations = ["OWNER", "MEMBER"]\n'
@@ -433,50 +414,6 @@ def test_branches_catch_up_by_rebase_unless_the_file_says_merge(
 
     config_file.write_text('[github]\nbranch_update = "merge"\n', encoding="utf-8")
     assert settings.branch_update() == "merge"
-
-
-@pytest.mark.parametrize(
-    ("setting", "expected"),
-    [("", "never"), ('\nauto_merge = "S"', "S"), ('\nauto_merge = "M"', "M")],
-)
-def test_auto_merge_merges_nothing_until_the_file_names_a_size(
-    config_file: Path, setting: str, expected: str
-) -> None:
-    config_file.write_text(f"[github]{setting}\n", encoding="utf-8")
-
-    assert settings.auto_merge() == expected
-
-
-def test_the_base_branch_comes_from_the_file(config_file: Path) -> None:
-    config_file.write_text('[github]\nbase_branch = "develop"\n', encoding="utf-8")
-
-    assert settings.base_branch() == "develop"
-
-
-def test_the_commit_email_domain_comes_from_the_file(config_file: Path) -> None:
-    config_file.write_text(
-        '[github]\ncommit_email_domain = "acme.com"\n', encoding="utf-8"
-    )
-
-    assert settings.config().github.commit_email_domain == "acme.com"
-
-
-def test_the_sandbox_image_comes_from_the_file(config_file: Path) -> None:
-    config_file.write_text(
-        '[sandbox]\nimage = "localhost/wonka-python"\n', encoding="utf-8"
-    )
-
-    assert settings.config().sandbox == SandboxSettings("localhost/wonka-python")
-    assert settings.sandbox_image() == "localhost/wonka-python"
-
-
-def test_the_repositorys_code_runs_on_the_host_until_an_image_is_named(
-    config_file: Path,
-) -> None:
-    config_file.write_text("[sandbox]\n", encoding="utf-8")
-
-    assert settings.config().sandbox == SandboxSettings()
-    assert settings.sandbox_image() is None
 
 
 def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:

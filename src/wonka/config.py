@@ -244,14 +244,12 @@ class Config:
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
 
-        A provider's name matches exactly, else in lower case, so `OLLAMA:`
-        still means Ollama as it always did. `<provider>:<model>` runs with
-        the built-in tuning.
+        `<provider>:<model>` runs with the built-in tuning.
         """
         if reference in self.profiles:
             return self.profiles[reference]
         prefix, separator, model = reference.partition(":")
-        provider = self.providers.get(prefix) or self.providers.get(prefix.lower())
+        provider = self.providers.get(prefix)
         if separator and model and provider:
             return Profile(f"{provider.name}:{model}", provider, model)
         return None
@@ -326,15 +324,13 @@ class _Parser:
         config = Config(providers=providers, profiles=profiles)
         return replace(
             config,
-            roles=self.roles(config, self.table("[roles]", data.get("roles", {}))),
-            max_agent_steps=self.steps(
-                self.table("[max_agent_steps]", data.get("max_agent_steps", {}))
-            ),
-            github=self.github(self.table("[github]", data.get("github", {}))),
-            apply=self.apply(self.table("[apply]", data.get("apply", {}))),
-            paths=self.paths(self.table("[paths]", data.get("paths", {}))),
-            serve=self.serve(self.table("[serve]", data.get("serve", {}))),
-            sandbox=self.sandbox(self.table("[sandbox]", data.get("sandbox", {}))),
+            roles=self.roles(config, self.section("roles", data)),
+            max_agent_steps=self.steps(self.section("max_agent_steps", data)),
+            github=self.github(self.section("github", data)),
+            apply=self.apply(self.section("apply", data)),
+            paths=self.paths(self.section("paths", data)),
+            serve=self.serve(self.section("serve", data)),
+            sandbox=self.sandbox(self.section("sandbox", data)),
         )
 
     def provider(
@@ -352,10 +348,10 @@ class _Parser:
         api = self.required(where, "api", table.get("api"))
         if api not in APIS:
             raise self.fail(f"{where} has unknown api {api!r}; use one of {APIS}.")
-        base_url = self.string(where, "base_url", table.get("base_url"))
+        base_url = self.string(where, "base_url", table)
         if api == "openai-chat" and not base_url:
             raise self.fail(f"{where} uses openai-chat and needs a `base_url`.")
-        api_key_env = self.string(where, "api_key_env", table.get("api_key_env"))
+        api_key_env = self.string(where, "api_key_env", table)
         if api_key_env and not api_key_env.endswith(_KEY_SUFFIXES):
             raise self.fail(
                 f"{where} has api_key_env {api_key_env!r}, which must end in "
@@ -482,9 +478,7 @@ class _Parser:
                 f"[github] needs `{missing}` too: a GitHub App needs `app_id` "
                 "and `app_key_file`."
             )
-        domain = self.string(
-            "[github]", "commit_email_domain", table.get("commit_email_domain")
-        )
+        domain = self.string("[github]", "commit_email_domain", table)
         if domain is not None and not _DOMAIN.fullmatch(domain):
             raise self.fail(
                 f"[github] has commit_email_domain {domain!r}; use a domain such "
@@ -495,18 +489,18 @@ class _Parser:
                 "[github] sets commit_email_domain with a GitHub App, whose "
                 "commits use the App's own address; remove one of them."
             )
-        url = self.string("[github]", "url", table.get("url"))
+        url = self.string("[github]", "url", table)
         try:
             host = GitHubHost(url) if url is not None else defaults.host
         except ValueError as error:
             raise self.fail(f"[github] has url {url!r}; {error}") from None
-        org = self.string("[github]", "org", table.get("org"))
+        org = self.string("[github]", "org", table)
         if org is not None and not _OWNER.fullmatch(org):
             raise self.fail(
                 f"[github] has org {org!r}; use the name of an organisation or user."
             )
         repositories = self.slugs("repositories", table)
-        label = self.string("[github]", "label", table.get("label")) or defaults.label
+        label = self.string("[github]", "label", table) or defaults.label
         status_prefix = table.get("status_label_prefix", defaults.status_label_prefix)
         if not isinstance(status_prefix, str):
             raise self.fail("[github] needs `status_label_prefix` as a string.")
@@ -522,13 +516,9 @@ class _Parser:
             code_repositories=self.slugs("code_repositories", table),
             label=label,
             status_label_prefix=status_prefix,
-            branch_prefix=self.string(
-                "[github]", "branch_prefix", table.get("branch_prefix")
-            )
+            branch_prefix=self.string("[github]", "branch_prefix", table)
             or defaults.branch_prefix,
-            base_branch=self.string(
-                "[github]", "base_branch", table.get("base_branch")
-            ),
+            base_branch=self.string("[github]", "base_branch", table),
             branch_update=update,
             draft=draft,
             squash=squash,
@@ -595,7 +585,7 @@ class _Parser:
         self.fields("[serve]", table, _SERVE_FIELDS)
         defaults = ServeSettings()
         workers = self.positive("[serve]", "workers", table) or defaults.workers
-        address = self.string("[serve]", "address", table.get("address"))
+        address = self.string("[serve]", "address", table)
         if address is None:
             return ServeSettings(workers=workers)
         match = _ADDRESS.fullmatch(address)
@@ -618,21 +608,22 @@ class _Parser:
     def sandbox(self, table: dict[str, object]) -> SandboxSettings:
         """Read the image that runs a clone's code; unset, it runs on the host."""
         self.fields("[sandbox]", table, _SANDBOX_FIELDS)
-        return SandboxSettings(
-            image=self.string("[sandbox]", "image", table.get("image"))
-        )
+        return SandboxSettings(image=self.string("[sandbox]", "image", table))
 
     def local_path(
         self, where: str, name: str, table: dict[str, object]
     ) -> Path | None:
         """Read a path; a relative one is relative to the config file's folder."""
-        value = self.string(where, name, table.get(name))
+        value = self.string(where, name, table)
         if value is None:
             return None
         return (self.path.parent / Path(value).expanduser()).resolve()
 
+    def section(self, name: str, data: dict[str, object]) -> dict[str, object]:
+        return self.table(f"[{name}]", data.get(name, {}))
+
     def tables(self, name: str, data: dict[str, object]) -> dict[str, dict]:
-        tables = self.table(f"[{name}]", data.get(name, {}))
+        tables = self.section(name, data)
         return {
             key: self.table(f"[{name}.{key}]", value) for key, value in tables.items()
         }
@@ -647,7 +638,8 @@ class _Parser:
         if unknown:
             raise self.fail(f"{where} has unknown field(s): {', '.join(unknown)}.")
 
-    def string(self, where: str, name: str, value: object) -> str | None:
+    def string(self, where: str, name: str, table: dict[str, object]) -> str | None:
+        value = table.get(name)
         return None if value is None else self.required(where, name, value)
 
     def strings(

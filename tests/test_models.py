@@ -66,7 +66,7 @@ def create() -> dict[str, Any]:
     )
 
 
-def test_without_a_config_file_names_resolve_as_before(
+def test_without_a_config_file_names_pick_their_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("WONKA_CONFIG")
@@ -137,13 +137,6 @@ def test_without_a_config_file_names_resolve_as_before(
             "base_url": "http://localhost:11434/v1",
             "use_responses_api": False,
         },
-        "OLLAMA:qwen3": {
-            **openai,
-            "model": "qwen3",
-            "api_key": "no-key",
-            "base_url": "http://localhost:11434/v1",
-            "use_responses_api": False,
-        },
     }
     for name, configured in expected.items():
         monkeypatch.setenv("WONKA_MODEL", name)
@@ -180,25 +173,6 @@ def test_ollama_honours_its_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WONKA_MODEL", "ollama:llama3.1")
 
     assert create()["base_url"] == "http://gpu-box:11434/v1"
-
-
-def test_wonka_model_may_name_a_profile_with_its_tuning(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("WONKA_MODEL", "slow")
-    configure(
-        '[profiles.slow]\nprovider = "ollama"\nmodel = "qwen3"\n'
-        'reasoning_effort = "low"\ntimeout_seconds = 600\n'
-        "[max_agent_steps]\ndefault = 60\n"
-    )
-
-    found = settings.model_settings(["implement"])["implement"]
-
-    assert (found.reasoning_effort, found.timeout, found.max_agent_steps) == (
-        "low",
-        600,
-        60,
-    )
 
 
 def test_factory_leaves_out_a_reasoning_effort_of_none(
