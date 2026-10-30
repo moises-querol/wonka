@@ -13,9 +13,10 @@ from pathlib import Path
 
 from langchain.tools import BaseTool, tool
 
-from wonka.environment import SandboxError, run_module, run_program
+from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
 from wonka.guidelines import guideline_commands, normalized_command
+from wonka.sandbox import SandboxError
 
 EXCLUDED_PARTS = {
     ".git",

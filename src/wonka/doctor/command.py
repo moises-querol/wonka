@@ -21,7 +21,7 @@ from langchain_core.exceptions import (
 )
 from langchain_core.tools import tool
 
-from wonka import environment, settings
+from wonka import sandbox, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
 from wonka.git import (
     GITHUB_COM,
@@ -285,7 +285,7 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         return
     checklist.run(
         "sandbox",
-        lambda: environment.probe_sandbox(image),
+        lambda: sandbox.probe(image),
         "Install podman, pull [sandbox] image, and confirm it stays offline.",
     )
 

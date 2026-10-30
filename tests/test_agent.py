@@ -24,7 +24,8 @@ from wonka.agent import (
     TimeLimitError,
     cut_off,
 )
-from wonka.environment import SandboxError, recording
+from wonka.environment import recording
+from wonka.sandbox import SandboxError
 from wonka.tools import repository_tools
 from wonka.workspace import CodeStep
 
@@ -234,9 +235,9 @@ def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
     recorded: list[CodeStep] = []
     monkeypatch.setattr(
         environment,
-        "_run_module_on_host",
-        lambda repository, arguments, timeout: subprocess.CompletedProcess(
-            arguments, 0, "", ""
+        "_on_host",
+        lambda repository, command, variables, timeout: subprocess.CompletedProcess(
+            command, 0, "", ""
         ),
     )
 

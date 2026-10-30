@@ -14,12 +14,12 @@ from helpers import configure
 
 from wonka import environment
 from wonka.environment import (
-    SandboxError,
     install_dependencies,
     recording,
     subprocess_environment,
 )
 from wonka.redact import OUTPUT_TAIL_CHARS
+from wonka.sandbox import SandboxError, podman
 from wonka.workspace import CodeStep
 
 
@@ -439,7 +439,7 @@ def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
     sandbox()
     podman_exits(monkeypatch, returncode)
     clock = iter([100.0, 130.0])
-    monkeypatch.setattr(environment.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
 
     with pytest.raises(subprocess.TimeoutExpired):
         environment.run_pytest(tmp_path, 30)
@@ -460,9 +460,9 @@ def test_debug_logging_shows_a_container_start_and_end(
     sandbox()
     podman_exits(monkeypatch, 3)
     clock = iter([100.0, 102.5])
-    monkeypatch.setattr(environment.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
 
-    with caplog.at_level(logging.DEBUG, logger="wonka.environment"):
+    with caplog.at_level(logging.DEBUG, logger="wonka.sandbox.podman"):
         environment.run_module(tmp_path, ["pytest"], 30)
 
     started, ended = [
@@ -657,7 +657,7 @@ def test_a_step_that_times_out_is_recorded_as_timed_out(
     sandbox()
     podman_exits(monkeypatch, 255)
     clock = iter([100.0, 130.0])
-    monkeypatch.setattr(environment.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
     steps = Steps()
 
     with (

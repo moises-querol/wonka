@@ -73,6 +73,7 @@ tidy, configure, and check an installation.
 src/wonka/          # the package: the CLI, settings, models, agents, and workspace
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/              # git and gh: clones, GitHub API, identity
+  sandbox/          # Podman: the containers that run a clone's code
   prompts/          # packaged prompts and the fencing of untrusted text
 tests/              # the tests, with apply/ in its own folder
 docs/               # the guide, the architecture, and the FAQ
@@ -565,8 +566,8 @@ enforce them, which is why the limits below exist.
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
 permissions, network and filesystem included. All such processes start in
-`environment.py`, which reads `[sandbox]` `image` itself, so no call site can
-fall back to the host. When the image is set, each process runs in its own
+`environment.py`, which reads `[sandbox]` `image` itself and hands them to the
+`sandbox` package, so no call site can fall back to the host. When the image is set, each process runs in its own
 disposable `podman run` container: no network, except for the dependency
 install, the clone mounted writable at its host path with `.git` read-only, and
 only a short allowlist of environment variables, so no proxy setting either.

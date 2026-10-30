@@ -31,8 +31,8 @@ from wonka.apply import command as apply_command
 from wonka.apply import rounds
 from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
-from wonka.environment import SandboxError
 from wonka.git import Check, Comment, GitError, PullRequestFile
+from wonka.sandbox import SandboxError
 
 
 def test_first_run_publishes_a_pull_request(
@@ -358,8 +358,8 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
 ) -> None:
     monkeypatch.setattr(
         environment,
-        "_run_program_on_host",
-        lambda repository, arguments, timeout: failed_process(arguments),
+        "_on_host",
+        lambda repository, command, variables, timeout: failed_process(command),
     )
     monkeypatch.setattr(
         apply_command,
