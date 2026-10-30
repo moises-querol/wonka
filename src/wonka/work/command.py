@@ -10,7 +10,7 @@ from itertools import groupby, takewhile
 
 from langchain_core.exceptions import ModelTimeoutError
 
-from wonka import bot
+from wonka import bot, sandbox
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
 from wonka.git import (
@@ -30,6 +30,7 @@ from wonka.settings import (
     organisation,
     prefix,
     repositories,
+    sandbox_image,
     trust,
     workspace_root,
 )
@@ -415,6 +416,8 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if sandbox_image() is not None:
+        sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     limit = max_open_pull_requests()
     # Issues with an open pull request go on at the limit, as they bring it down.

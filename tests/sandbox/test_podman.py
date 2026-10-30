@@ -64,8 +64,7 @@ def sandbox_arguments(
     """Return the whole `podman run` command the sandbox is expected to use."""
     arguments = ["podman", "run", "--rm", "--init", "--read-only"]
     arguments += ["--userns=keep-id"]
-    if not network:
-        arguments.append("--network=none")
+    arguments.append(podman._INSTALL_NETWORK if network else "--network=none")
     arguments += [
         "--memory=4g",
         "--pids-limit=512",
@@ -74,6 +73,8 @@ def sandbox_arguments(
         f"--timeout={timeout}",
         "--tmpfs",
         SANDBOX_HOME,
+        "--label",
+        f"{podman.ISSUE_LABEL}={podman._issue_identity(repository)}",
         "--volume",
         f"{repository}:{repository}:rw",
         "--volume",

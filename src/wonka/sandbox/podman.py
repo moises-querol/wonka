@@ -1,23 +1,33 @@
 """Running a clone's code in one disposable rootless Podman container per command.
 
-Each container has no network, except for the install, sees only the clone, with
-its `.git` read-only, and starts with only a short allowlist of variables.
+Each container has no network, except for the install, which reaches the
+internet but not the host's own addresses; it sees only the clone, with its
+`.git` read-only, and starts with only a short allowlist of variables.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shlex
 import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from wonka.settings import serve_workers
+from wonka.settings import serve_workers, workspace_root
+from wonka.workspace import lock_held
 
 logger = logging.getLogger(__name__)
+# The label every container that runs a clone's code carries, so a killed run
+# or a reboot leaves containers Wonka can find and remove again.
+ISSUE_LABEL = "io.wonka.issue"
 _ERROR_TAIL_CHARS = 2000
+# The install downloads packages without pasta mapping the host's gateway, so
+# it cannot reach a service listening on the host's own addresses.
+_INSTALL_NETWORK = "--network=pasta:--no-map-gw"
 # What one container may use, so a runaway test cannot take the whole machine.
 _SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
 _MIN_CPUS = 2
@@ -80,6 +90,12 @@ def _sandbox_variables(repository: Path | None) -> dict[str, str]:
     }
 
 
+def _issue_identity(repository: Path) -> str:
+    """Return the `owner/repository/number` of the issue folder holding the clone."""
+    issue = repository.parent
+    return f"{issue.parent.parent.name}/{issue.parent.name}/{issue.name}"
+
+
 def _sandbox_command(
     image: str,
     command: list[str],
@@ -96,6 +112,7 @@ def _sandbox_command(
     path again read-only, so the code under test cannot rewrite its history.
     Podman itself stops the container at `timeout`, whatever happens to Wonka,
     and keeps the host's proxy variables, which it would pass on, out of it.
+    A container that runs a clone's code carries the issue's label.
     """
     arguments = [
         "podman",
@@ -104,10 +121,7 @@ def _sandbox_command(
         "--init",
         "--read-only",
         "--userns=keep-id",
-    ]
-    if not network:
-        arguments.append("--network=none")
-    arguments += [
+        _INSTALL_NETWORK if network else "--network=none",
         *_SANDBOX_LIMITS,
         f"--cpus={_cpu_limit()}",
         "--http-proxy=false",
@@ -116,8 +130,11 @@ def _sandbox_command(
         _SANDBOX_HOME,
     ]
     if repository is not None:
-        arguments += ["--volume", f"{repository}:{repository}:rw"]
         arguments += [
+            "--label",
+            f"{ISSUE_LABEL}={_issue_identity(repository)}",
+            "--volume",
+            f"{repository}:{repository}:rw",
             "--volume",
             f"{repository / '.git'}:{repository / '.git'}:ro",
         ]
@@ -279,3 +296,107 @@ def has_xdist(repository: Path) -> bool:
     """
     environment = repository / ".venv"
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
+
+
+def _podman_control(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a podman command that starts no container, such as a listing."""
+    logger.debug("$ %s", shlex.join(arguments))
+    return subprocess.run(  # noqa: S603
+        arguments, text=True, capture_output=True, check=False
+    )
+
+
+def _listed_container(entry: object) -> tuple[str, str] | None:
+    """Return a listed container's id and issue, or None when it lacks the label."""
+    if not isinstance(entry, dict):
+        return None
+    labels = entry.get("Labels")
+    if not isinstance(labels, dict) or not labels.get(ISSUE_LABEL):
+        return None
+    return str(entry.get("Id")), str(labels[ISSUE_LABEL])
+
+
+def labelled_containers() -> list[tuple[str, str]]:
+    """Return each container that carries Wonka's label, as `(id, issue)`.
+
+    When podman cannot be asked, fails, or prints no listing, no container can
+    be named, so none is returned.
+    """
+    arguments = [
+        "podman",
+        "ps",
+        "-a",
+        "--filter",
+        f"label={ISSUE_LABEL}",
+        "--format",
+        "json",
+    ]
+    try:
+        result = _podman_control(arguments)
+    except OSError:
+        logger.debug("leftover containers: podman is not available")
+        return []
+    if result.returncode:
+        logger.debug("leftover containers: podman ps failed: %s", result.stderr.strip())
+        return []
+    try:
+        listed = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        logger.debug("leftover containers: podman ps printed no JSON listing")
+        return []
+    if not isinstance(listed, list):
+        return []
+    return [found for entry in listed if (found := _listed_container(entry))]
+
+
+def _issue_folder(identity: str) -> Path | None:
+    """Return the issue folder a label names, or None when it names none."""
+    try:
+        owner, repository, number = identity.split("/")
+    except ValueError:
+        return None
+    if not number.isdigit():
+        return None
+    return workspace_root() / owner / repository / number
+
+
+def _issue_in_use(identity: str) -> bool:
+    """Whether the issue a label names is held by a process that still runs."""
+    folder = _issue_folder(identity)
+    return folder is not None and lock_held(folder)
+
+
+def _remove_container(identifier: str) -> bool:
+    """Remove one container; return whether podman did."""
+    failure: str | None = None
+    try:
+        result = _podman_control(["podman", "rm", "-f", identifier])
+        if result.returncode:
+            failure = result.stderr.strip()
+    except OSError as error:
+        failure = str(error)
+    if failure is not None:
+        print(
+            f"Could not remove the container {identifier}: {failure}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def remove_leftover_containers() -> int:
+    """Remove the labelled containers whose issue no running process holds.
+
+    `--rm` only removes a container when podman stops it, so a killed run or a
+    reboot leaves containers behind. One whose issue's `run.lock` names a
+    process that still runs may be in use, so it stays.
+    """
+    removed = 0
+    for identifier, identity in labelled_containers():
+        if _issue_in_use(identity):
+            continue
+        if not _remove_container(identifier):
+            continue
+        print(f"Removed leftover container {identifier} of issue {identity}")
+        removed += 1
+    return removed

@@ -342,6 +342,27 @@ def _is_running(process: int) -> bool:
     return True
 
 
+def _running_lock_owner(root: Path) -> int | None:
+    """Return the process an issue's lock names, when that process still runs.
+
+    A lock naming no process, an unreadable one, and a missing one name no
+    process.
+    """
+    try:
+        owner = (root / LOCK_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not owner.isdigit():
+        return None
+    process = int(owner)
+    return process if _is_running(process) else None
+
+
+def lock_held(root: Path) -> bool:
+    """Whether the issue at `root` is held by a process that still runs."""
+    return _running_lock_owner(root) is not None
+
+
 def _audit_round(entry: Round, latest_review: bool) -> dict[str, object]:
     """Keep what a round did and how it ended; drop token usage and times.
 
@@ -545,8 +566,8 @@ class IssueWorkspace:
                 descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 break
             except FileExistsError:
-                owner = path.read_text(encoding="utf-8").strip()
-                if owner.isdigit() and _is_running(int(owner)):
+                owner = _running_lock_owner(self.root)
+                if owner is not None:
                     raise ValueError(
                         f"Another wonka process ({owner}) is working on this issue."
                     ) from None

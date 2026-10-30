@@ -8,8 +8,10 @@ from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
     FakeGitHub,
+    FakePodman,
     config_file,
     configure,
+    container,
     printed,
     steps,
 )
@@ -361,14 +363,17 @@ def test_the_sandbox_image_runs_without_a_network(
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(arguments)
-        return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
 
     monkeypatch.setattr(environment.subprocess, "run", run)
 
     assert cli.main(["doctor"]) == 0
 
-    (arguments,) = calls
-    assert arguments[:7] == [
+    (probe,) = [arguments for arguments in calls if arguments[1] == "run"]
+    assert probe[:7] == [
         "podman",
         "run",
         "--rm",
@@ -377,11 +382,41 @@ def test_the_sandbox_image_runs_without_a_network(
         "--userns=keep-id",
         "--network=none",
     ]
-    assert arguments[-3:-1] == ["python", "-c"]
-    assert arguments[-4] == "wonka-python"
-    assert lines(capsys.readouterr().out, "sandbox") == [
+    assert probe[-3:-1] == ["python", "-c"]
+    assert probe[-4] == "wonka-python"
+    output = capsys.readouterr().out
+    assert lines(output, "sandbox") == [
         "[PASS] sandbox: runs with --network=none and cannot reach the network"
     ]
+    assert lines(output, doctor.LEFTOVER_CONTAINERS) == [
+        "[PASS] leftover sandbox containers: none"
+    ]
+
+
+def test_a_leftover_container_fails_and_names_wonka_clean(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
+    fake_podman.containers = [container("abc", "acme/widgets/42")]
+
+    assert cli.main(["doctor"]) == 1
+
+    output = capsys.readouterr().out
+    assert lines(output, doctor.LEFTOVER_CONTAINERS) == [
+        "[FAIL] leftover sandbox containers: left behind by a killed run or a "
+        "reboot: abc of acme/widgets/42. Remove them with `wonka clean`."
+    ]
+
+
+def test_doctor_without_a_sandbox_image_asks_podman_nothing(
+    fake_podman: FakePodman,
+) -> None:
+    assert cli.main(["doctor"]) == 0
+
+    assert fake_podman.calls == []
 
 
 @pytest.mark.parametrize(

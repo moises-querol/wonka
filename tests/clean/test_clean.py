@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from helpers import FakeGitHub
+from helpers import FakeGitHub, FakePodman, configure, container, printed
 
 from wonka import cli
 from wonka.git import GitError, PullRequestFile
@@ -32,6 +32,33 @@ def _log(folder: Path, pull_request: int | None = 7) -> None:
     if pull_request is not None:
         data["pull_request"] = {"number": pull_request, "url": "https://example/pr"}
     (folder / "log.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_clean_removes_a_leftover_container_before_it_cleans_issues(
+    tmp_path: Path,
+    github: FakeGitHub,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    fake_podman.containers = [container("abc", "acme/widgets/42")]
+    _log(_folder(tmp_path, 42))
+
+    assert cli.main(["clean"]) == 0
+
+    assert len(fake_podman.listings) == 1
+    assert fake_podman.removed == ["abc"]
+    assert "Removed leftover container abc of issue acme/widgets/42" in printed(
+        capsys.readouterr().out
+    )
+
+
+def test_clean_without_a_sandbox_image_asks_podman_nothing(
+    github: FakeGitHub, fake_podman: FakePodman
+) -> None:
+    assert cli.main(["clean"]) == 0
+
+    assert fake_podman.calls == []
 
 
 @pytest.mark.parametrize(

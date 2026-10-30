@@ -267,6 +267,37 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
     )
 
 
+LEFTOVER_CONTAINERS = "leftover sandbox containers"
+
+
+def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
+    """Report the labelled containers that a killed run or a reboot left behind."""
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            LEFTOVER_CONTAINERS,
+            "the config file is invalid, so its [sandbox] containers cannot be listed",
+        )
+        return
+    if loaded.sandbox.image is None:
+        return
+
+    def list_leftovers() -> str:
+        found = sandbox.labelled_containers()
+        if not found:
+            return "none"
+        listed = ", ".join(
+            f"{identifier} of {identity}" for identifier, identity in found
+        )
+        raise ValueError(f"left behind by a killed run or a reboot: {listed}")
+
+    checklist.run(
+        LEFTOVER_CONTAINERS,
+        list_leftovers,
+        "Remove them with `wonka clean`.",
+    )
+
+
 def _models(checklist: Checklist) -> dict[str, ModelSettings]:
     resolved: dict[str, ModelSettings] = {}
     try:
@@ -552,6 +583,7 @@ def local_checks(
     _workspace(checklist, loaded)
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)
+    _leftover_containers(checklist, loaded)
     return account, _models(checklist)
 
 

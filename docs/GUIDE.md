@@ -147,7 +147,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must run without a network; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -513,6 +513,9 @@ covers them all:
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
 ```
 
+A reboot or a killed call leaves sandbox containers behind; `wonka` clears
+them by itself (see [Safety](#safety)).
+
 ### Act on webhooks
 
 `wonka serve` receives GitHub's webhook deliveries and takes the next action
@@ -723,7 +726,8 @@ request was merged or closed only once `clean` has looked it up, so until then
 it lists the issue with its last status, such as `pr_open`.
 
 **`clean`** keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
-requests, issues without one, folders in use, and GitHub branches alone.
+requests, issues without one, folders in use, and GitHub branches alone. It
+also clears the leftover sandbox containers, as [Safety](#safety) describes.
 Before it deletes the clone of unfinished work whose pull request merged, it
 learns implement lessons from it with the `lessons` role's model; when that
 fails, the clone stays and the next `clean` tries again. To delete the whole
@@ -738,10 +742,26 @@ wonka clean --purge
 Wonka runs the repository's tests, the commands its guidelines name, and
 `uv sync` on your machine, with your permissions. Setting `[sandbox]` `image`
 runs them instead in a disposable Podman container, so a hostile issue has
-much less to reach; `ARCHITECTURE.md` describes that container boundary. Its
-agents cannot install dependencies, touch `.env` or `.github/workflows`, or run
-`git` or `gh`, and security rules steer every prompt, but a hostile issue can
-still talk a model into breaking them. So:
+much less to reach; `ARCHITECTURE.md` describes that container boundary, the
+issue label every such container carries, the narrowed install network, and
+when Wonka may remove a container left behind. `serve` and `work` remove the
+ones a killed run or a reboot left at startup, and `clean` when it runs.
+`wonka doctor` fails while any is left, naming `wonka clean`.
+
+On a server, also block the machine's local network for the account Wonka runs
+as, since the install container's downloads leave as that account:
+
+```bash
+sudo nft add table inet wonka
+sudo nft add chain inet wonka output \
+  '{ type filter hook output priority 0; policy accept; }'
+sudo nft add rule inet wonka output meta skuid wonka \
+  ip daddr '{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }' drop
+```
+
+Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
+run `git` or `gh`, and security rules steer every prompt, but a hostile issue
+can still talk a model into breaking them. So:
 
 - **Label only issues you trust, on repositories you trust.** Only comments
   from the roles in `trusted_associations` and the logins in `trusted_logins`

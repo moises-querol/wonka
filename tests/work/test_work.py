@@ -12,7 +12,9 @@ from helpers import (
     SMALLER_PLAN,
     FakeAgentRuns,
     FakeGitHub,
+    FakePodman,
     configure,
+    container,
     failed,
     fenced,
     git,
@@ -73,6 +75,31 @@ def test_no_selection_names_both_settings(
     assert "[github] org" in error
     assert github.listed == []
     assert github.searched == []
+
+
+def test_work_removes_a_leftover_container_before_it_lists_issues(
+    github: FakeGitHub,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    fake_podman.containers = [container("abc", "acme/widgets/42")]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(fake_podman.listings) == 1
+    assert fake_podman.removed == ["abc"]
+    assert "Removed leftover container abc of issue acme/widgets/42" in printed(
+        capsys.readouterr().out
+    )
+
+
+def test_work_without_a_sandbox_image_asks_podman_nothing(
+    github: FakeGitHub, fake_podman: FakePodman
+) -> None:
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert fake_podman.calls == []
 
 
 def test_explicit_repository_precedes_both_settings(github: FakeGitHub) -> None:
