@@ -84,7 +84,7 @@ class SizeLimits:
     max_modules: int
 
 
-# The limits of each plan size that Wonka checks a merge against; `L` and `XL` have none.
+# The limits a merge is checked against for each size; `L` and `XL` have none.
 SIZE_LIMITS = {
     "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
     "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),

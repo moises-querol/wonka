@@ -339,7 +339,9 @@ one, so bad output cannot block the work.
 
 A refactor agent then gets one attempt at the code the change added. It may not
 change behavior or what a test asserts. Its changes are kept only when the
-tests and review still pass, and otherwise discarded. It never fails the run,
+tests and review still pass, and otherwise discarded. That review sees the
+refactor's diff and the earlier verdicts, not the whole change and the audit
+log, and looks again only at what the refactor touched. It never fails the run,
 and it does not run when the work only addresses comments, checks, or
 conflicts.
 

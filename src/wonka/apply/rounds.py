@@ -185,7 +185,9 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
     return tests
 
 
-def _review(work: Work, entry: Round) -> list[Criterion]:
+def _review(
+    work: Work, entry: Round, reviewed: Sequence[Criterion] | None
+) -> list[Criterion]:
     """Run the review agent, keep its verdicts in an entry, return them."""
     model = work.models["review"]
     outcome: Review = {
@@ -213,6 +215,7 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
             max_steps=model.max_agent_steps,
             max_seconds=agent_timeout(),
             on_progress=progress,
+            reviewed=reviewed,
         )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
     logger.debug(
@@ -227,20 +230,23 @@ def _review(work: Work, entry: Round) -> list[Criterion]:
     return verdicts
 
 
-def test_and_review(work: Work, entry: Round) -> tuple[Tests, list[Criterion]]:
+def test_and_review(
+    work: Work, entry: Round, reviewed: Sequence[Criterion] | None
+) -> tuple[Tests, list[Criterion]]:
     """Run the full test suite, then the review when it passes.
 
     Returns the tests' result and the unmet criteria.
     A failing suite starts the next round whatever the review would say, so
     the review runs only on a passing one; otherwise the round keeps no review
-    and no criterion is returned.
+    and no criterion is returned. `reviewed` narrows the review to a refactor
+    of work with those verdicts, as `review` says.
     """
     work.log.set(status="testing")
     result = run_tests(work, entry)
     if result["exit_code"] != 0:
         return result, []
     work.log.set(status="reviewing")
-    verdicts = _review(work, entry)
+    verdicts = _review(work, entry, reviewed)
     work.log.set(criteria=verdicts)
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
@@ -285,7 +291,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     if trigger == "conflicts":
         work.check_cancelled()
         checked = work.log.begin_round(CONFLICTS_CHECK)
-        tests, unmet = test_and_review(work, checked)
+        tests, unmet = test_and_review(work, checked, None)
         if _failure(tests, unmet) is None:
             return None
     reason = trigger
@@ -296,7 +302,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         before = work.repository.working_tree()
         entry, cut_short = _implement(work, reason)
         stalled = work.repository.working_tree() == before
-        tests, unmet = test_and_review(work, entry)
+        tests, unmet = test_and_review(work, entry, None)
         work.check_cancelled()
         failure = _failure(tests, unmet)
         if failure is None:

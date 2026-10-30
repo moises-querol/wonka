@@ -17,6 +17,7 @@ Tag = Literal[
     "plan",
     "report",
     "audit_log",
+    "earlier_verdicts",
     "ci_check",
     "diff",
     "changed_files",

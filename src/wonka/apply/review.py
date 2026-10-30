@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
@@ -29,6 +30,20 @@ def diff_section(repository: Repository) -> str:
     return f"Changes against {repository.base_branch()}:\n" + prompts.fence(
         "diff", repository.diff()[:MAX_DIFF_CHARS]
     )
+
+
+def _refactor_sections(
+    repository: Repository, plan: str, reviewed: Sequence[Criterion]
+) -> list[str]:
+    """What the review of a refactor needs besides the guidelines and lessons."""
+    return [
+        "A refactor changed work that already passed review. The diff below "
+        "holds only the refactor's changes.",
+        prompts.fence("earlier_verdicts", json.dumps(list(reviewed), indent=1)),
+        prompts.fence("plan", plan),
+        "Changes the refactor made:\n"
+        + prompts.fence("diff", repository.uncommitted_diff()[:MAX_DIFF_CHARS]),
+    ]
 
 
 def _words(text: str) -> str:
@@ -70,6 +85,7 @@ def review(
     max_steps: int,
     max_seconds: int,
     on_progress: Callable[[AgentProgress], None],
+    reviewed: Sequence[Criterion] | None = None,
 ) -> list[Criterion]:
     """Ask the review agent for a verdict on every acceptance criterion.
 
@@ -84,6 +100,10 @@ def review(
     for the criteria still without a verdict; `on_progress` then receives the
     tool calls and token usage of both. The verdicts are unfinished only when
     that one reaches its limit too.
+
+    `reviewed` holds the verdicts of the work a refactor just changed: the
+    review then gets the refactor's diff and those verdicts instead of the
+    whole change and the audit log.
     """
     verdicts: list[Criterion] = []
 
@@ -98,13 +118,20 @@ def review(
         required.append(GUIDELINES_CRITERION)
     if lessons:
         required.append(LESSONS_CRITERION)
-    sections = [
-        prompts.fence("plan", plan),
-        diff_section(repository),
-        guidelines,
-        lessons,
-        history,
-    ]
+    if reviewed is None:
+        sections = [
+            prompts.fence("plan", plan),
+            diff_section(repository),
+            guidelines,
+            lessons,
+            history,
+        ]
+    else:
+        sections = [
+            *_refactor_sections(repository, plan, reviewed),
+            guidelines,
+            lessons,
+        ]
     earlier = AgentProgress([], {})
     latest = earlier
 

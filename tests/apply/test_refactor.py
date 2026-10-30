@@ -193,3 +193,25 @@ def test_a_refactor_that_died_is_discarded_by_the_next_call(
     assert log["runs"][0]["refactor"]["outcome"] == "reverted"
     assert log["runs"][0]["refactor"]["report"] == "The refactor did not finish."
     assert log["status"] == "pr_open"
+
+
+def test_the_review_of_a_refactor_sees_only_its_changes_and_the_earlier_verdicts(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [
+        writes("feature.py", "VALUE = 1\n"),
+        verdict(),
+        writes("helper.py", "HELPER = 2\n", "Tidied."),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    request = agent_runs.requests[-1]
+    diff = fenced(request, "diff")
+    assert "+HELPER = 2" in diff
+    assert "+VALUE = 1" not in diff
+    earlier = json.loads(fenced(request, "earlier_verdicts"))
+    assert earlier[0]["criterion"] == "The feature works"
+    assert "<audit_log" not in request
+    assert read_log(plan)["runs"][0]["refactor"]["outcome"] == "applied"

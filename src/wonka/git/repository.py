@@ -390,6 +390,11 @@ class Repository:
         self._git("add", "--all")
         return self._git("diff", "--cached", self._remote_base())
 
+    def uncommitted_diff(self) -> str:
+        """Return the working tree's changes against the last commit, new files too."""
+        self._git("add", "--all")
+        return self._git("diff", "--cached", "HEAD")
+
     def changed_files(self) -> list[str]:
         """Return the paths that differ from the remote base branch."""
         return self._staged_names(self._remote_base())
