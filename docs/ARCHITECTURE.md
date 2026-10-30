@@ -366,9 +366,8 @@ By default a pull request stays a draft until its checks pass, and the other
 draft settings leave its state alone. Green is never judged in the call that
 pushed, since CI may not have registered its checks yet, and a
 token that cannot read checks never sees them pass. A commit with no checks is
-judged from the run's log rather than counting as green: Wonka waits where the
-clone holds workflows, and otherwise needs the last run's tests, review, and
-recorded head commit to agree. Wonka compares the pull request's state with the
+judged from the run's log rather than counting as green, by the rules in
+`GUIDE.md`. Wonka compares the pull request's state with the
 one it last gave it, so a person's change is noticed and respected from then
 on.
 

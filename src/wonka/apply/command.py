@@ -15,7 +15,7 @@ from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
-from wonka.apply.draft import hold, merge, no_checks_passed, release
+from wonka.apply.draft import awaits_green, hold, merge, no_checks_passed, release
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
@@ -254,11 +254,12 @@ def _report_idle(
         print(f"{len(ci.pending)} CI check(s) are still running.")
     passed, blocked = _green(repository, pull_request, log, ci)
     if release(github, repository, slug, pull_request, log, passed):
-        print("Every check passed; marked the pull request ready for review.")
+        evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
+        print(f"{evidence}; marked the pull request ready for review.")
     if merge(github, repository, slug, pull_request, log, passed, plan):
         print(f"Merged the pull request: {url}")
         return
-    if blocked:
+    if blocked and pull_request and awaits_green(log, pull_request):
         print(f"Not marking the pull request ready or merging: {blocked}.")
     print(f"Nothing to do. Pull request: {url}")
 

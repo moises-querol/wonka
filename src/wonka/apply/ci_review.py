@@ -20,10 +20,11 @@ logger = logging.getLogger(__name__)
 class CiReview:
     """The checks of the pull request that failed and those still running.
 
-    `passed` says whether every check on the pull request's head passed, and
-    is vacuously true when there are none, so `has_checks` says whether the
-    head has any check that `skip_checks` does not name. `unreadable` is why
-    the checks could not be read, if they could not.
+    `passed` says whether every check on the pull request's head that
+    `skip_checks` does not name passed, and is vacuously true when there are
+    none, so `has_checks` says whether GitHub reported any check on the head,
+    skipped ones included. `unreadable` is why the checks could not be read, if
+    they could not.
     """
 
     failed: list[Check] = field(default_factory=list)
@@ -78,6 +79,7 @@ def review_ci(
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
+    has_checks = bool(checks)
     skipped = skipped_checks()
     checks = tuple(
         check
@@ -85,7 +87,6 @@ def review_ci(
         if not any(fnmatchcase(check.name, name) for name in skipped)
     )
     passed = all(check.passed for check in checks)
-    has_checks = bool(checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])
         return CiReview(passed=passed, has_checks=has_checks)

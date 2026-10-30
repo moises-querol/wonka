@@ -381,21 +381,28 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
     }
 
 
-def last_tests(run: Run) -> Tests | None:
-    """Return the tests of a run's latest step that ran them.
+def _kept_steps(run: Run) -> list[Round]:
+    """A run's steps, latest first, without a refactor that was reverted.
 
-    A run that only updated the branch has no rounds and keeps its tests on
-    the run itself.
+    A reverted refactor's code is gone, so its results say nothing of the head.
     """
-    for step in reversed(_steps(run)):
+    refactor = run.get("refactor")
+    reverted = refactor is not None and refactor["outcome"] == "reverted"
+    steps = run["rounds"] if reverted else _steps(run)
+    return list(reversed(steps))
+
+
+def last_tests(run: Run) -> Tests | None:
+    """Return the tests of a run's latest kept step that ran them."""
+    for step in _kept_steps(run):
         if step["tests"] is not None:
             return step["tests"]
-    return run.get("tests")
+    return None
 
 
 def last_review(run: Run) -> Review | None:
-    """Return the review of a run's latest step that made one."""
-    for step in reversed(_steps(run)):
+    """Return the review of a run's latest kept step that made one."""
+    for step in _kept_steps(run):
         if step["review"] is not None:
             return step["review"]
     return None

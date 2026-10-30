@@ -43,11 +43,11 @@ def no_checks_passed(
     latest commit, with its tests and review passing.
     """
     if repository.has_workflows():
-        return False, "its CI has not started yet"
-    runs = log.data.get("runs") or []
-    if not runs:
-        return False, "it has no run to judge"
-    run = runs[-1]
+        return False, (
+            "its CI has not started yet; if its workflows do not run on pull "
+            "requests, a person has to act"
+        )
+    run = log.data["runs"][-1]
     if run["outcome"] != "published":
         return False, "its last run did not publish"
     if run.get("error"):
@@ -63,6 +63,13 @@ def no_checks_passed(
     if log.data.get("head_commit") != pull_request.head_commit:
         return False, "the commit it recorded is not the pull request's latest"
     return True, ""
+
+
+def awaits_green(log: IssueLog, pull_request: PullRequest) -> bool:
+    """Whether Wonka would mark the pull request ready or merge it once green."""
+    return _managed(log, pull_request) and (
+        pull_request.draft or auto_merge() != "never"
+    )
 
 
 def hold(

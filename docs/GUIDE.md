@@ -259,13 +259,15 @@ size.
 A commit GitHub reports no checks for is not taken as green on that alone,
 since either CI has not started or the repository has none. Where the clone
 holds files under `.github/workflows`, Wonka waits for CI, as it does for
-checks still running. Otherwise it marks the pull request ready, and merges
+checks still running, and says a person has to act if its workflows do not run
+on pull requests. Otherwise it marks the pull request ready, and merges
 it when `auto_merge` allows, only when the last run published cleanly on the
 pull request's latest commit: its outcome is `published`, it recorded no
-error or failure, its last test run exited 0, and its last review passed.
+error or failure, its last test run exited 0, and its last review passed; a refactor Wonka
+reverted does not count.
 When one of those does not hold, Wonka prints the condition that blocks it
 and records no refusal, so a later clean run can still mark it ready and
-merge it.
+merge it. A commit whose checks are all named in `skip_checks` counts as green.
 
 Wonka leaves the pull request open, for a person, when:
 
@@ -292,7 +294,7 @@ Run the same command again whenever something changed:
 | --- | --- |
 | Nothing changed | Prints the pull request URL |
 | Every check passed on Wonka's commit | Marks the draft ready for review, and merges it when `auto_merge` allows |
-| No checks ran on Wonka's commit | Waits where the clone has files under `.github/workflows`; otherwise marks the draft ready and merges it, as `auto_merge` allows, from a clean published run on the latest commit, and prints the condition that blocks it when there is none |
+| No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
 | New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
@@ -930,7 +932,7 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
-| `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; without CI, a commit with no checks is green only from a clean published run on the latest commit |
+| `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |

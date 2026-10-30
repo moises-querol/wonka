@@ -27,8 +27,7 @@ works on repositories that use **Python, uv, and pytest**.
    got, and why it stopped if it could not finish.
 3. **Review the pull request** as you would a colleague's. Wonka addresses
    your comments and failed CI checks, and marks the pull request ready for
-   review once its checks pass, or, in a repository without CI, once its last
-   run finished cleanly on the latest commit.
+   review once it is green, as the feature list below says.
 
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands. An issue labelled `wk-stuck` needs a person: its status comment

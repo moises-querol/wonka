@@ -182,7 +182,7 @@ def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert capsys.readouterr().out.strip() == (
-        "Every check passed; marked the pull request ready for review.\n"
+        "Its last run was clean; marked the pull request ready for review.\n"
         f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
     )
     assert agent_runs.requests == []
