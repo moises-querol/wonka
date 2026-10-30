@@ -30,8 +30,9 @@ _PATH = re.compile(r"[A-Za-z0-9_\-.]+(?:/[A-Za-z0-9_\-.]+)*")
 _TOKEN = re.compile(r"`([^`\n]+)`")
 # Where one clause of the plan gives way to the next.
 _CLAUSE = re.compile(r"[.!?;:]\s+|\n+")
-# A `(new` marker right after the name of a file the plan creates.
-_NEW = re.compile(r"\s*\(new\b", re.IGNORECASE)
+# A `(new` marker right after the name of a file the plan creates, also after
+# the bold or italics that close around the name.
+_NEW = re.compile(r"[*_]*\s*\(new\b", re.IGNORECASE)
 # The forms of the verbs that name a file they create.
 _CREATES = re.compile(r"(?:creat|introduc)\w*", re.IGNORECASE)
 _ADDS = re.compile(r"add(?:s|ed|ing)?", re.IGNORECASE)
@@ -151,7 +152,12 @@ def read_merged_profile(
 
 
 def _plan_files(plan: str) -> tuple[list[str], list[str]]:
-    """The files the plan names and those it says it creates, sorted."""
+    """The files the plan names and those it says it creates, sorted.
+
+    A bare file name the plan also names by a full path, such as `GUIDE.md`
+    beside `docs/GUIDE.md`, is left out, so the file is listed once, by its
+    path.
+    """
     named: set[str] = set()
     created: set[str] = set()
     for match in _TOKEN.finditer(plan):
@@ -162,7 +168,9 @@ def _plan_files(plan: str) -> tuple[list[str], list[str]]:
         clause = _CLAUSE.split(plan[: match.start()])[-1]
         if _creates(clause) or _NEW.match(plan[match.end() :]):
             created.add(name)
-    return sorted(named), sorted(created)
+    bare = {name.rpartition("/")[2] for name in named if "/" in name}
+    named -= bare
+    return sorted(named), sorted(created & named)
 
 
 def _names_file(token: str) -> bool:

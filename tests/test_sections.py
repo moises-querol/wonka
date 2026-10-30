@@ -85,6 +85,24 @@ def test_a_step_with_sub_bullets_counts_once() -> None:
     ]
 
 
+def test_an_indented_list_is_read_at_its_own_indentation() -> None:
+    plan = """\
+## Steps
+  1. Change `src/wonka/workspace.py`.
+     - keep the change small
+  2. Add a test.
+
+## Acceptance criteria
+ - [ ] The feature works
+ - [ ] The docs are updated
+"""
+    assert steps(plan) == [
+        "Change `src/wonka/workspace.py`. keep the change small",
+        "Add a test.",
+    ]
+    assert acceptance_criteria(plan) == ["The feature works", "The docs are updated"]
+
+
 def test_category_reads_the_type_and_size_whatever_the_heading_case() -> None:
     assert category("## CATEGORY\nfeat, S\n") == {"type": "feat", "size": "S"}
     assert category("# Generated plan\n") == {}
@@ -120,6 +138,7 @@ def test_category_keeps_the_half_it_can_read(line: str, found: dict[str, str]) -
         ("`feat`, `S`", {"type": "feat", "size": "S"}),
         ("feat, s", {"type": "feat", "size": "S"}),
         ("**fix**, **S**", {"type": "fix", "size": "S"}),
+        ("Feat, M", {"type": "feat", "size": "M"}),
     ],
 )
 def test_category_reads_the_decorated_and_lower_case_formats(

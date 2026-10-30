@@ -71,17 +71,21 @@ def steps(plan: str) -> list[str]:
 def _items(lines: list[str]) -> list[str]:
     """Return the list items of the lines, each with its continuations folded in.
 
-    Only a line that starts an item with no indentation counts as one; an
-    indented line below it, a sub-bullet included, continues that item.
+    The first item sets the list's indentation. A line that starts an item at
+    that indentation or less counts as one; a line indented deeper, a
+    sub-bullet included, continues the item above it.
     """
     items: list[str] = []
+    level = 0
     for line in lines:
         if not line.strip():
             continue
+        indent = len(line) - len(line.lstrip())
         item = _ITEM.fullmatch(line)
-        if item and not line[0].isspace():
+        if item and (not items or indent <= level):
+            level = indent if not items else level
             items.append(item["text"].strip())
-        elif items and line[0].isspace():
+        elif items and indent > level:
             continued = item["text"].strip() if item else line.strip()
             if continued:
                 items[-1] = f"{items[-1]} {continued}"
@@ -107,7 +111,7 @@ def category(plan: str) -> Category:
     """Return the type and size the plan's "Category" section states.
 
     The first non-empty line of the section reads as `type, size`, with
-    backticks or bold around either half and the size in any case. A half
+    backticks or bold around either half and either half in any case. A half
     missing from it or outside its list is left out and the other half is
     kept. A plan without the section, or without a readable line, yields no
     category.
@@ -117,7 +121,7 @@ def category(plan: str) -> Category:
             continue
         type_half, _, size_half = line.strip().partition(",")
         found: Category = {}
-        if (type_name := _plain(type_half)) in CATEGORIES:
+        if (type_name := _plain(type_half).lower()) in CATEGORIES:
             found["type"] = type_name
         if (size_name := _plain(size_half).upper()) in SIZES:
             found["size"] = size_name

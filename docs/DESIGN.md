@@ -471,9 +471,13 @@ and a file is documentation when it is a Markdown file or lies under a
 same plan text always gives the same profile. A named file is a backticked
 name ending in a familiar file kind, or one of the extensionless artifacts
 such as `Makefile`, so code names, placeholders, and Wonka's own runtime
-files stay out. A named file counts as created when its clause introduces it
-as new: a create verb naming the file itself, `add` only when the words say
-the file is new, or a `(new` marker after the name.
+files stay out, and a bare name the plan also names by a full path is listed
+once, by its path. A named file counts as created when its clause introduces
+it as new: a create verb naming the file itself, `add` only when the words say
+the file is new, or a `(new` marker after the name. The step count, like the
+review's criteria, counts the items of the section's list at the indentation
+of its first item; deeper lines, sub-bullets included, belong to the item
+above them.
 
 **Common fields.** `model` is the `<provider>:<model>` an entry used.
 `tool_calls` summarise each call by tool and arguments, without file

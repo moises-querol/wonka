@@ -95,6 +95,29 @@ def test_a_new_marker_after_the_name_marks_the_file_created() -> None:
     assert profile.get("created") == ["src/wonka/profiles.py"]
 
 
+def test_a_new_marker_after_a_bold_name_marks_the_file_created() -> None:
+    plan = "3. **`src/wonka/profiles.py`** (new; modelled on `sections.py`)."
+
+    assert planned_profile(plan, "").get("created") == ["src/wonka/profiles.py"]
+
+
+def test_a_bare_name_the_plan_also_names_by_path_is_listed_once() -> None:
+    plan = (
+        "Update `docs/GUIDE.md` and `src/wonka/profiles.py` (new). "
+        "In `GUIDE.md`, describe it; `profiles.py` (new) holds the rules. "
+        "Run `test_profile.py`."
+    )
+
+    profile = planned_profile(plan, "")
+
+    assert profile.get("named") == [
+        "docs/GUIDE.md",
+        "src/wonka/profiles.py",
+        "test_profile.py",
+    ]
+    assert profile.get("created") == ["src/wonka/profiles.py"]
+
+
 @pytest.mark.parametrize(
     "clause",
     ["Add `src/wonka/config.py`.", "Add the loader to `src/wonka/config.py`."],
