@@ -573,7 +573,10 @@ permissions, network and filesystem included. All such processes start in
 set, each process runs in its own disposable `podman run` container: no network,
 except for the dependency install, the clone mounted writable at its host path
 with `.git` read-only, and only a short allowlist of environment variables, so
-no proxy setting either. Podman stops the container at the command's timeout,
+no proxy setting either. A container is limited to 4 GB of memory and to the
+host's CPUs divided by `[serve]` `workers`, at least 2, so a runaway test cannot
+take the whole machine, and pytest-xdist starts one worker per CPU it may use.
+Podman stops the container at the command's timeout,
 even if Wonka has died. The install also mounts a uv cache that the repository's
 issues share, so a hostile install can reach later installs of that repository.
 

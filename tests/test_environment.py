@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -227,6 +228,24 @@ SANDBOX_HOME = "/tmp"  # noqa: S108
 SANDBOX_PATH = "/usr/local/bin:/usr/bin:/bin"
 
 
+@pytest.fixture(autouse=True)
+def twelve_cpus(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+
+
+@pytest.mark.parametrize(
+    ("cpus", "workers", "limit"),
+    [(12, 2, 6), (12, 1, 12), (12, 4, 3), (2, 2, 2), (None, 2, 2)],
+)
+def test_a_container_gets_the_hosts_share_per_issue_at_once(
+    cpus: int | None, workers: int, limit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: cpus)
+    configure(f"[serve]\nworkers = {workers}\n")
+
+    assert podman._cpu_limit() == limit
+
+
 def sandbox(image: str = SANDBOX_IMAGE) -> None:
     """Run this test's clones in a sandbox of the given image."""
     configure(f'[sandbox]\nimage = "{image}"\n')
@@ -247,8 +266,8 @@ def sandbox_arguments(
         arguments.append("--network=none")
     arguments += [
         "--memory=4g",
-        "--cpus=2",
         "--pids-limit=512",
+        "--cpus=6",
         "--http-proxy=false",
         f"--timeout={timeout}",
         "--tmpfs",
@@ -291,6 +310,7 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
             ("HOME", SANDBOX_HOME),
             ("PATH", SANDBOX_PATH),
             ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
             ("UV_CACHE_DIR", str(cache)),
             ("UV_PYTHON_DOWNLOADS", "never"),
         ],
@@ -322,6 +342,7 @@ def test_modules_run_in_the_sandbox_with_the_clones_own_python(
             ("HOME", SANDBOX_HOME),
             ("PATH", f"{tmp_path / '.venv' / 'bin'}:{SANDBOX_PATH}"),
             ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
         ],
         timeout=30,
     )
@@ -345,6 +366,7 @@ def test_modules_without_a_clone_environment_use_the_images_python(
             ("HOME", SANDBOX_HOME),
             ("PATH", SANDBOX_PATH),
             ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
         ],
         timeout=30,
     )
@@ -368,6 +390,7 @@ def test_programs_run_in_the_sandbox_with_the_clones_tools_first(
             ("HOME", SANDBOX_HOME),
             ("PATH", f"{tmp_path / '.venv' / 'bin'}:{SANDBOX_PATH}"),
             ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
             ("UV_FROZEN", "1"),
         ],
         timeout=30,

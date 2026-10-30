@@ -14,10 +14,13 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from wonka.settings import serve_workers
+
 logger = logging.getLogger(__name__)
 _ERROR_TAIL_CHARS = 2000
 # What one container may use, so a runaway test cannot take the whole machine.
-_SANDBOX_LIMITS = ("--memory=4g", "--cpus=2", "--pids-limit=512")
+_SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
+_MIN_CPUS = 2
 # The image's own folders; the host's PATH never reaches the container.
 _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
@@ -53,6 +56,11 @@ class SandboxError(ValueError):
     """
 
 
+def _cpu_limit() -> int:
+    """Return the CPUs of one container: the host's share per issue at once."""
+    return max(_MIN_CPUS, (os.cpu_count() or _MIN_CPUS) // serve_workers())
+
+
 def _sandbox_variables(repository: Path | None) -> dict[str, str]:
     """Return every variable a container starts with, and nothing else.
 
@@ -66,6 +74,9 @@ def _sandbox_variables(repository: Path | None) -> dict[str, str]:
         "HOME": _SANDBOX_HOME,
         "PATH": os.pathsep.join(paths),
         "PYTHONDONTWRITEBYTECODE": "1",
+        # `--cpus` does not change how many CPUs the container sees, so `-n auto`
+        # would otherwise start a worker for every CPU of the host.
+        "PYTEST_XDIST_AUTO_NUM_WORKERS": str(_cpu_limit()),
     }
 
 
@@ -98,6 +109,7 @@ def _sandbox_command(
         arguments.append("--network=none")
     arguments += [
         *_SANDBOX_LIMITS,
+        f"--cpus={_cpu_limit()}",
         "--http-proxy=false",
         f"--timeout={timeout}",
         "--tmpfs",
