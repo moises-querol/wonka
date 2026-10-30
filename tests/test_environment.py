@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
 import sys
@@ -451,6 +452,27 @@ def test_the_codes_own_exit_255_before_the_limit_is_its_result(
     podman_exits(monkeypatch, 255)
 
     assert environment.run_pytest(tmp_path, 30).returncode == 255
+
+
+def test_debug_logging_shows_a_container_start_and_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    sandbox()
+    podman_exits(monkeypatch, 3)
+    clock = iter([100.0, 102.5])
+    monkeypatch.setattr(environment.time, "monotonic", lambda: next(clock))
+
+    with caplog.at_level(logging.DEBUG, logger="wonka.environment"):
+        environment.run_module(tmp_path, ["pytest"], 30)
+
+    started, ended = [
+        record.getMessage()
+        for record in caplog.records
+        if "podman" in record.getMessage() or "sandbox:" in record.getMessage()
+    ]
+    assert started.startswith("$ podman run ")
+    assert "--network=none" in started
+    assert ended == "sandbox: container ended after 2.5 seconds, exit code 3"
 
 
 def test_podman_gets_longer_than_the_container_it_stops(

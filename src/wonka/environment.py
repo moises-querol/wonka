@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -205,6 +206,7 @@ def _podman_run(
     rootless storage; the container itself only gets the variables passed with
     `--env`.
     """
+    logger.debug("$ %s", shlex.join(arguments))
     started = time.monotonic()
     try:
         result = subprocess.run(  # noqa: S603
@@ -214,13 +216,22 @@ def _podman_run(
             timeout=timeout + _PODMAN_GRACE_SECONDS,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        logger.debug("sandbox: podman did not return after %d seconds", timeout)
+        raise
     except FileNotFoundError as error:
         raise SandboxError(
             "podman is required to run the repository's code in the [sandbox] "
             "image: install podman, or remove `image` from [sandbox]."
         ) from error
+    elapsed = time.monotonic() - started
+    logger.debug(
+        "sandbox: container ended after %.1f seconds, exit code %d",
+        elapsed,
+        result.returncode,
+    )
     # The exit code of a container stopped at `--timeout` differs by version.
-    if time.monotonic() - started >= timeout:
+    if elapsed >= timeout:
         raise subprocess.TimeoutExpired(
             arguments, timeout, output=result.stdout, stderr=result.stderr
         )

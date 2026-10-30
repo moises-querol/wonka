@@ -621,7 +621,7 @@ older lessons before learning:
 The `limit of 20 steps` applies to round 1's implementation agent, not to the
 whole run.
 
-Add `--debug` for the full log: every `git` and `gh` command, tool call, test
+Add `--debug` for the full log: every `git`, `gh`, and `podman` command, tool call, test
 result, review verdict, and commit.
 
 Follow a run in the issue's `log.json` as it is written:
