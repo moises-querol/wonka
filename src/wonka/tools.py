@@ -16,6 +16,7 @@ from langchain.tools import BaseTool, tool
 from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
 from wonka.guidelines import guideline_commands, normalized_command
+from wonka.sandbox import SandboxError
 
 EXCLUDED_PARTS = {
     ".git",
@@ -264,6 +265,8 @@ def _agent_tool(function: Callable[..., str]) -> BaseTool:
     def reporting(*args: object, **kwargs: object) -> str:
         try:
             return function(*args, **kwargs)
+        except SandboxError:
+            raise
         except (ValueError, OSError, GitError) as error:
             return f"Error: {error}"
 

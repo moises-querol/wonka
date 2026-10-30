@@ -621,7 +621,7 @@ older lessons before learning:
 The `limit of 20 steps` applies to round 1's implementation agent, not to the
 whole run.
 
-Add `--debug` for the full log: every `git` and `gh` command, tool call, test
+Add `--debug` for the full log: every `git`, `gh`, and `podman` command, tool call, test
 result, review verdict, and commit.
 
 Follow a run in the issue's `log.json` as it is written:
@@ -633,6 +633,13 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 - `status` is the current phase, such as `implementing`, `testing`, or
   `reviewing`.
 - `runs` holds every round, test result, review verdict, and lesson.
+- `last_step` is where the last call got to. It ends on the issue's status, such
+  as `pr_open`, or with an `error` on the phase the call stopped in, including
+  those before a run starts, such as `clone`, `install`, and `baseline`. No
+  `finished_at` means it is still running or the process died in it.
+- `code_steps` holds every process that ran the repository's code, on this
+  machine or in the sandbox: the dependency install, the tests, and the agents'
+  commands, with the exit code, whether it timed out, and any failure's output.
 
 ### Token usage
 
@@ -697,10 +704,12 @@ wonka clean --purge
 ## Safety
 
 Wonka runs the repository's tests, the commands its guidelines name, and
-`uv sync` on your machine, with your permissions and no sandbox. Its agents
-cannot install dependencies, touch `.env` or `.github/workflows`, or run `git`
-or `gh`, and security rules steer every prompt, but a hostile issue can still
-talk a model into breaking them. So:
+`uv sync` on your machine, with your permissions. Setting `[sandbox]` `image`
+runs them instead in a disposable Podman container, so a hostile issue has
+much less to reach; `ARCHITECTURE.md` describes that container boundary. Its
+agents cannot install dependencies, touch `.env` or `.github/workflows`, or run
+`git` or `gh`, and security rules steer every prompt, but a hostile issue can
+still talk a model into breaking them. So:
 
 - **Label only issues you trust, on repositories you trust.** Only comments
   from the roles in `trusted_associations` and the logins in `trusted_logins`
@@ -907,7 +916,7 @@ Relative paths are relative to the config file.
 | `[github]` `app_id`, `app_key_file` | Unset | The GitHub App to act as |
 | `[github]` `commit_email_domain` | Unset | Commit as `wonka-bot@<domain>`; not with an App |
 
-**Serve and paths**
+**Serve, paths, and sandbox**
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -915,6 +924,7 @@ Relative paths are relative to the config file.
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
+| `[sandbox]` `image` | Unset | Podman image that runs the repository's tests, guideline commands, and `uv sync` in a container; unset, they run on this machine |
 
 ### Prompts
 

@@ -61,7 +61,8 @@ tidy, configure, and check an installation.
   lessons carry everything between calls. Agents keep no conversation between
   runs, so any call can resume where the last stopped.
 - **One mechanism per job.** There is no custom tool dispatcher, output schema,
-  agent graph, worktree, rollback, or sandbox.
+  agent graph, worktree, or rollback. The optional Podman sandbox is one wrapper
+  around the processes that run a clone's code.
 - **Untrusted text stays fenced.** Issues, comments, CI output, and repository
   files reach a model only inside fixed tags, and never decide which tools or
   commands exist.
@@ -72,6 +73,7 @@ tidy, configure, and check an installation.
 src/wonka/          # the package: the CLI, settings, models, agents, and workspace
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/              # git and gh: clones, GitHub API, identity
+  sandbox/          # Podman: the containers that run a clone's code
   prompts/          # packaged prompts and the fencing of untrusted text
 tests/              # the tests, with apply/ in its own folder
 docs/               # the guide, the architecture, and the FAQ
@@ -189,8 +191,13 @@ whose process no longer runs is taken over.
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
 comments already handled, the labels and comment Wonka put on the issue, and
-token usage. It is replaced atomically after every agent step and phase change,
-so a crash loses at most one step. A log of another version is refused.
+token usage. `last_step` names where the last call got to and any error it stopped
+on, apart from `status`, whose values decide what the next call does. `code_steps`
+records every process that runs the clone's code, with its command, times, exit
+code, and failed output. Any command output or error the log saves is cut to its
+last 4000 characters, after removing the credentials Wonka can recognize; that
+is a net, not a boundary. The log is replaced atomically after every agent step
+and phase change, so a crash loses at most one step. A log of another version is refused.
 
 **Profiles.** The log also records a profile of the plan a run applies, from
 the plan's text alone, and of the pull request once merged, from GitHub's list
@@ -558,12 +565,19 @@ enforce them, which is why the limits below exist.
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. All such processes start in one
-place, so a sandbox would need to replace only that.
+permissions, network and filesystem included. All such processes start in
+`environment.py`, which reads `[sandbox]` `image` itself and hands them to the
+`sandbox` package, so no call site can fall back to the host. When the image is set, each process runs in its own
+disposable `podman run` container: no network, except for the dependency
+install, the clone mounted writable at its host path with `.git` read-only, and
+only a short allowlist of environment variables, so no proxy setting either.
+Podman stops the container at the command's timeout, even if Wonka has died. The
+install also mounts a uv cache that the repository's issues share, so a hostile
+install can reach later installs of that repository.
 
-Their environment leaves out credential variables, by the endings of their
-names, and the SSH agent socket, so that code cannot use a forwarded agent.
-Credentials stored in files are not protected.
+On the host, their environment leaves out credential variables, by the endings
+of their names, and the SSH agent socket, so that code cannot use a forwarded
+agent. Credentials stored in files are not protected.
 
 ### Webhook deliveries
 

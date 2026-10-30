@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 
-from wonka import cli
+from wonka import cli, environment
 from wonka.config import load_config
 from wonka.doctor import command as doctor
 from wonka.git import AppError, GitError, GitHubApp
@@ -340,6 +341,96 @@ def test_absent_prompt_directory_is_not_a_failure(
 ) -> None:
     assert cli.main(["doctor"]) == 0
     assert "prompt overrides: none; directory" in capsys.readouterr().out
+
+
+def test_the_sandbox_is_disabled_without_an_image(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["doctor"]) == 0
+
+    assert lines(capsys.readouterr().out, "sandbox") == [
+        "[PASS] sandbox: disabled; commands run on the host"
+    ]
+
+
+def test_the_sandbox_image_runs_without_a_network(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert cli.main(["doctor"]) == 0
+
+    (arguments,) = calls
+    assert arguments[:7] == [
+        "podman",
+        "run",
+        "--rm",
+        "--init",
+        "--read-only",
+        "--userns=keep-id",
+        "--network=none",
+    ]
+    assert arguments[-3:-1] == ["python", "-c"]
+    assert arguments[-4] == "wonka-python"
+    assert lines(capsys.readouterr().out, "sandbox") == [
+        "[PASS] sandbox: runs with --network=none and cannot reach the network"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr", "failure"),
+    [
+        (125, "", "Error: wonka-python: image not known", "image not known"),
+        (1, "ran\n", "", "reached the network"),
+    ],
+)
+def test_a_broken_sandbox_image_is_actionable(
+    returncode: int,
+    stdout: str,
+    stderr: str,
+    failure: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setattr(
+        environment.subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(
+            arguments, returncode, stdout, stderr
+        ),
+    )
+
+    assert cli.main(["doctor"]) == 1
+
+    output = capsys.readouterr().out
+    assert lines(output, "sandbox")[0].startswith("[FAIL] sandbox: ")
+    assert failure in output
+    assert "confirm it stays offline" in output
+
+
+def test_a_missing_podman_fails_the_sandbox_check(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+
+    def missing(arguments: list[str], **kwargs: object) -> None:
+        raise FileNotFoundError(arguments[0])
+
+    monkeypatch.setattr(environment.subprocess, "run", missing)
+
+    assert cli.main(["doctor"]) == 1
+
+    output = capsys.readouterr().out
+    assert lines(output, "sandbox")[0].startswith("[FAIL] sandbox: podman is required")
+    assert "Install podman" in output
 
 
 @pytest.mark.parametrize(

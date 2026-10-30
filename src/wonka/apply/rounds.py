@@ -23,10 +23,10 @@ from wonka.apply.review import review
 from wonka.apply.work import Work
 from wonka.environment import run_pytest
 from wonka.models import ModelFactory
+from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
 from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
-OUTPUT_TAIL_CHARS = 4000
 STEP_LIMIT = "The round ended at its step or time limit."
 _NO_REPORT = (
     "The round ended at its step or time limit before the agent wrote its report."
@@ -178,7 +178,7 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
             (output.strip().splitlines() or ["no output"])[-1],
         )
         tests["exit_code"] = result.returncode
-        tests["output_tail"] = output[-OUTPUT_TAIL_CHARS:] if result.returncode else ""
+        tests["output_tail"] = log_tail(output) if result.returncode else ""
     return tests
 
 

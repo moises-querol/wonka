@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
 
-from wonka import agent, models
+from wonka import agent, environment, models, tools
 from wonka.agent import (
     AgentProgress,
     CutOffError,
@@ -23,7 +24,10 @@ from wonka.agent import (
     TimeLimitError,
     cut_off,
 )
+from wonka.environment import recording
+from wonka.sandbox import SandboxError
 from wonka.tools import repository_tools
+from wonka.workspace import CodeStep
 
 
 class ScriptedModel(FakeMessagesListChatModel):
@@ -219,6 +223,61 @@ def test_one_tool_round_and_an_answer_need_a_limit_of_four(
     else:
         with pytest.raises(StepLimitError, match=f"limit of {limit} steps"):
             run()
+
+
+def command_call(command: str, call_id: str) -> dict[str, Any]:
+    return {"name": "run_command", "args": {"command": command}, "id": call_id}
+
+
+def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded: list[CodeStep] = []
+    monkeypatch.setattr(
+        environment,
+        "_on_host",
+        lambda repository, command, variables, timeout: subprocess.CompletedProcess(
+            command, 0, "", ""
+        ),
+    )
+
+    @contextmanager
+    def record(entry: CodeStep) -> Iterator[None]:
+        recorded.append(entry)
+        yield
+
+    responses = [
+        AIMessage(
+            "",
+            tool_calls=[
+                command_call("pytest --version", "1"),
+                command_call("ruff check", "2"),
+            ],
+        ),
+        AIMessage("Done."),
+    ]
+
+    with recording(record):
+        _run_scripted(tmp_path, *responses)
+
+    assert sorted(step["command"][0] for step in recorded) == ["pytest", "ruff"]
+    assert [step["exit_code"] for step in recorded] == [0, 0]
+
+
+def test_a_sandbox_failure_stops_a_real_agent_instead_of_reaching_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*args: object) -> None:
+        raise SandboxError("podman could not run the image")
+
+    monkeypatch.setattr(tools, "run_module", fails)
+    responses = [
+        AIMessage("", tool_calls=[command_call("pytest", "1")]),
+        AIMessage("It is the image; I will change the code."),
+    ]
+
+    with pytest.raises(SandboxError, match="could not run the image"):
+        _run_scripted(tmp_path, *responses)
 
 
 def test_real_agent_keeps_going_after_a_refused_tool_call(tmp_path: Path) -> None:
