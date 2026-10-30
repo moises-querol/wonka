@@ -28,6 +28,7 @@ markdown_extensions:
       permalink: true
 
 nav:
+  - Home: index.md
   - User guide: GUIDE.md
   - Architecture: ARCHITECTURE.md
   - FAQ: FAQ.md
