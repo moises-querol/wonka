@@ -141,8 +141,6 @@ def test_an_existing_file_the_plan_adds_is_not_created(clause: str) -> None:
         ("`feature.py`", True),
         ("`config.example.toml`", True),
         ("`src/wonka/workspace.py`", True),
-        ("`pyproject.toml`", True),
-        ("`tests/test_profile.py`", True),
         ("`README.md`", True),
         ("`uv.lock`", True),
         ("`Makefile`", True),

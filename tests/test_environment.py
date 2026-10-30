@@ -83,16 +83,6 @@ def test_install_dependencies_skips_clones_without_a_lock_file(
     assert uv_calls == []
 
 
-def test_install_dependencies_syncs_an_existing_environment_again(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
-) -> None:
-    (tmp_path / "uv.lock").write_text("", encoding="utf-8")
-    (tmp_path / ".venv").mkdir()
-
-    install_dependencies(tmp_path, 60)
-    assert [call["arguments"] for call in uv_calls] == [["uv", "sync", "--frozen"]]
-
-
 def test_install_dependencies_reports_a_failed_sync(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

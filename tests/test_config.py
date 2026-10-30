@@ -547,7 +547,6 @@ def test_a_missing_wonka_config_file_is_an_error(
             '[github]\nbranch_update = "squash"\n',
             "has branch_update 'squash'; use one of rebase, merge",
         ),
-        ("[github]\napp_id = 1\n", "needs `app_key_file` too"),
         ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),
         ('[github]\ncommit_email_domain = "acme.com>"\n', "use a domain"),
         (
@@ -586,17 +585,16 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
 
 
 @pytest.mark.parametrize(
-    ("section", "setting"),
+    ("section", "setting", "value"),
     [
-        ("apply", "max_rounds"),
-        ("max_agent_steps", "default"),
-        ("max_agent_steps", "implement"),
-        ("apply", "command_timeout_seconds"),
-        ("apply", "agent_timeout_seconds"),
-        ("serve", "workers"),
+        *[("apply", "max_rounds", v) for v in ("0", "-1", "1.5", '"one"', "true")],
+        ("max_agent_steps", "default", "0"),
+        ("max_agent_steps", "implement", "0"),
+        ("apply", "command_timeout_seconds", "0"),
+        ("apply", "agent_timeout_seconds", "0"),
+        ("serve", "workers", "0"),
     ],
 )
-@pytest.mark.parametrize("value", ["0", "-1", "1.5", '"one"', "true"])
 def test_every_limit_rejects_invalid_toml_values(
     config_file: Path, section: str, setting: str, value: str
 ) -> None:

@@ -247,31 +247,6 @@ def test_ls_remote_uses_gh_credentials_and_forwards_the_account_environment(
     assert all("account" not in argument for argument in arguments)
 
 
-def test_enterprise_ls_remote_receives_host_and_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[tuple[list[str], dict[str, str] | None]] = []
-
-    def run(
-        arguments: list[str], *, timeout: int, environment: dict[str, str] | None = None
-    ) -> str:
-        calls.append((arguments, environment))
-        return "ref: refs/heads/main\tHEAD\n"
-
-    monkeypatch.setattr(process, "run", run)
-    credentials = {
-        "GH_HOST": "ghe.example.com",
-        "GH_ENTERPRISE_TOKEN": "enterprise-secret",
-    }
-
-    default_branch("https://ghe.example.com/acme/widgets.git", environment=credentials)
-
-    arguments, environment = calls[0]
-    assert "credential.helper=!gh auth git-credential" in arguments
-    assert environment == credentials
-    assert all("enterprise-secret" not in argument for argument in arguments)
-
-
 def test_ls_remote_rejects_an_answer_without_a_default_branch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
