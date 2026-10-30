@@ -19,7 +19,14 @@ Write a lesson only when the evidence shows both. A lesson:
   issue: name the convention, command, or file pattern. A lesson that names
   this issue's feature, its data, or a file only this issue touches is not a
   lesson;
+- stays true as the code changes: name a function, class, constant, or line of
+  code only when the rule is about that name itself;
 - is at most 200 characters, and says one thing.
+
+Do not write a lesson for a mistake that a lint rule, a type check, or a test
+caught, when the same check will catch it again: the next agent gets the same
+message, and fixes it the same way. Write one only for what those checks would
+let through, or for a check that was hard to pass even with its message.
 
 Before you write a lesson, compare it with every lesson already learned. When
 one of them already says it, even in other words, write `covered: ` followed
