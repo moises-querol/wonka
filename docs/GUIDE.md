@@ -252,8 +252,8 @@ check on its latest commit passed apart from `skip_checks`, and the plan's
 | `M` | At most 300 | At most 8 | At most 2 |
 
 Changed lines count both the lines the pull request added and those it
-deleted, as GitHub lists its files. `L` has no limit to fit, so Wonka never
-merges a plan of that size, nor one whose category line states no legible
+deleted, as GitHub lists its files. `L` and `XL` have no limit to fit, so Wonka
+never merges a plan of those sizes, nor one whose category line states no legible
 size.
 
 Wonka leaves the pull request open, for a person, when:
@@ -404,7 +404,7 @@ one stands:
 | Label | On the issue while |
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
-| `wk-size-S`, `wk-size-M`, `wk-size-L` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
+| `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
 | `wk-stuck` | It waits for a person to read the status comment: its plan refuses it or is too large, its work stopped unfinished, or Wonka could not go on |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 

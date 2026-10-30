@@ -17,7 +17,7 @@ FOR_A_PERSON = "## For a person"
 CATEGORY = "## Category"
 # The Conventional Commit types and the sizes a category line may name.
 CATEGORIES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
-SIZES = ("S", "M", "L")
+SIZES = ("S", "M", "L", "XL")
 _HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")

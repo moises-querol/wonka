@@ -84,7 +84,7 @@ class SizeLimits:
     max_modules: int
 
 
-# The limits of each plan size that has an upper bound; `L` has none.
+# The limits of each plan size that Wonka checks a merge against; `L` and `XL` have none.
 SIZE_LIMITS = {
     "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
     "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),
@@ -94,7 +94,7 @@ SIZE_LIMITS = {
 def fits_size(profile: MergedProfile, size: str) -> bool:
     """Whether a merged profile is a change of at most the size's limits.
 
-    A size without limits, such as `L`, or an unknown one, fits nothing.
+    A size without limits, such as `L` or `XL`, or an unknown one, fits nothing.
     """
     limits = SIZE_LIMITS.get(size)
     if limits is None:

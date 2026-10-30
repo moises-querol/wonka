@@ -99,7 +99,8 @@ def test_plan_prompt_names_the_category_and_what_each_size_means() -> None:
         assert f"`{entry}`" in plan
     assert "Under 100" in plan
     assert "100 to 300" in plan
-    assert "Over 300" in plan
+    assert "301 to 800" in plan
+    assert "Over 800" in plan
     assert "1 to 3 files, one module" in plan
     assert "Up to about 8 files, at most two modules" in plan
     assert "One behavior" in plan
