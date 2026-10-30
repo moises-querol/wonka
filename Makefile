@@ -1,4 +1,7 @@
 .DEFAULT_GOAL := help
+# The sandbox image has it installed, and no network for uvx to fetch it.
+ZENSICAL := $(shell command -v zensical || echo uvx zensical)
+
 .PHONY: help install reinstall update test lint tf-check docs docs-serve image-python push-python
 
 help: ## Show the available targets
@@ -28,10 +31,10 @@ tf-check: ## Check the Terraform files without needing AWS credentials
 	terraform -chdir=terraform validate
 
 docs: ## Build the documentation site into site/, failing on broken links
-	uvx zensical build --clean --strict
+	$(ZENSICAL) build --clean --strict
 
 docs-serve: ## Preview the documentation site locally
-	uvx zensical serve
+	$(ZENSICAL) serve
 
 image-python: ## Build the image that runs Python repositories' code with Podman
 	podman build -t wonka-python -f dockerfiles/python.Dockerfile dockerfiles
