@@ -11,3 +11,8 @@ RUN pip install --no-cache-dir uv==0.11.23
 
 ENV UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin
 RUN uv tool install zensical==0.0.73
+
+# The clone is mounted writable, so the code run here is a non-root user that
+# Podman maps to the host's own with --userns=keep-id.
+RUN useradd --create-home wonka
+USER wonka

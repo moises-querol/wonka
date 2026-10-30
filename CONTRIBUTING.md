@@ -49,6 +49,11 @@ command stay `wonka`. To release:
    TestPyPI, and waits. Approve the `pypi` deployment on the run's page to
    upload the same files to PyPI.
 
+Once PyPI has the release, the run's last job builds and publishes the
+`ghcr.io/moises-querol/wonka` and `ghcr.io/moises-querol/wonka-python` images
+to GHCR; `docs/ARCHITECTURE.md` describes the tags they get and what each image
+contains.
+
 A tag that does not match the version in `pyproject.toml` fails the build
 and publishes nothing.
 

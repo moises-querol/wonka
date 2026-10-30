@@ -103,7 +103,7 @@ skills/             # agent skills in the Agent Skills format, and the POSIX scr
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
-dockerfiles/        # images for running repository code in a container
+dockerfiles/        # the service image for Wonka, and the sandbox image for running repository code
 ```
 
 ## Configuration and models
@@ -860,6 +860,16 @@ authenticate to PyPI, and they run no code from the repository. No token stays
 in the build's git config. CI also builds and runs the package from the wheel
 alone on every pull request, so a file missing from it, such as a prompt, fails
 before a release.
+
+A tag also publishes the two images `dockerfiles/` builds, in a job that needs
+the PyPI upload and may write packages; no other job may. That job pushes each
+image under the release version and `latest`, so a release whose PyPI upload
+fails pushes no image. The service image installs the release wheel for a
+non-root user, with the `git`, `gh`, `uv`, and `podman` it calls; the sandbox
+image runs a repository's code, also as a non-root user. Each image builds from
+its own Dockerfile: the service image's context is the repository root, since
+it installs the release wheel, and the sandbox image's context is
+`dockerfiles/`. `CONTRIBUTING.md` names the images and gives the release steps.
 
 ## Errors and logging
 
