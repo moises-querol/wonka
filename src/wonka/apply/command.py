@@ -34,6 +34,7 @@ from wonka.git import (
     RepositoryReference,
 )
 from wonka.plan.sections import refusal
+from wonka.profiles import planned_profile, read_merged_profile
 from wonka.settings import (
     base_branch,
     branch_update,
@@ -234,7 +235,9 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
     """Check a recorded pull request before touching the clone.
 
     Return whether the issue is finished. Unfinished work that was merged is
-    learned from first.
+    learned from first. A merge is recorded together with the pull request's
+    merged profile or not at all, so a files read that fails is printed and
+    leaves the record for a later call to retry.
     """
     recorded = log.data.get("pull_request")
     if not recorded:
@@ -254,7 +257,12 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
             if log.data.get("status") == "closed":
                 log.set(status="pr_open")
             return False
-        log.set(status="merged")
+        profile = read_merged_profile(
+            github, log.code_slug, recorded["number"], workspace.root
+        )
+        if profile is None:
+            return True
+        log.set(status="merged", merged=profile)
     learn_merged(workspace, log)
     print(f"Pull request merged: {url}. Nothing more to do.")
     return True
@@ -328,7 +336,11 @@ def _apply(
     if not repository.changed_files():
         baseline = _check_baseline(workspace, repository, slug)
 
-    run = log.begin_run(trigger, baseline)
+    run = log.begin_run(
+        trigger,
+        baseline,
+        planned=planned_profile(plan, plan_sha256),
+    )
     count_run(log, trigger, comments.actionable, max_bot_runs())
     run["model_calls"] = comments.model_calls
     if ci.failed:

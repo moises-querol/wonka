@@ -112,3 +112,15 @@ Documentation that must change, or "None".
 
 ## Risks and open questions
 Assumptions, ambiguities, and anything the implementer must verify.
+
+## Category
+The change's kind and size, as one line, `type, size`. The type is one of
+`feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`; the size one of
+`S`, `M`, `L`. A plan takes the largest size any of its measures reaches.
+Changed lines count code, tests, and documentation, but not generated files.
+
+| Size | Changed lines | Files and modules | Finish |
+| --- | --- | --- | --- |
+| `S` | Under 100 | 1 to 3 files, one module | One behavior |
+| `M` | 100 to 300 | Up to about 8 files, at most two modules | One feature with its tests and documentation |
+| `L` | Over 300 | More than about 8 files, three or more modules, or parts that could ship separately | Likely more than one run can finish |

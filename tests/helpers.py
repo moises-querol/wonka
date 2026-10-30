@@ -28,6 +28,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
     PullRequest,
+    PullRequestFile,
     ReviewThread,
     UserAccount,
 )
@@ -266,6 +267,9 @@ class FakeGitHub:
         self.resolved: list[str] = []
         self.write_failures: dict[str, GitError] = {}
         self.label_error: GitError | None = None
+        self.pull_request_file_list: tuple[PullRequestFile, ...] = ()
+        self.file_lookups: list[tuple[str, int]] = []
+        self.file_error: Exception | None = None
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -378,6 +382,12 @@ class FakeGitHub:
     def pull_request_state(self, slug: str, number: int) -> str:
         self.state_lookups.append((slug, number))
         return self.pull_request_states.get(number, "open")
+
+    def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
+        self.file_lookups.append((slug, number))
+        if self.file_error:
+            raise self.file_error
+        return self.pull_request_file_list
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
         return (*self.comments, *self.on_pull_request)

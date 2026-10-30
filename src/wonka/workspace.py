@@ -23,6 +23,11 @@ MAX_AUDIT_LOG_CHARS = 30_000
 UPDATED = "updated"
 # The outcome of a run a person stopped with Ctrl+C.
 INTERRUPTED = "interrupted"
+# The files an issue's folder holds beside its clone and its folders.
+PLAN_FILE = "plan.md"
+LOG_FILE = "log.json"
+REPORT_FILE = "report.md"
+LOCK_FILE = "run.lock"
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -113,6 +118,38 @@ class LearnedLesson(TypedDict):
     lesson: str
 
 
+class PlannedProfile(TypedDict):
+    """What a run is about to apply: the plan's identity, shape, and files.
+
+    `type` and `size` are the plan's `## Category` line, each left out when
+    the plan states no legible one. `named` holds every file the plan names
+    and `created` those it says it creates.
+    """
+
+    plan_sha256: str
+    type: NotRequired[str]
+    size: NotRequired[str]
+    steps: int
+    named: list[str]
+    created: list[str]
+    modules: list[str]
+    documentation: bool
+
+
+class MergedProfile(TypedDict):
+    """What a merged pull request changed, read from its files on GitHub.
+
+    `changed` holds every file it touched and `added` those it added.
+    """
+
+    changed: list[str]
+    added: list[str]
+    modules: list[str]
+    documentation: bool
+    additions: int
+    deletions: int
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -121,6 +158,7 @@ class Run(TypedDict):
     outcome: str | None
     rounds: list[Round]
     model_calls: list[ModelCall]
+    planned: NotRequired[PlannedProfile]
     baseline: NotRequired[StepTimes]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
@@ -186,6 +224,7 @@ class LogFields(TypedDict, total=False):
     cancelled: bool
     notice: str
     commands: list[HandledCommand]
+    merged: MergedProfile
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
     superseded_pull_request: PullRequestDetails
@@ -384,15 +423,15 @@ class IssueWorkspace:
 
     @property
     def plan(self) -> Path:
-        return self.root / "plan.md"
+        return self.root / PLAN_FILE
 
     @property
     def log(self) -> Path:
-        return self.root / "log.json"
+        return self.root / LOG_FILE
 
     @property
     def report(self) -> Path:
-        return self.root / "report.md"
+        return self.root / REPORT_FILE
 
     def lessons(self, slug: str) -> Path:
         """The folder of lessons shared by every issue that changes `slug`.
@@ -417,7 +456,7 @@ class IssueWorkspace:
         A lock left behind by a process that no longer runs is taken over.
         """
         self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "run.lock"
+        path = self.root / LOCK_FILE
         while True:
             try:
                 descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -515,8 +554,15 @@ class IssueLog:
         self.data.update(cast(Log, fields))
         self.save()
 
-    def begin_run(self, trigger: str, baseline: StepTimes | None = None) -> Run:
-        """Start a run; `baseline` holds the times of the tests run before it."""
+    def begin_run(
+        self,
+        trigger: str,
+        baseline: StepTimes | None = None,
+        planned: PlannedProfile | None = None,
+    ) -> Run:
+        """Start a run; `baseline` holds the times of the tests run before it,
+        and `planned` the profile of the plan the run applies.
+        """
         runs = self.data["runs"]
         run: Run = {
             "run": len(runs) + 1,
@@ -529,6 +575,8 @@ class IssueLog:
         }
         if baseline is not None:
             run["baseline"] = baseline
+        if planned is not None:
+            run["planned"] = planned
         runs.append(run)
         logger.info("run %d: started because of %s", run["run"], trigger)
         self.save()

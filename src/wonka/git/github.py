@@ -238,6 +238,20 @@ class Check:
         return not self.pending and self.conclusion in _PASSED_CONCLUSIONS
 
 
+@dataclass(frozen=True)
+class PullRequestFile:
+    """One file a pull request changed, with its line counts from GitHub.
+
+    `status` is `added`, `modified`, `removed`, `renamed`, `copied`,
+    `changed`, or `unchanged`.
+    """
+
+    path: str
+    status: str
+    additions: int
+    deletions: int
+
+
 def _comment(payload: JsonObject, kind: str) -> Comment:
     user = payload.get("user") or {}
     return Comment(
@@ -287,6 +301,15 @@ def _check(payload: JsonObject) -> Check:
         conclusion=payload.get("conclusion"),
         summary="\n".join(str(piece) for piece in summary if piece),
         actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
+    )
+
+
+def _pull_request_file(payload: JsonObject) -> PullRequestFile:
+    return PullRequestFile(
+        path=str(payload["filename"]),
+        status=str(payload.get("status") or ""),
+        additions=int(payload.get("additions") or 0),
+        deletions=int(payload.get("deletions") or 0),
     )
 
 
@@ -630,6 +653,12 @@ class GitHub:
         if payload.get("merged_at") is not None:
             return "merged"
         return cast(PullRequestState, payload["state"])
+
+    def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
+        """Read every file the pull request changed, with its line counts."""
+        path = f"repos/{slug}/pulls/{number}/files?per_page=100"
+        payloads = _pages(self._api(slug, "--paginate", path))
+        return tuple(_pull_request_file(payload) for payload in payloads)
 
     def create_pull_request(
         self,

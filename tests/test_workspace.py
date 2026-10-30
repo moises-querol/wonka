@@ -13,6 +13,7 @@ from wonka.workspace import (
     IssueLog,
     IssueWorkspace,
     Log,
+    PlannedProfile,
     StepTimes,
     audit_log,
     record_times,
@@ -94,6 +95,20 @@ def test_log_normalizes_only_legacy_planning(
     assert loaded.get("planning") == expected
 
 
+def test_a_version_1_log_without_profiles_still_loads(tmp_path: Path) -> None:
+    workspace = IssueWorkspace(tmp_path)
+    old = {
+        "version": LOG_VERSION,
+        "repository": "acme/widgets",
+        "status": "merged",
+        "pull_request": {"number": 7, "url": "https://example/pr"},
+        "runs": [{"run": 1, "trigger": "plan", "rounds": [], "model_calls": []}],
+    }
+    workspace.log.write_text(json.dumps(old), encoding="utf-8")
+
+    assert workspace.read_log() == old
+
+
 def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
     workspace = IssueWorkspace(tmp_path)
     workspace.log.write_text('{"version": 99}', encoding="utf-8")
@@ -143,6 +158,27 @@ def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     assert saved["runs"][0]["outcome"] == "published"
     assert saved["runs"][0]["finished_at"]
     assert run["run"] == 1
+    assert "planned" not in saved["runs"][0]
+
+
+def test_begin_run_records_the_planned_profile_it_is_given(tmp_path: Path) -> None:
+    log = _log(tmp_path)
+    planned = PlannedProfile(
+        plan_sha256="hash",
+        type="feat",
+        size="S",
+        steps=1,
+        named=["feature.py"],
+        created=["feature.py"],
+        modules=[],
+        documentation=False,
+    )
+
+    log.begin_run("plan", planned=planned)
+
+    saved = log.workspace.read_log()
+    assert saved is not None
+    assert saved["runs"][0].get("planned") == planned
 
 
 def test_runs_and_rounds_are_numbered_in_order(tmp_path: Path) -> None:
