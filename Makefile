@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install reinstall update test lint tf-check docs docs-serve
+.PHONY: help install reinstall update test lint tf-check docs docs-serve image-python push-python
 
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -32,3 +32,10 @@ docs: ## Build the documentation site into site/, failing on broken links
 
 docs-serve: ## Preview the documentation site locally
 	uvx zensical serve
+
+image-python: ## Build the image that runs Python repositories' code with Podman
+	podman build -t wonka-python -f dockerfiles/python.Dockerfile dockerfiles
+
+push-python: image-python ## Build the Python image and push it to GHCR, once logged in with podman login ghcr.io
+	podman tag localhost/wonka-python ghcr.io/moises-querol/wonka-python:3.12
+	podman push ghcr.io/moises-querol/wonka-python:3.12

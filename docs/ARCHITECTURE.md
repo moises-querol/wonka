@@ -77,6 +77,7 @@ tests/              # the tests, with apply/ in its own folder
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, and the documentation site
 terraform/          # one EC2 instance for running Wonka unattended
+dockerfiles/        # images for running repository code in a container
 ```
 
 ## Configuration and models
