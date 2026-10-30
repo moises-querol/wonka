@@ -64,6 +64,7 @@ _GITHUB_FIELDS = {
     "branch_update",
     "draft",
     "squash",
+    "auto_merge",
     "max_open_pull_requests",
     "skip_checks",
     "trusted_associations",
@@ -81,11 +82,14 @@ _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
 _APPLY_FIELDS = {"max_rounds", "command_timeout_seconds", "agent_timeout_seconds"}
 _PATH_FIELDS = {"workspace", "prompts"}
 DraftMode = Literal["until-green", "always", "never"]
+# The largest plan size whose pull request Wonka squash-merges, or `never`.
+AutoMerge = Literal["never", "S", "M"]
 ResolveThreads = Literal["bots", "always", "never"]
 _CHOICES = {
     "draft": DraftMode,
     "branch_update": UpdateMethod,
     "resolve_threads": ResolveThreads,
+    "auto_merge": AutoMerge,
 }
 _Choice = TypeVar("_Choice", bound=str)
 
@@ -138,6 +142,8 @@ class GitHubSettings:
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
+    `auto_merge` is the largest plan size, `S` or `M`, whose ready pull
+    request Wonka squash-merges once every check passed; `never` merges none.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue; None means no cap.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
@@ -168,6 +174,7 @@ class GitHubSettings:
     branch_update: UpdateMethod = "rebase"
     draft: DraftMode = "until-green"
     squash: bool = True
+    auto_merge: AutoMerge = "never"
     max_open_pull_requests: int | None = None
     skip_checks: tuple[str, ...] = ()
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
@@ -495,6 +502,7 @@ class _Parser:
             "resolve_threads", table, defaults.resolve_threads
         )
         squash = self.boolean("squash", table, defaults.squash)
+        auto_merge: AutoMerge = self.choice("auto_merge", table, defaults.auto_merge)
         associations = (
             self.strings("[github]", "trusted_associations", table)
             if "trusted_associations" in table
@@ -563,6 +571,7 @@ class _Parser:
             branch_update=update,
             draft=draft,
             squash=squash,
+            auto_merge=auto_merge,
             max_open_pull_requests=self.positive(
                 "[github]", "max_open_pull_requests", table
             ),

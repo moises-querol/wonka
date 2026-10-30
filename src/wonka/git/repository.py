@@ -342,6 +342,18 @@ class Repository:
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
 
+    def has_foreign_commit(self) -> bool:
+        """Whether the branch holds a commit since the base branch others wrote.
+
+        A commit is someone else's when its author's email is not the one git
+        signs Wonka's commits with.
+        """
+        base = self._git("merge-base", self._remote_base(), "HEAD").strip()
+        ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
+        own = ident.partition("<")[2].partition(">")[0]
+        authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..HEAD")
+        return any(author != own for author in authors.split())
+
     def squash(self, message: str) -> bool:
         """Fold the branch's commits since the base branch into one commit.
 
@@ -352,10 +364,7 @@ class Repository:
         base = self._git("merge-base", self._remote_base(), "HEAD").strip()
         if int(self._git("rev-list", "--count", f"{base}..HEAD")) < 2:
             return False
-        ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
-        own = ident.partition("<")[2].partition(">")[0]
-        authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..HEAD")
-        if set(authors.split()) != {own}:
+        if self.has_foreign_commit():
             logger.debug("squash: someone else wrote a commit; left as it is")
             return False
         self._git("reset", "--soft", base)

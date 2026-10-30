@@ -110,6 +110,28 @@ def test_squash_leaves_one_commit_or_someone_elses_alone(
     )
 
 
+def test_has_foreign_commit_finds_whether_others_wrote_the_branch_s_commits(
+    repository: Repository,
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    assert not repository.has_foreign_commit()
+
+    commit_file(repository.path, "one.py", "ONE = 1\n")
+    assert not repository.has_foreign_commit()
+
+    git(
+        repository.path,
+        "commit",
+        "--allow-empty",
+        "--author",
+        "Person <person@example.com>",
+        "--message",
+        "Tweak it",
+    )
+
+    assert repository.has_foreign_commit()
+
+
 def test_switching_to_the_current_branch_brings_remote_commits_and_keeps_local_work(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:

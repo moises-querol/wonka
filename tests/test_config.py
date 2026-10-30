@@ -370,6 +370,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
     (tmp_path / "settings" / "app.pem").write_text("key", encoding="utf-8")
     config_file.write_text(
         '[github]\nlabel = "ready"\nbranch_prefix = "bot/"\ndraft = "never"\n'
+        'auto_merge = "S"\n'
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
         "agent_timeout_seconds = 900\n"
@@ -383,9 +384,11 @@ def test_the_settings_of_the_commands_come_from_the_file(
         label="ready",
         branch_prefix="bot/",
         draft="never",
+        auto_merge="S",
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
+    assert settings.auto_merge() == "S"
     assert loaded.apply == ApplySettings(2, 60, 900)
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
@@ -430,6 +433,18 @@ def test_branches_catch_up_by_rebase_unless_the_file_says_merge(
 
     config_file.write_text('[github]\nbranch_update = "merge"\n', encoding="utf-8")
     assert settings.branch_update() == "merge"
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [("", "never"), ('\nauto_merge = "S"', "S"), ('\nauto_merge = "M"', "M")],
+)
+def test_auto_merge_merges_nothing_until_the_file_names_a_size(
+    config_file: Path, setting: str, expected: str
+) -> None:
+    config_file.write_text(f"[github]{setting}\n", encoding="utf-8")
+
+    assert settings.auto_merge() == expected
 
 
 def test_the_base_branch_comes_from_the_file(config_file: Path) -> None:
@@ -565,6 +580,7 @@ def test_a_missing_wonka_config_file_is_an_error(
             "`max_agent_steps` is `plan` in [max_agent_steps]",
         ),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
+        ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
         (

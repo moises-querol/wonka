@@ -26,6 +26,10 @@ CI fails, it comes back and fixes them.
 - **Follows up.** It addresses your review comments, replying in each thread,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
+- **Merges the smallest work itself.** With `[github]` `auto_merge` set, it
+  squash-merges its own ready pull request once its checks pass, when the
+  plan and the measured change are small and nothing is left to a person or
+  to a review asking for changes.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.

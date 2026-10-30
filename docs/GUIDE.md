@@ -203,6 +203,38 @@ review stay separate on top, so reviewers see what changed since they looked.
 - A branch holding someone else's commit is not squashed.
 - Set `[github]` `squash = false` to keep every commit.
 
+#### Merging small pull requests
+
+`[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
+instead of leaving every one to a person. It names the largest plan size Wonka
+merges: `never` (the default), `S`, or `M`.
+
+Wonka merges on the call after it marks the pull request ready, when every
+check on its latest commit passed apart from `skip_checks`, and the plan's
+`## Category` line names a size no larger than `auto_merge`:
+
+| `## Category` size | Changed lines | Files | Modules |
+| --- | --- | --- | --- |
+| `S` | At most 99 | At most 3 | At most 1 |
+| `M` | At most 300 | At most 8 | At most 2 |
+
+Changed lines count both the lines the pull request added and those it
+deleted, as GitHub lists its files. `L` has no limit to fit, so Wonka never
+merges a plan of that size, nor one whose category line states no legible
+size.
+
+Wonka leaves the pull request open, for a person, when:
+
+- the plan has a `## For a person` section, since something is left to do;
+- the measured change is larger than its size allows;
+- a person changed the draft state;
+- a review asks for changes;
+- the branch holds a commit Wonka did not write.
+
+A merge GitHub refuses, such as one a branch protection rule blocks, leaves
+the pull request open and ends the command successfully; Wonka records the
+refusal and leaves the pull request to a person.
+
 #### Keeping up with the base branch
 
 | `[github]` `branch_update` | When the base branch moves ahead |
@@ -222,7 +254,7 @@ Run the same command again whenever something changed:
 | Situation | What happens |
 | --- | --- |
 | Nothing changed | Prints the pull request URL |
-| Every check passed on Wonka's commit | Marks the draft ready for review |
+| Every check passed on Wonka's commit | Marks the draft ready for review, and merges it when `auto_merge` allows |
 | New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
@@ -811,6 +843,7 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
+| `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M` |
 | `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |

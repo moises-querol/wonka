@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from wonka.git import GitHub, PullRequest, Repository
-from wonka.settings import draft_mode, squash_on_ready
+from wonka.config import AutoMerge
+from wonka.git import GitError, GitHub, PullRequest, Repository
+from wonka.plan.sections import SIZES, category, for_a_person
+from wonka.profiles import fits_size, merged_profile
+from wonka.settings import auto_merge, draft_mode, squash_on_ready
 from wonka.workspace import IssueLog
 
 logger = logging.getLogger(__name__)
@@ -86,4 +89,74 @@ def release(
     logger.debug("draft: marking pull request #%d ready", pull_request.number)
     github.set_draft(slug, pull_request, False)
     log.set(draft_state="ready")
+    return True
+
+
+def _allowed_size(plan: str, policy: AutoMerge) -> str | None:
+    """Return the plan's size when `policy` covers merging work of that size.
+
+    A plan that states no legible size yields None, and so does `L`, which has
+    no upper bound for the measured change to fit.
+    """
+    size = category(plan).get("size")
+    if size is None or SIZES.index(size) > SIZES.index(policy):
+        return None
+    return size
+
+
+def merge(
+    github: GitHub,
+    repository: Repository,
+    slug: str,
+    pull_request: PullRequest | None,
+    log: IssueLog,
+    passed: bool,
+    plan: str,
+) -> bool:
+    """Squash-merge Wonka's own small, green pull request, when the policy allows.
+
+    Only a ready pull request whose draft state Wonka still manages is merged,
+    and only when its plan's size is within `[github]` `auto_merge`, the
+    measured change fits that size's limits, the plan leaves nothing to a
+    person, no one else wrote a commit on the branch, and no review asks for
+    changes. A merge GitHub refuses is recorded and left to a person, without
+    failing the call. Returns whether it merged.
+    """
+    policy = auto_merge()
+    if (
+        pull_request is None
+        or pull_request.draft
+        or not passed
+        or policy == "never"
+        or log.data.get("merge_refused")
+    ):
+        return False
+    if not _managed(log, pull_request):
+        return False
+    size = _allowed_size(plan, policy)
+    if size is None:
+        logger.debug("merge: the plan's size is not one Wonka merges")
+        return False
+    if for_a_person(plan) is not None:
+        logger.debug("merge: the plan leaves work to a person")
+        return False
+    if repository.has_foreign_commit():
+        logger.debug("merge: someone else wrote a commit on the branch")
+        return False
+    reviews = github.reviews(slug, pull_request.number)
+    if any(review.state == "CHANGES_REQUESTED" for review in reviews):
+        logger.debug("merge: a review requests changes")
+        return False
+    profile = merged_profile(github.pull_request_files(slug, pull_request.number))
+    if not fits_size(profile, size):
+        logger.debug("merge: the change is larger than its plan size")
+        return False
+    try:
+        github.merge_pull_request(slug, pull_request.number, pull_request.title)
+    except GitError as error:
+        logger.debug("merge: GitHub refused it: %s", error)
+        log.set(merge_refused=True)
+        return False
+    logger.debug("merge: merged pull request #%d", pull_request.number)
+    log.set(status="merged", merged=profile)
     return True
