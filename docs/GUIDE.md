@@ -240,7 +240,9 @@ review stay separate on top, so reviewers see what changed since they looked.
 
 `[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
 instead of leaving every one to a person. It names the largest plan size Wonka
-merges: `never` (the default), `S`, or `M`.
+merges: `never` (the default), `S`, or `M`. It needs `[github]` `draft` to be
+`until-green`, the default; with `always` or `never`, Wonka merges nothing and
+does not warn you.
 
 Wonka merges on the call after it marks the pull request ready, when every
 check on its latest commit passed apart from `skip_checks`, and the plan's
