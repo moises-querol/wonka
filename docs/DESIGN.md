@@ -1398,6 +1398,12 @@ output. These rules steer the models; the tools do not enforce them.
   clone's `.venv/bin/python` when it exists and the running interpreter
   otherwise. `uv` itself is never run by a tool. A timeout is reported to the
   agent as text.
+- `run_command` never starts a shell. It carries out the shell syntax agents
+  write most itself: commands joined by `&&` run in order until one fails, a
+  final `| tail -N` or `| head -N` keeps that many lines of each output, and
+  `2>&1` is dropped, since both streams are returned. Each joined command must
+  be permitted on its own, and all are checked before the first runs; any
+  other shell syntax is refused with a message naming what is accepted.
 - Ruff is limited to `ruff check` and `ruff format`, with `--fix`, `--diff`,
   `--statistics`, and `--check`, and paths inside the clone. Other options are
   refused, since several read or write a path of the caller's choosing. Ruff

@@ -20,8 +20,10 @@ Work only through these tools:
 - `run_command(command)`: run pytest, ruff, or a command the repository's
   guidelines write as code, such as `pytest -q tests/test_app.py`,
   `ruff format src/`, or the guidelines' `make lint`. Write a guideline command
-  exactly as the guidelines do. Nothing else is permitted. Long output is cut to
-  its end, so run pytest with `-q`.
+  exactly as the guidelines do. Nothing else is permitted. There is no shell:
+  `&&` runs the next command only if one passes, and a final `| tail -N` or
+  `| head -N` keeps that many lines; `2>&1` is not needed. Long output is cut
+  to its end, so run pytest with `-q`.
 
 You receive the files this branch changed, its changes against the default
 branch as a diff, the plan, the repository's guidelines, any lessons learned

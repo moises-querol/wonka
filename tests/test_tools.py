@@ -350,6 +350,71 @@ def test_run_command_runs_ruff_check_and_format(tmp_path: Path) -> None:
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "import os\n\nx = 1\n"
 
 
+def test_run_command_keeps_the_lines_a_final_tail_or_head_asks_for(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "test_sample.py").write_text(
+        "def test_fails():\n    assert 1 == 2\n", encoding="utf-8"
+    )
+    run_command = _tools(tmp_path)["run_command"]
+
+    tail = run_command.invoke({"command": "uv run pytest -q 2>&1 | tail -1"})
+    head = run_command.invoke({"command": "pytest -q 2>&1 | head -n 1"})
+
+    tail_stdout = tail.split("stdout:\n")[1].split("\nstderr:")[0]
+    head_stdout = head.split("stdout:\n")[1].split("\nstderr:")[0]
+    assert tail.startswith("exit code: 1\n")
+    assert len(tail_stdout.splitlines()) == 1
+    assert "1 failed" in tail_stdout
+    assert len(head_stdout.splitlines()) == 1
+    assert "1 failed" not in head_stdout
+
+
+def test_run_command_runs_commands_joined_by_and_until_one_fails(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
+    run_command = _tools(tmp_path)["run_command"]
+
+    passed = run_command.invoke({"command": "ruff format app.py && pytest -q"})
+    failed = run_command.invoke({"command": "ruff check app.py && ruff format app.py"})
+
+    assert passed.startswith("$ ruff format app.py\nexit code: 0")
+    assert "\n\n$ pytest -q\nexit code: 5" in passed
+    assert failed.startswith("$ ruff check app.py\nexit code: 1")
+    assert "$ ruff format" not in failed
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pytest -q > out.txt",
+        "pytest -q | grep failed",
+        "pytest -q; ruff check .",
+        "pytest -q 2>/dev/null",
+        "pytest -q | tail",
+        "pytest -q &&",
+    ],
+)
+def test_run_command_refuses_other_shell_syntax(tmp_path: Path, command: str) -> None:
+    assert _tools(tmp_path)["run_command"].invoke({"command": command}) == (
+        f"Error: {tools.NO_SHELL}"
+    )
+
+
+def test_run_command_checks_every_joined_command_before_running_one(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text("x=1\n", encoding="utf-8")
+
+    result = _tools(tmp_path)["run_command"].invoke(
+        {"command": "ruff format app.py && git status"}
+    )
+
+    assert result.startswith("Error: Only pytest, ruff")
+    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "x=1\n"
+
+
 @pytest.mark.parametrize(
     "command",
     ["git status", "uv sync", "uv run --with requests pytest", "python script.py"],

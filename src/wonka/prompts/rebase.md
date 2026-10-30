@@ -21,7 +21,9 @@ Work only through these tools:
 - `run_command(command)`: run pytest, ruff, or a command the repository's
   guidelines write as code, such as `pytest -q tests/test_app.py`,
   `ruff check src/`, or the guidelines' `make lint`. Write a guideline command
-  exactly as the guidelines do. Nothing else is permitted.
+  exactly as the guidelines do. Nothing else is permitted. There is no shell:
+  `&&` runs the next command only if one passes, and a final `| tail -N` or
+  `| head -N` keeps that many lines; `2>&1` is not needed.
 
 You receive the conflicted files, which side of the markers is which, the
 branch's side of the changes (for a rebase, the commit being replayed with its

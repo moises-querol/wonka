@@ -46,6 +46,16 @@ MAX_OUTPUT_CHARS = 20_000
 MAX_LISTED_FILES = 500
 MAX_MATCHES = 100
 MAX_MATCH_CHARS = 200
+# run_command has no shell, so it carries out the shell syntax agents write
+# most itself: `&&` between commands, `2>&1`, and a final `| tail` or `| head`.
+NO_SHELL = (
+    "run_command runs commands without a shell. It accepts `&&` between "
+    "commands, `2>&1`, and a final `| tail -N` or `| head -N`; run anything "
+    "else as separate calls."
+)
+SHELL_OPERATOR_CHARS = ";&|<>"
+# Both output streams are returned anyway.
+STDERR_TO_STDOUT = re.compile(r"(?<!\S)2>&1(?!\S)")
 
 
 def _is_excluded(relative: Path) -> bool:
@@ -133,6 +143,67 @@ def _guideline_command(command: str, commands: frozenset[str]) -> list[str] | No
     if arguments[0] in RESERVED_PROGRAMS:
         raise ValueError("Git and GitHub commands are run by Wonka, not by agents.")
     return arguments
+
+
+def _all_lines(text: str) -> str:
+    return text
+
+
+def _is_operator(word: str) -> bool:
+    """Tell a shell operator, such as `|` or `&&`, from a command's argument."""
+    return bool(word) and not word.strip(SHELL_OPERATOR_CHARS)
+
+
+def _line_filter(words: list[str]) -> Callable[[str], str]:
+    """Return what a `tail -N` or `head -N` after a pipe keeps of an output."""
+    match words:
+        case ["tail" | "head" as program, "-n", count] if count.isdigit():
+            pass
+        case ["tail" | "head" as program, count] if (
+            count.startswith("-") and count[1:].isdigit()
+        ):
+            count = count[1:]
+        case _:
+            raise ValueError(NO_SHELL)
+    lines = int(count)
+
+    def kept(text: str) -> str:
+        split = text.splitlines(keepends=True)
+        if program == "tail":
+            return "".join(split[max(len(split) - lines, 0) :])
+        return "".join(split[:lines])
+
+    return kept
+
+
+def _without_shell(command: str) -> tuple[list[str], Callable[[str], str]]:
+    """Split a command written for a shell into the commands to run in order.
+
+    Also returns what to keep of each output. A command with no shell syntax
+    is returned as written, so it still matches a guideline exactly.
+    """
+    merged = STDERR_TO_STDOUT.sub(" ", command)
+    lexer = shlex.shlex(merged, posix=True, punctuation_chars=SHELL_OPERATOR_CHARS)
+    lexer.whitespace_split = True
+    words = list(lexer)
+    if merged == command and not any(map(_is_operator, words)):
+        return [command], _all_lines
+    keep = _all_lines
+    if "|" in words:
+        pipe = len(words) - 1 - words[::-1].index("|")
+        keep = _line_filter(words[pipe + 1 :])
+        words = words[:pipe]
+    commands: list[list[str]] = [[]]
+    for word in words:
+        if word == "&&":
+            commands.append([])
+        elif _is_operator(word):
+            raise ValueError(NO_SHELL)
+        else:
+            commands[-1].append(word)
+    if not all(commands):
+        raise ValueError(NO_SHELL)
+    return [shlex.join(arguments) for arguments in commands], keep
 
 
 def _files(repository: Path, target: Path) -> list[Path]:
@@ -310,28 +381,48 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
         target.unlink()
         return f"Deleted {target.relative_to(repository)}"
 
+    def _runner(command: str) -> Callable[[], subprocess.CompletedProcess[str]]:
+        """Return the call that runs one permitted command, or refuse it."""
+        arguments = _guideline_command(command, commands)
+        if arguments is None:
+            module = _command(command, repository)
+            return functools.partial(run_module, repository, module, command_timeout)
+        return functools.partial(run_program, repository, arguments, command_timeout)
+
     @_agent_tool
     def run_command(command: str) -> str:
         """Run pytest, ruff, or a command the repository's guidelines name.
 
-        A guideline command must be written as the guidelines write it. Returns
-        its output; long output is cut to its end.
+        A guideline command must be written as the guidelines write it.
+        Commands joined by `&&` run in order until one fails, and a final
+        `| tail -N` or `| head -N` keeps that many lines of each output.
+        Returns the output; long output is cut to its end.
         """
-        arguments = _guideline_command(command, commands)
-        try:
-            if arguments is None:
-                result = run_module(
-                    repository, _command(command, repository), command_timeout
+        if _guideline_command(command, commands) is not None:
+            parts, keep = [command], _all_lines
+        else:
+            parts, keep = _without_shell(command)
+        # Every command is checked before the first runs.
+        runs = [(part, _runner(part)) for part in parts]
+        reports: list[str] = []
+        for part, run in runs:
+            heading = f"$ {part}\n" if len(runs) > 1 else ""
+            try:
+                result = run()
+            except subprocess.TimeoutExpired:
+                reports.append(
+                    f"{heading}The command did not finish within "
+                    f"{command_timeout} seconds."
                 )
-            else:
-                result = run_program(repository, arguments, command_timeout)
-        except subprocess.TimeoutExpired:
-            return f"The command did not finish within {command_timeout} seconds."
-        return (
-            f"exit code: {result.returncode}\n"
-            f"stdout:\n{_tail(result.stdout)}\n"
-            f"stderr:\n{_tail(result.stderr)}"
-        )
+                break
+            reports.append(
+                f"{heading}exit code: {result.returncode}\n"
+                f"stdout:\n{_tail(keep(result.stdout))}\n"
+                f"stderr:\n{_tail(keep(result.stderr))}"
+            )
+            if result.returncode:
+                break
+        return "\n\n".join(reports)
 
     return [
         *reading_tools(repository),
