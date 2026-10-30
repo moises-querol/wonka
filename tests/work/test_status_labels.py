@@ -161,6 +161,34 @@ def test_the_status_comment_shows_a_refusal_s_reason_but_nothing_of_a_plan(
     assert "It works" not in github.status()
 
 
+def test_long_failure_output_is_collapsed_in_the_status_and_the_notice(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    failure = "\n".join(f"line {number}" for number in range(11))
+
+    publish(github, ISSUE, log, PLAN, "error", failure)  # type: ignore[arg-type]
+
+    bodies = [body for _, body in github.posted.values()]
+    assert len(bodies) == 2
+    for body in bodies:
+        assert (
+            "<details>\n<summary>Output (11 lines)</summary>\n\n"
+            f"```text\n{failure}\n```\n\n</details>" in body
+        )
+
+
+def test_short_failure_output_stays_open(github: FakeGitHub, log: IssueLog) -> None:
+    failure = "\n".join(f"line {number}" for number in range(10))
+
+    publish(github, ISSUE, log, PLAN, "error", failure)  # type: ignore[arg-type]
+
+    bodies = [body for _, body in github.posted.values()]
+    assert len(bodies) == 2
+    for body in bodies:
+        assert f"```text\n{failure}\n```" in body
+        assert "<details>" not in body
+
+
 def test_a_deleted_status_comment_is_posted_again(
     github: FakeGitHub, log: IssueLog
 ) -> None:

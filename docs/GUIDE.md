@@ -388,7 +388,8 @@ place:
   plan is shown;
 - the smaller issues a plan too large for one pull request proposes;
 - the pull request, once one is open;
-- why the last run stopped, when it did not finish;
+- why the last run stopped, when it did not finish, collapsed when the output
+  is long;
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did

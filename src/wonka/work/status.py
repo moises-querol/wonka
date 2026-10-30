@@ -23,6 +23,7 @@ from wonka.workspace import IssueLog, deciding_runs
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
+MAX_OPEN_FAILURE_LINES = 10
 Situation = Literal[
     "working", "retrying", "cancelled", "refused", "too_large", "attention", "error"
 ]
@@ -115,8 +116,15 @@ def _fenced(text: str) -> str:
 
 
 def _failure_block(failure: str) -> str:
-    """The end of what failed, as a code block."""
-    return _fenced(failure[-MAX_FAILURE_CHARS:].strip())
+    """The end of what failed, as a code block, collapsed when it is long."""
+    tail = failure[-MAX_FAILURE_CHARS:].strip()
+    lines = tail.count("\n") + 1
+    if lines <= MAX_OPEN_FAILURE_LINES:
+        return _fenced(tail)
+    return (
+        f"<details>\n<summary>Output ({lines} lines)</summary>\n\n"
+        f"{_fenced(tail)}\n\n</details>"
+    )
 
 
 def last_failure(log: IssueLog) -> str | None:
