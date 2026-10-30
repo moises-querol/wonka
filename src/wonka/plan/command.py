@@ -58,8 +58,8 @@ def _issue_text(
     guidelines: str,
     lessons: Lessons,
     trusted: Trust,
-    guidance: Comment | None = None,
-    earlier: str = "",
+    guidance: Comment | None,
+    earlier: str,
 ) -> str:
     """Render the issue, its trusted comments, the guidelines, and the lessons.
 
@@ -162,19 +162,22 @@ def _save_log(
     return log, entry, unplanned
 
 
-def plan_issue(reference: IssueReference, guidance: Comment | None = None) -> Path:
+def plan_issue(reference: IssueReference) -> Path:
     """Write the issue's plan into its folder and return the plan's path.
 
-    `guidance` is a person's `/wonka plan` comment for the planning agent.
+    The issue is read first, so a wrong URL leaves no folder behind.
     """
     account = github_account()
     issue = GitHub(account).issue(reference)
     with IssueWorkspace.for_issue(workspace_root(), reference).lock():
-        return _write_plan(reference, issue, account, guidance)
+        return _write_plan(reference, issue, account, None)
 
 
 def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Path:
-    """Plan the issue as `plan_issue` does, for a caller that holds its lock."""
+    """Plan the issue as `plan_issue` does, for a caller that holds its lock.
+
+    `guidance` is a person's `/wonka plan` comment for the planning agent.
+    """
     account = github_account()
     return _write_plan(reference, GitHub(account).issue(reference), account, guidance)
 

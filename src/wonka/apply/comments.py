@@ -49,7 +49,7 @@ def new_comments(
     comments: Sequence[Comment],
     addressed: Sequence[AddressedComment],
     trust: Trust,
-    bots: bool = True,
+    bots: bool,
 ) -> list[Comment]:
     """Keep trusted review comments that were added or edited since last time.
 

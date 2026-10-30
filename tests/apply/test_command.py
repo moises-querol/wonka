@@ -185,7 +185,10 @@ def test_calling_again_without_news_does_nothing(
     )
     assert agent_runs.requests == []
     assert [name for name, _ in agent_runs.model.calls] == ["pull_request.md"]
-    assert len(read_log(plan)["runs"]) == 1
+    log = read_log(plan)
+    assert len(log["runs"]) == 1
+    assert log["last_step"]["step"] == "pr_open"
+    assert log["last_step"]["finished_at"]
     assert len(github.created) == 1
 
 
@@ -400,21 +403,6 @@ def test_a_failed_install_is_the_last_step_though_no_run_has_started(
     assert log["last_step"]["finished_at"]
 
 
-def test_failing_baseline_tests_are_the_last_step(
-    plan: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
-    )
-
-    with pytest.raises(SystemExit):
-        cli.main(["apply", str(plan)])
-
-    last_step = read_log(plan)["last_step"]
-    assert last_step["step"] == "baseline"
-    assert "1 failed" in last_step["error"]
-
-
 def test_a_step_a_process_dies_in_stays_open_in_the_log(
     plan: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -488,21 +476,6 @@ def test_a_published_run_ends_with_its_status_as_the_last_step(
     assert "error" not in log["last_step"]
 
 
-def test_a_call_with_nothing_to_do_ends_with_the_status_as_the_last_step(
-    plan: Path, agent_runs: FakeAgentRuns
-) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
-    assert cli.main(["apply", str(plan)]) == 0
-    runs = len(read_log(plan)["runs"])
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    log = read_log(plan)
-    assert len(log["runs"]) == runs
-    assert log["last_step"]["step"] == "pr_open"
-    assert log["last_step"]["finished_at"]
-
-
 def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -572,7 +545,10 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
 
     assert "fail before any change" in capsys.readouterr().err
     assert agent_runs.requests == []
-    assert read_log(plan)["runs"] == []
+    log = read_log(plan)
+    assert log["runs"] == []
+    assert log["last_step"]["step"] == "baseline"
+    assert "1 failed" in log["last_step"]["error"]
 
 
 def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(

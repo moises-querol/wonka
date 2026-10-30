@@ -279,9 +279,45 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
     return True
 
 
-def _apply(
-    workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool = False
+def _finish_run(
+    work: Work,
+    pull_request: PullRequest,
+    ci: CiReview,
+    updated: bool,
+    unfinished: Unfinished | None,
 ) -> int:
+    """Record a run that pushed its work, say how it ended, and learn from it."""
+    log = work.log
+    mark_checked(log, work.comments, "addressed")
+    if ci.failed:
+        mark_reviewed(log, pull_request)
+    log.finish_run(
+        UPDATED if updated else "stalled" if unfinished else "published",
+        status="pr_open",
+        head_commit=work.repository.head_commit(),
+        pull_request={"number": pull_request.number, "url": pull_request.url},
+    )
+    print(pull_request.url)
+    if updated:
+        print(
+            "Brought the unfinished work up to date with the base branch; its "
+            "tests pass, and its pull request stays a draft."
+        )
+        return 0
+    if unfinished:
+        print(
+            "The work stopped unfinished, so its pull request stays a draft."
+            f"\n{unfinished.failure}",
+            file=sys.stderr,
+        )
+        return 1
+    # The run is recorded as published first, so an error here loses only
+    # its lessons.
+    learn(work)
+    return 0
+
+
+def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
@@ -420,46 +456,15 @@ def _apply(
         run["error"] = log_tail(str(error) or type(error).__name__)
         log.finish_run("error", status="failed")
         raise
-    mark_checked(log, comments.actionable, "addressed")
-    if ci.failed:
-        mark_reviewed(log, pull_request)
-    log.finish_run(
-        UPDATED if updated else "stalled" if unfinished else "published",
-        status="pr_open",
-        head_commit=repository.head_commit(),
-        pull_request={"number": pull_request.number, "url": pull_request.url},
-    )
-    print(pull_request.url)
-    if updated:
-        print(
-            "Brought the unfinished work up to date with the base branch; its "
-            "tests pass, and its pull request stays a draft."
-        )
-        return 0
-    if unfinished:
-        print(
-            "The work stopped unfinished, so its pull request stays a draft."
-            f"\n{unfinished.failure}",
-            file=sys.stderr,
-        )
-        return 1
-    # The run is recorded as published first, so an error here loses only
-    # its lessons.
-    learn(work)
-    return 0
-
-
-def apply_plan(plan_path: Path) -> int:
-    """Carry the issue of a plan as far as it can go in one call."""
-    with IssueWorkspace(plan_path.resolve().parent).lock():
-        return apply_held(plan_path)
+    return _finish_run(work, pull_request, ci, updated, unfinished)
 
 
 def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
-    """Implement as `apply_plan` does, for a caller that holds the lock.
+    """Carry the issue of a plan as far as it can go in one call.
 
-    `waiting` says the work stopped unfinished and waits for a person, so
-    only a person's new comments on its pull request start a run.
+    The caller holds the issue's lock. `waiting` says the work stopped
+    unfinished and waits for a person, so only a person's new comments on its
+    pull request start a run.
     """
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
@@ -489,4 +494,6 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    return apply_plan(Path(args.plan))
+    plan_path = Path(args.plan)
+    with IssueWorkspace(plan_path.resolve().parent).lock():
+        return apply_held(plan_path)
