@@ -83,6 +83,14 @@ def test_the_plan_s_size_is_labelled_and_follows_a_new_plan(
     assert (42, "wk-size-S") in github.removed_labels
 
 
+def test_a_too_large_plan_is_stuck_and_not_planned(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "too_large", plan="## Too large\n- Add the parser.\n")
+
+    assert github.added_labels == [(42, "wk-stuck")]
+
+
 def test_an_unchanged_situation_changes_no_label(
     github: FakeGitHub, log: IssueLog
 ) -> None:

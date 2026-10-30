@@ -168,12 +168,12 @@ def publish(
     """
     shown = _SHOWN[situation]
     _comment(github, reference, log, render(log, plan, situation, failure))
-    planned = "planned" if plan and refusal(plan) is None else None
+    split = too_large(plan) if plan else None
+    planned = "planned" if plan and refusal(plan) is None and split is None else None
     size = category(plan).get("size") if planned and plan else None
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
-        split = too_large(plan) if plan else None
         _notice(github, reference, log, shown, key, failure, split)
 
 
