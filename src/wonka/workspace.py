@@ -30,6 +30,10 @@ PLAN_FILE = "plan.md"
 LOG_FILE = "log.json"
 REPORT_FILE = "report.md"
 LOCK_FILE = "run.lock"
+# The statuses of an issue no call is working on.
+_RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
+# The outcomes of a run that ended as it should, with nothing to explain.
+_CLEAN_OUTCOMES = {"published", UPDATED}
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -75,9 +79,10 @@ class CodeStep(StepTimes, TypedDict):
 
 
 class LastStep(StepTimes, TypedDict):
-    """The phase an issue reached: its name, and `error` if it failed there.
+    """Where an issue's last call got to: its phase, or its status at rest.
 
-    No `finished_at` means it is still running, or the process died in it.
+    `error` says why the call stopped in that phase. No `finished_at` means it
+    is still running, or the process died in it.
     """
 
     step: str
@@ -574,7 +579,22 @@ class IssueLog:
     def _reach_status(self, status: str) -> None:
         """Make a new status the last step, unless a step's failure explains it."""
         if "error" not in self.data.get("last_step", {}):
-            self.data["last_step"] = {"step": status, "started_at": _now()}
+            entry: LastStep = {"step": status, "started_at": _now()}
+            if status in _RESTING_STATUSES:
+                entry["finished_at"] = entry["started_at"]
+            self.data["last_step"] = entry
+
+    def start_call(self) -> None:
+        """Forget how the previous call ended, once a new one takes over."""
+        self.data.pop("last_step", None)
+
+    def settle_last_step(self) -> None:
+        """End a call that finished: rest on the status, or keep why it stopped."""
+        step = self.data.get("last_step", {})
+        status = self.data.get("status", "new")
+        if "error" not in step and step.get("step") != status:
+            self._reach_status(status)
+            self.save()
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
@@ -667,4 +687,9 @@ class IssueLog:
         run["finished_at"] = _now()
         run["outcome"] = outcome
         logger.debug("run %d: finished, outcome %s", run["run"], outcome)
+        step = self.data.get("last_step")
+        if step is not None and outcome not in _CLEAN_OUTCOMES:
+            reason = run.get("error") or run.get("failure") or outcome
+            step.setdefault("error", log_tail(reason))
+            step.setdefault("finished_at", _now())
         self.set(**fields)

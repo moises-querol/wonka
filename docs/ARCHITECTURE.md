@@ -190,7 +190,7 @@ whose process no longer runs is taken over.
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
 comments already handled, the labels and comment Wonka put on the issue, and
-token usage. `last_step` names the last phase reached and any error it ended
+token usage. `last_step` names where the last call got to and any error it stopped
 on, apart from `status`, whose values decide what the next call does. `code_steps`
 records every process that runs the clone's code, with its command, times, exit
 code, and failed output. Any command output or error the log saves is cut to its

@@ -481,8 +481,11 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
         return 1
     workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
+    log.start_call()
     with recording(log.code_step):
-        return _apply(workspace, log, plan, waiting)
+        result = _apply(workspace, log, plan, waiting)
+    log.settle_last_step()
+    return result
 
 
 def run(args: argparse.Namespace) -> int:

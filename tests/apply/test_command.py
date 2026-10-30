@@ -28,8 +28,10 @@ from helpers import (
 
 from wonka import cli, environment
 from wonka.apply import command as apply_command
+from wonka.apply import rounds
 from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
+from wonka.environment import SandboxError
 from wonka.git import Check, Comment, GitError, PullRequestFile
 
 
@@ -482,6 +484,61 @@ def test_a_published_run_ends_with_its_status_as_the_last_step(
 
     log = read_log(plan)
     assert log["last_step"]["step"] == log["status"] == "pr_open"
+    assert log["last_step"]["finished_at"]
+    assert "error" not in log["last_step"]
+
+
+def test_a_call_with_nothing_to_do_ends_with_the_status_as_the_last_step(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+    assert cli.main(["apply", str(plan)]) == 0
+    runs = len(read_log(plan)["runs"])
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert len(log["runs"]) == runs
+    assert log["last_step"]["step"] == "pr_open"
+    assert log["last_step"]["finished_at"]
+
+
+def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(repository: Path, timeout: int) -> None:
+        raise SandboxError("podman could not run the image")
+
+    monkeypatch.setattr(rounds, "run_pytest", fails)
+    agent_runs.script = [writes("feature.py")]
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    log = read_log(plan)
+    assert log["status"] == "failed"
+    assert log["last_step"]["step"] == "testing"
+    assert log["last_step"]["error"] == "podman could not run the image"
+    assert log["last_step"]["finished_at"]
+
+
+def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(repository: Path, timeout: int) -> None:
+        raise ValueError("uv sync failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(apply_command, "install_dependencies", fails)
+        with pytest.raises(SystemExit):
+            cli.main(["apply", str(plan)])
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    last_step = read_log(plan)["last_step"]
+    assert last_step["step"] == "pr_open"
+    assert "error" not in last_step
 
 
 def test_dependencies_are_installed_in_the_clone(
