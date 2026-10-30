@@ -530,9 +530,9 @@ Input: the URL of a GitHub issue.
    Acceptance criteria, Documentation, Risks and open questions, and
    Category, with optional For a person and `## Too large` sections after the
    acceptance criteria, and with at most eight acceptance criteria, since the
-   review judges each. A too-large plan keeps every other section, Category
-   included, and lists in Too large the smaller issues to file, so removing
-   the section leaves a plan to carry out. It names the limits Agent tools
+   review judges each. A too-large plan holds only the Too large section,
+   listing the smaller issues to file, and no Category: it is never carried
+   out, so it records no profile. The prompt names the limits Agent tools
    lists and puts a step under them in the For a person section, never in
    Steps or Acceptance criteria. Only after a plan is saved does a new log's
    status become `planned`.

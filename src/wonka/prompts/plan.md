@@ -40,8 +40,9 @@ two lines and nothing else: the heading `## Refused`, then one sentence saying
 what the issue asks for and the rule it breaks.
 
 Refuse only on those grounds. An issue that is vague or hard is planned, with
-its open questions. An issue too large for one pull request is planned too,
-and its plan adds a `## Too large` section proposing how to split it.
+its open questions. An issue too large for one pull request is not planned as
+work: your final message holds only a `## Too large` section, listing the
+smaller issues to file, one per line, each a title and a one-line scope.
 
 The request may end with an earlier plan of this issue, in a `<plan>` tag,
 whose last run did not finish, and why it stopped, in a `<failure>` tag. Write
@@ -114,10 +115,9 @@ Omit the section when the issue needs nothing from a person.
 ## Too large
 The smaller issues to file instead when the issue is too large for one pull
 request, one per line, each a title and a one-line scope. An issue that fits
-one pull request gets no such section. A plan with this section is not carried
-out, so it records no profile, but it keeps every other section, `## Category`
-included: a person who wants one pull request anyway removes this section and
-the rest of the plan is carried out.
+one pull request gets no such section. A plan with this section has no other
+sections and no `## Category`: it is never carried out, so it records no
+profile.
 
 ## Documentation
 Documentation that must change, or "None".
