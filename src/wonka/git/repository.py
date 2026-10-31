@@ -424,6 +424,10 @@ class Repository:
                     return path.read_text(encoding="utf-8")
         return None
 
+    def has_workflows(self) -> bool:
+        """Whether the clone has any GitHub Actions workflow file."""
+        return any(path.parts[:2] == (".github", "workflows") for path in self.files())
+
     def guidelines(self) -> list[tuple[str, str]]:
         """Return the repository's guideline files that exist, as path and text.
 

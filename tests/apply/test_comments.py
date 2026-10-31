@@ -135,6 +135,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
     capsys.readouterr()
     github.comments = [Comment(1, "review", "maintainer", "OWNER", "LGTM!", "t1")]
     agent_runs.model.answers["triage.md"] = "1: skip"
@@ -143,6 +144,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
 
     assert capsys.readouterr().out.splitlines() == [
         "Checked 1 new comment(s); none asks for a change.",
+        "Its last run was clean; marked the pull request ready for review.",
         f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
     ]
     assert agent_runs.requests == []

@@ -381,6 +381,33 @@ def _audit_rebase(step: RebaseStep) -> dict[str, object]:
     }
 
 
+def _kept_steps(run: Run) -> list[Round]:
+    """A run's steps, latest first, without a refactor that was reverted.
+
+    A reverted refactor's code is gone, so its results say nothing of the head.
+    """
+    refactor = run.get("refactor")
+    reverted = refactor is not None and refactor["outcome"] == "reverted"
+    steps = run["rounds"] if reverted else _steps(run)
+    return list(reversed(steps))
+
+
+def last_tests(run: Run) -> Tests | None:
+    """Return the tests of a run's latest kept step that ran them."""
+    for step in _kept_steps(run):
+        if step["tests"] is not None:
+            return step["tests"]
+    return None
+
+
+def last_review(run: Run) -> Review | None:
+    """Return the review of a run's latest kept step that made one."""
+    for step in _kept_steps(run):
+        if step["review"] is not None:
+            return step["review"]
+    return None
+
+
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
     """The runs that decided how the work stands: not `UPDATED` or `INTERRUPTED`."""
     return [run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED)]

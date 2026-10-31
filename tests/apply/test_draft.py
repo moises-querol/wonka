@@ -4,6 +4,8 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from subprocess import CompletedProcess
+from typing import Any
 
 import pytest
 from helpers import (
@@ -13,6 +15,7 @@ from helpers import (
     FakeGitHub,
     config_file,
     configure,
+    failed,
     git,
     printed,
     publish_first,
@@ -179,6 +182,198 @@ def test_a_draft_without_any_check_is_marked_ready_on_the_next_call(
     assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
+
+
+def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    push_to_origin(".github/workflows/ci.yml", "on: push\n")
+    publish(plan, agent_runs, github)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.drafts == []
+    assert github.merges == []
+    assert (
+        "Not marking the pull request ready or merging: its CI has not started yet; "
+        "if its workflows do not run on pull requests, a person has to act."
+        in printed(capsys.readouterr().out)
+    )
+
+
+def test_no_checks_without_ci_merges_only_on_clean_evidence(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+
+    mark_ready(plan)
+    assert github.drafts == [False]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_no_checks_is_not_merged_when_the_log_commit_differs(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.checks_ran_on("f" * 40)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
+    assert "merge_refused" not in read_log(plan)
+    assert (
+        "Not marking the pull request ready or merging: the commit it recorded "
+        "is not the pull request's latest." in printed(capsys.readouterr().out)
+    )
+
+
+def test_no_checks_prints_the_blocking_condition_and_keeps_merge_refused_unset(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    plan.write_text(PLAN, encoding="utf-8")
+    unmet = verdict(False, "Docs are updated", "README has no section")
+    agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
+    assert cli.main(["apply", str(plan)]) == 1
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
+    assert "merge_refused" not in read_log(plan)
+    assert (
+        "Not marking the pull request ready or merging: its last run did not publish."
+        in printed(capsys.readouterr().out)
+    )
+
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+    assert cli.main(["apply", str(plan)]) == 0
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    mark_ready(plan)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def _last_round(log: dict[str, Any]) -> dict[str, Any]:
+    return log["runs"][-1]["rounds"][-1]
+
+
+@pytest.mark.parametrize(
+    ("spoil", "condition"),
+    [
+        (lambda log: log["runs"][-1].update(error="x"), "ended with an error"),
+        (lambda log: log["runs"][-1].update(failure="x"), "stopped unfinished"),
+        (lambda log: _last_round(log)["tests"].update(exit_code=1), "tests did not"),
+        (lambda log: _last_round(log).update(tests=None), "tests did not"),
+        (lambda log: _last_round(log)["review"].update(passed=False), "review did not"),
+        (lambda log: _last_round(log).update(review=None), "review did not"),
+    ],
+)
+def test_no_checks_stays_a_draft_when_the_log_lacks_evidence(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    spoil: Callable[[dict[str, Any]], None],
+    condition: str,
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    log = read_log(plan)
+    spoil(log)
+    (plan.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.drafts == []
+    assert github.merges == []
+    assert condition in capsys.readouterr().out
+    assert "merge_refused" not in read_log(plan)
+
+
+@pytest.mark.parametrize(
+    "reverted",
+    [
+        lambda suite_results: suite_results.extend(
+            [CompletedProcess([], 0, "", ""), failed("broken")]
+        ),
+        lambda suite_results: None,
+    ],
+    ids=["tests", "review"],
+)
+def test_no_checks_ignores_a_reverted_refactor(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    capsys: pytest.CaptureFixture[str],
+    reverted: Callable[[list[CompletedProcess[str]]], None],
+) -> None:
+    reverted(suite_results)
+    agent_runs.script = [
+        writes("feature.py"),
+        verdict(),
+        writes("feature.py", "VALUE = 2\n"),
+        verdict(False, "The value is 1", "feature.py sets 2"),
+    ]
+    assert cli.main(["apply", str(plan)]) == 0
+    assert read_log(plan)["runs"][-1]["refactor"]["outcome"] == "reverted"
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.drafts == [False]
+    assert (
+        "Its last run was clean; marked the pull request ready for review."
+        in printed(capsys.readouterr().out)
+    )
+
+
+def test_a_pull_request_wonka_would_not_change_prints_no_blocking_condition(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\ndraft = "never"\n')
+    push_to_origin(".github/workflows/ci.yml", "on: push\n")
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Not marking" not in capsys.readouterr().out
 
 
 def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
