@@ -742,7 +742,10 @@ wonka clean --purge
 Wonka runs the repository's tests, the commands its guidelines name, and
 `uv sync` on your machine, with your permissions. Setting `[sandbox]` `image`
 runs them instead in a disposable Podman container, so a hostile issue has
-much less to reach; `ARCHITECTURE.md` describes that container boundary, the
+much less to reach. The sandbox needs the `podman` and `passt` packages, such as
+`sudo apt-get install podman passt`: `passt` provides the `pasta` command the
+install's network uses, and Podman's package may only recommend it.
+`ARCHITECTURE.md` describes that container boundary, the
 issue label every such container carries, the narrowed install network, and
 when Wonka may remove a container left behind. `serve` and `work` remove the
 ones a killed run or a reboot left at startup, and `clean` when it runs.
