@@ -304,6 +304,17 @@ class FakeGitHub:
         self.pull_request_file_list: tuple[PullRequestFile, ...] = ()
         self.file_lookups: list[tuple[str, int]] = []
         self.file_error: Exception | None = None
+        self.latest_commit_sha = "a" * 40
+        self.latest_commit_error: GitError | None = None
+        self.latest_commits: list[tuple[str, str]] = []
+        self.checks_by_commit: dict[str, list[Check]] = {}
+        self.created_issues: list[dict[str, Any]] = []
+        self.issues: dict[int, Issue] = {}
+        self.issue_labels: dict[int, set[str]] = {}
+        self.comments_on_number: dict[int, list[Comment]] = {}
+        self.closed_issue_numbers: list[int] = []
+        self.closed_labelled: list[LabelledIssue] = []
+        self.pull_requests_by_commit: dict[str, list[PullRequest]] = {}
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -313,21 +324,35 @@ class FakeGitHub:
     def issue_details(self, reference: IssueReference) -> Issue:
         if "issue" in self.read_failures:
             raise self.read_failures["issue"]
-        return self.diagnostic_issue
+        issue = self.issues.get(reference.number, self.diagnostic_issue)
+        labels = self.issue_labels.get(reference.number)
+        return (
+            replace(issue, labels=tuple(sorted(labels)))
+            if labels is not None
+            else issue
+        )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
         if "comments" in self.read_failures:
             raise self.read_failures["comments"]
+        posted = (
+            self.comments_on_number.get(reference.number, [])
+            if reference.number in self.issues
+            else []
+        )
         requests = [*self.open_pull_requests]
         if self.pull_request is not None:
             requests.append(self.pull_request)
         if any(request.number == reference.number for request in requests):
-            return tuple(
-                comment
-                for comment in (*self.comments, *self.on_pull_request)
-                if comment.kind == "conversation"
+            return (
+                *(
+                    comment
+                    for comment in (*self.comments, *self.on_pull_request)
+                    if comment.kind == "conversation"
+                ),
+                *posted,
             )
-        return (*self.comments, *self.on_issue)
+        return (*self.comments, *self.on_issue, *posted)
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
         if "pull_requests" in self.read_failures:
@@ -345,11 +370,18 @@ class FakeGitHub:
         except KeyError:
             raise GitError(f"gh failed: HTTP 404: {path} not found") from None
 
-    def labelled_issues(self, slug: str, label: str) -> tuple[LabelledIssue, ...]:
+    def labelled_issues(
+        self, slug: str, label: str, state: str = "open"
+    ) -> tuple[LabelledIssue, ...]:
         self.listed.append((slug, label))
         if slug in self.listing_errors:
             raise self.listing_errors[slug]
-        return tuple(self.by_repository.get(slug, self.labelled))
+        open_issues = self.by_repository.get(slug, self.labelled)
+        if state == "closed":
+            return tuple(self.closed_labelled)
+        if state == "all":
+            return (*open_issues, *self.closed_labelled)
+        return tuple(open_issues)
 
     def organisation_issues(
         self, organisation: str, label: str
@@ -370,6 +402,33 @@ class FakeGitHub:
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         found = self.pull_request
         return found if found and found.branch in ("", branch) else None
+
+    def pull_requests_for_commit(self, slug: str, sha: str) -> tuple[PullRequest, ...]:
+        return tuple(self.pull_requests_by_commit.get(sha, []))
+
+    def create_issue(self, slug: str, title: str, body: str) -> IssueReference:
+        number = max((*self.issues, 99)) + 1
+        reference = IssueReference.from_slug(slug, number, self.host)
+        self.created_issues.append(
+            {"slug": slug, "title": title, "body": body, "reference": reference}
+        )
+        self.issues[number] = Issue(reference, title, body, (), ())
+        self.labelled.append(LabelledIssue(reference))
+        return reference
+
+    def close_issue(self, slug: str, number: int) -> None:
+        self.closed_issue_numbers.append(number)
+        closing = [issue for issue in self.labelled if issue.reference.number == number]
+        self.labelled = [
+            issue for issue in self.labelled if issue.reference.number != number
+        ]
+        self.closed_labelled.extend(closing)
+
+    def latest_commit(self, slug: str, branch: str) -> str:
+        self.latest_commits.append((slug, branch))
+        if self.latest_commit_error:
+            raise self.latest_commit_error
+        return self.latest_commit_sha
 
     def close_pull_request(self, slug: str, number: int) -> None:
         if "close" in self.write_failures:
@@ -442,6 +501,9 @@ class FakeGitHub:
         self.replies.append((number, body))
         comment_id = 9000 + len(self.posted)
         self.posted[comment_id] = (number, body)
+        self.comments_on_number.setdefault(number, []).append(
+            Comment(comment_id, "conversation", "wonka[bot]", "NONE", body, "")
+        )
         return comment_id
 
     def edit_comment(self, slug: str, comment_id: int, body: str) -> None:
@@ -483,6 +545,8 @@ class FakeGitHub:
             raise self.checks_error
         if "checks" in self.read_failures:
             raise self.read_failures["checks"]
+        if commit in self.checks_by_commit:
+            return tuple(self.checks_by_commit[commit])
         return tuple(self.check_runs)
 
     def check_log(self, slug: str, check: Check) -> str:

@@ -610,6 +610,27 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     assert cli.main(["apply", str(plan)]) == 0
 
 
+def test_an_issue_marked_base_broken_skips_the_baseline(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.issue_labels[42] = {"wk-base-broken"}
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "baseline" not in read_log(plan)["runs"][0]
+
+
+def test_an_issue_without_the_marker_runs_the_baseline(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["runs"][0]["baseline"]
+
+
 def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     plan: Path,
     agent_runs: FakeAgentRuns,

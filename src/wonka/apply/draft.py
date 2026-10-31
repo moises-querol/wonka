@@ -152,6 +152,13 @@ def _left_to_a_person(
     plan: str,
 ) -> str | None:
     """Say why the pull request is left to a person, or None when it is not."""
+    try:
+        base_commit = github.latest_commit(slug, repository.base_branch())
+        base_checks = github.checks(slug, base_commit)
+    except GitError:
+        return "the base branch's checks cannot be read"
+    if any(check.failed for check in base_checks):
+        return "the base branch's latest commit has failed checks"
     if for_a_person(plan) is not None:
         return "the plan leaves work to a person"
     if repository.has_foreign_commit(pull_request.head_commit):

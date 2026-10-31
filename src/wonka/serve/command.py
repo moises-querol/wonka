@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 
 from wonka.git import GitError, GitHub, IssueReference
+from wonka.serve.base import base_delivery, marker_label
 from wonka.serve.events import Router, signed
 from wonka.settings import (
     base_branch,
@@ -21,6 +22,7 @@ from wonka.settings import (
     prefix,
     serve_address,
     serve_workers,
+    status_label_prefix,
 )
 from wonka.work.command import commands_step, issues_in_review, step
 
@@ -133,6 +135,16 @@ class Receiver:
             self.report(event, f"not queued: {error}")
             return HTTPStatus.BAD_GATEWAY
         if not references:
+            outcome = base_delivery(
+                self.router.github,
+                payload,
+                self.router.base,
+                marker_label(status_label_prefix()),
+                self.router.label,
+            )
+            if outcome is not None:
+                self.report(event, outcome)
+                return HTTPStatus.ACCEPTED
             self.report(event, "no step")
             return HTTPStatus.NO_CONTENT
         for reference in cancelled:

@@ -234,6 +234,7 @@ class Check:
     summary: str = ""
     actions: bool = False
     log: str = ""
+    html_url: str = ""
 
     @property
     def failed(self) -> bool:
@@ -310,6 +311,7 @@ def _check(payload: JsonObject) -> Check:
         conclusion=payload.get("conclusion"),
         summary="\n".join(str(piece) for piece in summary if piece),
         actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
+        html_url=str(payload.get("html_url") or ""),
     )
 
 
@@ -459,6 +461,17 @@ class GitHub:
         )
         return tuple(_pull_request(payload) for payload in payloads)
 
+    def pull_requests_for_commit(self, slug: str, sha: str) -> tuple[PullRequest, ...]:
+        """Return the pull requests GitHub associates with a commit."""
+        payloads = _pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/commits/{sha}/pulls?per_page=100",
+            )
+        )
+        return tuple(_pull_request(payload) for payload in payloads)
+
     def contents(self, slug: str, path: str, branch: str) -> bytes:
         """Read and base64-decode one file from a branch."""
         payload = json.loads(
@@ -478,10 +491,18 @@ class GitHub:
                 f"GitHub returned invalid base64 contents for {path}."
             ) from error
 
-    def labelled_issues(self, slug: str, label: str) -> tuple[LabelledIssue, ...]:
-        """Return the open issues that carry a label, oldest first.
+    def latest_commit(self, slug: str, branch: str) -> str:
+        """Return the commit at the head of a branch."""
+        payload = json.loads(self._api(slug, f"repos/{slug}/branches/{branch}"))
+        return str(payload["commit"]["sha"])
 
-        GitHub lists pull requests as issues too; they are left out.
+    def labelled_issues(
+        self, slug: str, label: str, state: str = "open"
+    ) -> tuple[LabelledIssue, ...]:
+        """Return the issues that carry a label, oldest first.
+
+        `state` is `open`, `closed`, or `all`. GitHub lists pull requests as
+        issues too; they are left out.
         """
         payloads = _pages(
             self._api(
@@ -491,7 +512,7 @@ class GitHub:
                 "GET",
                 f"repos/{slug}/issues",
                 "--raw-field",
-                "state=open",
+                f"state={state}",
                 "--raw-field",
                 f"labels={label}",
                 "--raw-field",
@@ -551,6 +572,29 @@ class GitHub:
             IssueReference.parse(str(payload["html_url"]), self.host)
             for payload in payloads
             if payload.get("state") == "open"
+        )
+
+    def create_issue(self, slug: str, title: str, body: str) -> IssueReference:
+        """Open an issue and return its reference."""
+        payload = json.loads(
+            self._api(
+                slug,
+                "--method",
+                "POST",
+                f"repos/{slug}/issues",
+                fields={"title": title, "body": body},
+            )
+        )
+        return IssueReference.from_slug(slug, int(payload["number"]), self.host)
+
+    def close_issue(self, slug: str, number: int) -> None:
+        """Close an issue without deleting it."""
+        self._api(
+            slug,
+            "--method",
+            "PATCH",
+            f"repos/{slug}/issues/{number}",
+            fields={"state": "closed"},
         )
 
     def add_comment(self, slug: str, number: int, body: str) -> int:
