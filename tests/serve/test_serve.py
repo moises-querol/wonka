@@ -25,7 +25,6 @@ from helpers import (
 
 from wonka import cli, settings
 from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
-from wonka.sandbox import ISSUE_LABEL
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
@@ -156,17 +155,7 @@ def test_serve_removes_a_leftover_container_before_it_listens(
 
     assert cli.main(["serve"]) == 0
 
-    assert fake_podman.listings == [
-        [
-            "podman",
-            "ps",
-            "-a",
-            "--filter",
-            f"label={ISSUE_LABEL}",
-            "--format",
-            "json",
-        ]
-    ]
+    assert fake_podman.listings == [["podman", "ps", "-a", "--format", "json"]]
     assert fake_podman.removed == ["abc"]
     assert printed(capsys.readouterr().out) == [
         "Removed leftover container abc of issue acme/widgets/42"

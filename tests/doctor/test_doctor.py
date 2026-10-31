@@ -407,8 +407,63 @@ def test_a_leftover_container_fails_and_names_wonka_clean(
     output = capsys.readouterr().out
     assert lines(output, doctor.LEFTOVER_CONTAINERS) == [
         "[FAIL] leftover sandbox containers: left behind by a killed run or a "
-        "reboot: abc of acme/widgets/42. Remove them with `wonka clean`."
+        "reboot: abc (exited) of acme/widgets/42. Remove them with `wonka clean`."
     ]
+
+
+def test_a_container_whose_issue_is_running_is_no_leftover(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
+    monkeypatch.setattr(doctor.sandbox, "issue_in_use", lambda identity: True)
+    fake_podman.containers = [container("abc", "acme/widgets/42")]
+
+    cli.main(["doctor"])
+
+    assert lines(capsys.readouterr().out, doctor.LEFTOVER_CONTAINERS) == [
+        "[PASS] leftover sandbox containers: none"
+    ]
+
+
+def test_a_failed_podman_listing_fails_instead_of_finding_none(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
+    fake_podman.listing_fails = True
+
+    assert cli.main(["doctor"]) == 1
+
+    assert lines(capsys.readouterr().out, doctor.LEFTOVER_CONTAINERS) == [
+        "[FAIL] leftover sandbox containers: podman ps failed: . Check that "
+        "podman is installed and `podman ps` works."
+    ]
+
+
+def test_an_unlabelled_container_of_the_image_is_named_but_passes(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
+    fake_podman.containers = [
+        container("abc", image="localhost/wonka-python:latest"),
+        container("def"),
+    ]
+
+    cli.main(["doctor"])
+
+    assert lines(capsys.readouterr().out, doctor.LEFTOVER_CONTAINERS) == [
+        "[PASS] leftover sandbox containers: none; of wonka-python without "
+        "Wonka's label: abc (exited)"
+    ]
+    assert fake_podman.removed == []
 
 
 def test_doctor_without_a_sandbox_image_asks_podman_nothing(

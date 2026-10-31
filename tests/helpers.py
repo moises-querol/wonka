@@ -685,7 +685,9 @@ class FakePodman:
         return [call[-1] for call in self.calls if call[1:2] == ["rm"]]
 
 
-def container(identifier: str, issue: str | None = None) -> dict[str, object]:
+def container(
+    identifier: str, issue: str | None = None, image: str = "other"
+) -> dict[str, object]:
     """A `podman ps --format json` entry, labelled for `issue` when given one."""
-    labels = {ISSUE_LABEL: issue} if issue else {}
-    return {"Id": identifier, "Labels": labels}
+    labels = {ISSUE_LABEL: issue} if issue else None
+    return {"Id": identifier, "Image": image, "State": "exited", "Labels": labels}

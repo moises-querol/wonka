@@ -271,7 +271,11 @@ LEFTOVER_CONTAINERS = "leftover sandbox containers"
 
 
 def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
-    """Report the labelled containers that a killed run or a reboot left behind."""
+    """Report what `podman ps` lists: leftovers fail, and so does no listing.
+
+    A container of the image without Wonka's label is only named, as it may be
+    a person's own, and Wonka never removes it.
+    """
     if loaded is None:
         checklist.add(
             State.NOT_VERIFIED,
@@ -279,17 +283,37 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its [sandbox] containers cannot be listed",
         )
         return
-    if loaded.sandbox.image is None:
+    image = loaded.sandbox.image
+    if image is None:
+        return
+    try:
+        listed = sandbox.list_containers()
+    except sandbox.SandboxError as error:
+        checklist.add(
+            State.FAIL,
+            LEFTOVER_CONTAINERS,
+            f"{error}. Check that podman is installed and `podman ps` works.",
+        )
         return
 
     def list_leftovers() -> str:
-        found = sandbox.labelled_containers()
-        if not found:
-            return "none"
-        listed = ", ".join(
-            f"{identifier} of {identity}" for identifier, identity in found
-        )
-        raise ValueError(f"left behind by a killed run or a reboot: {listed}")
+        leftovers = [
+            f"{found.identifier} ({found.state}) of {found.issue}"
+            for found in listed
+            if found.issue and not sandbox.issue_in_use(found.issue)
+        ]
+        if leftovers:
+            raise ValueError(
+                f"left behind by a killed run or a reboot: {', '.join(leftovers)}"
+            )
+        unlabelled = [
+            f"{found.identifier} ({found.state})"
+            for found in listed
+            if not found.issue and sandbox.runs_image(found, image)
+        ]
+        if unlabelled:
+            return f"none; of {image} without Wonka's label: {', '.join(unlabelled)}"
+        return "none"
 
     checklist.run(
         LEFTOVER_CONTAINERS,

@@ -10,21 +10,16 @@ import pytest
 from helpers import FakePodman, container, printed
 
 from wonka.sandbox import (
-    ISSUE_LABEL,
+    ListedContainer,
+    SandboxError,
     labelled_containers,
+    list_containers,
     podman,
     remove_leftover_containers,
+    runs_image,
 )
 
-LISTING = [
-    "podman",
-    "ps",
-    "-a",
-    "--filter",
-    f"label={ISSUE_LABEL}",
-    "--format",
-    "json",
-]
+LISTING = ["podman", "ps", "-a", "--format", "json"]
 
 
 def test_labelled_containers_lists_the_id_and_issue_of_each_container(
@@ -136,3 +131,31 @@ def test_a_container_whose_lock_names_a_dead_process_is_removed(
     assert remove_leftover_containers() == 1
 
     assert fake_podman.removed == ["abc"]
+
+
+def test_list_containers_raises_when_the_listing_fails(
+    fake_podman: FakePodman,
+) -> None:
+    fake_podman.listing_fails = True
+
+    with pytest.raises(SandboxError, match="podman ps failed"):
+        list_containers()
+
+
+@pytest.mark.parametrize(
+    ("listed", "configured", "expected"),
+    [
+        ("localhost/wonka-python:latest", "wonka-python", True),
+        ("docker.io/library/python:3.12-slim", "python:3.12-slim", True),
+        ("ghcr.io/acme/wonka-python:3.12", "ghcr.io/acme/wonka-python:3.12", True),
+        ("localhost:5000/wonka-python", "localhost:5000/wonka-python:latest", True),
+        ("localhost/wonka-python:3.12", "wonka-python", False),
+        ("localhost/not-wonka-python:latest", "wonka-python", False),
+    ],
+)
+def test_runs_image_ignores_the_registry_but_not_the_name_or_tag(
+    listed: str, configured: str, expected: bool
+) -> None:
+    found = ListedContainer("abc", listed, "exited", None)
+
+    assert runs_image(found, configured) is expected

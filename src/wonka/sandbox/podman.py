@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.settings import serve_workers, workspace_root
@@ -306,47 +307,74 @@ def _podman_control(arguments: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _listed_container(entry: object) -> tuple[str, str] | None:
-    """Return a listed container's id and issue, or None when it lacks the label."""
+@dataclass(frozen=True)
+class ListedContainer:
+    """One container `podman ps` lists; `issue` is None without Wonka's label."""
+
+    identifier: str
+    image: str
+    state: str
+    issue: str | None
+
+
+def _listed_container(entry: object) -> ListedContainer | None:
+    """Return a listing's entry as a container, or None when it is not one."""
     if not isinstance(entry, dict):
         return None
     labels = entry.get("Labels")
-    if not isinstance(labels, dict) or not labels.get(ISSUE_LABEL):
-        return None
-    return str(entry.get("Id")), str(labels[ISSUE_LABEL])
+    issue = labels.get(ISSUE_LABEL) if isinstance(labels, dict) else None
+    return ListedContainer(
+        identifier=str(entry.get("Id")),
+        image=str(entry.get("Image") or ""),
+        state=str(entry.get("State") or "unknown"),
+        issue=str(issue) if issue else None,
+    )
+
+
+def list_containers() -> list[ListedContainer]:
+    """Return every container of this user, running or not.
+
+    Raises SandboxError when podman cannot be asked, fails, or prints no
+    listing, so that "none" is only ever what podman itself said.
+    """
+    arguments = ["podman", "ps", "-a", "--format", "json"]
+    try:
+        result = _podman_control(arguments)
+    except OSError as error:
+        raise SandboxError(f"podman could not be run: {error}") from error
+    if result.returncode:
+        raise SandboxError(f"podman ps failed: {result.stderr.strip()}")
+    try:
+        listed = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise SandboxError("podman ps printed no JSON listing") from error
+    if not isinstance(listed, list):
+        raise SandboxError("podman ps printed no JSON listing")
+    return [found for entry in listed if (found := _listed_container(entry))]
 
 
 def labelled_containers() -> list[tuple[str, str]]:
     """Return each container that carries Wonka's label, as `(id, issue)`.
 
-    When podman cannot be asked, fails, or prints no listing, no container can
-    be named, so none is returned.
+    A command starting up goes on without them when podman cannot list any.
     """
-    arguments = [
-        "podman",
-        "ps",
-        "-a",
-        "--filter",
-        f"label={ISSUE_LABEL}",
-        "--format",
-        "json",
-    ]
     try:
-        result = _podman_control(arguments)
-    except OSError:
-        logger.debug("leftover containers: podman is not available")
+        listed = list_containers()
+    except SandboxError as error:
+        logger.debug("leftover containers: %s", error)
         return []
-    if result.returncode:
-        logger.debug("leftover containers: podman ps failed: %s", result.stderr.strip())
-        return []
-    try:
-        listed = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        logger.debug("leftover containers: podman ps printed no JSON listing")
-        return []
-    if not isinstance(listed, list):
-        return []
-    return [found for entry in listed if (found := _listed_container(entry))]
+    return [(found.identifier, found.issue) for found in listed if found.issue]
+
+
+def _tagged(image: str) -> str:
+    """Return an image name with the tag podman assumes when it has none."""
+    return image if ":" in image.rsplit("/", 1)[-1] else f"{image}:latest"
+
+
+def runs_image(found: ListedContainer, image: str) -> bool:
+    """Whether a listed container runs an image, named with or without its registry."""
+    listed, wanted = _tagged(found.image), _tagged(image)
+    return listed == wanted or listed.endswith(f"/{wanted}")
 
 
 def _issue_folder(identity: str) -> Path | None:
@@ -360,7 +388,7 @@ def _issue_folder(identity: str) -> Path | None:
     return workspace_root() / owner / repository / number
 
 
-def _issue_in_use(identity: str) -> bool:
+def issue_in_use(identity: str) -> bool:
     """Whether the issue a label names is held by a process that still runs."""
     folder = _issue_folder(identity)
     return folder is not None and lock_held(folder)
@@ -393,7 +421,7 @@ def remove_leftover_containers() -> int:
     """
     removed = 0
     for identifier, identity in labelled_containers():
-        if _issue_in_use(identity):
+        if issue_in_use(identity):
             continue
         if not _remove_container(identifier):
             continue
