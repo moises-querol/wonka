@@ -24,7 +24,9 @@ from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, IssueReference, LabelledIssue
 
 ISSUE = IssueReference("acme", "widgets", 42)
-PLAN = "# Plan\n\n## Acceptance criteria\n\n- The feature works\n"
+PLAN = (
+    "# Plan\n\n## Steps\n1. Add it.\n\n## Acceptance criteria\n\n- The feature works\n"
+)
 
 
 @pytest.fixture

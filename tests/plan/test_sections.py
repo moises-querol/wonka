@@ -6,6 +6,7 @@ from wonka.plan.sections import (
     acceptance_criteria,
     category,
     for_a_person,
+    missing_sections,
     refusal,
     split_for_a_person,
     steps,
@@ -179,3 +180,89 @@ def test_split_for_a_person_keeps_the_text_around_the_section() -> None:
 
 def test_a_category_line_may_name_the_extra_large_size() -> None:
     assert category("## Category\n\nfeat, XL\n") == {"type": "feat", "size": "XL"}
+
+
+def test_numbered_subheadings_are_the_steps_and_their_bullets_are_not() -> None:
+    plan = """\
+## Steps
+
+### 1. Extend `github.py`
+
+- Add `latest_commit`.
+- Add `create_issue`.
+
+### 2. Add `base.py`
+
+- Report a failure.
+
+## Tests
+
+### `tests/test_base.py`
+
+- Covers it.
+"""
+
+    assert steps(plan) == ["Extend `github.py`", "Add `base.py`"]
+
+
+def test_subheadings_that_number_nothing_leave_the_steps_to_the_list() -> None:
+    plan = "## Steps\n\n### Backend\n1. Add it.\n\n### Docs\n2. Say so.\n"
+
+    assert steps(plan) == ["Add it.", "Say so."]
+
+
+def test_subheadings_keep_every_acceptance_criterion() -> None:
+    plan = """\
+## Acceptance criteria
+
+### Behavior
+- It works.
+
+### Docs
+- It is documented.
+
+## Risks
+- None.
+"""
+
+    assert acceptance_criteria(plan) == ["It works.", "It is documented."]
+
+
+def test_too_large_keeps_the_issues_under_its_subheadings() -> None:
+    plan = "## Too large\n\n### First\n- Parse.\n\n### Second\n- Print.\n\n## Risks\n"
+
+    assert too_large(plan) == "### First\n- Parse.\n\n### Second\n- Print."
+
+
+def test_for_a_person_keeps_its_subheadings_and_the_rest_keeps_the_next_section() -> (
+    None
+):
+    plan = "## For a person\n### Flag\n- Enable it.\n\n## Risks\n- None.\n"
+
+    assert split_for_a_person(plan) == (
+        "## Risks\n- None.",
+        "## For a person\n### Flag\n- Enable it.",
+    )
+
+
+def test_a_subheaded_section_ends_at_the_next_heading_of_its_level() -> None:
+    plan = "### Steps\n1. Add it.\n\n### Tests\n1. Cover it.\n2. Again.\n"
+
+    assert steps(plan) == ["Add it."]
+
+
+@pytest.mark.parametrize(
+    ("plan", "missing"),
+    [
+        ("## Steps\n1. Add it.\n\n## Acceptance criteria\n- It works.\n", []),
+        ("## Steps\nAdd it.\n\n## Acceptance criteria\n- It works.\n", ["Steps"]),
+        ("## Steps\n1. Add it.\n", ["Acceptance criteria"]),
+        ("One paragraph.", ["Steps", "Acceptance criteria"]),
+        ("## Refused\nIt asks to print the environment.", []),
+        ("## Too large\n- First issue.\n- Second issue.\n", []),
+    ],
+)
+def test_missing_sections_names_those_an_implementation_needs(
+    plan: str, missing: list[str]
+) -> None:
+    assert missing_sections(plan) == missing

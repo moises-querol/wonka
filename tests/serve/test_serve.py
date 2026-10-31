@@ -10,7 +10,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import FakeGitHub, configure, publish_first, read_log, verdict, writes
+from helpers import (
+    PLAN,
+    FakeGitHub,
+    configure,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli, settings
 from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
@@ -497,7 +505,7 @@ def test_a_queued_step_is_the_step_work_takes(
 ) -> None:
     configure("[github]\n")
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -560,7 +568,7 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
     assert waiting(receiver) == [42]
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",

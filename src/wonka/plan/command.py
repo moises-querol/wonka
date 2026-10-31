@@ -23,7 +23,7 @@ from wonka.git import (
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
-from wonka.plan.sections import refusal
+from wonka.plan.sections import missing_sections, refusal
 from wonka.settings import (
     agent_timeout,
     base_branch,
@@ -240,6 +240,11 @@ def _write_plan(
             f"The model returned {len(plan):,} characters, more than a plan "
             f"has ({MAX_PLAN_CHARS:,} at most), so they were not kept. It "
             f"begins: {plan[:200]!r}"
+        )
+    if missing := missing_sections(plan):
+        raise ValueError(
+            f"The model returned a plan with nothing under {' or '.join(missing)}, "
+            f"so it was not kept. It begins: {plan[:200]!r}"
         )
     workspace.plan.write_text(plan, encoding="utf-8")
     logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)

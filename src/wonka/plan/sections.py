@@ -18,7 +18,9 @@ CATEGORY = "## Category"
 # The Conventional Commit types and the sizes a category line may name.
 CATEGORIES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
 SIZES = ("S", "M", "L", "XL")
-_HEADING = re.compile(r"#{1,6}\s+(?P<title>.*?)\s*#*\s*")
+_HEADING = re.compile(r"(?P<level>#{1,6})\s+(?P<title>.*?)\s*#*\s*")
+# A heading's title that numbers a step, as in `### 1. Add the parser`.
+_NUMBERED = re.compile(r"\d+[.)]\s+(?P<text>.*)")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
 
@@ -35,13 +37,17 @@ def _section(lines: list[str], title: str) -> range | None:
     """Return the lines of the first section headed `title`, heading included.
 
     The heading matches at any level and whatever its case; its section ends
-    at the next heading.
+    at the next heading of its level or higher, so it keeps its subheadings.
     """
     for start, line in enumerate(lines):
         heading = _HEADING.fullmatch(line)
         if heading and heading["title"].lower() == title.lower():
+            level = len(heading["level"])
             end = start + 1
-            while end < len(lines) and not _HEADING.fullmatch(lines[end]):
+            while end < len(lines):
+                following = _HEADING.fullmatch(lines[end])
+                if following and len(following["level"]) <= level:
+                    break
                 end += 1
             return range(start, end)
     return None
@@ -75,9 +81,25 @@ def steps(plan: str) -> list[str]:
     """Return the items listed under the plan's "Steps" heading.
 
     A plan without the section yields no steps, so its step count is the
-    length of this list.
+    length of this list. Numbered subheadings, when the section has any, are
+    its steps instead, each given by its title.
     """
-    return _items(plan_section(plan, "Steps") or [])
+    lines = plan_section(plan, "Steps") or []
+    headings = filter(None, map(_HEADING.fullmatch, lines))
+    numbered = filter(None, (_NUMBERED.fullmatch(h["title"]) for h in headings))
+    return [step["text"] for step in numbered] or _items(lines)
+
+
+def missing_sections(plan: str) -> list[str]:
+    """Return the sections an implementation plan needs and has nothing under.
+
+    A plan that refuses its issue or says it is too large has none to miss,
+    since it is never carried out.
+    """
+    if refusal(plan) is not None or too_large(plan) is not None:
+        return []
+    needed = {"Steps": steps(plan), "Acceptance criteria": acceptance_criteria(plan)}
+    return [name for name, items in needed.items() if not items]
 
 
 def _items(lines: list[str]) -> list[str]:

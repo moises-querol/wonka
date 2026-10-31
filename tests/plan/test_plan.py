@@ -48,7 +48,7 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
     folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
     (plan,) = map(Path, printed(capsys.readouterr().out))
     assert plan == folder / "plan.md"
-    assert plan.read_text(encoding="utf-8") == "# Generated plan\n"
+    assert plan.read_text(encoding="utf-8") == agent_runs.reply
     assert (folder / "repo" / "app.py").read_text(encoding="utf-8") == "answer = 42\n"
     log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
     assert log["status"] == "planned"
@@ -191,6 +191,44 @@ def test_plan_rejects_an_empty_plan(
 
     assert "empty plan" in capsys.readouterr().err
     assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("reply", "named"),
+    [
+        ("# Plan\n\n## Steps\nAdd it.\n\n## Acceptance criteria\n- Works.\n", "Steps"),
+        ("# Plan\n\n## Steps\n1. Add it.\n", "Acceptance criteria"),
+    ],
+)
+def test_plan_rejects_a_plan_without_steps_or_criteria(
+    reply: str,
+    named: str,
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.reply = reply
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", planned_issue])
+
+    assert f"nothing under {named}," in capsys.readouterr().err
+    assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+
+
+def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
+    planned_issue: str, agent_runs: FakeAgentRuns, tmp_path: Path
+) -> None:
+    agent_runs.reply = (
+        "## Steps\n\n### 1. Add it\n\n- In `app.py`.\n\n"
+        "## Acceptance criteria\n- It works.\n"
+    )
+
+    assert cli.main(["plan", planned_issue]) == 0
+
+    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    assert plan.read_text(encoding="utf-8") == agent_runs.reply
 
 
 def test_plan_rejects_an_answer_too_long_to_be_a_plan(

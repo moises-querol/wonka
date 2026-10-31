@@ -364,7 +364,9 @@ def test_debug_logs_every_detail(
     assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
     assert any(step.startswith("$ git ") and " clone " in step for step in logged)
     assert "planning agent: started, limit of 20 steps" in logged
-    assert any(step.startswith("plan: wrote 17 characters to") for step in logged)
+    assert any(
+        step.startswith("plan: wrote ") and " characters to " in step for step in logged
+    )
 
 
 def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(

@@ -7,7 +7,9 @@ from subprocess import CompletedProcess
 
 import pytest
 from helpers import (
+    PLAN,
     PULL_REQUEST_URL,
+    SMALLER_PLAN,
     FakeAgentRuns,
     FakeGitHub,
     configure,
@@ -224,7 +226,7 @@ def test_work_plans_and_implements_a_new_issue(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -234,7 +236,7 @@ def test_work_plans_and_implements_a_new_issue(
 
     assert github.listed == [("acme/widgets", "wonka")]
     assert github.blocking_lookups == []
-    assert labelled.read_text(encoding="utf-8") == "# Plan\n"
+    assert labelled.read_text(encoding="utf-8") == PLAN
     assert read_log(labelled)["status"] == "pr_open"
     assert printed(capsys.readouterr().out) == [
         f"Issue {ISSUE.url}",
@@ -283,7 +285,7 @@ def test_work_continues_after_a_finished_pull_request(
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(following)]
     github.pull_request = None
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("next.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -323,7 +325,7 @@ def _fails_twice(
     configure("[apply]\nmax_rounds = 1\n")
     suite_results += [failed("FAILED test_feature - still broken")] * 2
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         writes("feature.py", "VALUE = 2\n"),
     ]
@@ -392,7 +394,7 @@ def test_an_interrupted_run_is_not_counted_as_unfinished(
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("FAILED test_feature - still broken"))
-    agent_runs.script = [lambda tools: "# Plan\n", _interrupt, writes("feature.py")]
+    agent_runs.script = [lambda tools: PLAN, _interrupt, writes("feature.py")]
 
     with pytest.raises(SystemExit) as stopped:
         cli.main(["work", "acme/widgets"])
@@ -464,7 +466,7 @@ def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(
     github.on_issue = [_person(101, "/wonka plan Smaller.")]
     agent_runs.forget()
     agent_runs.script = [
-        lambda tools: "# Smaller plan\n",
+        lambda tools: SMALLER_PLAN,
         writes("small.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -473,7 +475,7 @@ def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     planning = agent_runs.requests[0]
-    assert fenced(planning, "plan") == "# Plan\n"
+    assert fenced(planning, "plan") == PLAN
     assert "still broken" in fenced(planning, "failure")
     log = read_log(labelled)
     assert log["branch"] == f"{old_branch}-2"
@@ -504,7 +506,7 @@ def test_work_moves_on_when_one_issue_fails(
     folder.mkdir(parents=True)
     (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -614,7 +616,7 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -736,7 +738,7 @@ def test_planning_again_replaces_a_too_large_plan(
     github.on_issue = [_person(101, "/wonka plan Keep it to one pull request.")]
     agent_runs.forget()
     agent_runs.script = [
-        lambda tools: "# Smaller plan\n",
+        lambda tools: SMALLER_PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -779,7 +781,7 @@ def test_work_proceeds_when_all_blockers_are_closed(
 ) -> None:
     github.labelled = [LabelledIssue(ISSUE, 2)]
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -818,7 +820,7 @@ def test_work_continues_after_a_blocker_read_failure(
     github.labelled = [LabelledIssue(blocked, 1), LabelledIssue(ISSUE)]
     github.blocking_error = GitError("Could not read blockers")
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -843,7 +845,7 @@ def test_work_debug_logs_open_blockers_including_an_empty_result(
     github.labelled = [LabelledIssue(blocked, 1), LabelledIssue(ISSUE, 1)]
     github.blocking_issues[blocked.number] = [blocker]
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",

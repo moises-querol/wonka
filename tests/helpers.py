@@ -123,6 +123,14 @@ class FakeModel:
         return AIMessage(self.answers[name])
 
 
+# What a plan needs for the planning step to keep it.
+PLAN_SECTIONS = (
+    "\n## Steps\n1. Add it.\n\n## Acceptance criteria\n- The feature works\n"
+)
+PLAN = f"# Plan\n{PLAN_SECTIONS}"
+SMALLER_PLAN = f"# Smaller plan\n{PLAN_SECTIONS}"
+
+
 class FakeAgentRuns:
     """Stand-in for LangChain agents.
 
@@ -133,7 +141,7 @@ class FakeAgentRuns:
     """
 
     def __init__(self) -> None:
-        self.reply = "# Generated plan\n"
+        self.reply = f"# Generated plan\n{PLAN_SECTIONS}"
         self.error: Exception | None = None
         self.script: list[Callable[[dict[str, BaseTool]], str | AIMessage | None]] = []
         self.model = FakeModel()

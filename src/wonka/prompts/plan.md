@@ -90,7 +90,7 @@ One short paragraph describing the change.
 ## Steps
 An ordered list of implementation steps. For each step name the file to change
 and the behavior change; for a file the plan creates, also name the existing
-file it is modelled on.
+file it is modelled on. Write it as a numbered list, without subheadings.
 
 ## Tests
 Each test to add or update, the file it belongs in, and the behavior it
@@ -105,7 +105,7 @@ outcomes every change must meet anyway, such as the tests, lint, or CI
 passing: the rounds and CI check them, and the review cannot run commands to
 judge them. When the issue lists acceptance criteria of its own, include each
 of them but those, reworded only to make it verifiable or merged with a
-related one.
+related one. Write it as a list, without subheadings.
 
 ## For a person
 What only a person can do for this issue, each item saying what to do.

@@ -7,6 +7,7 @@ from subprocess import CompletedProcess
 import pytest
 from helpers import (
     BRANCH,
+    PLAN,
     FakeAgentRuns,
     FakeGitHub,
     configure,
@@ -40,7 +41,7 @@ def test_work_starts_from_the_base_branch_and_goes_back_to_it(
 ) -> None:
     def reads_develop(tools: dict) -> str:
         assert tools["read_file"].invoke({"path": "develop.py"}) == "DEVELOP = 1\n"
-        return "# Plan\n"
+        return PLAN
 
     agent_runs.script = [reads_develop]
     assert cli.main(["plan", planned_issue]) == 0

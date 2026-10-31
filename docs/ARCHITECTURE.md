@@ -223,7 +223,8 @@ size limit the oldest rounds are dropped, and the latest is always kept.
    the guidelines, and the lessons. No other repository text is sent up front.
 3. The agent's final message is saved as the plan. It follows fixed sections,
    including the acceptance criteria the review later judges, limited in number
-   since the review judges each one.
+   since the review judges each one. A plan with no steps or no criteria is
+   not saved.
 
 Two kinds of plan are not carried out: one that refuses its issue, and one that
 says the issue is too large and lists the smaller ones to file. Both are kept,

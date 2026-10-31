@@ -122,7 +122,7 @@ def test_unmet_criteria_start_another_round(
 ) -> None:
     agent_runs.script = [
         writes("feature.py"),
-        verdict(False, "Docs are updated", "README has no section"),
+        verdict(False, "The feature works", "README has no section"),
         writes("README.md", "# Docs\n"),
         verdict(),
     ]
@@ -136,7 +136,7 @@ def test_unmet_criteria_start_another_round(
         "tool_calls": [],
         "criteria": [
             {
-                "criterion": "Docs are updated",
+                "criterion": "The feature works",
                 "met": False,
                 "evidence": "README has no section",
             },
@@ -149,7 +149,7 @@ def test_unmet_criteria_start_another_round(
         "passed": False,
     }
     second_review = agent_runs.requests[3]
-    assert '"criterion": "Docs are updated"' in second_review
+    assert '"criterion": "The feature works"' in second_review
     first_round, second_round = read_log(plan)["runs"][0]["rounds"]
     assert first_round["review"]["passed"] is False
     assert second_round["input"] == "review_failures"

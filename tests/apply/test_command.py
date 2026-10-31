@@ -892,7 +892,7 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
 ) -> None:
     agent_runs.script = [
         writes("feature.py"),
-        verdict(met=False, criterion="Docs are updated", evidence="README unchanged"),
+        verdict(met=False, criterion="The feature works", evidence="README unchanged"),
         writes("README.md", "Docs.\n"),
         verdict(),
         lambda tools: "Clean.",
@@ -903,7 +903,7 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
     logged = steps(capsys.readouterr().out)
     assert [step for step in logged if step.startswith("review: ")] == [
         "review: 1 of 2 criteria met",
-        "review: UNMET: Docs are updated (README unchanged)",
+        "review: UNMET: The feature works (README unchanged)",
         "review: 2 of 2 criteria met",
     ]
 

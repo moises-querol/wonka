@@ -5,6 +5,7 @@ from subprocess import CompletedProcess
 
 import pytest
 from helpers import (
+    PLAN,
     FakeAgentRuns,
     FakeGitHub,
     configure,
@@ -192,7 +193,7 @@ def test_work_implements_a_tracker_issue_in_the_repository_it_names(
     tmp_path: Path,
 ) -> None:
     agent_runs.script = [
-        lambda tools: "# Plan\n",
+        lambda tools: PLAN,
         writes("feature.py"),
         verdict(),
         lambda tools: "Clean.",
@@ -228,7 +229,7 @@ def test_the_repository_is_kept_once_work_started(
     github: FakeGitHub,
     tmp_path: Path,
 ) -> None:
-    agent_runs.script = [lambda tools: "# Plan\n"]
+    agent_runs.script = [lambda tools: PLAN]
     cli.main(["plan", TRACKER_ISSUE.url])
     github.diagnostic_issue = _issue("wonka", "wonka:acme/gadgets")
 
