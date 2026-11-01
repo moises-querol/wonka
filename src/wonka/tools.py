@@ -97,15 +97,23 @@ def _unparsable(target: Path, text: str) -> str:
     return ""
 
 
-def refused_writes(calls: Iterable[Mapping[str, object]]) -> set[str]:
-    """Return the workflow files logged tool calls tried and failed to change."""
+def written_paths(calls: Iterable[Mapping[str, object]]) -> set[str]:
+    """Return the paths logged tool calls tried to change."""
     return {
-        str(path)
+        path
         for call in calls
         if call.get("tool") in _WRITING_TOOLS
         for field in ("path", "source", "destination")
         if isinstance(path := call.get(field), str)
-        and PurePosixPath(path).parts[:2] == WORKFLOWS
+    }
+
+
+def refused_writes(calls: Iterable[Mapping[str, object]]) -> set[str]:
+    """Return the workflow files logged tool calls tried and failed to change."""
+    return {
+        path
+        for path in written_paths(calls)
+        if PurePosixPath(path).parts[:2] == WORKFLOWS
     }
 
 
@@ -347,13 +355,8 @@ def reading_tools(repository: Path) -> list[BaseTool]:
     return [list_files, read_file, search_files]
 
 
-def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
-    """Return the tools that inspect, change, and check a repository.
-
-    The guidelines' commands are read now, so an edit to the guidelines cannot
-    permit a command for the agent that made it.
-    """
-    commands = guideline_commands(Repository(repository))
+def writing_tools(repository: Path) -> list[BaseTool]:
+    """Return the tools that inspect and change a repository."""
 
     @_agent_tool
     def write_file(path: str, content: str) -> str:
@@ -405,6 +408,23 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
         target.unlink()
         return f"Deleted {target.relative_to(repository)}"
 
+    return [
+        *reading_tools(repository),
+        write_file,
+        edit_file,
+        move_file,
+        delete_file,
+    ]
+
+
+def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
+    """Return the tools that inspect, change, and check a repository.
+
+    The guidelines' commands are read now, so an edit to the guidelines cannot
+    permit a command for the agent that made it.
+    """
+    commands = guideline_commands(Repository(repository))
+
     def _runner(command: str) -> Callable[[], subprocess.CompletedProcess[str]]:
         """Return the call that runs one permitted command, or refuse it."""
         arguments = _guideline_command(command, commands)
@@ -449,10 +469,6 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
         return "\n\n".join(reports)
 
     return [
-        *reading_tools(repository),
-        write_file,
-        edit_file,
-        move_file,
-        delete_file,
+        *writing_tools(repository),
         run_command,
     ]

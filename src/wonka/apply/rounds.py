@@ -20,6 +20,7 @@ from wonka.agent import (
 )
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
+from wonka.apply.rebase import reviewed_update
 from wonka.apply.review import judged, review, words
 from wonka.apply.work import Work
 from wonka.environment import run_pytest
@@ -190,7 +191,10 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
 
 
 def _review(
-    work: Work, entry: Round, reviewed: Sequence[Criterion] | None
+    work: Work,
+    entry: Round,
+    reviewed: Sequence[Criterion] | None,
+    update: str | None,
 ) -> list[Criterion]:
     """Run the review agent, keep its verdicts in an entry, return them."""
     model = work.models["review"]
@@ -220,6 +224,7 @@ def _review(
             max_seconds=agent_timeout(),
             on_progress=progress,
             reviewed=reviewed,
+            update=update,
         )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
     logger.debug(
@@ -235,7 +240,10 @@ def _review(
 
 
 def test_and_review(
-    work: Work, entry: Round, reviewed: Sequence[Criterion] | None
+    work: Work,
+    entry: Round,
+    reviewed: Sequence[Criterion] | None,
+    update: str | None,
 ) -> tuple[Tests, list[Criterion]]:
     """Run the full test suite, then the review when it passes.
 
@@ -243,14 +251,15 @@ def test_and_review(
     A failing suite starts the next round whatever the review would say, so
     the review runs only on a passing one; otherwise the round keeps no review
     and no criterion is returned. `reviewed` narrows the review to a refactor
-    of work with those verdicts, as `review` says.
+    of work with those verdicts, or with `update` to an update of it, as
+    `review` says.
     """
     work.log.set(status="testing")
     result = run_tests(work, entry)
     if result["exit_code"] != 0:
         return result, []
     work.log.set(status="reviewing")
-    verdicts = _review(work, entry, reviewed)
+    verdicts = _review(work, entry, reviewed, update)
     work.log.set(criteria=verdicts)
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
@@ -292,12 +301,14 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
 
     After resolved conflicts, the tests and review run first, as a round no
     agent works in and that does not count against the limit: the agents are
-    needed only if the update broke something.
+    needed only if the update broke something. Work that already passed review
+    is reviewed only on what the update changed, as `reviewed_update` says.
     """
     if trigger == "conflicts":
         work.check_cancelled()
         checked = work.log.begin_round(CONFLICTS_CHECK)
-        tests, unmet = test_and_review(work, checked, None)
+        reviewed, update = reviewed_update(work) or (None, None)
+        tests, unmet = test_and_review(work, checked, reviewed, update)
         if _failure(tests, unmet) is None:
             return None
     reason = trigger
@@ -310,7 +321,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         before = work.repository.working_tree()
         entry, cut_short = _implement(work, reason)
         stalled = work.repository.working_tree() == before
-        tests, unmet = test_and_review(work, entry, None)
+        tests, unmet = test_and_review(work, entry, None, None)
         work.check_cancelled()
         failure = _failure(tests, unmet)
         if failure is None:

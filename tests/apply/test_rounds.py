@@ -83,7 +83,7 @@ def test_the_review_runs_once_the_tests_pass(
         order.append("tests")
         return CompletedProcess([], 0, "", "")
 
-    def review(tools: dict[str, BaseTool]) -> str | None:
+    def review(tools: dict[str, BaseTool]) -> str | AIMessage | None:
         order.append("review")
         return verdict()(tools)
 

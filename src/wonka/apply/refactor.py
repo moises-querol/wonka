@@ -92,7 +92,7 @@ def refactor(work: Work) -> bool:
         logger.debug("refactor: nothing to change")
         work.log.save()
         return False
-    tests, unmet = test_and_review(work, entry, criteria)
+    tests, unmet = test_and_review(work, entry, criteria, None)
     if tests["exit_code"] != 0 or unmet:
         _revert(work.repository, work.log, entry, criteria)
         return False

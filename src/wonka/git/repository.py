@@ -33,6 +33,8 @@ _CONFLICT_MARKER = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.MULTILINE)
 Credentials = Callable[[], dict[str, str]]
 # How a branch behind its base catches up: replayed onto it, or merged with it.
 UpdateMethod = Literal["rebase", "merge"]
+# Lines kept around each conflict when a request shows it.
+_HUNK_CONTEXT = 3
 logger = logging.getLogger(__name__)
 
 
@@ -44,17 +46,43 @@ class Identity:
     email: str
 
 
+def _conflict_ranges(lines: Sequence[str]) -> list[tuple[int, int]]:
+    """Return the line ranges of the conflicts in lines, with the lines around them.
+
+    Conflicts close enough to share those lines come back as one range.
+    """
+    ranges: list[tuple[int, int]] = []
+    start = None
+    for index, line in enumerate(lines):
+        if line.startswith("<<<<<<<") and _CONFLICT_MARKER.match(line):
+            start = index if start is None else start
+        elif start is not None and line.startswith(">>>>>>>"):
+            first = max(start - _HUNK_CONTEXT, 0)
+            last = min(index + 1 + _HUNK_CONTEXT, len(lines))
+            if ranges and first <= ranges[-1][1]:
+                first = ranges.pop()[0]
+            ranges.append((first, last))
+            start = None
+    if start is not None:
+        ranges.append((max(start - _HUNK_CONTEXT, 0), len(lines)))
+    return ranges
+
+
 @dataclass(frozen=True)
 class Conflict:
     """Where an update stopped and the files that conflict.
 
     For a rebase, `commit` is the commit it replays; for a merge, the base
-    branch's commit being merged.
+    branch's commit being merged. `deleted_by_branch` and `deleted_by_base` are
+    the files one side deleted and the other changed: git leaves the changed
+    copy in the clone, with no conflict markers.
     """
 
     commit: str
     subject: str
     files: tuple[str, ...]
+    deleted_by_branch: tuple[str, ...] = ()
+    deleted_by_base: tuple[str, ...] = ()
 
 
 class Repository:
@@ -316,9 +344,46 @@ class Repository:
             )
         ]
 
-    def commit_patch(self, commit: str) -> str:
-        """Return a commit's message and changes."""
-        return self._git("show", "--format=%B", "--patch", commit)
+    def conflict_hunks(self, files: Sequence[str]) -> str:
+        """Return each conflict in files, with the lines around it and their range."""
+        hunks = []
+        for name in files:
+            path = self.path / name
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            lines = text.split("\n")
+            hunks += [
+                f"{name}, lines {first + 1} to {last}:\n" + "\n".join(lines[first:last])
+                for first, last in _conflict_ranges(lines)
+            ]
+        return "\n\n".join(hunks)
+
+    def remove_deleted(self, conflict: Conflict) -> None:
+        """Remove what git left of the files one side of a conflict deleted."""
+        for name in (*conflict.deleted_by_branch, *conflict.deleted_by_base):
+            (self.path / name).unlink(missing_ok=True)
+
+    def commit_patch(self, commit: str, files: Sequence[str]) -> str:
+        """Return a commit's message, the files it changed, and its changes to files."""
+        summary = self._git("show", "--format=%B", "--stat", commit)
+        return summary + self._git("show", "--format=", "--patch", commit, "--", *files)
+
+    def range_diff(self, before: str) -> str:
+        """Return how rebasing changed the branch's commits, from its old head.
+
+        The highest creation factor pairs a commit with its rebased copy however
+        much its resolution rewrote it; otherwise git shows them as unrelated.
+        """
+        base = self._remote_base()
+        fork = self._git("merge-base", before, base).strip()
+        return self._git(
+            "range-diff",
+            "--no-color",
+            "--creation-factor=100",
+            f"{fork}..{before}",
+            f"{base}..HEAD",
+        )
 
     def base_changes(self, files: Sequence[str]) -> str:
         """Return what the base branch changed in files since the branch left it.
@@ -407,13 +472,14 @@ class Repository:
         self._git("reset", "--hard", "HEAD")
         self._git("clean", "--force", "-d")
 
-    def diff(self) -> str:
+    def diff(self, files: Sequence[str] = ()) -> str:
         """Return the working tree's changes against the remote base branch.
 
-        Stages every change so that new files are part of the comparison.
+        Stages every change so that new files are part of the comparison. Given
+        files, only their changes are returned.
         """
         self._git("add", "--all")
-        return self._git("diff", "--cached", self._remote_base())
+        return self._git("diff", "--cached", self._remote_base(), "--", *files)
 
     def uncommitted_diff(self) -> str:
         """Return the working tree's changes against the last commit, new files too."""
@@ -624,7 +690,29 @@ class Repository:
             commit = self._git("rev-parse", "REBASE_HEAD").strip()
             subject = self._git("log", "-1", "--format=%s", commit).strip()
         logger.debug("update: %s conflicts in %s", commit[:12], ", ".join(files))
-        return Conflict(commit, subject, files)
+        # The index holds each side of a conflict: ours as stage 2, theirs as 3.
+        # A rebase's ours is the base branch; a merge's is the branch.
+        ours, theirs = self._missing_stages()
+        by_branch, by_base = (ours, theirs) if merging else (theirs, ours)
+        return Conflict(
+            commit,
+            subject,
+            files,
+            tuple(by_branch - by_base),
+            tuple(by_base - by_branch),
+        )
+
+    def _missing_stages(self) -> tuple[set[str], set[str]]:
+        """Return the conflicted files missing from our side and from theirs."""
+        stages: dict[str, set[str]] = {}
+        for entry in self._git("ls-files", "--unmerged", "-z").split("\0"):
+            if entry:
+                details, name = entry.split("\t", 1)
+                stages.setdefault(name, set()).add(details.split()[2])
+        return (
+            {name for name, held in stages.items() if "2" not in held},
+            {name for name, held in stages.items() if "3" not in held},
+        )
 
     def _rebase_origin(self) -> str:
         """The commit the branch was at when the rebase in progress started."""

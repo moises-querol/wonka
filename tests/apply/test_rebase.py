@@ -10,6 +10,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     FakeGitHub,
+    Step,
     assert_timed_in_order,
     configure,
     failed,
@@ -21,6 +22,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
 from wonka import cli
@@ -54,16 +56,21 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
     assert rebase_request.startswith("Rebasing the branch onto main, the base branch")
     assert fenced(rebase_request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(rebase_request, "diff")
+    conflicts = fenced(rebase_request, "conflicts")
+    assert conflicts.startswith("feature.py, lines 1 to ")
+    assert "<<<<<<<" in conflicts
+    assert "VALUE = 9" in conflicts
+    rebase_tools = [item.name for item in agent_runs.created[0]["tools"]]
+    assert "edit_file" in rebase_tools
+    assert "run_command" not in rebase_tools
     assert (
         "any change of the branch you had to adapt or drop.\n"
         in agent_runs.created[0]["system_prompt"]
     )
-    history = json.loads(fenced(review_request, "audit_log"))
-    assert {key: history["rounds"][-2][key] for key in ("run", "round", "report")} == {
-        "run": 2,
-        "round": "rebase",
-        "report": "Kept both values.",
-    }
+    assert "<audit_log>" not in review_request
+    assert json.loads(fenced(review_request, "earlier_verdicts"))[0]["met"] is True
+    assert "How the rebase changed the branch's commits" in review_request
+    assert "+OTHER = 1" in review_request
     assert git(origin, "show", f"{BRANCH}:feature.py") == RESOLVED.strip()
     git(origin, "merge-base", "--is-ancestor", "main", BRANCH)
     assert len(github.created) == 1
@@ -264,6 +271,8 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
         "the side after `<<<<<<<` is the branch, and the side before `>>>>>>>` is main."
     ) in request
     assert "What the branch changed in those files:" in request
+    assert "How the rebase changed" not in agent_runs.requests[1]
+    assert "The files that conflicted, against main:" in agent_runs.requests[1]
     remote = git(origin, "rev-parse", BRANCH)
     git(origin, "merge-base", "--is-ancestor", pushed, remote)
     merges = git(origin, "log", "--merges", "--format=%P", f"main..{BRANCH}")
@@ -271,8 +280,6 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
     assert git(origin, "show", f"{BRANCH}:feature.py") == RESOLVED.strip()
     run = read_log(conflicted)["runs"][1]
     assert run["rebase"][0]["subject"] == f"Merge main into {BRANCH}"
-    history = json.loads(fenced(agent_runs.requests[1], "audit_log"))
-    assert history["rounds"][-2]["subject"] == f"Merge main into {BRANCH}"
 
 
 def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
@@ -319,3 +326,134 @@ def test_cancel_during_conflict_resolution_aborts_without_pushing(
     assert git(origin, "rev-parse", BRANCH) == before
     assert not (conflicted.parent / "repo" / ".git" / "rebase-merge").exists()
     assert not (conflicted.parent / "repo" / ".git" / "MERGE_HEAD").exists()
+
+
+def writes_logged(name: str, content: str, report: str = "Moved it.") -> Step:
+    """Write a file with a tool call the log records, as a real agent's is."""
+
+    def step(tools: dict[str, BaseTool]) -> AIMessage:
+        tools["write_file"].invoke({"path": name, "content": content})
+        return AIMessage(
+            report,
+            tool_calls=[
+                {"name": "write_file", "args": {"path": name}, "id": name},
+            ],
+        )
+
+    return step
+
+
+def test_writing_a_file_that_did_not_conflict_keeps_the_full_review(
+    conflicted: Path, agent_runs: FakeAgentRuns
+) -> None:
+    def resolve(tools: dict[str, BaseTool]) -> str | AIMessage | None:
+        writes("feature.py", RESOLVED)(tools)
+        return writes_logged("other.py", "OTHER = 1\n")(tools)
+
+    agent_runs.script = [resolve, verdict()]
+
+    assert cli.main(["apply", str(conflicted)]) == 0
+
+    history = json.loads(fenced(agent_runs.requests[1], "audit_log"))
+    assert history["rounds"][-2]["round"] == "rebase"
+    assert "<earlier_verdicts>" not in agent_runs.requests[1]
+
+
+def test_writing_only_the_conflicted_file_keeps_the_narrow_review(
+    conflicted: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [writes_logged("feature.py", RESOLVED), verdict()]
+
+    assert cli.main(["apply", str(conflicted)]) == 0
+
+    assert "<earlier_verdicts>" in agent_runs.requests[1]
+
+
+def test_earlier_verdicts_with_an_unmet_one_keep_the_full_review(
+    conflicted: Path, agent_runs: FakeAgentRuns
+) -> None:
+    log = read_log(conflicted)
+    log["criteria"][0]["met"] = False
+    (conflicted.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    agent_runs.script = [writes("feature.py", RESOLVED), verdict()]
+
+    assert cli.main(["apply", str(conflicted)]) == 0
+
+    assert "<audit_log>" in agent_runs.requests[1]
+    assert "<earlier_verdicts>" not in agent_runs.requests[1]
+
+
+def test_a_failed_narrow_review_goes_back_to_the_full_review(
+    conflicted: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [
+        writes("feature.py", RESOLVED),
+        verdict(met=False),
+        writes("feature.py", RESOLVED + "# fixed\n"),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(conflicted)]) == 0
+
+    assert "<earlier_verdicts>" in agent_runs.requests[1]
+    assert "<audit_log>" in agent_runs.requests[3]
+    assert "<earlier_verdicts>" not in agent_runs.requests[3]
+
+
+@pytest.fixture
+def branch_deleted(
+    plan: Path, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
+) -> Path:
+    """A published branch that deleted a file the default branch then changed."""
+
+    def move(tools: dict[str, BaseTool]) -> str | AIMessage | None:
+        tools["delete_file"].invoke({"path": "app.py"})
+        return writes("usage.py", "unrelated = True\n")(tools)
+
+    publish_first(plan, agent_runs, move)
+    push_to_origin("app.py", "answer = 43\n")
+    agent_runs.forget()
+    return plan
+
+
+@pytest.mark.parametrize("method", ["rebase", "merge"])
+def test_a_file_the_branch_deleted_stays_deleted_though_the_agent_edits_nothing(
+    branch_deleted: Path, agent_runs: FakeAgentRuns, origin: Path, method: str
+) -> None:
+    configure(f'[github]\nbranch_update = "{method}"\n')
+    agent_runs.script = [lambda tools: "Nothing to carry over.", verdict()]
+
+    assert cli.main(["apply", str(branch_deleted)]) == 0
+
+    request = agent_runs.requests[0]
+    assert "The branch deleted these files and main changed them" in request
+    assert "main deleted these files" not in request
+    assert "app.py" in fenced(request, "changed_files")
+    assert fenced(request, "conflicts") == ""
+    assert "app.py" not in git(origin, "ls-tree", "--name-only", BRANCH)
+    assert read_log(branch_deleted)["runs"][1]["rebase"][0]["resolved"] is True
+
+
+@pytest.mark.parametrize("method", ["rebase", "merge"])
+def test_a_file_the_base_deleted_stays_deleted_and_the_change_moves(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    origin: Path,
+    push_to_origin: Callable[..., None],
+    method: str,
+) -> None:
+    publish_first(plan, agent_runs, writes("app.py", "answer = 1\n"))
+    push_to_origin("app.py", None)
+    push_to_origin("usage.py", "unrelated = True\n")
+    agent_runs.forget()
+    configure(f'[github]\nbranch_update = "{method}"\n')
+    agent_runs.script = [writes_logged("usage.py", "answer = 1\n"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    request = agent_runs.requests[0]
+    assert "main deleted these files and the branch changed them" in request
+    assert "The branch deleted these files" not in request
+    assert "app.py" not in git(origin, "ls-tree", "--name-only", BRANCH)
+    assert git(origin, "show", f"{BRANCH}:usage.py") == "answer = 1"
+    assert "<audit_log>" in agent_runs.requests[1]

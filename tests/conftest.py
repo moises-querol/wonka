@@ -161,11 +161,16 @@ def push_to_origin(origin: Path, tmp_path: Path) -> Callable[..., None]:
     other = tmp_path / "other"
     git(tmp_path, "clone", str(origin), str(other))
 
-    def push(name: str, content: str, branch: str = "main") -> None:
+    def push(name: str, content: str | None, branch: str = "main") -> None:
+        """Commit a file's content, or its deletion when there is none."""
         git(other, "fetch", "origin")
         git(other, "switch", branch)
         git(other, "pull", "--rebase", "origin", branch)
-        commit_file(other, name, content)
+        if content is None:
+            git(other, "rm", name)
+            git(other, "commit", "--message", f"Delete {name}")
+        else:
+            commit_file(other, name, content)
         git(other, "push", "origin", branch)
 
     return push

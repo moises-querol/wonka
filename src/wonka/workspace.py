@@ -207,6 +207,7 @@ class Run(TypedDict):
     baseline: NotRequired[StepTimes]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
+    updated_from: NotRequired[str]
     ci_failures: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
     tests: NotRequired[Tests]

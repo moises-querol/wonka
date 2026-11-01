@@ -311,7 +311,7 @@ def test_a_rebase_stops_on_each_conflicting_commit_until_it_is_resolved(
         ("app.py",),
     )
     assert repository.conflict_markers(["app.py", "missing.py"]) == ["app.py"]
-    assert "+answer = 1" in repository.commit_patch(first)
+    assert "+answer = 1" in repository.commit_patch(first, conflict.files)
     assert "+answer = 2" in repository.base_changes(conflict.files)
     app.write_text("answer = 3\n", encoding="utf-8")
     assert repository.conflict_markers(["app.py"]) == []
@@ -737,6 +737,58 @@ def test_a_merge_update_ends_in_a_merge_commit_pushed_without_force(
     remote = git(origin, "rev-parse", "42-add-a-feature")
     assert remote == repository.head_commit()
     git(origin, "merge-base", "--is-ancestor", pushed, remote)
+
+
+def test_conflict_hunks_show_each_conflict_with_the_lines_around_it(
+    repository: Repository,
+) -> None:
+    lines = [f"line {number}" for number in range(1, 21)]
+    lines[5:5] = ["<<<<<<< HEAD", "ours", "=======", "theirs", ">>>>>>> commit"]
+    lines[11:11] = ["<<<<<<< HEAD", "near", "=======", "by", ">>>>>>> commit"]
+    lines[-2:-2] = ["<<<<<<< HEAD", "never closed"]
+    (repository.path / "app.py").write_text("\n".join(lines), encoding="utf-8")
+
+    hunks = repository.conflict_hunks(["app.py", "missing.py"])
+
+    joined, unclosed = hunks.split("\n\n")
+    assert joined.splitlines()[0] == "app.py, lines 3 to 19:"
+    assert joined.splitlines()[1] == "line 3"
+    assert joined.splitlines()[-1] == "line 9"
+    assert unclosed.splitlines()[0] == "app.py, lines 26 to 32:"
+    assert unclosed.splitlines()[-1] == "line 20"
+
+
+def test_a_commit_patch_lists_every_file_and_shows_only_the_conflicted_ones(
+    repository: Repository,
+) -> None:
+    (repository.path / "one.py").write_text("one = 1\n", encoding="utf-8")
+    (repository.path / "two.py").write_text("two = 2\n", encoding="utf-8")
+    repository.commit("Add two files")
+
+    patch = repository.commit_patch(repository.head_commit(), ["one.py"])
+
+    assert patch.startswith("Add two files")
+    assert "two.py" in patch
+    assert "+one = 1" in patch
+    assert "+two = 2" not in patch
+
+
+def test_a_range_diff_shows_how_a_rebase_changed_the_commits(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    before, *_ = conflicting_branch(repository, push_to_origin)
+    head = repository.head_commit()
+
+    conflict = repository.start_update()
+    assert conflict is not None
+    (repository.path / "app.py").write_text("answer = 3\n", encoding="utf-8")
+    conflict = repository.continue_update()
+    assert conflict is not None
+    (repository.path / "app.py").write_text("answer = 4\n", encoding="utf-8")
+    assert repository.continue_update() is None
+
+    assert before != head
+    assert "+answer = 3" in repository.range_diff(head)
 
 
 def test_a_conflicting_merge_stops_once_and_is_committed_when_resolved(

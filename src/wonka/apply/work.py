@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from langchain.tools import BaseTool
+
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.apply.cancel import CancelledError
@@ -81,10 +83,18 @@ class Work:
         with record_times(call, self.log.save):
             yield call
 
-    def run_agent(self, role: str, name: str, request: str, entry: AgentEntry) -> str:
+    def run_agent(
+        self,
+        role: str,
+        name: str,
+        request: str,
+        entry: AgentEntry,
+        tools: list[BaseTool] | None = None,
+    ) -> str:
         """Run the agent of `role` on the clone, logging its progress in `entry`.
 
-        Its system prompt is `<role>.md`. Raises `StepLimitError` and
+        Its system prompt is `<role>.md`, and `tools` default to every repository
+        tool. Raises `StepLimitError` and
         `TimeLimitError` as `agent.run_agent` does. `entry` records when the
         agent started and finished, as `record_times` does.
         """
@@ -96,7 +106,8 @@ class Work:
                 name=name,
                 model=ModelFactory.create(model),
                 system_prompt=prompts.load(f"{role}.md"),
-                tools=repository_tools(self.repository.path, command_timeout()),
+                tools=tools
+                or repository_tools(self.repository.path, command_timeout()),
                 request=request,
                 max_steps=model.max_agent_steps,
                 max_seconds=agent_timeout(),

@@ -13,11 +13,13 @@ from collections.abc import Sequence
 from wonka import prompts
 from wonka.agent import StepLimitError
 from wonka.apply.cancel import CancelledError
+from wonka.apply.review import update_section
 from wonka.apply.work import Work
 from wonka.environment import install_dependencies
 from wonka.git import Conflict, UpdateMethod
 from wonka.settings import branch_update, command_timeout, max_rounds
-from wonka.workspace import RebaseStep
+from wonka.tools import writing_tools, written_paths
+from wonka.workspace import Criterion, RebaseStep
 
 MAX_PATCH_CHARS = 30_000
 logger = logging.getLogger(__name__)
@@ -42,9 +44,12 @@ def _sides(
             f"In each conflict, the side after `<<<<<<<` is {base}, with the "
             "branch's earlier commits already replayed, and the side before "
             "`>>>>>>>` is the commit being replayed, the branch's change.",
-            "The commit being replayed:\n"
+            "The commit being replayed, with only its changes to those files:\n"
             + prompts.fence(
-                "diff", repository.commit_patch(conflict.commit)[:MAX_PATCH_CHARS]
+                "diff",
+                repository.commit_patch(conflict.commit, conflict.files)[
+                    :MAX_PATCH_CHARS
+                ],
             ),
         )
     return (
@@ -58,6 +63,26 @@ def _sides(
             "diff", repository.branch_changes(conflict.files)[:MAX_PATCH_CHARS]
         ),
     )
+
+
+def _deleted(work: Work, conflict: Conflict) -> list[str]:
+    """Say which files Wonka removed because one side deleted them."""
+    base = work.repository.base_branch()
+    sections = []
+    if conflict.deleted_by_branch:
+        sections.append(
+            f"The branch deleted these files and {base} changed them, so Wonka "
+            f"removed them. Carry {base}'s changes over to where the branch moved "
+            "that content, if it did:\n" + prompts.file_list(conflict.deleted_by_branch)
+        )
+    if conflict.deleted_by_base:
+        sections.append(
+            f"{base} deleted these files and the branch changed them, so Wonka "
+            f"removed them. Carry the branch's changes over to where {base} moved "
+            "that code, if the plan needs them:\n"
+            + prompts.file_list(conflict.deleted_by_base)
+        )
+    return sections
 
 
 def _request(
@@ -75,6 +100,11 @@ def _request(
         summary,
         "Conflicted files:\n" + prompts.file_list(conflict.files),
         sides,
+        *_deleted(work, conflict),
+        "Each conflict, with the lines around it:\n"
+        + prompts.fence(
+            "conflicts", repository.conflict_hunks(conflict.files)[:MAX_PATCH_CHARS]
+        ),
     ]
     if attempt > 1:
         pieces.append(
@@ -122,6 +152,7 @@ def _attempt(
             "rebase",
             _request(work, method, conflict, attempt, remaining),
             step,
+            writing_tools(work.repository.path),
         )
     except StepLimitError:
         # What the agent resolved is kept; the markers decide what is left.
@@ -139,8 +170,10 @@ def resolve_conflicts(work: Work) -> str | None:
     work.log.set(status="rebasing")
     repository = work.repository
     method = branch_update()
+    work.log.data["runs"][-1]["updated_from"] = repository.head_commit()
     conflict = repository.start_update(method)
     while conflict is not None:
+        repository.remove_deleted(conflict)
         remaining: Sequence[str] = conflict.files
         for attempt in range(1, max_rounds() + 1):
             try:
@@ -168,3 +201,23 @@ def resolve_conflicts(work: Work) -> str | None:
     # The base branch may have brought new dependencies.
     install_dependencies(repository.path, command_timeout())
     return None
+
+
+def reviewed_update(work: Work) -> tuple[list[Criterion], str] | None:
+    """Return the earlier verdicts and what the update changed, for a narrow review.
+
+    Work that passed review needs only the update checked, unless the verdicts
+    were not all met or the rebase agent changed files that did not conflict.
+    Returns None when the update needs the full review.
+    """
+    criteria = work.log.data.get("criteria", [])
+    run = work.log.data["runs"][-1]
+    steps = run.get("rebase", [])
+    if not (steps and criteria and all(verdict["met"] for verdict in criteria)):
+        return None
+    files = sorted({name for step in steps for name in step["files"]})
+    calls = [call for step in steps for call in step["tool_calls"]]
+    if written_paths(calls) - set(files):
+        return None
+    before = run.get("updated_from") if branch_update() == "rebase" else None
+    return criteria, update_section(work.repository, files, before)

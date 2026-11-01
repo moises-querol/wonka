@@ -49,6 +49,41 @@ def _refactor_sections(
     ]
 
 
+def update_section(
+    repository: Repository, files: Sequence[str], before: str | None
+) -> str:
+    """What an update changed, as a request section.
+
+    `before` is the branch's head before a rebase, whose effect on each of the
+    branch's commits the section shows; a merge has none to compare.
+    """
+    sections = []
+    if before is not None:
+        sections.append(
+            "How the rebase changed the branch's commits, from `git range-diff`:\n"
+            + prompts.fence("diff", repository.range_diff(before)[:MAX_DIFF_CHARS])
+        )
+    sections.append(
+        f"The files that conflicted, against {repository.base_branch()}:\n"
+        + prompts.fence("diff", repository.diff(files)[:MAX_DIFF_CHARS])
+    )
+    return prompts.join(sections)
+
+
+def _update_sections(
+    plan: str, reviewed: Sequence[Criterion], changes: str
+) -> list[str]:
+    """What the review of an update needs besides the guidelines and lessons."""
+    return [
+        "Work that already passed review was brought up to date with its base "
+        "branch and its conflicts resolved. The diffs below hold only what that "
+        "changed.",
+        prompts.fence("earlier_verdicts", json.dumps(list(reviewed), indent=1)),
+        prompts.fence("plan", plan),
+        changes,
+    ]
+
+
 def words(text: str) -> str:
     """Text reduced to its lowercase words, ignoring Markdown and punctuation.
 
@@ -97,6 +132,7 @@ def review(
     max_seconds: int,
     on_progress: Callable[[AgentProgress], None],
     reviewed: Sequence[Criterion] | None = None,
+    update: str | None = None,
 ) -> list[Criterion]:
     """Ask the review agent for a verdict on every acceptance criterion.
 
@@ -114,7 +150,8 @@ def review(
 
     `reviewed` holds the verdicts of the work a refactor just changed: the
     review then gets the refactor's diff and those verdicts instead of the
-    whole change and the audit log.
+    whole change and the audit log. With `update`, what an update changed, it
+    gets that in place of the refactor's diff.
     """
     verdicts: list[Criterion] = []
 
@@ -139,7 +176,11 @@ def review(
         ]
     else:
         sections = [
-            *_refactor_sections(repository, plan, reviewed),
+            *(
+                _refactor_sections(repository, plan, reviewed)
+                if update is None
+                else _update_sections(plan, reviewed, update)
+            ),
             guidelines,
             lessons,
         ]

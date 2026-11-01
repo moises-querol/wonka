@@ -39,7 +39,7 @@ BRANCH = "wonka/42-add-a-feature"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
 SANDBOX_IMAGE = "localhost/wonka-python"
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
-Step = Callable[[dict[str, BaseTool]], str | None]
+Step = Callable[[dict[str, BaseTool]], str | AIMessage | None]
 
 
 def config_file() -> Path:
@@ -631,8 +631,14 @@ def assert_timed_in_order(*steps: Any) -> None:
     assert times == sorted(times), times
 
 
-def publish_first(plan: Path, agent_runs: FakeAgentRuns) -> None:
-    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+def publish_first(
+    plan: Path, agent_runs: FakeAgentRuns, implement: Step | None = None
+) -> None:
+    agent_runs.script = [
+        implement or writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
     assert cli.main(["apply", str(plan)]) == 0
     agent_runs.forget()
 

@@ -300,13 +300,29 @@ would only stop the issue.
 An agent resolves conflicts one stop at a time: each commit of a rebase, or the
 single stop of a merge. It only edits files, while Wonka runs every git
 command. It is told which side of the markers is which, since a merge orders
-them the opposite way from a rebase, and what each side meant to do. When both
-cannot hold, the base branch's behavior wins.
+them the opposite way from a rebase, and what each side meant to do. Its request
+carries each conflict with the lines around it, and of a rebase's commit only the
+list of files and its changes to the conflicted ones. It cannot run commands,
+because the tests run right after the update. When both sides cannot hold, the
+base branch's behavior wins.
+
+A file one side deleted and the other changed holds no markers, and git leaves
+the changed copy in the clone, so it would pass the check and come back. Wonka
+reads these from the index and removes them before the agent starts. The request
+names them, so the agent only carries their changes to where the content moved.
 
 A stop that still holds markers gets another attempt, up to the rounds limit;
 after the last, the update is aborted and the run fails. The tests and review
 then check the merged result, with no implementation agent. When both pass the
-branch is pushed; otherwise the rounds start, to fix what the update broke.
+branch is pushed; otherwise the rounds start, to fix what the update broke, with
+the full review.
+
+That first review is narrowed for work whose criteria were all met, when the
+agent wrote only to the files that conflicted: it gets the earlier verdicts, the
+rebase's `git range-diff`, and the conflicted files' diff, in place of the whole
+change and the audit log, since most of a conflict run's tokens went to reviewing
+what had not changed. A change on the base branch that contradicts the work
+without touching the same lines is left to the tests, and to a later full review.
 
 Work that stopped unfinished is treated differently: when its tests pass after
 the update, it is pushed with no rounds, since the rounds would only fail again
@@ -537,8 +553,8 @@ loops leaves, and a tool call cut short may otherwise read as the agent's final
 answer.
 
 **Which tools.** Planning and review only read, and the review also records
-verdicts. The implementation, refactor, and rebase agents also edit files and
-run commands. The small tasks, such as triage, commit messages, and replies,
+verdicts. The rebase agent also edits files, and the implementation and refactor
+agents also edit files and run commands. The small tasks, such as triage, commit messages, and replies,
 are single model calls with no tools.
 
 **Limited results.** What one tool call returns is limited, and every cut says

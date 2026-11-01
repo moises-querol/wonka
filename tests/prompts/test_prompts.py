@@ -54,7 +54,6 @@ TOOLS = {
         "edit_file",
         "move_file",
         "delete_file",
-        "run_command",
     ),
     "triage.md": (),
     "pull_request.md": (),
