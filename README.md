@@ -113,7 +113,7 @@ again to have Wonka address your comments.
 | `wonka work [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed |
+| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

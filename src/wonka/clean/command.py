@@ -5,10 +5,11 @@ from __future__ import annotations
 import argparse
 import shutil
 
+from wonka import sandbox
 from wonka.apply.learn import learn_merged
 from wonka.git import GitHub
 from wonka.profiles import read_merged_profile
-from wonka.settings import github_account, workspace_root
+from wonka.settings import github_account, sandbox_image, workspace_root
 from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
 
 
@@ -36,6 +37,8 @@ def run(args: argparse.Namespace) -> int:
     work that was merged is learned from first. A read or a lesson that fails
     is printed and keeps the clone for the next call.
     """
+    if sandbox_image() is not None:
+        sandbox.remove_leftover_containers()
     deleted = 0
     github: GitHub | None = None
     for workspace in IssueWorkspace.all(workspace_root()):

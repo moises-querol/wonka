@@ -62,10 +62,15 @@ def sandbox_arguments(
     cache: Path | None = None,
 ) -> list[str]:
     """Return the whole `podman run` command the sandbox is expected to use."""
+    issue = repository.parent
+    identity = f"{issue.parent.parent.name}/{issue.parent.name}/{issue.name}"
     arguments = ["podman", "run", "--rm", "--init", "--read-only"]
     arguments += ["--userns=keep-id"]
-    if not network:
-        arguments.append("--network=none")
+    arguments.append(
+        "--network=pasta:--no-map-gw,--map-guest-addr,none"
+        if network
+        else "--network=none"
+    )
     arguments += [
         "--memory=4g",
         "--pids-limit=512",
@@ -74,6 +79,8 @@ def sandbox_arguments(
         f"--timeout={timeout}",
         "--tmpfs",
         SANDBOX_HOME,
+        "--label",
+        f"io.wonka.issue={identity}",
         "--volume",
         f"{repository}:{repository}:rw",
         "--volume",

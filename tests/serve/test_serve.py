@@ -13,7 +13,10 @@ import pytest
 from helpers import (
     PLAN,
     FakeGitHub,
+    FakePodman,
     configure,
+    container,
+    printed,
     publish_first,
     read_log,
     verdict,
@@ -122,6 +125,53 @@ def test_serve_with_too_few_workers_stops_before_listening(
         cli.main(["serve"])
 
     assert "[serve] needs `workers` as a positive integer" in capsys.readouterr().err
+
+
+class StoppedServer:
+    """A server that returns at once, since a test checks only what came first."""
+
+    def __init__(self, address: tuple[str, int], receiver: object) -> None:
+        self.address = address
+
+    def __enter__(self) -> StoppedServer:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        return None
+
+    def serve_forever(self) -> None:
+        """Return before serving: this test looks only at the startup."""
+
+
+def test_serve_removes_a_leftover_container_before_it_listens(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\nimage = "wonka-python"\n')
+    monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setattr(serve_command, "Server", StoppedServer)
+    fake_podman.containers = [container("abc", "acme/widgets/42")]
+
+    assert cli.main(["serve"]) == 0
+
+    assert fake_podman.listings == [["podman", "ps", "-a", "--format", "json"]]
+    assert fake_podman.removed == ["abc"]
+    assert printed(capsys.readouterr().out) == [
+        "Removed leftover container abc of issue acme/widgets/42"
+    ]
+
+
+def test_serve_without_a_sandbox_image_asks_podman_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+) -> None:
+    monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setattr(serve_command, "Server", StoppedServer)
+
+    assert cli.main(["serve"]) == 0
+
+    assert fake_podman.calls == []
 
 
 @pytest.mark.parametrize("sent", ["", signature(b"{}", "wrong")])

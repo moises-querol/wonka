@@ -267,6 +267,61 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
     )
 
 
+LEFTOVER_CONTAINERS = "leftover sandbox containers"
+
+
+def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
+    """Report what `podman ps` lists: leftovers fail, and so does no listing.
+
+    A container of the image without Wonka's label is only named, as it may be
+    a person's own, and Wonka never removes it.
+    """
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            LEFTOVER_CONTAINERS,
+            "the config file is invalid, so its [sandbox] containers cannot be listed",
+        )
+        return
+    image = loaded.sandbox.image
+    if image is None:
+        return
+    try:
+        listed = sandbox.list_containers()
+    except sandbox.SandboxError as error:
+        checklist.add(
+            State.FAIL,
+            LEFTOVER_CONTAINERS,
+            f"{error}. Check that podman is installed and `podman ps` works.",
+        )
+        return
+
+    def list_leftovers() -> str:
+        leftovers = [
+            f"{found.identifier} ({found.state}) of {found.issue}"
+            for found in listed
+            if found.issue and not sandbox.issue_in_use(found.issue)
+        ]
+        if leftovers:
+            raise ValueError(
+                f"left behind by a killed run or a reboot: {', '.join(leftovers)}"
+            )
+        unlabelled = [
+            f"{found.identifier} ({found.state})"
+            for found in listed
+            if not found.issue and sandbox.runs_image(found, image)
+        ]
+        if unlabelled:
+            return f"none; of {image} without Wonka's label: {', '.join(unlabelled)}"
+        return "none"
+
+    checklist.run(
+        LEFTOVER_CONTAINERS,
+        list_leftovers,
+        "Remove them with `wonka clean`.",
+    )
+
+
 def _models(checklist: Checklist) -> dict[str, ModelSettings]:
     resolved: dict[str, ModelSettings] = {}
     try:
@@ -552,6 +607,7 @@ def local_checks(
     _workspace(checklist, loaded)
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)
+    _leftover_containers(checklist, loaded)
     return account, _models(checklist)
 
 

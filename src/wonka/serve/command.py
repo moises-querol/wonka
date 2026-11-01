@@ -12,6 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 
+from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.serve.base import base_delivery, marker_label
 from wonka.serve.events import Router, signed
@@ -20,6 +21,7 @@ from wonka.settings import (
     github_account,
     label,
     prefix,
+    sandbox_image,
     serve_address,
     serve_workers,
     status_label_prefix,
@@ -207,6 +209,8 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if sandbox_image() is not None:
+        sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     router = Router(
         github,

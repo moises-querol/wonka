@@ -515,14 +515,16 @@ may overshoot it.
 ## Supporting commands
 
 **`status`** reads only local logs, and never builds a GitHub client or a
-model, so it works offline. An unreadable log is named on its line and does not
-stop the others.
+model, so it works offline. It starts no sandbox work and removes no container,
+leaving the leftover ones that the Code under test section describes to
+`clean`. An unreadable log is named on its line and does not stop the others.
 
 **`clean`** deletes clones only when GitHub says their pull request is merged
 or closed, holding the issue's lock throughout, so a lookup failure never
-deletes anything. It learns from merged unfinished work first, and keeps the
-clone if that fails, so the next call can try again. It never looks at the
-issue's state.
+deletes anything. Before it walks the workspace, it clears the sandbox
+containers that the Code under test section calls leftover. It learns from
+merged unfinished work first, and keeps the clone if that fails, so the next
+call can try again. It never looks at the issue's state.
 
 **`setup`** is the guided first run, with menus on a terminal and plain
 questions otherwise. It changes settings one line at a time, keeping every
@@ -624,9 +626,15 @@ permissions, network and filesystem included. All such processes start in
 `environment.py`, which reads `[sandbox]` `image` itself and hands them to the
 `sandbox` package, so no call site can fall back to the host. When the image is
 set, each process runs in its own disposable `podman run` container: no network,
-except for the dependency install, the clone mounted writable at its host path
+except for the dependency install, which reaches the internet through pasta
+with neither the gateway nor Podman's guest address mapped to the host, so
+neither reaches the host's services, though another address of a host with
+several interfaces still does; the clone mounted writable at its host path
 with `.git` read-only, and only a short allowlist of environment variables, so
-no proxy setting either. A container is limited to 4 GB of memory and to the
+no proxy setting either. Every container that runs a clone's code carries the
+label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container
+is removed once its issue's `run.lock` names no running process, so a killed
+run or a reboot leaves nothing behind. A container is limited to 4 GB of memory and to the
 host's CPUs divided by `[serve]` `workers`, at least 2, so a runaway test cannot
 take the whole machine, and pytest-xdist starts one worker per CPU it may use.
 Podman stops the container at the command's timeout,

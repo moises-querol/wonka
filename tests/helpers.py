@@ -33,6 +33,7 @@ from wonka.git import (
     ReviewThread,
     UserAccount,
 )
+from wonka.sandbox import ISSUE_LABEL
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"
@@ -653,3 +654,46 @@ class Terminal(io.StringIO):
 
     def isatty(self) -> bool:
         return True
+
+
+class FakePodman:
+    """Stand-in for `subprocess.run` while `wonka.sandbox` asks about containers.
+
+    `containers` is the JSON listing `podman ps` returns, `listing_fails`
+    makes that call fail, and every call is recorded in `calls`. Podman
+    starting a container is no part of what this fake answers.
+    """
+
+    def __init__(self) -> None:
+        self.containers: list[dict[str, object]] = []
+        self.listing_fails = False
+        self.calls: list[list[str]] = []
+
+    def run(self, arguments: list[str], **kwargs: object) -> CompletedProcess[str]:
+        self.calls.append(arguments)
+        if arguments[1:2] != ["ps"]:
+            return CompletedProcess(arguments, 0, "", "")
+        return CompletedProcess(
+            arguments,
+            1 if self.listing_fails else 0,
+            json.dumps(self.containers),
+            "",
+        )
+
+    @property
+    def listings(self) -> list[list[str]]:
+        """The `podman ps` calls the fake answered."""
+        return [call for call in self.calls if call[1:2] == ["ps"]]
+
+    @property
+    def removed(self) -> list[str]:
+        """The ids of the containers the fake was asked to remove."""
+        return [call[-1] for call in self.calls if call[1:2] == ["rm"]]
+
+
+def container(
+    identifier: str, issue: str | None = None, image: str = "other"
+) -> dict[str, object]:
+    """A `podman ps --format json` entry, labelled for `issue` when given one."""
+    labels = {ISSUE_LABEL: issue} if issue else None
+    return {"Id": identifier, "Image": image, "State": "exited", "Labels": labels}

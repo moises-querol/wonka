@@ -14,6 +14,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGH,
     FakeGitHub,
+    FakePodman,
     commit_file,
     configure,
     git,
@@ -35,6 +36,7 @@ from wonka.git import (
 )
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
+from wonka.sandbox import podman
 from wonka.work import command as work_command
 
 
@@ -228,6 +230,14 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(doctor_command, "GitHub", lambda account: fake)
+    return fake
+
+
+@pytest.fixture
+def fake_podman(monkeypatch: pytest.MonkeyPatch) -> FakePodman:
+    """Replace the podman calls that list and remove containers with a fake."""
+    fake = FakePodman()
+    monkeypatch.setattr(podman.subprocess, "run", fake.run)
     return fake
 
 

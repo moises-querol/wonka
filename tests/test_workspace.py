@@ -16,6 +16,7 @@ from wonka.workspace import (
     PlannedProfile,
     StepTimes,
     audit_log,
+    lock_held,
     record_times,
 )
 
@@ -189,6 +190,35 @@ def test_lock_left_by_a_dead_process_is_taken_over(
 
     with workspace.lock():
         assert (tmp_path / "run.lock").read_text() == str(os.getpid())
+
+
+def test_lock_held_is_true_while_its_process_runs(tmp_path: Path) -> None:
+    (tmp_path / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
+
+    assert lock_held(tmp_path) is True
+
+
+def test_lock_held_is_false_for_a_process_that_died(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "run.lock").write_text("12345", encoding="utf-8")
+
+    def no_such_process(process: int, signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", no_such_process)
+
+    assert lock_held(tmp_path) is False
+
+
+@pytest.mark.parametrize("contents", [None, "", "not a process"])
+def test_lock_held_is_false_without_a_legible_lock(
+    tmp_path: Path, contents: str | None
+) -> None:
+    if contents is not None:
+        (tmp_path / "run.lock").write_text(contents, encoding="utf-8")
+
+    assert lock_held(tmp_path) is False
 
 
 def test_only_the_latest_review_keeps_its_met_verdicts_in_the_audit_log() -> None:
