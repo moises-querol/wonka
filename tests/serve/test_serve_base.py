@@ -6,7 +6,7 @@ import json
 from http import HTTPStatus
 
 import pytest
-from helpers import FakeAgentRuns, FakeGitHub
+from helpers import FakeAgentRuns, FakeGitHub, configure
 
 from wonka.git import Check, GitError, IssueReference, PullRequest
 from wonka.serve.command import Receiver, StepQueue
@@ -216,6 +216,35 @@ def test_a_reported_commit_is_not_reported_again_after_its_issue_closed(
 
     assert len(github.created_issues) == 2
     assert github.created_issues[-1]["reference"].number != created["reference"].number
+
+
+def test_a_commit_only_named_as_green_is_reported_when_it_fails_later(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed()]
+    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    github.latest_commit_sha = ANOTHER
+    github.checks_by_commit[ANOTHER] = [passed()]
+    assert deliver(receiver) == HTTPStatus.ACCEPTED
+
+    github.checks_by_commit[ANOTHER] = [passed(), failed("late-suite")]
+    assert deliver(receiver) == HTTPStatus.ACCEPTED
+
+    assert len(github.created_issues) == 2
+    assert ANOTHER in github.created_issues[-1]["body"]
+
+
+def test_a_failed_check_that_skip_checks_names_opens_nothing(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    configure('[github]\nskip_checks = ["lint"]\n')
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed("lint"), passed()]
+
+    assert deliver(receiver) == HTTPStatus.NO_CONTENT
+
+    assert github.created_issues == []
 
 
 def test_all_passed_comments_on_and_closes_the_open_marker_issue(

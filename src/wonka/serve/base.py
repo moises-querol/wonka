@@ -16,11 +16,13 @@ from collections.abc import Sequence
 from wonka import bot
 from wonka.git import Check, GitError, GitHub, IssueReference, PullRequest, is_slug
 from wonka.serve.events import Payload
+from wonka.settings import is_skipped_check
 
 logger = logging.getLogger(__name__)
 
-# A commit in a marker issue's text, read back so one is never reported twice.
-_SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
+# A failing commit as Wonka words it, read back so one is never reported twice.
+# Any other commit a marker issue names, such as a green one, was not reported.
+_REPORTED = re.compile(r"fails its checks(?:: | at commit )([0-9a-f]{40})")
 
 
 def marker_label(prefix: str) -> str:
@@ -48,7 +50,11 @@ def base_delivery(
         return None
     try:
         commit = github.latest_commit(slug, branch)
-        checks = github.checks(slug, commit)
+        checks = [
+            check
+            for check in github.checks(slug, commit)
+            if not is_skipped_check(check.name)
+        ]
     except GitError as error:
         logger.debug("base: could not read the base branch's checks: %s", error)
         return f"the base branch's checks could not be read: {error}"
@@ -119,14 +125,14 @@ def _report_green(
 
 
 def _reported_commits(github: GitHub, slug: str, marker: str) -> set[str]:
-    """Return every commit named in a marker issue, open or closed."""
+    """Return every commit reported as failing in a marker issue, open or closed."""
     commits: set[str] = set()
     for issue in github.labelled_issues(slug, marker, state="all"):
         details = github.issue_details(issue.reference)
         texts = [details.body]
         texts.extend(comment.body for comment in github.issue_comments(issue.reference))
         for text in texts:
-            commits.update(_SHA.findall(text))
+            commits.update(_REPORTED.findall(text))
     return commits
 
 

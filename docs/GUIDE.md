@@ -271,7 +271,7 @@ merge it. A commit whose checks are all named in `skip_checks` counts as green.
 
 Wonka also holds the merge while the base branch's latest commit has a failed
 check, or while it cannot read those checks, and tries again on a later call
-once the branch is green. Since that holds every pull request, the one that
+once the branch is green; a check named in `skip_checks` does not count. Since that holds every pull request, the one that
 repairs the branch waits for a person to merge it.
 
 Wonka leaves the pull request open, for a person, when:
