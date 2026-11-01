@@ -90,7 +90,7 @@ def _parser() -> argparse.ArgumentParser:
         help="test: no network, as tests run; install: an install's network and cache",
     )
     parser.add_argument(
-        "--network", help="replace the network, such as none or pasta:--no-map-gw"
+        "--network", help="replace the network, such as none or pasta"
     )
     parser.add_argument("--image", help="image to use instead of [sandbox] image")
     parser.add_argument(

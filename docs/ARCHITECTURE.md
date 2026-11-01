@@ -611,8 +611,9 @@ permissions, network and filesystem included. All such processes start in
 `sandbox` package, so no call site can fall back to the host. When the image is
 set, each process runs in its own disposable `podman run` container: no network,
 except for the dependency install, which reaches the internet through pasta
-without the host's gateway mapped, so it cannot reach the host's own
-addresses; the clone mounted writable at its host path
+with neither the gateway nor Podman's guest address mapped to the host, so
+neither reaches the host's services, though another address of a host with
+several interfaces still does; the clone mounted writable at its host path
 with `.git` read-only, and only a short allowlist of environment variables, so
 no proxy setting either. Every container that runs a clone's code carries the
 label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container

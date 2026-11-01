@@ -66,7 +66,11 @@ def sandbox_arguments(
     identity = f"{issue.parent.parent.name}/{issue.parent.name}/{issue.name}"
     arguments = ["podman", "run", "--rm", "--init", "--read-only"]
     arguments += ["--userns=keep-id"]
-    arguments.append("--network=pasta:--no-map-gw" if network else "--network=none")
+    arguments.append(
+        "--network=pasta:--no-map-gw,--map-guest-addr,none"
+        if network
+        else "--network=none"
+    )
     arguments += [
         "--memory=4g",
         "--pids-limit=512",

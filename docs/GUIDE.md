@@ -754,7 +754,9 @@ fails. It only names a container of the image without the label, which may be
 your own; Wonka never removes one.
 
 On a server, also block the machine's local network for the account Wonka runs
-as, since the install container's downloads leave as that account:
+as, since the install container's downloads leave as that account. The rule also
+covers the host's own private addresses other than its main one, such as
+`docker0`, which the install's network alone does not hide:
 
 ```bash
 sudo nft add table inet wonka

@@ -1,7 +1,7 @@
 """Running a clone's code in one disposable rootless Podman container per command.
 
 Each container has no network, except for the install, which reaches the
-internet but not the host's own addresses; it sees only the clone, with its
+internet but not the host through a mapped address; it sees only the clone, with its
 `.git` read-only, and starts with only a short allowlist of variables.
 """
 
@@ -26,9 +26,9 @@ logger = logging.getLogger(__name__)
 # or a reboot leaves containers Wonka can find and remove again.
 ISSUE_LABEL = "io.wonka.issue"
 _ERROR_TAIL_CHARS = 2000
-# The install downloads packages without pasta mapping the host's gateway, so
-# it cannot reach a service listening on the host's own addresses.
-_INSTALL_NETWORK = "--network=pasta:--no-map-gw"
+# The install downloads packages without pasta mapping the gateway or Podman's
+# guest address, 169.254.1.2, to the host, so neither reaches its services.
+_INSTALL_NETWORK = "--network=pasta:--no-map-gw,--map-guest-addr,none"
 # What one container may use, so a runaway test cannot take the whole machine.
 _SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
 _MIN_CPUS = 2
