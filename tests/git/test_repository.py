@@ -266,13 +266,20 @@ def test_a_conflict_when_pulling_the_branch_s_remote_is_reported(
     repository.push()
     other = tmp_path / "other"
     git(tmp_path, "clone", "--branch", "42-add-a-feature", str(origin), str(other))
-    commit_file(other, "app.py", "answer = 2\n")
+    (other / "app.py").write_text("answer = 2\n", encoding="utf-8")
+    git(other, "commit", "--all", "--message", "Theirs")
     git(other, "push", "origin", "42-add-a-feature")
-    commit_file(repository.path, "app.py", "answer = 3\n")
+    (repository.path / "app.py").write_text("answer = 3\n", encoding="utf-8")
+    git(repository.path, "commit", "--all", "--message", "Ours")
 
-    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature"):
+    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature") as error:
         repository.switch_to_branch(repository.current_branch())
 
+    commits = str(error.value).splitlines()[-2:]
+    assert sorted((line[0], line.split()[-1]) for line in commits) == [
+        ("<", "Ours"),
+        (">", "Theirs"),
+    ]
     assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 3\n"
 
 
@@ -535,6 +542,85 @@ def test_switch_to_branch_catches_up_with_its_own_push(repository: Repository) -
     repository.switch_to_branch("42-add-a-feature", pushed)
 
     assert repository.head_commit() == pushed
+
+
+def _rebase_after_a_person_pushed(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> str:
+    """Leave a resolved rebase unpushed under a push Wonka did not record.
+
+    Returns the commit Wonka last pushed. The conflict makes the rebased commit
+    differ from the pushed one, so replaying either on the other conflicts.
+    """
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "app.py", "answer = 1\n")
+    git(repository.path, "push", "origin", "42-add-a-feature")
+    pushed = repository.head_commit()
+    push_to_origin("review.py", "FIX = 1\n", branch="42-add-a-feature")
+    repository.switch_to_branch("42-add-a-feature", pushed)
+    push_to_origin("app.py", "answer = 2\n")
+    repository.fetch()
+    assert repository.start_update() is not None
+    (repository.path / "app.py").write_text("answer = 3\n", encoding="utf-8")
+    git(repository.path, "add", "app.py")
+    git(repository.path, "-c", "core.editor=true", "rebase", "--continue")
+    return pushed
+
+
+def test_switch_to_branch_keeps_an_unpushed_rebase_after_a_person_pushed(
+    repository: Repository, origin: Path, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
+    rebased = repository.head_commit()
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == rebased
+    repository.push()
+    assert git(origin, "rev-parse", "42-add-a-feature") == rebased
+
+
+def test_switch_to_branch_keeps_new_commits_on_an_unpushed_rebase(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
+    commit_file(repository.path, "new.py", "NEW = 1\n")
+    head = repository.head_commit()
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == head
+
+
+def test_switch_to_branch_drops_an_unpushed_rebase_when_a_person_pushes_again(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
+    push_to_origin("again.py", "AGAIN = 1\n", branch="42-add-a-feature")
+    (repository.path / "notes.txt").write_text("kept", encoding="utf-8")
+
+    repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == git(
+        repository.path, "rev-parse", "origin/42-add-a-feature"
+    )
+    assert (repository.path / "again.py").is_file()
+    assert (repository.path / "notes.txt").read_text(encoding="utf-8") == "kept"
+
+
+def test_switch_to_branch_refuses_to_overwrite_uncommitted_changes_it_would_lose(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
+    rebased = repository.head_commit()
+    push_to_origin("again.py", "AGAIN = 1\n", branch="42-add-a-feature")
+    (repository.path / "app.py").write_text("answer = 4\n", encoding="utf-8")
+
+    with pytest.raises(GitError, match="git failed"):
+        repository.switch_to_branch("42-add-a-feature", pushed)
+
+    assert repository.head_commit() == rebased
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 4\n"
 
 
 def test_files_lists_tracked_and_new_files_but_not_ignored_or_deleted_ones(

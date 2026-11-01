@@ -254,8 +254,11 @@ the work.
 A rebase or merge an interrupted call left behind is aborted, which restores
 the branch, and a refactor a dead call left unfinished is discarded. Wonka then
 finds or creates the issue's branch, adopting an existing one only under its
-own branch prefix, so a branch someone else made is never taken over. It
-updates the branch with its base and installs the locked dependencies without
+own branch prefix, so a branch someone else made is never taken over. A branch
+replays on its remote only when each holds commits the other lacks, matched by
+author, time, and subject since a rebase changes hashes: otherwise the side
+with nothing new gives way, so an unpushed rebase never conflicts with itself.
+It updates the branch with its base and installs the locked dependencies without
 changing the lock file, since the update may bring new ones and installing must
 not look like work.
 

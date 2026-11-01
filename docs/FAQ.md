@@ -62,8 +62,7 @@ git push
 ```
 
 Pushing needs git credentials, for example after `gh auth setup-git`. Finish
-and push the rebase first: Wonka aborts a rebase in progress and would replay
-an unpushed one.
+the rebase first: Wonka aborts one in progress.
 
 ## An agent ran out of steps
 

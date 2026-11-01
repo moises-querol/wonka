@@ -213,7 +213,9 @@ class Repository:
         local one is not merely behind it. Then the remote holds nothing new,
         and the local branch may be that work rebased onto the base branch
         since, which replaying onto the old commits would set in conflict
-        with itself. A new branch is created from the up-to-date base one.
+        with itself. The same goes when the two hold the same commits, whatever
+        their hashes: see `_reconcile`. A new branch is created from the
+        up-to-date base one.
         """
         self.fetch()
         if self.branch_exists(name):
@@ -223,7 +225,8 @@ class Repository:
             if pushed and self._is_unchanged_remote(remote, pushed):
                 logger.debug("branch: %s still at %s; not pulled", remote, pushed[:7])
                 return
-            self._update()
+            if not self._reconcile(remote):
+                self._update()
             return
         self._update(self.base_branch())
         self.create_branch(name)
@@ -482,6 +485,37 @@ class Repository:
             return False
         return not self._succeeds("merge-base", "--is-ancestor", "HEAD", remote)
 
+    def _reconcile(self, remote: str) -> bool:
+        """Settle a branch whose commits one side already holds; report whether it did.
+
+        A rebase rewrites hashes, so replaying one copy of a commit on another
+        can conflict with itself. Commits are matched by what a rebase keeps.
+        When the remote holds nothing new the local branch stays, and when the
+        local one does it moves to the remote, keeping uncommitted changes. The
+        base branch has no commits of its own to match, so it is left to pull.
+        """
+        if remote == self._remote_base() or not self._has_reference(
+            f"refs/remotes/{remote}"
+        ):
+            return False
+        local, fetched = (
+            self._commit_identities("HEAD"),
+            self._commit_identities(remote),
+        )
+        if fetched <= local:
+            logger.debug("branch: %s holds nothing new; not pulled", remote)
+            return True
+        if local <= fetched:
+            self._git("reset", "--keep", remote)
+            return True
+        return False
+
+    def _commit_identities(self, head: str) -> set[str]:
+        """Return the author, time, and subject of a head's commits since the base."""
+        base = self._git("merge-base", self._remote_base(), head).strip()
+        log = self._git("log", "--format=%ae %at %s", f"{base}..{head}")
+        return set(log.splitlines())
+
     def _update(self, branch: str | None = None) -> None:
         """Switch to a branch when given, then replay it on its fetched remote."""
         if branch and branch != self.current_branch():
@@ -542,9 +576,19 @@ class Repository:
         if self._stop(self._rebase_command(upstream, "--rebase-merges")) is None:
             return
         self.abort_update()
+        commits = self._git(
+            "log",
+            "--max-count=20",
+            "--cherry-pick",
+            "--left-right",
+            "--format=%m %h %s",
+            f"HEAD...{upstream}",
+        )
         raise GitError(
-            f"Could not rebase {self.current_branch()} onto {upstream}. "
-            "Resolve the conflicts in the clone and run the command again."
+            f"Could not rebase {self.current_branch()} onto {upstream}: each holds "
+            "commits the other lacks, and they conflict. Bring them together "
+            "in the clone or on the remote and run the command again. "
+            f"Commits only in the clone (<) and only on the remote (>):\n{commits}"
         )
 
     def _rebase_command(
