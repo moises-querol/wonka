@@ -90,6 +90,48 @@ def test_a_command_after_the_separator_runs_with_its_own_flags(
     assert podman_calls[0]["arguments"][-4:] == [SANDBOX_IMAGE, "pytest", "-x", "--lf"]
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"],
+        ["sandbox", "--install", "acme/widgets/42", "--", "uv", "sync"],
+    ],
+)
+def test_an_option_goes_before_or_after_the_issue(
+    argv: list[str], podman_calls: list[dict[str, Any]]
+) -> None:
+    cli.main(argv)
+
+    assert podman._INSTALL_NETWORK in podman_calls[0]["arguments"]
+    assert podman_calls[0]["arguments"][-3:] == [SANDBOX_IMAGE, "uv", "sync"]
+
+
+def test_a_later_separator_belongs_to_the_command(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", "--", "git", "log", "--", "src"])
+
+    assert podman_calls[0]["arguments"][-4:] == ["git", "log", "--", "src"]
+
+
+def test_a_separator_without_a_command_opens_the_shell(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", "--"])
+
+    assert podman_calls[0]["arguments"][-2:] == [SANDBOX_IMAGE, "bash"]
+
+
+def test_a_command_without_the_separator_is_refused(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42", "make", "test"])
+
+    assert stopped.value.code == 2
+    assert podman_calls == []
+
+
 def test_install_has_the_network_and_cache_of_an_install(
     podman_calls: list[dict[str, Any]], issue_folder: Path
 ) -> None:

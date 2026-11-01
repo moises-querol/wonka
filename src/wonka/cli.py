@@ -176,20 +176,20 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="delete the whole folder of a finished issue, its log included",
     )
     clean.set_defaults(handler=clean_command.run)
-    sandbox = commands.add_parser("sandbox", parents=[debug], help=COMMANDS["sandbox"])
+    sandbox = commands.add_parser(
+        "sandbox",
+        parents=[debug],
+        help=COMMANDS["sandbox"],
+        usage="wonka sandbox [-h] [--debug] [--install] issue [-- command ...]",
+        epilog="The command after -- runs in the container; a shell by default.",
+    )
     sandbox.add_argument("issue", help="issue URL, or <owner>/<repository>/<number>")
     sandbox.add_argument(
         "--install",
         action="store_true",
         help="use an install's network and uv cache instead of no network",
     )
-    sandbox.add_argument(
-        "arguments",
-        metavar="command",
-        nargs="*",
-        help="command to run after --; a shell by default",
-    )
-    sandbox.set_defaults(handler=sandbox_command.run)
+    sandbox.set_defaults(handler=sandbox_command.run, arguments=[])
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])
     setup.add_argument(
         "--non-interactive",
@@ -206,6 +206,20 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     )
     setup.set_defaults(handler=setup_command.run, dotenv=dotenv)
     return parser
+
+
+def _parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    """Parse the arguments; what follows `wonka sandbox`'s first `--` is its command.
+
+    It is split off here because argparse before Python 3.12 cannot take a list
+    of positionals after an option, and later `--` belong to the command.
+    """
+    if argv[:1] != ["sandbox"] or "--" not in argv:
+        return parser.parse_args(argv)
+    separator = argv.index("--")
+    args = parser.parse_args(argv[:separator])
+    args.arguments = argv[separator + 1 :]
+    return args
 
 
 def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
@@ -230,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     load_home_env()
     parser = _parser(dotenv)
     try:
-        args = parser.parse_args(argv)
+        args = _parse(parser, sys.argv[1:] if argv is None else argv)
         _configure_logging(args.debug)
         if args.command not in ("status", "clean", "doctor", "setup", "sandbox"):
             _offer_setup(dotenv)
