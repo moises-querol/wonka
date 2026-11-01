@@ -869,7 +869,9 @@ non-root user, with the `git`, `gh`, `uv`, and `podman` it calls; the sandbox
 image runs a repository's code, also as a non-root user. Each image builds from
 its own Dockerfile: the service image's context is the repository root, since
 it installs the release wheel, and the sandbox image's context is
-`dockerfiles/`. `CONTRIBUTING.md` names the images and gives the release steps.
+`dockerfiles/`. CI builds both on every pull request, without pushing, and runs
+`wonka --version` in the service image. `CONTRIBUTING.md` names the images and
+gives the release steps.
 
 ## Errors and logging
 

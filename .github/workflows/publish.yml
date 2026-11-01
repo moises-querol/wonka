@@ -67,3 +67,41 @@ jobs:
           name: distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-images:
+    # Runs only once PyPI has the release, from the very wheel uploaded there.
+    needs: publish-to-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist/
+      - name: Log in to the GitHub Container Registry
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build the images
+        run: |
+          version="${TAG#v}"
+          docker build -t "ghcr.io/moises-querol/wonka:$version" \
+            -t ghcr.io/moises-querol/wonka:latest \
+            -f dockerfiles/wonka.Dockerfile .
+          docker build -t "ghcr.io/moises-querol/wonka-python:$version" \
+            -t ghcr.io/moises-querol/wonka-python:latest \
+            -f dockerfiles/python.Dockerfile dockerfiles
+          docker run --rm "ghcr.io/moises-querol/wonka:$version" --version | grep -Fx "wonka $version"
+      - name: Push the images
+        run: |
+          version="${TAG#v}"
+          for image in wonka wonka-python; do
+            docker push "ghcr.io/moises-querol/$image:$version"
+            docker push "ghcr.io/moises-querol/$image:latest"
+          done

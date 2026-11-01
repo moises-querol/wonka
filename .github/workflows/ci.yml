@@ -41,3 +41,22 @@ jobs:
           wheel=$(ls dist/*.whl)
           uv run --isolated --no-project --with "$wheel" wonka --version
           uv run --isolated --no-project --with "$wheel" wonka --help
+
+  images:
+    # Builds both release images from the wheel, without pushing either.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.11"
+      - name: Build the wheel
+        run: uv build --no-sources
+      - name: Build the images
+        run: |
+          docker build -t wonka -f dockerfiles/wonka.Dockerfile .
+          docker build -t wonka-python -f dockerfiles/python.Dockerfile dockerfiles
+      - name: Run Wonka in its image
+        run: docker run --rm wonka --version

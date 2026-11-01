@@ -33,6 +33,34 @@ def test_only_the_publish_jobs_may_mint_an_upload_token() -> None:
     assert all(step["with"]["persist-credentials"] is False for step in checkouts)
 
 
+def test_the_images_publish_only_after_pypi_and_alone_may_write_packages() -> None:
+    jobs = _workflow("publish.yml")["jobs"]
+    text = (WORKFLOWS / "publish.yml").read_text(encoding="utf-8")
+
+    assert jobs["publish-images"]["needs"] == "publish-to-pypi"
+    assert jobs["publish-images"]["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+    }
+    for name, job in jobs.items():
+        if name != "publish-images":
+            assert "packages" not in job.get("permissions", {})
+    for image in ("wonka", "wonka-python"):
+        assert f'ghcr.io/moises-querol/{image}:$version"' in text
+        assert f"ghcr.io/moises-querol/{image}:latest" in text
+
+
+def test_ci_builds_both_images_and_runs_wonka_without_pushing() -> None:
+    steps = _workflow("ci.yml")["jobs"]["images"]["steps"]
+    commands = "\n".join(str(step.get("run", "")) for step in steps)
+
+    assert "dockerfiles/wonka.Dockerfile" in commands
+    assert "dockerfiles/python.Dockerfile" in commands
+    assert "docker run --rm wonka --version" in commands
+    assert "docker push" not in commands
+    assert "docker login" not in commands
+
+
 def _text(dockerfile: str) -> str:
     return (DOCKERFILES / dockerfile).read_text(encoding="utf-8")
 
