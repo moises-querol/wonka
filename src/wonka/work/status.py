@@ -18,7 +18,7 @@ from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.plan.sections import category, refusal, too_large
 from wonka.settings import status_label_prefix
-from wonka.workspace import IssueLog, deciding_runs
+from wonka.workspace import UNAVAILABLE, IssueLog, deciding_runs
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
@@ -129,6 +129,9 @@ def _failure_block(failure: str) -> str:
 
 def last_failure(log: IssueLog) -> str | None:
     """What the last run failed on, when it did not publish."""
+    latest = log.data["runs"][-1:]
+    if latest and latest[0]["outcome"] == UNAVAILABLE:
+        return latest[0].get("error")
     runs = deciding_runs(log.data["runs"])
     if not runs or runs[-1]["outcome"] == "published":
         return None

@@ -3,7 +3,13 @@
 This package is the only place in Wonka that runs `git` or `gh`.
 """
 
-from wonka.git.account import Account, AppError, GitHubApp, UserAccount
+from wonka.git.account import (
+    Account,
+    AppError,
+    GitHubApp,
+    UnreachableError,
+    UserAccount,
+)
 from wonka.git.github import (
     ASSOCIATIONS,
     Check,
@@ -21,7 +27,7 @@ from wonka.git.github import (
     is_slug,
 )
 from wonka.git.host import GITHUB_COM, GitHubHost
-from wonka.git.process import GitError, default_branch, remote_has_branch
+from wonka.git.process import GitError, default_branch, is_passing, remote_has_branch
 from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
 
 __all__ = [
@@ -47,9 +53,11 @@ __all__ = [
     "RepositoryReference",
     "ReviewThread",
     "Trust",
+    "UnreachableError",
     "UpdateMethod",
     "UserAccount",
     "default_branch",
+    "is_passing",
     "is_slug",
     "remote_has_branch",
 ]

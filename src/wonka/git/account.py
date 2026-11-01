@@ -43,8 +43,8 @@ class _NotFoundError(AppError):
     """GitHub answered 404."""
 
 
-class _UnreachableError(AppError):
-    """No answer came from GitHub."""
+class UnreachableError(AppError):
+    """GitHub gave no answer, or a passing refusal, after the retries."""
 
 
 class _Token(NamedTuple):
@@ -106,11 +106,11 @@ def _https(
     except urllib.error.HTTPError as error:
         return error.code, None
     except urllib.error.URLError as error:
-        raise _UnreachableError(
+        raise UnreachableError(
             f"GitHub could not be reached: {error.reason}"
         ) from error
     except OSError as error:  # a connection that drops or times out mid-answer
-        raise _UnreachableError(f"GitHub could not be reached: {error}") from error
+        raise UnreachableError(f"GitHub could not be reached: {error}") from error
 
 
 class GitHubApp:
@@ -247,6 +247,8 @@ class GitHubApp:
             raise _NotFoundError(f"GitHub answered 404 to {method} {path}.")
         if status == 401:
             raise AppError(_MISMATCH)
+        if status == _RATE_LIMITED or status in _BUSY:
+            raise UnreachableError(f"GitHub answered {status} to {method} {path}.")
         if not 200 <= status < 300 or not isinstance(payload, dict):
             raise AppError(f"GitHub answered {status} to {method} {path}.")
         return payload
@@ -261,7 +263,7 @@ class GitHubApp:
         for retry in range(1, RETRIES + 1):
             try:
                 status, payload = self._transport(method, url, headers, data)
-            except _UnreachableError as error:
+            except UnreachableError as error:
                 delay = backoff(retry)
                 logger.debug("%s; retry %d of %d in %ds", error, retry, RETRIES, delay)
             else:

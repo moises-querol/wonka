@@ -36,7 +36,14 @@ from wonka.settings import (
 from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
-from wonka.workspace import IssueLog, IssueWorkspace, Log, deciding_runs, new_log
+from wonka.workspace import (
+    UNAVAILABLE,
+    IssueLog,
+    IssueWorkspace,
+    Log,
+    deciding_runs,
+    new_log,
+)
 
 # Failures that concern one issue, so the next issue may still succeed. Others,
 # such as a rejected API key, would fail every issue and stop the command.
@@ -44,6 +51,9 @@ _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutEr
 logger = logging.getLogger(__name__)
 # Runs in a row that end unfinished before the work waits for a person.
 _UNFINISHED_RUNS = 2
+# Runs in a row a third party stopped before the work waits for a person: a
+# failure wrongly taken as passing must not spend tokens on every call for ever.
+_UNAVAILABLE_RUNS = 5
 
 
 def _unfinished(log: Log) -> int:
@@ -61,16 +71,25 @@ def _unfinished(log: Log) -> int:
 def _gave_up(log: Log, plan: str) -> bool:
     """Whether the work on this plan stopped for a person to look at.
 
-    It stops once a run published unfinished work as a draft, or a second
-    run in a row did not finish. `/wonka apply` since then tries once more,
-    and a new plan starts over.
+    It stops once a run published unfinished work as a draft, a second run in
+    a row did not finish, or third parties stopped `_UNAVAILABLE_RUNS` runs in
+    a row. `/wonka apply` since then tries once more, and a new plan starts
+    over.
     """
-    runs = deciding_runs(log["runs"])
     if (
-        not runs
+        not log["runs"]
         or log.get("retry_after_run") == len(log["runs"])
         or log.get("plan_sha256") != plan_hash(plan)
     ):
+        return False
+    latest = (run["outcome"] for run in reversed(log["runs"]))
+    unavailable = sum(
+        1 for _ in takewhile(lambda outcome: outcome == UNAVAILABLE, latest)
+    )
+    if unavailable >= _UNAVAILABLE_RUNS:
+        return True
+    runs = deciding_runs(log["runs"])
+    if not runs:
         return False
     return runs[-1]["outcome"] == "stalled" or _unfinished(log) >= _UNFINISHED_RUNS
 

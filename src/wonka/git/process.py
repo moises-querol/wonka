@@ -119,6 +119,13 @@ def run(
     return result.stdout
 
 
+def is_passing(error: GitError) -> bool:
+    """Whether a failure comes from the network or GitHub, not from the request."""
+    return any(
+        pattern.search(str(error)) for pattern in (_RATE_LIMITED, _NOT_SENT, _NO_ANSWER)
+    )
+
+
 def _retry_delay(retry: int, failure: str, repeatable: bool) -> float | None:
     """Return the wait before a retry, or None when one could not help."""
     if _RATE_LIMITED.search(failure):

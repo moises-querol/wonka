@@ -386,6 +386,61 @@ def _interrupt(tools: object) -> str:
     raise KeyboardInterrupt
 
 
+def _outage(tools: object) -> str:
+    raise GitError("gh failed: gh: Bad Gateway (HTTP 502)")
+
+
+def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        lambda tools: PLAN,
+        _outage,
+        _outage,
+        _outage,
+        writes("feature.py"),
+        verdict(),
+    ]
+
+    for _ in range(3):
+        assert cli.main(["work", "acme/widgets"]) == 1
+    log = read_log(labelled)
+    assert [run["outcome"] for run in log["runs"]] == ["unavailable"] * 3
+    assert log["status"] == "failed"
+    assert "HTTP 502" in github.status()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert read_log(labelled)["runs"][-1]["outcome"] == "published"
+    assert github.created
+
+
+def test_a_lasting_failure_still_counts_as_unfinished(
+    labelled: Path, agent_runs: FakeAgentRuns
+) -> None:
+    def refused(tools: object) -> str:
+        raise GitError("gh failed: gh: Bad credentials (HTTP 401)")
+
+    agent_runs.script = [lambda tools: PLAN, refused, refused, _outage]
+
+    for _ in range(3):
+        cli.main(["work", "acme/widgets"])
+
+    assert [run["outcome"] for run in read_log(labelled)["runs"]] == ["error"] * 2
+
+
+def test_too_many_runs_a_third_party_stopped_wait_for_a_person(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [lambda tools: PLAN, *[_outage] * 9]
+
+    for _ in range(7):
+        cli.main(["work", "acme/widgets"])
+
+    assert [run["outcome"] for run in read_log(labelled)["runs"]] == ["unavailable"] * 5
+    assert "HTTP 502" in github.status()
+
+
 def test_an_interrupted_run_is_not_counted_as_unfinished(
     labelled: Path,
     agent_runs: FakeAgentRuns,

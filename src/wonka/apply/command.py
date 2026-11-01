@@ -27,12 +27,16 @@ from wonka.git import (
     Account,
     Check,
     Comment,
+    GitError,
     GitHub,
     IssueReference,
     PullRequest,
     Repository,
     RepositoryReference,
+    UnreachableError,
+    is_passing,
 )
+from wonka.models import is_unavailable
 from wonka.plan.sections import TOO_LARGE, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
@@ -50,6 +54,7 @@ from wonka.settings import (
 from wonka.targets import branch_stem
 from wonka.workspace import (
     INTERRUPTED,
+    UNAVAILABLE,
     UPDATED,
     IssueLog,
     IssueWorkspace,
@@ -195,6 +200,15 @@ def _trigger(
     if checks:
         return "ci_failures"
     return "conflicts" if conflicted else None
+
+
+def _passing(error: BaseException) -> bool:
+    """Whether a third party stopped a run, for now, rather than the work."""
+    return (
+        isinstance(error, UnreachableError)
+        or (isinstance(error, GitError) and is_passing(error))
+        or is_unavailable(error)
+    )
 
 
 def _update_only(work: Work, trigger: str) -> bool:
@@ -476,7 +490,8 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         raise
     except BaseException as error:
         run["error"] = log_tail(str(error) or type(error).__name__)
-        log.finish_run("error", status="failed")
+        # Failed either way, so the next call resumes and pushes what was committed.
+        log.finish_run(UNAVAILABLE if _passing(error) else "error", status="failed")
         raise
     return _finish_run(work, pull_request, ci, updated, unfinished)
 

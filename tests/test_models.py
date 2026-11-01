@@ -456,6 +456,23 @@ def test_a_request_that_got_no_answer_is_retried(
     assert sleeps == [5]
 
 
+@pytest.mark.parametrize(
+    ("error", "unavailable"),
+    [
+        (ModelTimeoutError("slow"), True),
+        (ModelConnectionError("no route"), True),
+        (ModelAPIError("bad gateway"), True),
+        (TimeoutError("The read operation timed out"), True),
+        (OpenAIQuotaError("You exceeded your current quota"), False),
+        (ValueError("a bug"), False),
+    ],
+)
+def test_only_a_failure_that_may_pass_makes_a_provider_unavailable(
+    error: Exception, unavailable: bool
+) -> None:
+    assert models.is_unavailable(error) is unavailable
+
+
 def test_a_failure_after_the_answer_began_is_not_retried(
     sleeps: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:

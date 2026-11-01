@@ -31,6 +31,7 @@ from wonka.git import (
     GitHubApp,
     GitHubHost,
     Identity,
+    UnreachableError,
     UserAccount,
     account,
     repository,
@@ -463,9 +464,7 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return waited
 
 
-@pytest.mark.parametrize(
-    "answer", [503, 429, account._UnreachableError("no route")], ids=str
-)
+@pytest.mark.parametrize("answer", [503, 429, UnreachableError("no route")], ids=str)
 def test_a_passing_failure_of_the_api_is_retried(
     key_file: Path,
     api: FakeApi,

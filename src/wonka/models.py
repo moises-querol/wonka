@@ -195,6 +195,19 @@ def retry_delay(retry: int, error: Exception) -> float:
     return backoff(retry, FIRST_RETRY_DELAY, MAX_RETRY_DELAY)
 
 
+def is_unavailable(error: BaseException) -> bool:
+    """Whether a provider's failure may pass, unlike a bad key or a spent quota.
+
+    A stream that breaks mid-answer raises the network's errors as they come.
+    """
+    passing = (*_RETRYABLE, httpx2.TransportError, ConnectionError, TimeoutError)
+    return (
+        isinstance(error, Exception)
+        and isinstance(error, passing)
+        and not _quota_spent(error)
+    )
+
+
 def _quota_spent(error: Exception) -> bool:
     """Whether the provider refused the request because the account ran out."""
     kinds = (getattr(error, "type", None), getattr(error, "code", None))

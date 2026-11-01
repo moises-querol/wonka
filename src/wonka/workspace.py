@@ -26,6 +26,9 @@ MAX_AUDIT_LOG_CHARS = 30_000
 UPDATED = "updated"
 # The outcome of a run a person stopped with Ctrl+C.
 INTERRUPTED = "interrupted"
+# The outcome of a run stopped by GitHub, a remote, or a model provider failing
+# for now, after its retries: it says nothing about the work.
+UNAVAILABLE = "unavailable"
 # The files an issue's folder holds beside its clone and its folders.
 PLAN_FILE = "plan.md"
 LOG_FILE = "log.json"
@@ -409,8 +412,13 @@ def last_review(run: Run) -> Review | None:
 
 
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
-    """The runs that decided how the work stands: not `UPDATED` or `INTERRUPTED`."""
-    return [run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED)]
+    """The runs that decided how the work stands.
+
+    Not `UPDATED`, `INTERRUPTED`, or `UNAVAILABLE`.
+    """
+    return [
+        run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED, UNAVAILABLE)
+    ]
 
 
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:

@@ -366,6 +366,10 @@ within each repository, and takes the next action on each:
   fails only that issue.
 - **An issue whose last run did not finish** is resumed with the same plan at
   the next call. An issue is planned once; only `/wonka plan` plans it again.
+- **A run that GitHub, a remote, or a model provider stopped for now**, after
+  its retries, is logged as `unavailable` and is resumed at the next call. It
+  does not count as a run that did not finish. After five in a row, the work
+  waits for `/wonka apply`.
 - **An issue whose work stopped unfinished**, because a second run in a row
   did not finish or a run published unfinished work, has what it did pushed
   as a draft pull request that lists what is still unmet, and gets
