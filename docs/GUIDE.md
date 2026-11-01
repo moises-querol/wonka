@@ -905,7 +905,7 @@ Relative paths are relative to the config file.
 | `[roles]` `<role>` | `default` | Profile, or `<provider>:<model>`, the role runs |
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
-| `[profiles.<name>]` `max_retries` | `0` | Retries of a request refused as busy (429, 5xx), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried |
+| `[profiles.<name>]` `max_retries` | `3` | Retries of a request that fails before its answer begins (429, 5xx, a lost connection, a timeout), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried, and `0` turns retries off |
 | `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek` and `qwen`, the client's own for the others |
 | `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
 

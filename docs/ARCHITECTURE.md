@@ -120,14 +120,21 @@ that keeps streaming never trips that timeout, so the agent's time limit stops
 it instead.
 
 **Retries.** The clients' own retries are off, so every retry is Wonka's and is
-logged. Only a refusal as busy, before the answer began, is retried: a spent
-quota will not recover, and a retry after the answer began would repeat what
-was already streamed.
+logged. A request that fails before the answer began is retried, whether refused
+as busy, unable to connect, or timed out: a spent quota will not recover, and a
+retry after the answer began would repeat what was already streamed.
 
 ## GitHub and git
 
 One package is the only place that runs `git` or `gh`. Commands call it; agents
 have no access to it.
+
+**Retries.** Every request to GitHub or a remote is tried up to four times with
+growing, randomized waits, longer after a rate limit. Reads, pushes, and requests
+that repeat harmlessly are retried after any passing failure. A `POST` or `PUT`,
+which could comment or merge twice, is retried only when GitHub certainly did not
+carry it out: a rate limit, or a connection that never opened. Other failures,
+such as a 404 or a refused login, are raised at once.
 
 **The clone.** Each issue has its own clone. Clones are blobless, so they are
 fast but keep full history. The base branch is set when a clone is opened, so

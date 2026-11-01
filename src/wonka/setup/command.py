@@ -99,7 +99,11 @@ def github_login(host: GitHubHost) -> bool:
     if any(os.getenv(token) for token in (host.token_variable, *aliases)):
         return True
     try:
-        process.run(["gh", "auth", "status", *host.hostname_arguments], timeout=10)
+        process.retried(
+            lambda: process.run(
+                ["gh", "auth", "status", *host.hostname_arguments], timeout=10
+            )
+        )
     except GitError:
         return False
     return True
@@ -124,7 +128,12 @@ def create_label(slug: str, label: str, host: GitHubHost) -> str:
     """Create one repository's label and report what happened, never a key."""
     target = f"{host.hostname}/{slug}" if host.enterprise else slug
     try:
-        process.run(["gh", "label", "create", label, "--repo", target], timeout=30)
+        # Repeating is safe: a second attempt finds the label already there.
+        process.retried(
+            lambda: process.run(
+                ["gh", "label", "create", label, "--repo", target], timeout=30
+            )
+        )
     except GitError as error:
         if "already exists" in str(error):
             return f"Label {label} already exists on {slug}."

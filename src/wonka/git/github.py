@@ -13,7 +13,7 @@ from typing import Any, Literal, cast
 
 from wonka.git.account import Account
 from wonka.git.host import GITHUB_COM, GitHubHost
-from wonka.git.process import GitError, run
+from wonka.git.process import GitError, retried, run
 
 # The repository roles that may be trusted; anyone has a wider role, such as
 # CONTRIBUTOR, on a public repository.
@@ -22,6 +22,7 @@ _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
 _ACTIONS_APP = "github-actions"
+_REPEATABLE_METHODS = {"GET", "PATCH", "DELETE"}
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
@@ -386,6 +387,21 @@ query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   }
 }
 """
+
+
+def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
+    """Whether doing a request twice does no harm.
+
+    A POST can create a second comment, and a PUT merges, which GitHub refuses
+    the second time. The GraphQL mutations in use set a state, so they repeat.
+    """
+    if "graphql" in arguments:
+        return True
+    if "--method" in arguments:
+        method = arguments[arguments.index("--method") + 1]
+    else:
+        method = "POST" if fields is not None or "--raw-field" in arguments else "GET"
+    return method in _REPEATABLE_METHODS
 
 
 class GitHub:
@@ -794,22 +810,27 @@ class GitHub:
 
         `fields` go as the JSON request body on standard input, so a long
         text, such as a comment holding a plan, never meets the operating
-        system's limit on the length of an argument.
+        system's limit on the length of an argument. A passing failure is
+        retried, as far as `_repeatable` allows.
         """
         try:
-            return run(
-                [
-                    "gh",
-                    "api",
-                    *self.host.hostname_arguments,
-                    "--header",
-                    "Accept: application/vnd.github+json",
-                    *arguments,
-                    *(["--input", "-"] if fields is not None else []),
-                ],
-                timeout=self.timeout,
-                environment=self.account.environment(slug),
-                stdin=None if fields is None else json.dumps(fields),
+            return retried(
+                lambda: run(
+                    [
+                        "gh",
+                        "api",
+                        *self.host.hostname_arguments,
+                        "--header",
+                        "Accept: application/vnd.github+json",
+                        *arguments,
+                        *(["--input", "-"] if fields is not None else []),
+                    ],
+                    timeout=self.timeout,
+                    # Asked for each attempt: a token may expire during the waits.
+                    environment=self.account.environment(slug),
+                    stdin=None if fields is None else json.dumps(fields),
+                ),
+                repeatable=_repeatable(arguments, fields),
             )
         except GitError as error:
             if "(HTTP 404)" in str(error):

@@ -114,7 +114,7 @@ class Profile:
     model: str
     reasoning_effort: str | Literal[False] = "medium"
     timeout_seconds: int = 120
-    max_retries: int = 0
+    max_retries: int = 3
     efforts: Mapping[str, str] = field(default_factory=dict)
     max_output_tokens: int | None = None
 
@@ -387,13 +387,14 @@ class _Parser:
                 f"{', '.join(EFFORTS)}, or false to leave it out of requests."
             )
         defaults = Profile(name, providers[provider], model)
+        retries = self.count(where, "max_retries", table)
         return Profile(
             name,
             providers[provider],
             model,
             effort,
             self.positive(where, "timeout_seconds", table) or defaults.timeout_seconds,
-            self.count(where, "max_retries", table) or defaults.max_retries,
+            defaults.max_retries if retries is None else retries,
             self.efforts(where, table.get("efforts", {})),
             self.positive(where, "max_output_tokens", table),
         )

@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from time import sleep
+
+from wonka.retry import RETRIES, backoff, rate_limit_backoff
 
 logger = logging.getLogger(__name__)
 _MAX_LOGGED_ARGUMENT_CHARS = 80
@@ -19,6 +24,22 @@ CREDENTIALS = [
     "-c",
     "credential.helper=!gh auth git-credential",
 ]
+_RATE_LIMITED = re.compile(
+    r"rate limit|abuse detection|\(HTTP 429\)|returned error: 429", re.IGNORECASE
+)
+# The request never reached GitHub, so nothing can have happened.
+_NOT_SENT = re.compile(
+    r"could not resolve|no such host|name resolution|connection refused"
+    r"|failed to connect|network is unreachable|dial tcp|tls handshake",
+    re.IGNORECASE,
+)
+# The request may have been carried out, but the answer never came.
+_NO_ANSWER = re.compile(
+    r"did not finish within|connection reset|timed out|timeout|\bEOF\b"
+    r"|remote end hung up|unexpected disconnect|rpc failed|empty reply"
+    r"|\(HTTP 5\d\d\)|returned error: 5\d\d|gnutls|\\bssl\\b",
+    re.IGNORECASE,
+)
 
 
 class GitError(Exception):
@@ -98,24 +119,56 @@ def run(
     return result.stdout
 
 
+def _retry_delay(retry: int, failure: str, repeatable: bool) -> float | None:
+    """Return the wait before a retry, or None when one could not help."""
+    if _RATE_LIMITED.search(failure):
+        return rate_limit_backoff(retry)
+    if _NOT_SENT.search(failure) or (repeatable and _NO_ANSWER.search(failure)):
+        return backoff(retry)
+    return None
+
+
+def retried(call: Callable[[], str], *, repeatable: bool = True) -> str:
+    """Return what a call to GitHub or a remote answers, retrying passing failures.
+
+    `repeatable` says that doing the request twice does no harm. Otherwise it
+    is retried only when GitHub certainly did not carry it out: a rate limit,
+    or a connection that never opened.
+    """
+    for retry in range(1, RETRIES + 1):
+        try:
+            return call()
+        except GitError as error:
+            delay = _retry_delay(retry, str(error), repeatable)
+            if delay is None:
+                raise
+            logger.debug("%s; retry %d of %d in %ds", error, retry, RETRIES, delay)
+            sleep(delay)
+    return call()
+
+
 def remote_has_branch(
     url: str, branch: str, *, environment: dict[str, str] | None = None
 ) -> bool:
     """Return whether a reachable remote has a branch, without cloning it."""
-    output = run(
-        ["git", *CREDENTIALS, "ls-remote", "--heads", url, f"refs/heads/{branch}"],
-        timeout=_REMOTE_TIMEOUT,
-        environment=environment,
+    output = retried(
+        lambda: run(
+            ["git", *CREDENTIALS, "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+            timeout=_REMOTE_TIMEOUT,
+            environment=environment,
+        )
     )
     return bool(output.strip())
 
 
 def default_branch(url: str, *, environment: dict[str, str] | None = None) -> str:
     """Return a reachable remote's default branch without cloning it."""
-    output = run(
-        ["git", *CREDENTIALS, "ls-remote", "--symref", url, "HEAD"],
-        timeout=_REMOTE_TIMEOUT,
-        environment=environment,
+    output = retried(
+        lambda: run(
+            ["git", *CREDENTIALS, "ls-remote", "--symref", url, "HEAD"],
+            timeout=_REMOTE_TIMEOUT,
+            environment=environment,
+        )
     )
     for line in output.splitlines():
         fields = line.split()

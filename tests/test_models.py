@@ -14,6 +14,7 @@ from helpers import configure
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import (
     ModelAPIError,
+    ModelConnectionError,
     ModelRateLimitError,
     ModelTimeoutError,
 )
@@ -29,7 +30,7 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from wonka import agent, models, settings
+from wonka import agent, models, retry, settings
 from wonka.agent import TimeLimitError
 from wonka.models import ModelSettings, Provider
 
@@ -346,6 +347,7 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record the waits between retries instead of waiting."""
     waited: list[float] = []
     monkeypatch.setattr(models.time, "sleep", waited.append)
+    monkeypatch.setattr(retry.random, "uniform", lambda low, high: high)
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     return waited
@@ -415,13 +417,12 @@ def test_the_last_failure_is_raised_once_the_retries_are_spent(
     ("retries", "error"),
     [
         (0, ModelRateLimitError("engine overloaded")),
-        (3, ModelTimeoutError("slow")),
         (5, MoonshotCreditError("Your credit balance is running low")),
         (5, OpenAIQuotaError("You exceeded your current quota")),
     ],
-    ids=["no retries", "timeout", "spent credit", "spent quota"],
+    ids=["no retries", "spent credit", "spent quota"],
 )
-def test_no_retry_without_retries_after_a_timeout_or_on_a_spent_quota(
+def test_no_retry_without_retries_or_on_a_spent_quota(
     sleeps: list[float],
     monkeypatch: pytest.MonkeyPatch,
     retries: int,
@@ -437,6 +438,22 @@ def test_no_retry_without_retries_after_a_timeout_or_on_a_spent_quota(
 
     assert len(calls) == 1
     assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ModelTimeoutError("slow"), ModelConnectionError("no route")],
+    ids=["timeout", "connection"],
+)
+def test_a_request_that_got_no_answer_is_retried(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    calls = fail_then_answer(monkeypatch, ChatOpenAI, [error])
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 3))
+
+    assert model.invoke("hi").text == "Done."
+    assert len(calls) == 2
+    assert sleeps == [5]
 
 
 def test_a_failure_after_the_answer_began_is_not_retried(
@@ -461,7 +478,9 @@ def test_a_failure_after_the_answer_began_is_not_retried(
     assert sleeps == []
 
 
-def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one() -> None:
+def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one(
+    sleeps: list[float],
+) -> None:
     busy = ModelRateLimitError("engine overloaded")
 
     assert [models.retry_delay(retry, busy) for retry in range(1, 7)] == [

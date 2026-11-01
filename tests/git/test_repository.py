@@ -720,3 +720,77 @@ def test_switching_to_a_branch_keeps_a_merge_commit_not_pushed_yet(
     assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "1"
     for name in ("feature.py", "upstream.py", "review.py"):
         assert (repository.path / name).is_file()
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
+    monkeypatch.setattr(process, "sleep", waited.append)
+    return waited
+
+
+def _failing_first(
+    monkeypatch: pytest.MonkeyPatch, failure: str, *, leaves: Path | None = None
+) -> list[list[str]]:
+    """Make the first network command fail with `failure`, then run for real."""
+    calls: list[list[str]] = []
+    real_run = process.run
+
+    def flaky(arguments: list[str], **kwargs: Any) -> str:
+        if "credential.helper=!gh auth git-credential" in arguments:
+            calls.append(arguments)
+            if len(calls) == 1:
+                if leaves:
+                    (leaves / ".git").mkdir(parents=True)
+                raise GitError(failure)
+        return real_run(arguments, **kwargs)
+
+    monkeypatch.setattr("wonka.git.repository.run", flaky)
+    return calls
+
+
+def test_a_network_failure_of_a_push_is_retried(
+    repository: Repository,
+    origin: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    waits: list[float],
+) -> None:
+    calls = _failing_first(
+        monkeypatch, "git failed: Could not resolve host: github.com"
+    )
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+
+    repository.push()
+
+    assert len(calls) == 2
+    assert len(waits) == 1
+    assert git(origin, "rev-parse", "42-add-a-feature") == repository.head_commit()
+
+
+def test_a_rejected_push_is_not_retried(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    calls = _failing_first(monkeypatch, "git failed: ! [rejected] (stale info)")
+    repository.create_branch("42-add-a-feature")
+
+    with pytest.raises(GitError, match="stale info"):
+        repository.push()
+
+    assert len(calls) == 1
+    assert waits == []
+
+
+def test_a_clone_killed_at_its_limit_starts_over(
+    origin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    path = tmp_path / "clone"
+    calls = _failing_first(
+        monkeypatch, "git did not finish within 300 seconds.", leaves=path
+    )
+
+    repository = Repository.clone(str(origin), path)
+
+    assert len(calls) == 2
+    assert repository.exists()
+    assert (path / "app.py").is_file()

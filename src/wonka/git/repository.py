@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from wonka.git.process import CREDENTIALS, GitError, execute, run
+from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 
 _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
@@ -96,14 +97,35 @@ class Repository:
         credentials: Credentials | None = None,
         base: str | None = None,
     ) -> Repository:
-        """Clone a repository quickly by fetching file contents on demand."""
+        """Clone a repository quickly by fetching file contents on demand.
+
+        A clone that fails leaves nothing behind, even one killed at its time
+        limit, so a later attempt does not find a partial clone at `path`.
+        """
         repository = cls(path, timeout, identity, credentials, base)
         path.parent.mkdir(parents=True, exist_ok=True)
-        run(
-            ["git", *CREDENTIALS, "clone", "--filter=blob:none", url, str(path)],
-            timeout=timeout,
-            environment=repository.credentials(),
-        )
+        fresh = not path.exists()
+
+        def attempt() -> str:
+            try:
+                return run(
+                    [
+                        "git",
+                        *CREDENTIALS,
+                        "clone",
+                        "--filter=blob:none",
+                        url,
+                        str(path),
+                    ],
+                    timeout=timeout,
+                    environment=repository.credentials(),
+                )
+            except GitError:
+                if fresh:
+                    shutil.rmtree(path, ignore_errors=True)
+                raise
+
+        retried(attempt)
         return repository
 
     @classmethod
@@ -484,9 +506,21 @@ class Repository:
         return environment
 
     def _git(self, *arguments: str, network: bool = False, author: bool = False) -> str:
+        if network:
+            # A repeated push is safe: git finds the remote already up to date
+            # before it checks a lease.
+            return retried(
+                lambda: self._git_once(*arguments, network=True, author=author)
+            )
+        return self._git_once(*arguments, author=author)
+
+    def _git_once(
+        self, *arguments: str, network: bool = False, author: bool = False
+    ) -> str:
         options = CREDENTIALS if network else []
         environment = self._environment(author)
         if network:
+            # Asked for each attempt: a token may expire during the waits.
             environment.update(self.credentials())
         return run(
             ["git", *options, *arguments],

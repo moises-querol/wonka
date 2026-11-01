@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import urllib.error
@@ -11,13 +12,16 @@ import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from time import sleep
 from typing import NamedTuple, Protocol
 
 import jwt
 
 from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.repository import Identity
+from wonka.retry import RETRIES, backoff, rate_limit_backoff
 
+logger = logging.getLogger(__name__)
 # A token is renewed when less than this many seconds remain before it expires.
 _RENEW_BEFORE = 300
 # The JWT is dated a minute back to allow for clock drift, and GitHub accepts
@@ -25,6 +29,8 @@ _RENEW_BEFORE = 300
 _JWT_DRIFT = 60
 _JWT_LIFETIME = 540
 _TIMEOUT = 30
+_BUSY = {500, 502, 503, 504}
+_RATE_LIMITED = 429
 _MISMATCH = "GitHub rejected app_id and the key in app_key_file: they do not match."
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, object]]
 
@@ -35,6 +41,10 @@ class AppError(Exception):
 
 class _NotFoundError(AppError):
     """GitHub answered 404."""
+
+
+class _UnreachableError(AppError):
+    """No answer came from GitHub."""
 
 
 class _Token(NamedTuple):
@@ -96,7 +106,11 @@ def _https(
     except urllib.error.HTTPError as error:
         return error.code, None
     except urllib.error.URLError as error:
-        raise AppError(f"GitHub could not be reached: {error.reason}") from error
+        raise _UnreachableError(
+            f"GitHub could not be reached: {error.reason}"
+        ) from error
+    except OSError as error:  # a connection that drops or times out mid-answer
+        raise _UnreachableError(f"GitHub could not be reached: {error}") from error
 
 
 class GitHubApp:
@@ -227,9 +241,8 @@ class GitHubApp:
         data = json.dumps(body).encode() if body is not None else None
         if data is not None:
             headers["Content-Type"] = "application/json"
-        status, payload = self._transport(
-            method, f"{self.host.api_url}{path}", headers, data
-        )
+        url = f"{self.host.api_url}{path}"
+        status, payload = self._answer(method, url, headers, data)
         if status == 404:
             raise _NotFoundError(f"GitHub answered 404 to {method} {path}.")
         if status == 401:
@@ -237,3 +250,33 @@ class GitHubApp:
         if not 200 <= status < 300 or not isinstance(payload, dict):
             raise AppError(f"GitHub answered {status} to {method} {path}.")
         return payload
+
+    def _answer(
+        self, method: str, url: str, headers: dict[str, str], data: bytes | None
+    ) -> tuple[int, object]:
+        """Send a request, retrying passing failures.
+
+        Every request repeats safely: the only write asks for a new token.
+        """
+        for retry in range(1, RETRIES + 1):
+            try:
+                status, payload = self._transport(method, url, headers, data)
+            except _UnreachableError as error:
+                delay = backoff(retry)
+                logger.debug("%s; retry %d of %d in %ds", error, retry, RETRIES, delay)
+            else:
+                if status == _RATE_LIMITED:
+                    delay = rate_limit_backoff(retry)
+                elif status in _BUSY:
+                    delay = backoff(retry)
+                else:
+                    return status, payload
+                logger.debug(
+                    "GitHub answered %d; retry %d of %d in %ds",
+                    status,
+                    retry,
+                    RETRIES,
+                    delay,
+                )
+            sleep(delay)
+        return self._transport(method, url, headers, data)

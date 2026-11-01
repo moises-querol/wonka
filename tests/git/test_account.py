@@ -32,6 +32,7 @@ from wonka.git import (
     GitHubHost,
     Identity,
     UserAccount,
+    account,
     repository,
 )
 from wonka.plan import command as plan_command
@@ -433,3 +434,74 @@ def test_plan_reads_the_issue_and_clones_as_the_app(
     (account,) = accounts
     assert isinstance(account, GitHubApp)
     assert api.issued == ["ghs_secret0"]
+
+
+class FlakyApi:
+    """Give each of `answers` in turn, an exception being raised, then the API's."""
+
+    def __init__(self, api: FakeApi, *answers: int | Exception) -> None:
+        self.api = api
+        self.answers = list(answers)
+        self.calls = 0
+
+    def __call__(
+        self, method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, object]:
+        self.calls += 1
+        if self.answers:
+            answer = self.answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer, None
+        return self.api(method, url, headers, body)
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
+    monkeypatch.setattr(account, "sleep", waited.append)
+    return waited
+
+
+@pytest.mark.parametrize(
+    "answer", [503, 429, account._UnreachableError("no route")], ids=str
+)
+def test_a_passing_failure_of_the_api_is_retried(
+    key_file: Path,
+    api: FakeApi,
+    clock: FakeClock,
+    waits: list[float],
+    answer: int | Exception,
+) -> None:
+    flaky = FlakyApi(api, answer)
+    app = GitHubApp("123", key_file, transport=flaky, clock=clock)
+
+    assert app.name() == "wonka-test[bot]"
+    assert flaky.calls == 2
+    assert len(waits) == 1
+
+
+def test_a_refused_key_is_not_retried(
+    key_file: Path, api: FakeApi, clock: FakeClock, waits: list[float]
+) -> None:
+    flaky = FlakyApi(api, 401)
+    app = GitHubApp("123", key_file, transport=flaky, clock=clock)
+
+    with pytest.raises(AppError, match="do not match"):
+        app.name()
+
+    assert flaky.calls == 1
+    assert waits == []
+
+
+def test_the_api_stays_busy_past_the_retries(
+    key_file: Path, api: FakeApi, clock: FakeClock, waits: list[float]
+) -> None:
+    flaky = FlakyApi(api, *[503] * 9)
+    app = GitHubApp("123", key_file, transport=flaky, clock=clock)
+
+    with pytest.raises(AppError, match="503"):
+        app.name()
+
+    assert flaky.calls == 4
+    assert len(waits) == 3

@@ -19,6 +19,7 @@ import openai
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import (
     ModelAPIError,
+    ModelConnectionError,
     ModelRateLimitError,
     ModelTimeoutError,
 )
@@ -27,6 +28,8 @@ from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
+
+from wonka.retry import backoff
 
 APIS = ("openai-chat", "openai-responses", "anthropic")
 # How hard a model reasons, in the only names the config uses: those of the
@@ -45,9 +48,15 @@ _LOW_HIGH_MAX_EFFORTS = {
 }
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
-# A busy provider answers 429 or 5xx. Timeouts are not retried: each one already
-# waited for the whole of the request's time limit.
-_RETRYABLE = (ModelRateLimitError, ModelAPIError)
+# A busy provider answers 429 or 5xx; a request can also fail to connect or time
+# out. The Anthropic client leaves a timeout as it comes from the network.
+_RETRYABLE = (
+    ModelRateLimitError,
+    ModelAPIError,
+    ModelConnectionError,
+    ModelTimeoutError,
+    httpx2.TimeoutException,
+)
 # A 429 whose type or code names a quota says the account's credit or quota is
 # spent, such as Moonshot's exceeded_current_quota_error or OpenAI's
 # insufficient_quota, so a retry would fail the same way.
@@ -158,7 +167,7 @@ class ModelSettings:
     reasoning_effort: str | None
     timeout: int
     max_agent_steps: int
-    max_retries: int = 0
+    max_retries: int = 3
     max_output_tokens: int | None = None
     profile: str = field(default="", compare=False)
 
@@ -173,17 +182,17 @@ class ModelSettings:
         return {"profile": self.profile, "effort": self.reasoning_effort}
 
 
-def retry_delay(retry: int, error: Exception) -> int:
+def retry_delay(retry: int, error: Exception) -> float:
     """Seconds to wait before a retry, the first being 1.
 
     The provider's Retry-After header decides when it sends one; otherwise the
-    wait doubles from FIRST_RETRY_DELAY, up to MAX_RETRY_DELAY.
+    wait backs off from FIRST_RETRY_DELAY, up to MAX_RETRY_DELAY.
     """
     response = getattr(error, "response", None)
     header = response.headers.get("retry-after", "") if response is not None else ""
     if header.isdigit():
         return min(int(header), MAX_RETRY_DELAY)
-    return min(FIRST_RETRY_DELAY * 2 ** (retry - 1), MAX_RETRY_DELAY)
+    return backoff(retry, FIRST_RETRY_DELAY, MAX_RETRY_DELAY)
 
 
 def _quota_spent(error: Exception) -> bool:

@@ -219,7 +219,7 @@ def test_a_profile_leaves_out_what_the_built_in_tuning_gives(
     )
     monkeypatch.setenv("WONKA_MODEL", "plain")
 
-    assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 20, 0)
+    assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 20, 3)
 
 
 def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> None:
@@ -236,7 +236,17 @@ def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> N
         builtin_providers()["moonshot"], "kimi-k3.1-pro", "low", 300, 20, 5
     )
     assert found.profile == "kimi"
-    assert resolve("plan").max_retries == 0
+    assert resolve("plan").max_retries == 3
+
+
+def test_a_profile_can_turn_retries_off(config_file: Path) -> None:
+    config_file.write_text(
+        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        'max_retries = 0\n[roles]\ncommit = "kimi"\n',
+        encoding="utf-8",
+    )
+
+    assert resolve("commit").max_retries == 0
 
 
 @pytest.mark.parametrize(

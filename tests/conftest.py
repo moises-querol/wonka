@@ -25,7 +25,14 @@ from wonka.apply import command as apply_command
 from wonka.apply import rounds
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
-from wonka.git import Comment, Issue, IssueReference, RepositoryReference, process
+from wonka.git import (
+    Comment,
+    Issue,
+    IssueReference,
+    RepositoryReference,
+    account,
+    process,
+)
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.work import command as work_command
@@ -39,6 +46,13 @@ def quiet_logging() -> Iterator[None]:
     logger.handlers.clear()
     logger.propagate = True
     logger.setLevel(logging.NOTSET)
+
+
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry GitHub requests at once instead of waiting between attempts."""
+    monkeypatch.setattr(process, "sleep", lambda seconds: None)
+    monkeypatch.setattr(account, "sleep", lambda seconds: None)
 
 
 @pytest.fixture(autouse=True)
