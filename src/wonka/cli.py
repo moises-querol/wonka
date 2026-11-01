@@ -32,6 +32,7 @@ from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
 from wonka.models import builtin_providers
 from wonka.plan import command as plan_command
+from wonka.sandbox import command as sandbox_command
 from wonka.serve import command as serve_command
 from wonka.settings import config, load_home_env, model_settings
 from wonka.setup import command as setup_command
@@ -48,6 +49,7 @@ COMMANDS = {
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "status": "List the issues Wonka is working on",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
+    "sandbox": "Open an issue's clone in its sandbox, or run a command there",
 }
 
 
@@ -174,6 +176,20 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="delete the whole folder of a finished issue, its log included",
     )
     clean.set_defaults(handler=clean_command.run)
+    sandbox = commands.add_parser("sandbox", parents=[debug], help=COMMANDS["sandbox"])
+    sandbox.add_argument("issue", help="issue URL, or <owner>/<repository>/<number>")
+    sandbox.add_argument(
+        "--install",
+        action="store_true",
+        help="use an install's network and uv cache instead of no network",
+    )
+    sandbox.add_argument(
+        "arguments",
+        metavar="command",
+        nargs="*",
+        help="command to run after --; a shell by default",
+    )
+    sandbox.set_defaults(handler=sandbox_command.run)
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])
     setup.add_argument(
         "--non-interactive",
@@ -216,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         _configure_logging(args.debug)
-        if args.command not in ("status", "clean", "doctor", "setup"):
+        if args.command not in ("status", "clean", "doctor", "setup", "sandbox"):
             _offer_setup(dotenv)
             config()
             _require_keys(parser, args.command)

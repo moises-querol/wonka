@@ -73,7 +73,7 @@ tidy, configure, and check an installation.
 src/wonka/          # the package: the CLI, settings, models, agents, and workspace
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/              # git and gh: clones, GitHub API, identity
-  sandbox/          # Podman: the containers that run a clone's code
+  sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   prompts/          # packaged prompts and the fencing of untrusted text
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
@@ -202,9 +202,9 @@ token usage. Each agent and model call records the profile and effort it ran
 with; an agent also records its step limit and, when one stopped it, whether
 that was the step or the time limit. `last_step` names where the last call got to and any error it stopped
 on, apart from `status`, whose values decide what the next call does. `code_steps`
-records every process that runs the clone's code, with its command, times, exit
-code, and failed output. Any command output or error the log saves is cut to its
-last 4000 characters, after removing the credentials Wonka can recognize; that
+records every process Wonka runs of the clone's code, with its command, times, exit
+code, and failed output; a person's `wonka sandbox` session stays out of it. Any
+command output or error the log saves is cut to its last 4000 characters, after removing the credentials Wonka can recognize; that
 is a net, not a boundary. The log is replaced atomically after every agent step
 and phase change, so a crash loses at most one step. A log of another version
 is refused.

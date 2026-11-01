@@ -198,6 +198,20 @@ def run_program(
     return _recorded("program", arguments, image, run)
 
 
+def open_sandbox(
+    repository: Path, command: list[str], *, install: bool, timeout: int
+) -> int:
+    """Run a person's command in the clone's container; return its exit code.
+
+    Only the sandbox opens one, never this machine, and nothing records it: it
+    runs on the terminal, so Wonka never sees its output.
+    """
+    image = sandbox_image()
+    if image is None:
+        raise ValueError("Set [sandbox] image in the config file to open a sandbox.")
+    return sandbox.attach(repository, image, command, install=install, timeout=timeout)
+
+
 def has_xdist(repository: Path) -> bool:
     """Whether the environment that runs the clone's tests has pytest-xdist."""
     if sandbox_image() is not None:

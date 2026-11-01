@@ -737,6 +737,41 @@ folders, logs included:
 wonka clean --purge
 ```
 
+### Debug in the sandbox
+
+`wonka sandbox` opens an issue's clone in the container Wonka runs its code in,
+so you can see what a run saw. It needs `[sandbox]` `image` and a clone of the
+issue. Name the issue by its URL or as `<owner>/<repository>/<number>`:
+
+```bash
+wonka sandbox <owner>/<repository>/<number>
+```
+
+That starts a shell; leave it with `exit`. To run one command instead, and exit
+with its exit code, put it after `--`. Shell syntax such as `&&` needs its own
+`bash -c`:
+
+```bash
+wonka sandbox <owner>/<repository>/<number> -- make test
+wonka sandbox <owner>/<repository>/<number> -- bash -c 'make lint && make test'
+```
+
+The container has no network, as for tests. Add `--install` for the network and
+uv cache of a dependency install:
+
+```bash
+wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
+```
+
+- **It holds the issue.** It refuses to start while Wonka works on the issue. Until
+  you leave, a second `wonka sandbox` on it is refused, and `work` and `serve` print
+  that the issue is in use and skip it, so a step a webhook asks for meanwhile waits
+  for the next `work` run.
+- **It stops after an hour,** even in the middle of a session.
+- **Your changes to the clone stay,** and the next run works on them. Anything
+  else in the container is lost. `.git` is read-only, so commit from the clone on
+  this machine.
+
 ## Safety
 
 Wonka runs the repository's tests, the commands its guidelines name, and

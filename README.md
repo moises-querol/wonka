@@ -114,6 +114,7 @@ again to have Wonka address your comments.
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
+| `wonka sandbox <issue> [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

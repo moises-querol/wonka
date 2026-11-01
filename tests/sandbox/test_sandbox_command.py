@@ -1,0 +1,256 @@
+"""The `wonka sandbox` command, with every podman call faked."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from helpers import SANDBOX_IMAGE, sandbox
+
+from wonka import cli
+from wonka.sandbox import ISSUE_LABEL, podman
+from wonka.workspace import LOCK_FILE, lock_held
+
+
+@pytest.fixture
+def issue_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    (folder / "repo" / ".git").mkdir(parents=True)
+    sandbox()
+    return folder
+
+
+@pytest.fixture
+def podman_calls(
+    monkeypatch: pytest.MonkeyPatch, issue_folder: Path
+) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def fake_run(arguments: list[str], **kwargs: object) -> object:
+        calls.append(
+            {"arguments": arguments, "locked": lock_held(issue_folder), **kwargs}
+        )
+        return subprocess.CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return calls
+
+
+@pytest.mark.parametrize(
+    "issue", ["acme/widgets/42", "https://github.com/acme/widgets/issues/42"]
+)
+def test_an_issue_is_named_by_its_url_or_its_short_form(
+    issue: str, podman_calls: list[dict[str, Any]]
+) -> None:
+    assert cli.main(["sandbox", issue]) == 0
+
+    assert len(podman_calls) == 1
+
+
+def test_a_short_form_cannot_lead_out_of_the_workspace(
+    issue_folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "../widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "Not a GitHub issue URL" in capsys.readouterr().err
+
+
+def test_a_session_is_a_shell_without_network_in_the_labelled_container(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    arguments = podman_calls[0]["arguments"]
+    repository = issue_folder / "repo"
+    assert "--network=none" in arguments
+    assert f"{ISSUE_LABEL}=acme/widgets/42" in arguments
+    assert f"{repository / '.git'}:{repository / '.git'}:ro" in arguments
+    assert "UV_FROZEN=1" in arguments
+    assert arguments[-2:] == [SANDBOX_IMAGE, "bash"]
+
+
+def test_a_session_leaves_its_output_on_the_terminal(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    assert "capture_output" not in podman_calls[0]
+
+
+def test_a_command_after_the_separator_runs_with_its_own_flags(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", "--", "pytest", "-x", "--lf"])
+
+    assert podman_calls[0]["arguments"][-4:] == [SANDBOX_IMAGE, "pytest", "-x", "--lf"]
+
+
+def test_install_has_the_network_and_cache_of_an_install(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+
+    arguments = podman_calls[0]["arguments"]
+    cache = issue_folder.parent / ".uv-cache"
+    assert "--network=none" not in arguments
+    assert podman._INSTALL_NETWORK in arguments
+    assert f"{cache}:{cache}:rw" in arguments
+    assert f"UV_CACHE_DIR={cache}" in arguments
+    assert cache.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("stdin", "stdout", "flag"),
+    [(True, True, "-it"), (False, True, "-i"), (True, False, "-i")],
+)
+def test_input_always_reaches_the_container_and_a_terminal_only_on_a_terminal(
+    stdin: bool,
+    stdout: bool,
+    flag: str,
+    podman_calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: stdin, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: stdout, raising=False)
+
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    assert podman_calls[0]["arguments"][:3] == ["podman", "run", flag]
+
+
+def test_the_issue_is_held_only_while_the_container_runs(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    assert podman_calls[0]["locked"]
+    assert not (issue_folder / LOCK_FILE).exists()
+
+
+def test_the_lock_is_released_when_podman_is_missing(
+    issue_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def missing(arguments: list[str], **kwargs: object) -> object:
+        raise FileNotFoundError(arguments[0])
+
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "podman is required" in capsys.readouterr().err
+    assert not (issue_folder / LOCK_FILE).exists()
+
+
+def test_an_issue_wonka_works_on_is_refused(
+    podman_calls: list[dict[str, Any]],
+    issue_folder: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (issue_folder / LOCK_FILE).write_text(str(os.getppid()), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "is working on this issue" in capsys.readouterr().err
+    assert podman_calls == []
+
+
+@pytest.mark.parametrize("code", [0, 3])
+def test_the_commands_exit_code_is_returned(
+    code: int, issue_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(arguments, code),
+    )
+
+    assert cli.main(["sandbox", "acme/widgets/42", "--", "false"]) == code
+
+
+def test_podmans_own_failure_names_the_image(
+    issue_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(arguments, 125),
+    )
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert SANDBOX_IMAGE in capsys.readouterr().err
+
+
+def test_a_container_stopped_at_its_limit_says_so(
+    issue_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    moments = iter([0.0, 3600.0])
+    monkeypatch.setattr(podman.time, "monotonic", lambda: next(moments))
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(arguments, 137),
+    )
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "stopped after 3600 seconds" in capsys.readouterr().err
+
+
+def test_an_issue_without_a_clone_stops_and_says_so(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sandbox()
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "no clone of this issue" in capsys.readouterr().err
+
+
+def test_without_an_image_it_stops_instead_of_using_this_machine(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "workspace" / "acme" / "widgets" / "42" / "repo").mkdir(parents=True)
+
+    def unexpected(arguments: list[str], **kwargs: object) -> object:
+        raise AssertionError(f"nothing may run: {arguments}")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42"])
+
+    assert stopped.value.code == 2
+    assert "Set [sandbox] image" in capsys.readouterr().err
+
+
+def test_a_sandbox_needs_no_provider_key(
+    podman_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
+
+    assert cli.main(["sandbox", "acme/widgets/42"]) == 0

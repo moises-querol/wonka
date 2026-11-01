@@ -188,14 +188,18 @@ def _podman_run(
             arguments, timeout, output=result.stdout, stderr=result.stderr
         )
     if _podman_failed(result):
-        detail = result.stderr[-_ERROR_TAIL_CHARS:].strip()
-        problem = f": {detail}" if detail else ""
-        raise SandboxError(
-            f"podman could not run the image {image!r}{problem}. Check that "
-            "the image is present locally, such as with `make image-python`, "
-            "and holds the tools the repository needs."
-        )
+        raise _image_error(image, result.stderr[-_ERROR_TAIL_CHARS:].strip())
     return result
+
+
+def _image_error(image: str, detail: str = "") -> SandboxError:
+    """Return the error of an image podman could not run, with what it said if any."""
+    problem = f": {detail}" if detail else ""
+    return SandboxError(
+        f"podman could not run the image {image!r}{problem}. Check that "
+        "the image is present locally, such as with `make image-python`, "
+        "and holds the tools the repository needs."
+    )
 
 
 def _podman_failed(result: subprocess.CompletedProcess[str]) -> bool:
@@ -231,10 +235,10 @@ def probe(image: str) -> str:
     return "runs with --network=none and cannot reach the network"
 
 
-def sync(
+def _install_command(
     repository: Path, image: str, command: list[str], timeout: int
-) -> subprocess.CompletedProcess[str]:
-    """Run the install command in the image: the only command with a network.
+) -> list[str]:
+    """Return the podman command of an install: the only one with a network.
 
     The cache is the repository's, next to its issues' folders, so their runs
     reuse it and it needs no folder of the host's home. The image's own Python
@@ -246,7 +250,7 @@ def sync(
         "UV_CACHE_DIR": str(cache),
         "UV_PYTHON_DOWNLOADS": "never",
     }
-    arguments = _sandbox_command(
+    return _sandbox_command(
         image,
         command,
         variables,
@@ -255,6 +259,13 @@ def sync(
         network=True,
         cache=cache,
     )
+
+
+def sync(
+    repository: Path, image: str, command: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run the install command in the image."""
+    arguments = _install_command(repository, image, command, timeout)
     return _podman_run(arguments, image, timeout)
 
 
@@ -278,15 +289,54 @@ def run_module(
     return _podman_run(command, image, timeout)
 
 
+def _program_command(
+    repository: Path, image: str, arguments: list[str], timeout: int
+) -> list[str]:
+    """Return the podman command of a guideline command, the clone's tools first."""
+    variables = _sandbox_variables(repository) | {"UV_FROZEN": "1"}
+    return _sandbox_command(
+        image, arguments, variables, timeout=timeout, repository=repository
+    )
+
+
 def run_program(
     repository: Path, image: str, arguments: list[str], timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run a guideline command in the image, with the clone's tools first."""
-    variables = _sandbox_variables(repository) | {"UV_FROZEN": "1"}
-    command = _sandbox_command(
-        image, arguments, variables, timeout=timeout, repository=repository
-    )
+    """Run a guideline command in the image."""
+    command = _program_command(repository, image, arguments, timeout)
     return _podman_run(command, image, timeout)
+
+
+def attach(
+    repository: Path,
+    image: str,
+    command: list[str],
+    *,
+    install: bool,
+    timeout: int,
+) -> int:
+    """Run a command in the image on this terminal; return its exit code.
+
+    The container is the one an install or a guideline command gets. Its output
+    goes straight to the terminal, so podman's own errors need no repeating.
+    """
+    build = _install_command if install else _program_command
+    arguments = build(repository, image, command, timeout)
+    # Podman passes its input on only with `-i`, so a piped script reaches the shell.
+    terminal = sys.stdin.isatty() and sys.stdout.isatty()
+    arguments[2:2] = ["-it"] if terminal else ["-i"]
+    logger.debug("$ %s", shlex.join(arguments))
+    started = time.monotonic()
+    try:
+        result = subprocess.run(arguments, check=False)  # noqa: S603
+    except FileNotFoundError as error:
+        raise SandboxError("podman is required to open the sandbox.") from error
+    # The exit code of a container stopped at `--timeout` differs by version.
+    if time.monotonic() - started >= timeout:
+        raise SandboxError(f"The container was stopped after {timeout} seconds.")
+    if result.returncode == _PODMAN_ERROR_EXIT_CODE:
+        raise _image_error(image)
+    return result.returncode
 
 
 def has_xdist(repository: Path) -> bool:

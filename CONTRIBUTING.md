@@ -31,13 +31,6 @@ make image-python  # build the image that runs Python repositories' code, with P
 make push-python   # build that image and push it to GHCR, once logged in with podman login ghcr.io
 ```
 
-To debug an issue's sandbox, open its clone in the container Wonka would use.
-`--help` lists the options, such as `--mode install` for the install's network:
-
-```bash
-uv run scripts/sandbox_shell.py <owner>/<repository>/<number>
-```
-
 ## Release a version
 
 Wonka is published to PyPI as `wonka-factory`; the import package and the
