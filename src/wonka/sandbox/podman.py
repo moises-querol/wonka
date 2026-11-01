@@ -7,6 +7,7 @@ internet but not the host through a mapped address; it sees only the clone, with
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -32,6 +33,10 @@ _INSTALL_NETWORK = "--network=pasta:--no-map-gw,--map-guest-addr,none"
 # What one container may use, so a runaway test cannot take the whole machine.
 _SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
 _MIN_CPUS = 2
+# The issues a command acts on at once, when it is not `serve`.
+_workers: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "workers", default=None
+)
 # The image's own folders; the host's PATH never reaches the container.
 _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
@@ -67,9 +72,20 @@ class SandboxError(ValueError):
     """
 
 
+def set_workers(workers: int) -> contextvars.Token[int | None]:
+    """Have each container take the host's share for `workers` issues at once."""
+    return _workers.set(workers)
+
+
+def reset_workers(token: contextvars.Token[int | None]) -> None:
+    """Go back to the CPU share of `[serve]` `workers`, as before `set_workers`."""
+    _workers.reset(token)
+
+
 def _cpu_limit() -> int:
     """Return the CPUs of one container: the host's share per issue at once."""
-    return max(_MIN_CPUS, (os.cpu_count() or _MIN_CPUS) // serve_workers())
+    workers = _workers.get() or serve_workers()
+    return max(_MIN_CPUS, (os.cpu_count() or _MIN_CPUS) // workers)
 
 
 def _sandbox_variables(repository: Path | None) -> dict[str, str]:

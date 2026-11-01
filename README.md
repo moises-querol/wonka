@@ -110,7 +110,7 @@ again to have Wonka address your comments.
 | `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` |
+| `wonka work [--workers N] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |

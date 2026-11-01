@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import logging
+import queue
 import sys
+import threading
+from dataclasses import dataclass
 from functools import partial
 from itertools import groupby, takewhile
+from typing import Literal, TextIO
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -22,6 +27,7 @@ from wonka.git import (
 )
 from wonka.plan.command import plan_held
 from wonka.plan.sections import refusal, too_large
+from wonka.sandbox import podman
 from wonka.settings import (
     code_repositories,
     github_account,
@@ -268,29 +274,73 @@ def _issues_in_review(github: GitHub, slug: str) -> set[IssueReference]:
     }
 
 
+@dataclass(frozen=True)
+class _Place:
+    """An issue's room under the pull-request limit: a place, or a reason to wait."""
+
+    reference: IssueReference
+    outcome: Literal["go", "wait", "reserved"]
+    slug: str = ""
+    open_pull_requests: int = 0
+
+
 class _InReview:
     """The issues with an open pull request, per repository they change.
 
     Each repository's pull requests are listed once, the first time an issue
-    that changes it is taken.
+    that changes it is taken. An issue without an open pull request reserves a
+    place under the limit before it starts and gives it back when it ends, so
+    issues taken at once share the limit instead of each seeing it as reached.
     """
 
-    def __init__(self, github: GitHub) -> None:
+    def __init__(self, github: GitHub, limit: int | None) -> None:
         self.github = github
+        self.limit = limit
+        self.lock = threading.Lock()
         self.found: dict[str, set[IssueReference]] = {}
+        self.reserved: dict[str, int] = {}
 
-    def of(self, reference: IssueReference) -> tuple[str, set[IssueReference]]:
-        """The repository `reference` changes, and the issues in review in it."""
+    def take_place(self, reference: IssueReference) -> _Place:
+        """Take a place under the limit, or say the issue has to wait for one."""
+        if self.limit is None:
+            return _Place(reference, "go")
+        slug = self._repository(reference)
+        found = self._in_review(slug)
+        with self.lock:
+            if reference in found:
+                return _Place(reference, "go", slug)
+            reserved = self.reserved.get(slug, 0)
+            if len(found) + reserved >= self.limit:
+                return _Place(reference, "wait", slug, len(found))
+            self.reserved[slug] = reserved + 1
+            return _Place(reference, "reserved", slug)
+
+    def finish(self, place: _Place, has_open_pr: bool) -> None:
+        """Give back a reserved place, recording the pull request it opened."""
+        with self.lock:
+            if place.outcome == "reserved":
+                self.reserved[place.slug] -= 1
+            if has_open_pr:
+                self.found.setdefault(place.slug, set()).add(place.reference)
+
+    def _repository(self, reference: IssueReference) -> str:
+        """The repository `reference` changes, as its log or its labels say."""
         log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
         if log:
-            slug = log["repository"]
-        elif code_repositories():
-            slug = code_repository(self.github.issue_details(reference))
-        else:
-            slug = reference.slug
-        if slug not in self.found:
-            self.found[slug] = _issues_in_review(self.github, slug)
-        return slug, self.found[slug]
+            return log["repository"]
+        if code_repositories():
+            return code_repository(self.github.issue_details(reference))
+        return reference.slug
+
+    def _in_review(self, slug: str) -> set[IssueReference]:
+        """The issues with an open pull request in `slug`, listed once."""
+        with self.lock:
+            found = self.found.get(slug)
+        if found is not None:
+            return found
+        found = _issues_in_review(self.github, slug)
+        with self.lock:
+            return self.found.setdefault(slug, found)
 
 
 def _has_open_pull_request(reference: IssueReference) -> bool:
@@ -303,13 +353,11 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
 
 
-def _take(
-    github: GitHub, issue: LabelledIssue, limit: int | None, in_review: _InReview
-) -> bool:
+def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
     """Take one issue's next step unless it waits; return whether it failed.
 
-    `in_review` holds the issues whose pull request is open; an issue that
-    opens one joins them.
+    `in_review` holds the issues whose pull request is open and the places
+    reserved under the limit; an issue that opens one takes its place.
     """
     reference = issue.reference
     print(f"Issue {reference.url}", flush=True)
@@ -321,18 +369,23 @@ def _take(
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
             return False
-        slug, found = in_review.of(reference) if limit else ("", set())
-        if limit and reference not in found and len(found) >= limit:
+        place = in_review.take_place(reference)
+        if place.outcome == "wait":
             print(
-                f"Waiting: {len(found)} of Wonka's pull requests are open in "
-                f"{slug}, as many as [github] max_open_pull_requests allows."
+                f"Waiting: {place.open_pull_requests} of Wonka's pull requests are "
+                f"open in {place.slug}, as many as [github] "
+                "max_open_pull_requests allows."
             )
             return False
-        failed = _work_on(github, reference) != 0
-        _announce_bot_stop(github, reference)
-        if limit and _has_open_pull_request(reference):
-            found.add(reference)
-        return failed
+        try:
+            failed = _work_on(github, reference) != 0
+            _announce_bot_stop(github, reference)
+            return failed
+        finally:
+            in_review.finish(
+                place,
+                place.outcome == "reserved" and _has_open_pull_request(reference),
+            )
     except _ISSUE_FAILURES as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
         return True
@@ -346,8 +399,7 @@ def step(github: GitHub, reference: IssueReference) -> bool:
     return _take(
         github,
         LabelledIssue(reference, total_blocked_by=1),
-        max_open_pull_requests(),
-        _InReview(github),
+        _InReview(github, max_open_pull_requests()),
     )
 
 
@@ -410,6 +462,145 @@ def _labelled_issues(
     return listed, failures
 
 
+_current_issue = threading.local()
+
+
+def _issue_prefix() -> str:
+    """Return the issue this worker thread works on, ready to print in front."""
+    reference = getattr(_current_issue, "reference", None)
+    return f"{reference.slug}#{reference.number}: " if reference is not None else ""
+
+
+def _set_current_issue(reference: IssueReference | None) -> None:
+    _current_issue.reference = reference
+
+
+class _PrefixedOutput:
+    """Write each line with the issue the current worker thread works on."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self.stream = stream
+        self._lock = threading.Lock()
+        self._at_line_start = True
+
+    def write(self, text: str) -> int:
+        with self._lock:
+            for number, part in enumerate(text.split("\n")):
+                if number:
+                    self.stream.write("\n")
+                    self._at_line_start = True
+                if part:
+                    if self._at_line_start:
+                        self.stream.write(_issue_prefix())
+                        self._at_line_start = False
+                    self.stream.write(part)
+        return len(text)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+    def isatty(self) -> bool:
+        return self.stream.isatty()
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.stream, name)
+
+
+class _IssuePrefixFilter(logging.Filter):
+    """Put the issue a worker thread works on in front of each log message."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        prefix = _issue_prefix()
+        if prefix:
+            record.msg = f"{prefix}{record.msg}"
+        return True
+
+
+def _stdout_handler() -> logging.StreamHandler | None:
+    """Return the handler that writes Wonka's steps to stdout, if any."""
+    return next(
+        (
+            handler
+            for handler in logging.getLogger("wonka").handlers
+            if isinstance(handler, logging.StreamHandler)
+            and handler.stream is sys.stdout
+        ),
+        None,
+    )
+
+
+def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
+    """Take the next issue to work on, or None once there are no more."""
+    try:
+        return pending.get_nowait()
+    except queue.Empty:
+        return None
+
+
+def _take_reported(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
+    """Take one issue's step, counting its own failure as one on stderr."""
+    _set_current_issue(issue.reference)
+    try:
+        return _take(github, issue, in_review)
+    except _ISSUE_FAILURES as error:
+        print(
+            f"{issue.reference.slug}: {error or type(error).__name__}", file=sys.stderr
+        )
+        return True
+    finally:
+        _set_current_issue(None)
+
+
+def _take_each_issue(
+    github: GitHub,
+    issues: list[LabelledIssue],
+    in_review: _InReview,
+    workers: int,
+) -> int:
+    """Take each issue's next step on `workers` threads; return how many failed.
+
+    A fatal error stops the threads from taking more issues, lets the ones
+    already running end, and is raised once they have.
+    """
+    pending: queue.Queue[LabelledIssue] = queue.Queue()
+    for issue in issues:
+        pending.put(issue)
+    lock = threading.Lock()
+    failures = 0
+    fatal: Exception | KeyboardInterrupt | None = None
+
+    def take_next() -> None:
+        nonlocal failures, fatal
+        try:
+            while (issue := _next_issue(pending)) is not None:
+                with lock:
+                    if fatal is not None:
+                        return
+                if _take_reported(github, issue, in_review):
+                    with lock:
+                        failures += 1
+        except (Exception, KeyboardInterrupt) as error:
+            with lock:
+                if fatal is None:
+                    fatal = error
+                return
+
+    # A new thread starts with an empty context, so each gets a copy of this
+    # one, which carries the sandbox's worker count.
+    contexts = [contextvars.copy_context() for _ in range(workers)]
+    threads = [
+        threading.Thread(target=context.run, args=(take_next,), daemon=True)
+        for context in contexts
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if fatal is not None:
+        raise fatal
+    return failures
+
+
 def run(args: argparse.Namespace) -> int:
     if not (args.repository or repositories() or organisation()):
         print(
@@ -421,14 +612,28 @@ def run(args: argparse.Namespace) -> int:
     if sandbox_image() is not None:
         sandbox.remove_leftover_containers()
     github = GitHub(github_account())
-    limit = max_open_pull_requests()
     # Issues with an open pull request go on at the limit, as they bring it down.
-    in_review = _InReview(github)
+    in_review = _InReview(github, max_open_pull_requests())
     listed, failures = _labelled_issues(github, args.repository)
     if not any(issues for _, issues in listed) and not failures:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
-    for _, issues in listed:
-        failures += sum(_take(github, issue, limit, in_review) for issue in issues)
+    issues = [issue for _, issues in listed for issue in issues]
+    stream = sys.stdout
+    handler = _stdout_handler() if args.workers > 1 else None
+    prefix_filter = _IssuePrefixFilter() if args.workers > 1 else None
+    token = podman.set_workers(args.workers)
+    try:
+        if args.workers > 1:
+            sys.stdout = _PrefixedOutput(stream)
+            if handler is not None and prefix_filter is not None:
+                handler.addFilter(prefix_filter)
+        failures += _take_each_issue(github, issues, in_review, args.workers)
+    finally:
+        if args.workers > 1:
+            sys.stdout = stream
+            if handler is not None and prefix_filter is not None:
+                handler.removeFilter(prefix_filter)
+        podman.reset_workers(token)
     return 1 if failures else 0

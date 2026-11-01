@@ -44,7 +44,7 @@ tidy, configure, and check an installation.
   └────────────▲───────────┘        └─────────┬─────────┘
                │                              │
   ┌────────────┴──────────────────────────────▼─────────┐
-  │ plan · apply · work      (one issue at a time)      │
+  │ plan · apply · work      (one issue per worker)     │
   │   agents ── tools ── the issue's clone              │
   └────────────┬────────────────────────────────────────┘
                ▼
@@ -455,6 +455,12 @@ and the lessons it replaced are archived first.
 so a call can be repeated at any time. A failed issue or repository does not
 stop the others.
 
+**Parallel issues.** `work --workers N` takes each issue's action on one of `N`
+worker threads, so up to `N` issues run at once, and one by default. The open
+pull request limit is one reservation shared by the threads: an issue without
+an open pull request reserves a place before its action starts and gives it
+back when it ends, so together they never pass the limit.
+
 **Choosing issues.** Listed repositories are read one by one. An organisation
 is read with one search, which is capped and lags a new label by a few minutes,
 so later issues simply wait for a later call. The label is the only filter, so
@@ -489,7 +495,8 @@ read. A failed write is printed and the work goes on.
 
 **Failures.** A failure concerning one issue, such as a git error, a failing
 baseline, or a model timeout, moves on to the next issue. Model errors such as
-a rejected key would fail every issue, so they stop the command.
+a rejected key would fail every issue, so they start no further issue, let the
+ones already running end, and stop the command.
 
 ## Webhooks
 
@@ -652,12 +659,13 @@ without `--write` or `--install`, with `.git` read-only, and only a short allowl
 no proxy setting either. Every container that runs a clone's code carries the
 label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container
 is removed once its issue's `run.lock` names no running process, so a killed
-run or a reboot leaves nothing behind. A container is limited to 4 GB of memory and to the
-host's CPUs divided by `[serve]` `workers`, at least 2, so a runaway test cannot
-take the whole machine, and pytest-xdist starts one worker per CPU it may use.
-Podman stops the container at the command's timeout,
-even if Wonka has died. The install also mounts a uv cache that the repository's
-issues share, so a hostile install can reach later installs of that repository.
+run or a reboot leaves nothing behind. A container is limited to 4 GB of memory
+and to the host's CPUs divided by `--workers` for `work` and by `[serve]`
+`workers` for `serve`, at least 2, so a runaway test cannot take the whole
+machine, and pytest-xdist starts one worker per CPU it may use. Podman stops the
+container at the command's timeout, even if Wonka has died. The install also
+mounts a uv cache that the repository's issues share, so a hostile install can
+reach later installs of that repository.
 
 On the host, their environment leaves out credential variables, by the endings
 of their names, and the SSH agent socket, so that code cannot use a forwarded
