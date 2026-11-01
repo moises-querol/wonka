@@ -609,7 +609,10 @@ def _served_model(server: _StreamServer, api: str, timeout: int) -> BaseChatMode
         base_url=f"http://{host}:{port}{path}",
         api_key_env="STREAM_SERVER_KEY",
     )
-    return models.ModelFactory.create(ModelSettings(provider, "m", None, timeout, 20))
+    # No retries: each would wait for real, and other tests cover them.
+    return models.ModelFactory.create(
+        ModelSettings(provider, "m", None, timeout, 20, max_retries=0)
+    )
 
 
 @pytest.mark.parametrize("api", ["anthropic", "openai-responses", "openai-chat"])
