@@ -25,7 +25,6 @@ directly instead of the installed command.
 ```bash
 make test       # uv run pytest -n auto
 make lint       # what CI runs: Ruff check and format check, then pyright, changing nothing
-make tf-check   # check the Terraform files without AWS credentials
 make docs       # build the documentation site into site/, failing on broken links
 make docs-serve # preview the documentation site locally
 make image-python  # build the image that runs Python repositories' code, with Podman

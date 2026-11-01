@@ -41,15 +41,3 @@ jobs:
           wheel=$(ls dist/*.whl)
           uv run --isolated --no-project --with "$wheel" wonka --version
           uv run --isolated --no-project --with "$wheel" wonka --help
-
-  terraform:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
-      - name: Generate a throwaway key (not yours) at the path main.tf reads
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
-      - name: Check Terraform
-        run: make tf-check

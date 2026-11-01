@@ -78,7 +78,6 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, and the documentation site
-terraform/          # one EC2 instance for running Wonka unattended
 dockerfiles/        # images for running repository code in a container
 ```
 

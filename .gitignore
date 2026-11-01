@@ -13,9 +13,6 @@ site/
 .env
 .env.*
 !.env.example
-# Terraform
-terraform/.terraform/
-terraform/*.tfstate*
 *_PLAN.md
 # Config files hold real settings; never track them
 /config.toml

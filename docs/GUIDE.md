@@ -739,6 +739,9 @@ still talk a model into breaking them. So:
   organisation your account can see, and everyone who can label an issue
   there. A GitHub App installed on chosen repositories limits that search the
   same way.
+- **Give a cloud host no identity of its own** for unattended `work`, such as
+  an instance role, and block the repository's code from the metadata service,
+  so that code cannot pick up the host's cloud credentials.
 - **Read the lessons Wonka prints**, since they reach every later issue.
 - **Prefer `GH_TOKEN` or `GH_ENTERPRISE_TOKEN` to `gh auth login`.**
   Credential variables are withheld from the repository's code, but files in

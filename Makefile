@@ -2,7 +2,7 @@
 # The sandbox image has it installed, and no network for uvx to fetch it.
 ZENSICAL := $(shell command -v zensical || echo uvx zensical)
 
-.PHONY: help install reinstall update test lint tf-check docs docs-serve image-python push-python
+.PHONY: help install reinstall update test lint docs docs-serve image-python push-python
 
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -24,11 +24,6 @@ lint: ## Check the code with Ruff and its types with pyright, without changing i
 	uv run ruff check src/ tests/
 	uv run ruff format --check src/ tests/
 	uv run pyright
-
-tf-check: ## Check the Terraform files without needing AWS credentials
-	terraform -chdir=terraform fmt -check
-	terraform -chdir=terraform init -backend=false
-	terraform -chdir=terraform validate
 
 docs: ## Build the documentation site into site/, failing on broken links
 	$(ZENSICAL) build --clean --strict
