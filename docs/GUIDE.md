@@ -269,6 +269,11 @@ When one of those does not hold, Wonka prints the condition that blocks it
 and records no refusal, so a later clean run can still mark it ready and
 merge it. A commit whose checks are all named in `skip_checks` counts as green.
 
+Wonka also holds the merge while the base branch's latest commit has a failed
+check, or while it cannot read those checks, and tries again on a later call
+once the branch is green; a check named in `skip_checks` does not count. Since that holds every pull request, the one that
+repairs the branch waits for a person to merge it.
+
 Wonka leaves the pull request open, for a person, when:
 
 - the plan has a `## For a person` section, since something is left to do;
@@ -424,11 +429,17 @@ one stands:
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
 | `wk-stuck` | It waits for a person to read the status comment: its plan refuses it or is too large, its work stopped unfinished, or Wonka could not go on |
+| `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
   A refused issue or a too-large plan has nothing to carry out, so it is never
   `wk-planned`.
+- `wk-base-broken` is on a marker issue of its own, not on one of yours. Add
+  `wonka` to it to hand the repair to Wonka, fix the failing check by hand, or
+  close the marker issue. Wonka comments on it when the base branch still
+  fails, and comments on and closes it once the branch is green again, unless
+  it carries `wonka`.
 - GitHub creates each label the first time Wonka puts it on.
 - A label you take off stays off until it would come off and be put on again.
 - `[github]` `status_label_prefix` sets the `wk-` prefix; `""` puts no
@@ -528,6 +539,7 @@ To set it up:
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
+| Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 
 How deliveries are handled:
 
@@ -539,6 +551,9 @@ How deliveries are handled:
 - Deliveries for an issue that is already waiting are merged, so a burst of
   comments starts one action.
 - A `/wonka cancel` takes the issue's waiting action off the queue.
+- A completed check suite on the base branch concerns no issue of yours, so it
+  skips the queue: Wonka reads the branch's own latest commit and reports what
+  it finds in the `wk-base-broken` marker issue.
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
 

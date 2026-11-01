@@ -743,3 +743,68 @@ def test_auto_merge_never_merges_a_pull_request(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert_not_merged(plan, github, capsys.readouterr().out)
+
+
+def test_a_ready_pull_request_is_not_merged_while_the_base_fails(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    github.checks_by_commit[github.latest_commit_sha] = [FAILED]
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
+    assert "merge_refused" not in read_log(plan)
+
+    github.checks_by_commit[github.latest_commit_sha] = [PASSED]
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_a_failed_base_check_that_skip_checks_names_holds_no_merge(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "M"\nskip_checks = ["ci/*"]\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    github.checks_by_commit[github.latest_commit_sha] = [
+        replace(FAILED, name="ci/flaky"),
+        PASSED,
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_a_ready_pull_request_is_not_merged_when_the_base_checks_cannot_be_read(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    github.latest_commit_error = GitError("gh failed: HTTP 403")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
+    assert "merge_refused" not in read_log(plan)
+
+    github.latest_commit_error = None
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"

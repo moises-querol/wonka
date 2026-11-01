@@ -31,7 +31,8 @@ works on repositories that use **Python, uv, and pytest**.
 
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands. An issue labelled `wk-stuck` needs a person: its status comment
-says why.
+says why. A `wk-base-broken` issue marks a failed check on the base branch,
+not on one of your issues.
 
 ## Set up Wonka for your team
 

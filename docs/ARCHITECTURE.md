@@ -291,7 +291,9 @@ limit bots are ignored until a person's comment or a new plan resets the count.
 Before changing a clone that does not differ from its base, Wonka runs the full
 test suite. A failure stops the command, so rounds are never spent on failures
 the work did not cause. A pass records a hash of the base branch's files, so
-later issues on the same base skip the run.
+later issues on the same base skip the run. An issue carrying the
+`wk-base-broken` marker label skips it, since the base branch's own failure
+would only stop the issue.
 
 ### Resolving conflicts
 
@@ -392,6 +394,12 @@ the user guide lists. The merge is pinned to the commit whose checks passed, so
 GitHub refuses it once the branch has moved. A refusal is remembered, and no
 later call tries again.
 
+The merge also waits while the base branch's latest commit has a failed check,
+or while its checks cannot be read. That is judged from the base branch's own
+commit, never from the marker issue, which only spares its issue the baseline.
+The wait is a reason like any other blocker, so nothing is remembered as
+refused, and a later call merges once the branch is green.
+
 ## Lessons
 
 Each repository has one file of implementation lessons and one of review
@@ -464,6 +472,15 @@ delivery is answered at once, since GitHub does not wait long. The router then
 works out which issues the event concerns, using as little of the payload as it
 can: a label, a comment, a pull request's branch, a finished check, or a push
 to the base branch.
+
+A completed check suite on the base branch concerns no issue at all, so it
+never reaches the queue. Before a delivery that concerns no issue is dropped,
+`serve/base.py` checks that the suite completed on the base branch, reads that
+branch's latest commit and its checks itself, and writes the marker issue
+outside the queue. The commit in the payload decides nothing, so a suite for an
+older commit changes nothing, and neither does a commit without checks. No
+model runs and no CI log is read: the text lists each failing check with its
+run, and the pull request GitHub associates with the commit.
 
 The queue holds each issue once, so a burst of comments starts one action, and
 an issue that arrives while its action runs gets exactly one more. No issue

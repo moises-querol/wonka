@@ -5,11 +5,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from fnmatch import fnmatchcase
 
 from wonka import prompts
 from wonka.git import Check, GitError, GitHub, PullRequest
-from wonka.settings import skipped_checks
+from wonka.settings import is_skipped_check
 from wonka.workspace import IssueLog
 
 MAX_LOGGED_CHECKS = 5
@@ -80,12 +79,7 @@ def review_ci(
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
     has_checks = bool(checks)
-    skipped = skipped_checks()
-    checks = tuple(
-        check
-        for check in checks
-        if not any(fnmatchcase(check.name, name) for name in skipped)
-    )
+    checks = tuple(check for check in checks if not is_skipped_check(check.name))
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])

@@ -1043,3 +1043,94 @@ def test_the_last_failure_is_raised_once_the_retries_are_spent(
 
     assert fake.calls == 4
     assert len(waits) == 3
+
+
+def test_latest_commit_reads_the_head_of_a_branch(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/branches/main": json.dumps({"commit": {"sha": "abc123"}})
+    }
+
+    assert GitHub(ACCOUNT).latest_commit("acme/widgets", "main") == "abc123"
+    assert gh.calls[0][-1] == "repos/acme/widgets/branches/main"
+
+
+def test_create_issue_posts_its_title_and_body(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues": json.dumps({"number": 43})}
+
+    reference = GitHub(ACCOUNT).create_issue(
+        "acme/widgets", "The base branch is broken", "Commit abc123 failed."
+    )
+
+    assert reference == IssueReference("acme", "widgets", 43)
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert json.loads(gh.inputs[0] or "") == {
+        "title": "The base branch is broken",
+        "body": "Commit abc123 failed.",
+    }
+
+
+def test_close_issue_patches_its_state(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/issues/43": "{}"}
+
+    GitHub(ACCOUNT).close_issue("acme/widgets", 43)
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "PATCH"
+    assert json.loads(gh.inputs[0] or "") == {"state": "closed"}
+
+
+def test_labelled_issues_can_include_every_state(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues": json.dumps(
+            [{"html_url": "https://github.com/acme/widgets/issues/3"}]
+        )
+    }
+
+    issues = GitHub(ACCOUNT).labelled_issues("acme/widgets", "wonka", state="all")
+
+    assert issues == (LabelledIssue(IssueReference("acme", "widgets", 3)),)
+    assert "state=all" in gh.calls[0]
+
+
+def test_pull_requests_for_a_commit_are_read(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/commits/abc123/pulls?per_page=100": json.dumps(
+            [
+                {
+                    "number": 7,
+                    "html_url": "https://github.com/acme/widgets/pull/7",
+                    "head": {"ref": "wonka/42-x", "sha": "abc123"},
+                }
+            ]
+        )
+    }
+
+    found = GitHub(ACCOUNT).pull_requests_for_commit("acme/widgets", "abc123")
+
+    assert [(item.number, item.url) for item in found] == [
+        (7, "https://github.com/acme/widgets/pull/7")
+    ]
+    assert "--paginate" in gh.calls[0]
+
+
+def test_a_check_keeps_the_link_to_its_run(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/commits/abc123/check-runs?per_page=100": json.dumps(
+            {
+                "check_runs": [
+                    {
+                        "id": 1,
+                        "name": "lint",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "html_url": "https://github.com/acme/widgets/runs/1",
+                    }
+                ]
+            }
+        )
+    }
+
+    (lint,) = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
+
+    assert lint.html_url == "https://github.com/acme/widgets/runs/1"

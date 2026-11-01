@@ -40,6 +40,7 @@ from wonka.models import is_unavailable
 from wonka.plan.sections import TOO_LARGE, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
+from wonka.serve.base import marker_label
 from wonka.settings import (
     base_branch,
     branch_update,
@@ -49,6 +50,7 @@ from wonka.settings import (
     max_bot_runs,
     model_settings,
     prefix,
+    status_label_prefix,
     trust,
 )
 from wonka.targets import branch_stem
@@ -102,6 +104,11 @@ def _check_baseline(
 def plan_hash(plan: str) -> str:
     """Fingerprint a plan, so a later call can tell that it was edited."""
     return hashlib.sha256(plan.encode("utf-8")).hexdigest()
+
+
+def _skips_baseline(github: GitHub, reference: IssueReference) -> bool:
+    """Whether the issue's marker says the base branch's own checks fail."""
+    return marker_label(status_label_prefix()) in github.issue_details(reference).labels
 
 
 def _prepare_branch(
@@ -416,7 +423,7 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         _report_idle(github, repository, slug, pull_request, log, comments, ci, plan)
         return 0
     baseline = None
-    if not repository.changed_files():
+    if not repository.changed_files() and not _skips_baseline(github, reference):
         baseline = _check_baseline(workspace, repository, slug, log)
 
     run = log.begin_run(

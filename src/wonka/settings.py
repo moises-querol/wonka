@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -149,6 +150,11 @@ def base_branch() -> str | None:
 def branch_update() -> UpdateMethod:
     """Return how a branch behind the base branch catches up with it."""
     return config().github.branch_update
+
+
+def is_skipped_check(name: str) -> bool:
+    """Whether `[github]` `skip_checks` names a CI check, so it counts for nothing."""
+    return any(fnmatchcase(name, skipped) for skipped in skipped_checks())
 
 
 def skipped_checks() -> tuple[str, ...]:
