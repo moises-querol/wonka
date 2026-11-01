@@ -103,7 +103,7 @@ def _positive_integer(value: str) -> int:
     try:
         number = int(value)
     except ValueError:
-        raise argparse.ArgumentTypeError("must be a positive integer") from None
+        number = 0
     if number < 1:
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number

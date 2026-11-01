@@ -8,6 +8,8 @@ import logging
 import queue
 import sys
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from itertools import groupby, takewhile
@@ -377,18 +379,27 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
                 "max_open_pull_requests allows."
             )
             return False
-        try:
-            failed = _work_on(github, reference) != 0
-            _announce_bot_stop(github, reference)
-            return failed
-        finally:
-            in_review.finish(
-                place,
-                place.outcome == "reserved" and _has_open_pull_request(reference),
-            )
+        return _work_with_place(github, reference, place, in_review)
     except _ISSUE_FAILURES as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
         return True
+
+
+def _work_with_place(
+    github: GitHub,
+    reference: IssueReference,
+    place: _Place,
+    in_review: _InReview,
+) -> bool:
+    """Work on the issue, giving its reserved place back once it has ended."""
+    try:
+        failed = _work_on(github, reference) != 0
+        _announce_bot_stop(github, reference)
+        return failed
+    finally:
+        in_review.finish(
+            place, place.outcome == "reserved" and _has_open_pull_request(reference)
+        )
 
 
 def step(github: GitHub, reference: IssueReference) -> bool:
@@ -489,12 +500,17 @@ class _PrefixedOutput:
                 if number:
                     self.stream.write("\n")
                     self._at_line_start = True
-                if part:
-                    if self._at_line_start:
-                        self.stream.write(_issue_prefix())
-                        self._at_line_start = False
-                    self.stream.write(part)
+                self._write(part)
         return len(text)
+
+    def _write(self, part: str) -> None:
+        """Write one line's text, in front of it the issue the thread works on."""
+        if not part:
+            return
+        if self._at_line_start:
+            self.stream.write(_issue_prefix())
+            self._at_line_start = False
+        self.stream.write(part)
 
     def flush(self) -> None:
         self.stream.flush()
@@ -529,6 +545,26 @@ def _stdout_handler() -> logging.StreamHandler | None:
     )
 
 
+@contextmanager
+def _prefixed_by_issue(workers: int) -> Iterator[None]:
+    """Prefix each line with the issue it concerns when several run at once."""
+    if workers < 2:
+        yield
+        return
+    stream = sys.stdout
+    handler = _stdout_handler()
+    prefix_filter = _IssuePrefixFilter()
+    sys.stdout = _PrefixedOutput(stream)
+    if handler is not None:
+        handler.addFilter(prefix_filter)
+    try:
+        yield
+    finally:
+        sys.stdout = stream
+        if handler is not None:
+            handler.removeFilter(prefix_filter)
+
+
 def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
     """Take the next issue to work on, or None once there are no more."""
     try:
@@ -551,6 +587,32 @@ def _take_reported(github: GitHub, issue: LabelledIssue, in_review: _InReview) -
         _set_current_issue(None)
 
 
+class _Tally:
+    """How a pass of issues is going: its failures, and the error that stops it.
+
+    A fatal error would fail every issue, so the threads stop taking new ones,
+    the ones already running end, and the error is raised after them.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.failures = 0
+        self.fatal: Exception | KeyboardInterrupt | None = None
+
+    def stopped(self) -> bool:
+        with self.lock:
+            return self.fatal is not None
+
+    def failed(self) -> None:
+        with self.lock:
+            self.failures += 1
+
+    def stop(self, error: Exception | KeyboardInterrupt) -> None:
+        with self.lock:
+            if self.fatal is None:
+                self.fatal = error
+
+
 def _take_each_issue(
     github: GitHub,
     issues: list[LabelledIssue],
@@ -565,25 +627,18 @@ def _take_each_issue(
     pending: queue.Queue[LabelledIssue] = queue.Queue()
     for issue in issues:
         pending.put(issue)
-    lock = threading.Lock()
-    failures = 0
-    fatal: Exception | KeyboardInterrupt | None = None
+    tally = _Tally()
 
     def take_next() -> None:
-        nonlocal failures, fatal
         try:
-            while (issue := _next_issue(pending)) is not None:
-                with lock:
-                    if fatal is not None:
-                        return
+            while not tally.stopped():
+                issue = _next_issue(pending)
+                if issue is None:
+                    return
                 if _take_reported(github, issue, in_review):
-                    with lock:
-                        failures += 1
+                    tally.failed()
         except (Exception, KeyboardInterrupt) as error:
-            with lock:
-                if fatal is None:
-                    fatal = error
-                return
+            tally.stop(error)
 
     # A new thread starts with an empty context, so each gets a copy of this
     # one, which carries the sandbox's worker count.
@@ -596,9 +651,9 @@ def _take_each_issue(
         thread.start()
     for thread in threads:
         thread.join()
-    if fatal is not None:
-        raise fatal
-    return failures
+    if tally.fatal is not None:
+        raise tally.fatal
+    return tally.failures
 
 
 def run(args: argparse.Namespace) -> int:
@@ -620,20 +675,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
     issues = [issue for _, issues in listed for issue in issues]
-    stream = sys.stdout
-    handler = _stdout_handler() if args.workers > 1 else None
-    prefix_filter = _IssuePrefixFilter() if args.workers > 1 else None
     token = podman.set_workers(args.workers)
     try:
-        if args.workers > 1:
-            sys.stdout = _PrefixedOutput(stream)
-            if handler is not None and prefix_filter is not None:
-                handler.addFilter(prefix_filter)
-        failures += _take_each_issue(github, issues, in_review, args.workers)
+        with _prefixed_by_issue(args.workers):
+            failures += _take_each_issue(github, issues, in_review, args.workers)
     finally:
-        if args.workers > 1:
-            sys.stdout = stream
-            if handler is not None and prefix_filter is not None:
-                handler.removeFilter(prefix_filter)
         podman.reset_workers(token)
     return 1 if failures else 0
