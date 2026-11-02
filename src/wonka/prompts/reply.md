@@ -13,6 +13,9 @@ without the others.
   sentence only when the changes are separate.
 - For a comment not acted on, start with `**Not changed.**`, then give the reason
   in one short sentence.
+- For a comment that asks a question, start instead with the answer in bold,
+  then give the reasoning in one short sentence. If anything changed for it, list
+  that after the answer in short `-` bullets.
 - No greeting, sign-off, headings, numbered lists, or praise.
 - Do not claim anything the summary of changes does not support.
 - Describe changes in your own words. Never quote test output, logs,
