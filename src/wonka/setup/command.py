@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import get_args
 
 from wonka import settings
-from wonka.config import Config, DraftMode, load_config
+from wonka.config import AppCredentials, Config, DraftMode, load_config
 from wonka.doctor import command as doctor
 from wonka.git import GITHUB_COM, GitError, GitHubHost, process
 from wonka.models import Provider, builtin_providers
@@ -352,13 +352,13 @@ def _listed_repositories(loaded: Config | None) -> list[str]:
     return list(dict.fromkeys(listed))
 
 
-def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
-    """Ask every question, showing what the config file holds as defaults."""
-    app_id = app_key_file = ""
-    host = _host(loaded)
-    github = loaded.github if loaded is not None else None
-    _step(1)
-    app = github.app if github else None
+def _ask_login(
+    ask: Prompts, host: GitHubHost, app: AppCredentials | None
+) -> tuple[str, str, bool]:
+    """Ask how Wonka signs in; return the App's ID and key file, and if it is dropped.
+
+    Choosing the `gh` login without one runs `gh auth login` on the terminal.
+    """
     signed_in = github_login(host)
     options = [
         Option(
@@ -377,6 +377,7 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     if not signed_in and app is None:
         options.append(Option("later", "skip; sign in before the first command"))
     login = ask.select("How Wonka signs in", options, "app" if app else "gh")
+    app_id = app_key_file = ""
     if login == "app":
         app_id = ask.text(
             "GitHub App ID", app.app_id if app else "", valid=r"[1-9][0-9]*"
@@ -389,6 +390,17 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     elif login == "gh" and not signed_in:
         if process.attached(["gh", "auth", "login", *host.hostname_arguments]):
             print("`gh auth login` did not finish; run it yourself later.")
+    return app_id, app_key_file, app is not None and login != "app"
+
+
+def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
+    """Ask every question, showing what the config file holds as defaults."""
+    host = _host(loaded)
+    github = loaded.github if loaded is not None else None
+    _step(1)
+    app_id, app_key_file, drop_app = _ask_login(
+        ask, host, github.app if github else None
+    )
 
     _step(2)
     providers = builtin_providers()
@@ -442,7 +454,7 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         app_id,
         app_key_file,
         tuple(repositories),
-        drop_app=app is not None and login != "app",
+        drop_app=drop_app,
     )
 
 
