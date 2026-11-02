@@ -795,19 +795,6 @@ ones a killed run or a reboot left at startup, and `clean` when it runs.
 fails. It only names a container of the image without the label, which may be
 your own; Wonka never removes one.
 
-On a server, also block the machine's local network for the account Wonka runs
-as, since the install container's downloads leave as that account. The rule also
-covers the host's own private addresses other than its main one, such as
-`docker0`, which the install's network alone does not hide:
-
-```bash
-sudo nft add table inet wonka
-sudo nft add chain inet wonka output \
-  '{ type filter hook output priority 0; policy accept; }'
-sudo nft add rule inet wonka output meta skuid wonka \
-  ip daddr '{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }' drop
-```
-
 Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
 run `git` or `gh`, and security rules steer every prompt, but a hostile issue
 can still talk a model into breaking them. So:
