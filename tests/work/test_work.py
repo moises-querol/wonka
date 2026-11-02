@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -41,6 +40,7 @@ from wonka.git import (
     PullRequest,
 )
 from wonka.work import command as work_command
+from wonka.workspace import IssueWorkspace
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -634,7 +634,6 @@ def test_work_moves_on_when_one_issue_fails(
     github.labelled = [LabelledIssue(busy), LabelledIssue(ISSUE)]
     folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
     folder.mkdir(parents=True)
-    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
     agent_runs.script = [
         lambda tools: PLAN,
         writes("feature.py"),
@@ -642,7 +641,8 @@ def test_work_moves_on_when_one_issue_fails(
         lambda tools: "Clean.",
     ]
 
-    assert cli.main(["work", "acme/widgets"]) == 1
+    with IssueWorkspace(folder).lock():
+        assert cli.main(["work", "acme/widgets"]) == 1
 
     output = capsys.readouterr()
     assert "Another wonka process" in output.err
@@ -664,7 +664,6 @@ def test_work_leaves_an_issue_a_serve_step_holds(
     github.labelled = [LabelledIssue(served), LabelledIssue(ISSUE)]
     folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
     folder.mkdir(parents=True)
-    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
     agent_runs.script = [
         lambda tools: PLAN,
         writes("feature.py"),
@@ -672,7 +671,8 @@ def test_work_leaves_an_issue_a_serve_step_holds(
         lambda tools: "Clean.",
     ]
 
-    assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
+    with IssueWorkspace(folder).lock():
+        assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
 
     output = capsys.readouterr()
     assert "Another wonka process" in output.err

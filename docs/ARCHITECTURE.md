@@ -191,9 +191,11 @@ user guide. Issues that change one repository share only that repository's
 lessons and test baseline. Walking the workspace skips anything that is not an
 issue folder, and never follows a link out of it.
 
-**The lock.** A command that changes an issue holds a lock in its folder,
-naming its process, so two commands never change one issue at once. A lock
-whose process no longer runs is taken over.
+**The lock.** A command that changes an issue takes a kernel `flock` on
+`run.lock` in its folder, so two commands never change one issue at once. The
+kernel releases it when the holder dies, even by `SIGKILL`, so a lock a killed
+run left behind does not block the next command. The file records the holder's
+pid, for the refusal message only.
 
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
@@ -663,7 +665,7 @@ or as an overlay whose writes are lost for a person's `wonka sandbox` session
 without `--write` or `--install`, with `.git` read-only, and only a short allowlist of environment variables, so
 no proxy setting either. Every container that runs a clone's code carries the
 label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container
-is removed once its issue's `run.lock` names no running process, so a killed
+is removed once no process holds its issue's `run.lock`, so a killed
 run or a reboot leaves nothing behind. A container is limited to 4 GB of memory
 and to the host's CPUs divided by `--workers` for `work` and by `[serve]`
 `workers` for `serve`, at least 2, so a runaway test cannot take the whole

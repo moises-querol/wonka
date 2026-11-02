@@ -473,7 +473,7 @@ def _issue_folder(identity: str) -> Path | None:
 
 
 def issue_in_use(identity: str) -> bool:
-    """Whether the issue a label names is held by a process that still runs."""
+    """Whether a process holds the issue a label names."""
     folder = _issue_folder(identity)
     return folder is not None and lock_held(folder)
 
@@ -500,8 +500,8 @@ def remove_leftover_containers() -> int:
     """Remove the labelled containers whose issue no running process holds.
 
     `--rm` only removes a container when podman stops it, so a killed run or a
-    reboot leaves containers behind. One whose issue's `run.lock` names a
-    process that still runs may be in use, so it stays.
+    reboot leaves containers behind. One whose issue another process holds may
+    be in use, so it stays.
     """
     removed = 0
     for identifier, identity in labelled_containers():

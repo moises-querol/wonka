@@ -18,6 +18,7 @@ from wonka.sandbox import (
     runs_image,
 )
 from wonka.sandbox.podman import labelled_containers
+from wonka.workspace import IssueWorkspace
 
 LISTING = ["podman", "ps", "-a", "--format", "json"]
 
@@ -100,13 +101,13 @@ def test_a_container_whose_issue_is_in_use_stays(
     tmp_path: Path, fake_podman: FakePodman, capsys: pytest.CaptureFixture[str]
 ) -> None:
     busy = _issue_folder(tmp_path, "acme", "widgets", "42")
-    (busy / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
     fake_podman.containers = [
         container("abc", "acme/widgets/42"),
         container("def", "acme/widgets/43"),
     ]
 
-    assert remove_leftover_containers() == 1
+    with IssueWorkspace(busy).lock():
+        assert remove_leftover_containers() == 1
 
     assert fake_podman.removed == ["def"]
     assert printed(capsys.readouterr().out) == [

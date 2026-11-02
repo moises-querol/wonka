@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +32,7 @@ from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import Check, Comment, GitError, PullRequestFile
 from wonka.sandbox import SandboxError
+from wonka.workspace import IssueWorkspace
 
 
 def test_first_run_publishes_a_pull_request(
@@ -854,9 +854,7 @@ def test_apply_requires_a_plan_made_by_wonka(
 def test_apply_refuses_an_issue_another_process_works_on(
     plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (plan.parent / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
-
-    with pytest.raises(SystemExit, match="2"):
+    with IssueWorkspace(plan.parent).lock(), pytest.raises(SystemExit, match="2"):
         cli.main(["apply", str(plan)])
 
     assert "Another wonka process" in capsys.readouterr().err
