@@ -214,6 +214,10 @@ def _write_plan(
         entry["usage"] = progress.usage
         if progress.limit:
             entry["limit"] = progress.limit
+        if progress.requests:
+            entry["requests"] = progress.requests
+        if progress.retries:
+            entry["retries"] = progress.retries
         workspace.write_log(log)
 
     with record_times(entry, lambda: workspace.write_log(log)):

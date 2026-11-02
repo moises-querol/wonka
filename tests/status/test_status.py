@@ -118,7 +118,11 @@ def test_status_adds_up_the_tokens_of_every_model_request(
         "runs": [
             {
                 "rounds": [
-                    {"usage": {"model-a": usage, "model-b": usage}},
+                    {
+                        "usage": {"model-a": usage, "model-b": usage},
+                        "requests": [{"input": 999_999, "output": 999_999}],
+                        "retries": 2,
+                    },
                     {"review": {"usage": {"model-b": usage}}},
                 ],
                 "model_calls": [{"usage": {"model-c": {"input_tokens": 500}}}],

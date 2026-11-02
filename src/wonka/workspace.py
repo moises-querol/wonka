@@ -103,7 +103,9 @@ class AgentEntry(StepTimes, TypedDict):
     """What an agent run writes as it goes: its tool calls and token usage.
 
     `settings` and `max_steps` say what it ran with, and `limit` which limit
-    stopped it, if one did.
+    stopped it, if one did. `requests` holds each model request, with the kinds
+    of tokens it used and its `seconds`, or `failed` naming the error that ended
+    it; `retries` counts requests tried again because the provider failed.
     """
 
     tool_calls: list[ToolCall]
@@ -111,6 +113,8 @@ class AgentEntry(StepTimes, TypedDict):
     settings: NotRequired[LoggedSettings]
     max_steps: NotRequired[int]
     limit: NotRequired[Literal["steps", "time"]]
+    requests: NotRequired[list[dict[str, object]]]
+    retries: NotRequired[int]
 
 
 class Review(AgentEntry):

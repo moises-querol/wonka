@@ -197,7 +197,12 @@ class ReviewRuns:
         number = len(self.requests)
         usage = {"input_tokens": number, "output_tokens": 1, "total_tokens": number + 1}
         on_progress(
-            AgentProgress([{"tool": "read_file", "path": f"{number}.py"}], {"m": usage})
+            AgentProgress(
+                [{"tool": "read_file", "path": f"{number}.py"}],
+                {"m": usage},
+                requests=[{"input": number, "seconds": 1.0}],
+                retries=number,
+            )
         )
         if not finishes:
             raise StepLimitError("out of steps")
@@ -235,6 +240,11 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
     assert review["usage"] == {
         "m": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
     }
+    assert review["requests"] == [
+        {"input": 1, "seconds": 1.0},
+        {"input": 2, "seconds": 1.0},
+    ]
+    assert review["retries"] == 3
 
 
 @pytest.mark.parametrize("second_finishes", [False, True])

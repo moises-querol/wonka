@@ -198,6 +198,8 @@ def review(
             [*earlier.tool_calls, *update.tool_calls],
             combined_usage(earlier.usage, update.usage),
             update.limit,
+            [*earlier.requests, *update.requests],
+            earlier.retries + update.retries,
         )
         on_progress(latest)
 

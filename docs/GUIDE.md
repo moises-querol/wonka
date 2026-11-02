@@ -729,6 +729,27 @@ provider reported them:
 - in each run, the `usage` of every round, review, refactor, and rebase
   attempt, plus `model_calls` for single calls such as commit messages.
 
+Each agent also records `requests`, one entry per model request, in order:
+
+```json
+"requests": [
+  {"input": 12000, "output": 800, "cache_write": 11000, "seconds": 9.4},
+  {"failed": "ModelTimeoutError", "seconds": 300.0}
+],
+"retries": 2
+```
+
+- `input`, `output`, `cache_read`, and `cache_write` are the request's tokens;
+  a kind it had none of is left out. As in `usage`, `input` includes the
+  tokens read from and written to the cache.
+- `failed` names the error that ended a request. Providers report most usage
+  at the end of an answer, so a failed request's tokens are not known, and
+  `usage` may count fewer tokens than you paid for.
+- `retries` counts the requests tried again because the provider failed, and
+  is left out at zero. A retried request is one entry.
+- A round cut short by its limits writes its report with one more call, which
+  counts in the round's `usage` but has no entry.
+
 `input_tokens` includes the tokens read from and written to the provider's
 prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:

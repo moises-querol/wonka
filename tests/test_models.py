@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -636,3 +637,60 @@ def test_a_stream_that_goes_silent_is_a_model_timeout(
 
     with pytest.raises(ModelTimeoutError):
         _served_model(stream_server, api, timeout=1).invoke("hi")
+
+
+def _run_agent_on(settings_: ModelSettings) -> list[agent.AgentProgress]:
+    """Run a real agent on a real client; return its progress, even if it fails."""
+    seen: list[agent.AgentProgress] = []
+    with contextlib.suppress(ModelAPIError):
+        agent.run_agent(
+            name="test",
+            model=models.ModelFactory.create(settings_),
+            system_prompt="Do the work.",
+            tools=[],
+            request="Do it.",
+            max_steps=5,
+            max_seconds=60,
+            on_progress=seen.append,
+        )
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
+)
+def test_an_agent_counts_retries_and_records_a_retried_request_once(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: Provider,
+    client: type,
+) -> None:
+    fail_then_answer(
+        monkeypatch,
+        client,
+        [ModelRateLimitError("engine overloaded"), ModelAPIError("bad gateway")],
+    )
+
+    seen = _run_agent_on(ModelSettings(provider, "m", None, 60, 20, 3))
+
+    assert seen[-1].retries == 2
+    (request,) = seen[-1].requests
+    assert "failed" not in request
+
+
+@pytest.mark.parametrize(
+    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
+)
+def test_an_agent_records_a_request_that_fails_after_its_retries(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: Provider,
+    client: type,
+) -> None:
+    fail_then_answer(monkeypatch, client, [ModelAPIError("bad gateway")] * 2)
+
+    seen = _run_agent_on(ModelSettings(provider, "m", None, 60, 20, 1))
+
+    assert seen[-1].retries == 1
+    (request,) = seen[-1].requests
+    assert request["failed"] == "ModelAPIError"

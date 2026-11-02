@@ -212,6 +212,7 @@ def _quota_spent(error: BaseException) -> bool:
 
 # When the time limit of the model calls under way ends, by `time.monotonic`.
 _deadline: ContextVar[float | None] = ContextVar("deadline", default=None)
+_retry_count: ContextVar[RetryCount | None] = ContextVar("retry_count", default=None)
 
 
 class OutOfTimeError(Exception):
@@ -226,6 +227,24 @@ def time_limit(seconds: int) -> Iterator[None]:
         yield
     finally:
         _deadline.reset(token)
+
+
+@dataclass
+class RetryCount:
+    """How many requests were tried again within `counting_retries`."""
+
+    retries: int = 0
+
+
+@contextmanager
+def counting_retries() -> Iterator[RetryCount]:
+    """Count the retries of the model calls made in the block."""
+    count = RetryCount()
+    token = _retry_count.set(count)
+    try:
+        yield count
+    finally:
+        _retry_count.reset(token)
 
 
 def check_time() -> None:
@@ -292,6 +311,8 @@ def _retried(
             logger.debug(
                 "model: %s; retry %d of %d in %ds", error, retry, retries, delay
             )
+            if (count := _retry_count.get()) is not None:
+                count.retries += 1
             time.sleep(delay)
             continue
         yield first

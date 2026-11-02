@@ -116,4 +116,8 @@ class Work:
         entry["usage"] = progress.usage
         if progress.limit:
             entry["limit"] = progress.limit
+        if progress.requests:
+            entry["requests"] = progress.requests
+        if progress.retries:
+            entry["retries"] = progress.retries
         self.log.save()

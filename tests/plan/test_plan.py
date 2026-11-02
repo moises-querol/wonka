@@ -408,3 +408,29 @@ def test_plan_saves_a_refusal_and_reports_it(
     assert planning["model"] == "openai:gpt-5.6-Terra"
     assert planning["usage"] == usages[0]
     assert planning["started_at"] <= planning["finished_at"]
+
+
+def test_plan_logs_each_model_request_and_leaves_out_zero_retries(
+    planned_issue: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = iter(
+        [(([{"input": 7, "seconds": 1.5}]), 2), ([], 0)],
+    )
+
+    def fake_run_agent(*, on_progress: Callable[..., None], **kwargs: object) -> str:
+        requests, retries = next(answers)
+        on_progress(AgentProgress([], {}, requests=requests, retries=retries))
+        return "# Plan\n\n## Steps\n1. Add it.\n\n## Acceptance criteria\n- It works\n"
+
+    monkeypatch.setattr(plan_command, "run_agent", fake_run_agent)
+
+    assert cli.main(["plan", planned_issue]) == 0
+    log = json.loads((_folder(tmp_path) / "log.json").read_text(encoding="utf-8"))
+    (planning,) = log["planning"]
+    assert planning["requests"] == [{"input": 7, "seconds": 1.5}]
+    assert planning["retries"] == 2
+
+    assert cli.main(["plan", planned_issue]) == 0
+    log = json.loads((_folder(tmp_path) / "log.json").read_text(encoding="utf-8"))
+    assert "requests" not in log["planning"][-1]
+    assert "retries" not in log["planning"][-1]

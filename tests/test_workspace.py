@@ -471,3 +471,36 @@ def test_the_audit_log_carries_no_step_times() -> None:
         "exit_code": 0,
         "output_tail": "",
     }
+
+
+def test_the_audit_log_leaves_out_each_agent_s_model_requests() -> None:
+    measured = {"requests": [{"input": 5, "seconds": 1.0}], "retries": 1}
+    log = cast(
+        Log,
+        {
+            "runs": [
+                {
+                    "run": 1,
+                    "trigger": "plan",
+                    "rounds": [
+                        {
+                            "round": 1,
+                            **measured,
+                            "review": {
+                                "tool_calls": [],
+                                "criteria": [],
+                                "passed": True,
+                                **measured,
+                            },
+                        },
+                    ],
+                }
+            ]
+        },
+    )
+
+    history = audit_log(log)
+
+    assert '"round": 1' in history
+    assert "requests" not in history
+    assert "retries" not in history

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
+from uuid import UUID
 
 from langchain.agents import create_agent
 from langchain_core.callbacks import BaseCallbackHandler
@@ -14,10 +16,11 @@ from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.messages.ai import UsageMetadata, add_usage
+from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
-from wonka.models import OutOfTimeError, check_time, time_limit
+from wonka.models import OutOfTimeError, check_time, counting_retries, time_limit
 from wonka.spinner import Spinner
 
 logger = logging.getLogger(__name__)
@@ -77,6 +80,51 @@ class _Deadline(BaseCallbackHandler):
         check_time()
 
 
+class _RequestLog(BaseCallbackHandler):
+    """Record each model request of an agent: its tokens and time, or its failure.
+
+    A retried request is one record. Tokens a provider reports only at the end
+    of an answer are unknown for one that fails, so a failure records none.
+    """
+
+    def __init__(self) -> None:
+        self.records: list[dict[str, object]] = []
+        self._started: dict[UUID, float] = {}
+
+    def on_chat_model_start(self, *args: Any, run_id: UUID, **kwargs: Any) -> None:
+        self._started[run_id] = time.monotonic()
+
+    def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+        self.records.append(
+            {**_request_tokens(response), "seconds": self._seconds(run_id)}
+        )
+
+    def on_llm_error(
+        self, error: BaseException, *, run_id: UUID, **kwargs: Any
+    ) -> None:
+        self.records.append(
+            {"failed": type(error).__name__, "seconds": self._seconds(run_id)}
+        )
+
+    def _seconds(self, run_id: UUID) -> float:
+        return round(time.monotonic() - self._started.pop(run_id), 1)
+
+
+def _request_tokens(response: LLMResult) -> dict[str, int]:
+    """A request's tokens by kind, leaving out those it had none of."""
+    generation = response.generations[0][0] if response.generations else None
+    message = generation.message if isinstance(generation, ChatGeneration) else None
+    usage = getattr(message, "usage_metadata", None) or {}
+    details = usage.get("input_token_details") or {}
+    tokens = {
+        "input": usage.get("input_tokens", 0),
+        "output": usage.get("output_tokens", 0),
+        "cache_read": details.get("cache_read", 0),
+        "cache_write": details.get("cache_creation", 0),
+    }
+    return {kind: count for kind, count in tokens.items() if count}
+
+
 # The limits that can stop an agent before it finishes.
 AgentLimit = Literal["steps", "time"]
 
@@ -89,6 +137,10 @@ class AgentProgress:
     usage: dict[str, object]
     limit: AgentLimit | None = None
     """The limit that stopped the agent, once one has."""
+    requests: list[dict[str, object]] = field(default_factory=list)
+    """Each model request so far, as `_RequestLog` records it."""
+    retries: int = 0
+    """How many requests were tried again because the provider failed."""
 
 
 def _messages(state: object) -> list[BaseMessage]:
@@ -242,9 +294,9 @@ def run_agent(
     cut off at the model's output limit raises `CutOffError` before any tool
     call it holds runs.
 
-    `on_progress` receives the tool calls and token usage so far after every
-    step, and once more when the agent stops, including when it stops with an
-    error.
+    `on_progress` receives the tool calls, token usage, and model requests so
+    far after every step, and once more when the agent stops, including when it
+    stops with an error.
     """
     agent = create_agent(
         model=model,
@@ -255,10 +307,12 @@ def run_agent(
     state: object = None
     logged = 0
     limit: AgentLimit | None = None
+    requests = _RequestLog()
     with (
         get_usage_metadata_callback() as usage,
         Spinner(f"{name} agent: thinking") as spinner,
         time_limit(max_seconds),
+        counting_retries() as retried,
     ):
         try:
             for state in agent.stream(
@@ -267,7 +321,7 @@ def run_agent(
                     "recursion_limit": max_steps,
                     # A turn's tool calls share one clone, so they run in order.
                     "max_concurrency": 1,
-                    "callbacks": [_Deadline()],
+                    "callbacks": [_Deadline(), requests],
                 },
                 stream_mode="values",
             ):
@@ -277,7 +331,14 @@ def run_agent(
                     if call["tool"] not in unlogged_tools:
                         logger.debug("%s agent: %s", name, _describe(call))
                 logged = len(calls)
-                on_progress(AgentProgress(calls, dict(usage.usage_metadata)))
+                on_progress(
+                    AgentProgress(
+                        calls,
+                        dict(usage.usage_metadata),
+                        requests=list(requests.records),
+                        retries=retried.retries,
+                    )
+                )
                 messages = _messages(state)
                 if messages and cut_off(messages[-1]):
                     logger.debug("%s agent: answer cut off", name)
@@ -309,6 +370,8 @@ def run_agent(
                     _tool_calls(state, unlogged_tools),
                     dict(usage.usage_metadata),
                     limit,
+                    list(requests.records),
+                    retried.retries,
                 )
             )
     logger.debug(

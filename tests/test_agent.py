@@ -503,3 +503,104 @@ def test_the_last_progress_says_the_step_limit_stopped_the_agent(
 
     assert seen[-1].limit == "steps"
     assert all(update.limit is None for update in seen[:-1])
+
+
+def _answer(content: str = "Done.", **usage: Any) -> AIMessage:
+    return AIMessage(content, usage_metadata=cast(Any, usage) or None)
+
+
+def test_an_agent_records_each_model_request_without_the_kinds_it_had_none_of(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    seen: list[AgentProgress] = []
+    asks = _tool_calls(("read_file", {"path": "app.py"}))
+    asks.usage_metadata = cast(
+        Any,
+        {
+            "input_tokens": 120,
+            "output_tokens": 8,
+            "total_tokens": 128,
+            "input_token_details": {"cache_read": 0, "cache_creation": 110},
+        },
+    )
+    answer = _answer(
+        input_tokens=190,
+        output_tokens=12,
+        total_tokens=202,
+        input_token_details={"cache_read": 110, "cache_creation": 75},
+    )
+
+    _run_scripted(tmp_path, asks, answer, on_progress=seen.append)
+
+    requests = seen[-1].requests
+    assert [{k: v for k, v in r.items() if k != "seconds"} for r in requests] == [
+        {"input": 120, "output": 8, "cache_write": 110},
+        {"input": 190, "output": 12, "cache_read": 110, "cache_write": 75},
+    ]
+    assert all(isinstance(r["seconds"], float) for r in requests)
+    assert seen[-1].retries == 0
+
+
+class BrokenAnswer(ScriptedModel):
+    """A real chat model whose answer dies with `error` after its first piece."""
+
+    streaming: bool = False
+    error: Any = None
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+        yield ChatGenerationChunk(message=AIMessageChunk(content="thinking "))
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "name"),
+    [
+        (RuntimeError("connection lost"), "RuntimeError"),
+        (KeyboardInterrupt(), "KeyboardInterrupt"),
+    ],
+)
+def test_an_answer_that_dies_midway_is_recorded_as_failed_with_no_tokens(
+    tmp_path: Path, error: BaseException, name: str
+) -> None:
+    seen: list[AgentProgress] = []
+
+    with pytest.raises(type(error)):
+        agent.run_agent(
+            name="test",
+            model=BrokenAnswer(responses=[], streaming=True, error=error),
+            system_prompt="Do the work.",
+            tools=repository_tools(tmp_path, 10),
+            request="Do it.",
+            max_steps=10,
+            max_seconds=60,
+            on_progress=seen.append,
+        )
+
+    (request,) = seen[-1].requests
+    assert request["failed"] == name
+    assert set(request) == {"failed", "seconds"}
+    assert seen[-1].usage == {}
+
+
+def test_an_agent_stopped_at_its_time_limit_keeps_the_requests_so_far(
+    tmp_path: Path,
+) -> None:
+    seen: list[AgentProgress] = []
+
+    with pytest.raises(TimeLimitError):
+        agent.run_agent(
+            name="test",
+            model=BrokenAnswer(
+                responses=[], streaming=True, error=models.OutOfTimeError()
+            ),
+            system_prompt="Do the work.",
+            tools=repository_tools(tmp_path, 10),
+            request="Do it.",
+            max_steps=10,
+            max_seconds=60,
+            on_progress=seen.append,
+        )
+
+    assert seen[-1].limit == "time"
+    assert seen[-1].requests[0]["failed"] == "OutOfTimeError"
