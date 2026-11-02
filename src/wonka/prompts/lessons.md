@@ -26,8 +26,9 @@ Write a lesson only when the evidence shows both. A lesson:
 - describes a file or document only as the evidence shows it, since you cannot
   read the repository;
 - for a review lesson, can be judged by reading a diff;
-- is at most 200 characters, and says one rule: of two joined by "and", keep
-  the one the evidence shows was broken.
+- is at most 200 characters, and states one rule. When a draft states two
+  separate rules, keep only those the evidence shows were broken, each as its
+  own lesson.
 
 Do not write a lesson for a mistake that a lint rule, a type check, or a test
 caught, when the same check will catch it again: the next agent gets the same
