@@ -261,7 +261,9 @@ class FakeGitHub:
         self.created: list[dict[str, Any]] = []
         self.replies: list[tuple[int, str]] = []
         self.check_runs: list[Check] = []
+        self.check_statuses: list[Check] = []
         self.logs: dict[int, str] = {}
+        self.requested_logs: list[int] = []
         self.checked_commits: list[str] = []
         self.checks_error: GitError | None = None
         self.labelled: list[LabelledIssue] = []
@@ -310,6 +312,7 @@ class FakeGitHub:
         self.latest_commit_error: GitError | None = None
         self.latest_commits: list[tuple[str, str]] = []
         self.checks_by_commit: dict[str, list[Check]] = {}
+        self.statuses_by_commit: dict[str, list[Check]] = {}
         self.created_issues: list[dict[str, Any]] = []
         self.issues: dict[int, Issue] = {}
         self.issue_labels: dict[int, set[str]] = {}
@@ -547,11 +550,12 @@ class FakeGitHub:
             raise self.checks_error
         if "checks" in self.read_failures:
             raise self.read_failures["checks"]
-        if commit in self.checks_by_commit:
-            return tuple(self.checks_by_commit[commit])
-        return tuple(self.check_runs)
+        runs = self.checks_by_commit.get(commit, self.check_runs)
+        statuses = self.statuses_by_commit.get(commit, self.check_statuses)
+        return (*runs, *statuses)
 
     def check_log(self, slug: str, check: Check) -> str:
+        self.requested_logs.append(check.id)
         if check.id not in self.logs:
             raise GitError("gh failed: HTTP 404: Not Found")
         return self.logs[check.id]

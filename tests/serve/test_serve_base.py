@@ -58,6 +58,21 @@ def deliver(
     return receiver.deliver(event, signature(body), body)
 
 
+def deliver_status(
+    receiver: Receiver, *, state: str = "success", branch: str = BASE
+) -> HTTPStatus:
+    """Deliver a commit status that names the branches the commit is on."""
+    body = json.dumps(
+        {
+            "repository": REPOSITORY,
+            "state": state,
+            "sha": COMMIT,
+            "branches": [{"name": branch}],
+        }
+    ).encode()
+    return receiver.deliver("status", signature(body), body)
+
+
 def failed(name: str = "lint") -> Check:
     return Check(1, name, "completed", "failure", html_url=RUN_URL)
 
@@ -68,6 +83,16 @@ def passed(name: str = "tests") -> Check:
 
 def running(name: str = "build") -> Check:
     return Check(3, name, "in_progress", None)
+
+
+def failed_status(name: str = "ci/external") -> Check:
+    return Check(
+        9, name, "completed", "failure", summary="Build failed", html_url=RUN_URL
+    )
+
+
+def pending_status(name: str = "ci/external") -> Check:
+    return Check(10, name, "in_progress", None)
 
 
 def test_a_failed_base_check_opens_one_marker_issue(
@@ -284,3 +309,31 @@ def test_all_passed_leaves_a_marker_issue_a_person_labelled_wonka_open(
     assert len(github.replies) == 1
     assert github.closed_issue_numbers == []
     assert [issue.reference.number for issue in github.labelled] == [number]
+
+
+def test_a_final_status_on_the_base_branch_opens_the_marker_issue(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.statuses_by_commit[COMMIT] = [failed_status()]
+    github.pull_requests_by_commit[COMMIT] = [PullRequest(7, PULL_REQUEST_URL)]
+
+    assert deliver_status(receiver) == HTTPStatus.ACCEPTED
+
+    (created,) = github.created_issues
+    assert COMMIT in created["body"]
+    assert "`ci/external`" in created["body"]
+    assert RUN_URL in created["body"]
+    assert PULL_REQUEST_URL in created["body"]
+    assert github.added_labels == [(created["reference"].number, MARKER)]
+
+
+def test_a_pending_status_on_the_base_branch_opens_nothing(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.statuses_by_commit[COMMIT] = [pending_status()]
+
+    assert deliver_status(receiver, state="pending") == HTTPStatus.NO_CONTENT
+
+    assert github.created_issues == []

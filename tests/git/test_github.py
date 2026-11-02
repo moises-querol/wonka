@@ -778,12 +778,13 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/commits/abc123/check-runs?per_page=100": (
             json.dumps(first) + json.dumps(second)
-        )
+        ),
+        "repos/acme/widgets/commits/abc123/statuses?per_page=100": "[]",
     }
 
     lint, coverage, tests = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
 
-    assert "--paginate" in gh.calls[0]
+    assert all("--paginate" in call for call in gh.calls)
     assert (lint.failed, lint.pending, lint.actions, lint.summary) == (
         True,
         False,
@@ -793,6 +794,73 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
     assert (coverage.failed, coverage.actions) == (True, False)
     assert coverage.summary == "Coverage\nGave up."
     assert (tests.failed, tests.pending) == (False, True)
+
+
+def test_checks_reads_the_latest_commit_status_of_each_context(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/commits/abc123/check-runs?per_page=100": json.dumps(
+            {"check_runs": []}
+        ),
+        "repos/acme/widgets/commits/abc123/statuses?per_page=100": json.dumps(
+            [
+                {
+                    "id": 11,
+                    "context": "ci/build",
+                    "state": "success",
+                    "description": "Built it",
+                    "target_url": "https://ci.example.com/builds/11",
+                },
+                {
+                    "id": 12,
+                    "context": "ci/deploy",
+                    "state": "failure",
+                    "description": "Deploy failed",
+                    "target_url": "https://ci.example.com/builds/12",
+                },
+                {
+                    "id": 13,
+                    "context": "ci/lint",
+                    "state": "error",
+                    "description": "Lint errored",
+                    "target_url": "https://ci.example.com/builds/13",
+                },
+                {
+                    "id": 14,
+                    "context": "ci/e2e",
+                    "state": "pending",
+                    "description": "E2E is running",
+                    "target_url": "https://ci.example.com/builds/14",
+                },
+                {
+                    "id": 10,
+                    "context": "ci/build",
+                    "state": "failure",
+                    "description": "An older build",
+                },
+                {"id": 15, "context": "", "state": "success"},
+            ]
+        ),
+    }
+
+    build, deploy, lint, e2e = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
+
+    assert all("--paginate" in call for call in gh.calls)
+    assert len(gh.calls) == 2
+    assert [check.name for check in (build, deploy, lint, e2e)] == [
+        "ci/build",
+        "ci/deploy",
+        "ci/lint",
+        "ci/e2e",
+    ]
+    assert (build.passed, build.summary, build.html_url) == (
+        True,
+        "Built it",
+        "https://ci.example.com/builds/11",
+    )
+    assert (deploy.failed, deploy.conclusion) == (True, "failure")
+    assert (lint.failed, lint.conclusion) == (True, "failure")
+    assert (e2e.pending, e2e.conclusion) == (True, None)
+    assert all(check.actions is False for check in (build, deploy, lint, e2e))
 
 
 def test_check_log_keeps_what_leads_up_to_the_last_error(gh: FakeGh) -> None:
@@ -1129,7 +1197,8 @@ def test_a_check_keeps_the_link_to_its_run(gh: FakeGh) -> None:
                     }
                 ]
             }
-        )
+        ),
+        "repos/acme/widgets/commits/abc123/statuses?per_page=100": "[]",
     }
 
     (lint,) = GitHub(ACCOUNT).checks("acme/widgets", "abc123")

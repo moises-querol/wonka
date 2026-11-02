@@ -1,10 +1,10 @@
-"""Base-branch check suites, reported outside the issue queue.
+"""Base-branch CI results, reported outside the issue queue.
 
-A completed suite on the base branch concerns no issue of Wonka's, so it is
-handled before the queue: it opens one marker issue while the branch is red,
-comments on it while it stays red, and comments on and closes it once the
-branch is green. Auto-merge reads the branch's checks itself; the marker label
-only spares its issue the baseline.
+A completed check suite or a final commit status on the base branch concerns
+no issue of Wonka's, so it is handled before the queue: it opens one marker
+issue while the branch is red, comments on it while it stays red, and comments
+on and closes it once the branch is green. Auto-merge reads the branch's checks
+itself; the marker label only spares its issue the baseline.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from collections.abc import Sequence
 
 from wonka import bot
 from wonka.git import Check, GitError, GitHub, IssueReference, PullRequest
-from wonka.serve.events import Payload, payload_slug
+from wonka.serve.events import Payload, final_status_branches, payload_slug
 from wonka.settings import is_skipped_check
 
 logger = logging.getLogger(__name__)
@@ -37,13 +37,15 @@ def base_delivery(
     marker: str,
     wonka_label: str,
 ) -> str | None:
-    """Report a completed base-branch check suite; return what to print.
+    """Report a completed base-branch suite or a final status; return what to print.
 
-    Returns None when the delivery is not a completed suite on the base
-    branch, has no checks, or has nothing new to say.
+    Returns None when the delivery is not a completed suite or a final status
+    on the base branch, has no checks, or has nothing new to say.
     """
     branch = base or _default_branch(payload)
-    if not branch or not _is_completed_on(payload, branch):
+    if not branch or not (
+        _is_completed_on(payload, branch) or _is_final_status_on(payload, branch)
+    ):
         return None
     slug = payload_slug(payload)
     if slug is None:
@@ -183,6 +185,10 @@ def _still_failing_text(branch: str, commit: str) -> str:
 def _is_completed_on(payload: Payload, branch: str) -> bool:
     suite = payload.get("check_suite") or {}
     return payload.get("action") == "completed" and suite.get("head_branch") == branch
+
+
+def _is_final_status_on(payload: Payload, branch: str) -> bool:
+    return branch in final_status_branches(payload)
 
 
 def _default_branch(payload: Payload) -> str:

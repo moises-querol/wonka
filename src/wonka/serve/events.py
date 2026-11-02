@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from wonka.apply.cancel import is_cancel
-from wonka.git import GitHub, IssueReference, is_slug
+from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
 from wonka.settings import trust, workspace_root
 from wonka.targets import branch_issue, changes
 from wonka.workspace import IssueWorkspace, handled_commands
@@ -86,6 +86,8 @@ class Router:
             return self._branch(slug, payload["pull_request"]["head"]["ref"])
         if event == "check_suite":
             return self._checks(slug, action, payload["check_suite"])
+        if event == "status":
+            return self._status(slug, payload)
         if event == "push":
             base = self.base or payload["repository"]["default_branch"]
             if payload.get("ref") != f"refs/heads/{base}":
@@ -110,12 +112,21 @@ class Router:
     ) -> list[IssueReference]:
         if action != "completed":
             return []
+        branches = [
+            str((pull_request.get("head") or {}).get("ref") or "")
+            for pull_request in suite.get("pull_requests") or []
+            if (pull_request.get("head") or {}).get("sha") == suite.get("head_sha")
+        ]
+        return self._issues_of(slug, branches)
+
+    def _status(self, slug: str, payload: Payload) -> list[IssueReference]:
+        return self._issues_of(slug, final_status_branches(payload))
+
+    def _issues_of(self, slug: str, branches: list[str]) -> list[IssueReference]:
+        """The issues of these branches, each counted once."""
         found: list[IssueReference] = []
-        for pull_request in suite.get("pull_requests") or []:
-            head = pull_request.get("head") or {}
-            if head.get("sha") != suite.get("head_sha"):
-                continue
-            for reference in self._branch(slug, str(head.get("ref") or "")):
+        for branch in branches:
+            for reference in self._branch(slug, branch):
                 if reference not in found:
                     found.append(reference)
         return found
@@ -138,3 +149,10 @@ def payload_slug(payload: Payload) -> str | None:
     repository = payload.get("repository") or {}
     slug = str(repository.get("full_name") or "")
     return slug if is_slug(slug) else None
+
+
+def final_status_branches(payload: Payload) -> list[str]:
+    """Return the branches a final commit status names; none while it is pending."""
+    if payload.get("state") not in FINAL_STATUS_STATES:
+        return []
+    return [str(branch.get("name") or "") for branch in payload.get("branches") or []]

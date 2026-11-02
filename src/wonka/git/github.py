@@ -21,6 +21,13 @@ ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
+# States a commit status can finish in; `pending` and `queued` cannot.
+FINAL_STATUS_STATES = frozenset({"success", "failure", "error"})
+_STATUS_CONCLUSIONS = {
+    "success": "success",
+    "failure": "failure",
+    "error": "failure",
+}
 _ACTIONS_APP = "github-actions"
 _REPEATABLE_METHODS = {"GET", "PATCH", "DELETE"}
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
@@ -313,6 +320,28 @@ def _check(payload: JsonObject) -> Check:
         actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
         html_url=str(payload.get("html_url") or ""),
     )
+
+
+def _commit_status(payload: JsonObject) -> Check:
+    state = str(payload.get("state") or "")
+    return Check(
+        id=int(payload["id"]),
+        name=str(payload.get("context") or ""),
+        status="completed" if state in FINAL_STATUS_STATES else "in_progress",
+        conclusion=_STATUS_CONCLUSIONS.get(state),
+        summary=str(payload.get("description") or ""),
+        html_url=str(payload.get("target_url") or ""),
+    )
+
+
+def _commit_statuses(payloads: list[JsonObject]) -> tuple[Check, ...]:
+    """Keep the latest commit status of each context, GitHub's newest first."""
+    latest: dict[str, Check] = {}
+    for payload in payloads:
+        check = _commit_status(payload)
+        if check.name and check.name not in latest:
+            latest[check.name] = check
+    return tuple(latest.values())
 
 
 def _pull_request_file(payload: JsonObject) -> PullRequestFile:
@@ -829,10 +858,29 @@ class GitHub:
         return self._comments(slug, f"repos/{slug}/pulls/{number}/reviews", "review")
 
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
-        """Read the latest run of every check on a commit."""
-        path = f"repos/{slug}/commits/{commit}/check-runs?per_page=100"
-        payloads = _pages(self._api(slug, "--paginate", path), "check_runs")
-        return tuple(_check(payload) for payload in payloads)
+        """Read every check on a commit: its runs and its latest statuses.
+
+        A status carries no Actions log, so `actions` stays False for it.
+        """
+        check_runs = _pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/commits/{commit}/check-runs?per_page=100",
+            ),
+            "check_runs",
+        )
+        statuses = _pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/commits/{commit}/statuses?per_page=100",
+            )
+        )
+        return (
+            *(_check(payload) for payload in check_runs),
+            *_commit_statuses(statuses),
+        )
 
     def check_log(self, slug: str, check: Check) -> str:
         """Return the part of a GitHub Actions job's log that shows its error."""
