@@ -5,7 +5,9 @@ decide whether it asks for anything.
   reports a problem, raises a doubt about the work, or asks a question that
   needs an answer.
 - `skip`: the comment asks for nothing, such as an approval, thanks, an
-  acknowledgement, or a status note.
+  acknowledgement, a status note, or a remark that explains something past,
+  such as a failure that was transient or outside the pull request, or already
+  solved, and leaves nothing to change or answer.
 
 When you are unsure, choose `act`.
 
