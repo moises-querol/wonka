@@ -111,7 +111,7 @@ def test_each_step_of_apply_uses_its_role(
         CHEAP,
     ]
     assert [settings.timeout for settings in used] == [120, 600, 120, 120, 600, 120]
-    assert steps(agent_runs) == [20, 60, 20, 60]
+    assert steps(agent_runs) == [120, 60, 60, 60]
     run = read_log(plan)["runs"][0]
     assert run["rounds"][0]["model"] == CODER
     assert run["rounds"][0]["review"]["model"] == LOCAL

@@ -180,8 +180,8 @@ def max_bot_runs() -> int:
     return config().github.max_bot_runs
 
 
-def max_open_pull_requests() -> int | None:
-    """Return how many of Wonka's pull requests `work` leaves open, if limited."""
+def max_open_pull_requests() -> int:
+    """Return how many of Wonka's pull requests `work` leaves open."""
     return config().github.max_open_pull_requests
 
 

@@ -66,7 +66,7 @@ the rebase first: Wonka aborts one in progress.
 
 ## An agent ran out of steps
 
-Raise its role's limit in `[max_agent_steps]`, such as `plan = 40`, and run
+Raise its role's limit in `[max_agent_steps]`, such as `plan = 80`, and run
 the command again.
 
 ## An agent ran out of time

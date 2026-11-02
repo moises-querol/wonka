@@ -52,8 +52,14 @@ _PROFILE_FIELDS = {
 }
 # The step limit of a role that neither [max_agent_steps] nor its default sets.
 DEFAULT_STEPS = 20
-# Roles whose built-in limit differs: a review records a verdict per criterion.
-BUILTIN_STEPS = {"review": 40}
+# Each agent's built-in limit, set to cover what its runs usually take.
+BUILTIN_STEPS = {
+    "plan": 40,
+    "implement": 120,
+    "review": 40,
+    "refactor": 60,
+    "rebase": 40,
+}
 _GITHUB_FIELDS = {
     "url",
     "org",
@@ -148,7 +154,7 @@ class GitHubSettings:
     `auto_merge` is the largest plan size, `S` or `M`, whose ready pull
     request Wonka squash-merges once every check passed; `never` merges none.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
-    at the cap, `work` starts no other issue; None means no cap.
+    at the cap, `work` starts no other issue.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
     Comments are read from authors whose association is in
     `trusted_associations` or whose login is in `trusted_logins`, in lower
@@ -178,7 +184,7 @@ class GitHubSettings:
     draft: DraftMode = "until-green"
     squash: bool = True
     auto_merge: AutoMerge = "never"
-    max_open_pull_requests: int | None = None
+    max_open_pull_requests: int = 5
     skip_checks: tuple[str, ...] = ()
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
     trusted_logins: tuple[str, ...] = ()
@@ -529,7 +535,8 @@ class _Parser:
             auto_merge=auto_merge,
             max_open_pull_requests=self.positive(
                 "[github]", "max_open_pull_requests", table
-            ),
+            )
+            or defaults.max_open_pull_requests,
             skip_checks=self.strings("[github]", "skip_checks", table),
             trusted_associations=associations,
             trusted_logins=tuple(

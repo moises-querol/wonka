@@ -295,7 +295,7 @@ class _InReview:
     issues taken at once share the limit instead of each seeing it as reached.
     """
 
-    def __init__(self, github: GitHub, limit: int | None) -> None:
+    def __init__(self, github: GitHub, limit: int) -> None:
         self.github = github
         self.limit = limit
         self.lock = threading.Lock()
@@ -304,8 +304,6 @@ class _InReview:
 
     def take_place(self, reference: IssueReference) -> _Place:
         """Take a place under the limit, or say the issue has to wait for one."""
-        if self.limit is None:
-            return _Place(reference, "go")
         slug = self._repository(reference)
         found = self._in_review(slug)
         with self.lock:

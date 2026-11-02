@@ -71,13 +71,17 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
     assert "none found" in output
     assert "OPENAI_API_KEY is not set" in output
     assert agent_runs.model.probe_requests == []
-    assert lines(output, "model roles plan, implement, refactor, rebase") == [
-        "[PASS] model roles plan, implement, refactor, rebase: "
-        "openai:gpt-5.6-Terra, effort medium, 20 steps; OPENAI_API_KEY is not set"
-    ]
-    assert lines(output, "model role review") == [
-        "[PASS] model role review: "
+    assert lines(output, "model roles plan, review, rebase") == [
+        "[PASS] model roles plan, review, rebase: "
         "openai:gpt-5.6-Terra, effort medium, 40 steps; OPENAI_API_KEY is not set"
+    ]
+    assert lines(output, "model role implement") == [
+        "[PASS] model role implement: "
+        "openai:gpt-5.6-Terra, effort medium, 120 steps; OPENAI_API_KEY is not set"
+    ]
+    assert lines(output, "model role refactor") == [
+        "[PASS] model role refactor: "
+        "openai:gpt-5.6-Terra, effort medium, 60 steps; OPENAI_API_KEY is not set"
     ]
     assert lines(
         output, "model roles triage, amend, pull_request, commit, reply, lessons"
@@ -103,7 +107,7 @@ def test_roles_with_their_own_settings_get_their_own_line(
         "[PASS] model role implement: profile deep (openai:gpt-5.6-Terra), "
         "effort high, 60 steps; OPENAI_API_KEY is set"
     ]
-    assert lines(output, "model roles plan, refactor, rebase")
+    assert lines(output, "model roles plan, review, rebase")
 
 
 def test_doctor_passes_with_the_example_config_file(

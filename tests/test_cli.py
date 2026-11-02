@@ -249,7 +249,7 @@ def test_empty_settings_fall_back_to_defaults(
     (settings_used,) = captured
     assert settings_used == (
         models.ModelSettings(
-            models.builtin_providers()["openai"], "gpt-5.6-Terra", "medium", 120, 20
+            models.builtin_providers()["openai"], "gpt-5.6-Terra", "medium", 120, 40
         ),
     )
 
@@ -296,7 +296,7 @@ def test_commands_log_only_their_steps_without_debug(
     assert printed(output.out)[-1].endswith("plan.md")
     logged = steps(output.out)
     assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
-    assert logged[1:] == ["planning agent: started, limit of 20 steps"]
+    assert logged[1:] == ["planning agent: started, limit of 40 steps"]
 
 
 def test_debug_logs_every_detail(
@@ -309,7 +309,7 @@ def test_debug_logs_every_detail(
     logged = steps(output.out)
     assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
     assert any(step.startswith("$ git ") and " clone " in step for step in logged)
-    assert "planning agent: started, limit of 20 steps" in logged
+    assert "planning agent: started, limit of 40 steps" in logged
     assert any(
         step.startswith("plan: wrote ") and " characters to " in step for step in logged
     )

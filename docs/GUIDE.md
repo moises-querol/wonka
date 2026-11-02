@@ -518,8 +518,8 @@ With none of them, it exits 1 and names both settings.
 
 ### Limit open pull requests
 
-With `[github]` `max_open_pull_requests` set, `work` keeps at most that many of
-Wonka's pull requests open in each repository it changes, draft or ready.
+`work` keeps at most `[github]` `max_open_pull_requests` of Wonka's pull
+requests open in each repository it changes, draft or ready.
 
 - At the limit, an issue without an open pull request is neither planned nor
   implemented, and `work` prints `Waiting:` for it.
@@ -1020,7 +1020,7 @@ Relative paths are relative to the config file.
 | `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
 | `[profiles.<name>]` `max_retries` | `3` | Retries of a request that fails before its answer begins (429, 5xx, a lost connection, a timeout), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried, and `0` turns retries off |
 | `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek` and `qwen`, the client's own for the others |
-| `[max_agent_steps]` `default`, `<role>` | `20`; `40` for `review` | Steps one agent may take; `default` sets `review` too |
+| `[max_agent_steps]` `default`, `<role>` | `40` for `plan`, `review`, and `rebase`; `120` for `implement`; `60` for `refactor` | Steps one agent may take; `default` sets every role not listed |
 
 **Apply**
 
@@ -1046,7 +1046,7 @@ Relative paths are relative to the config file.
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
-| `[github]` `max_open_pull_requests` | Unset | Open pull requests at which `wonka work` starts no other issue |
+| `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |

@@ -131,7 +131,7 @@ def test_bad_host_and_work_settings_name_the_setting(
 def test_default_model_of_the_file_is_used(config_file: Path) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
 
-    assert resolve() == ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 20)
+    assert resolve() == ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 40)
 
 
 def test_a_named_model_brings_its_provider_and_settings(
@@ -140,7 +140,7 @@ def test_a_named_model_brings_its_provider_and_settings(
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
     monkeypatch.setenv("WONKA_MODEL", "local")
 
-    assert resolve() == ModelSettings(GPU_BOX, "qwen3-coder", None, 600, 20)
+    assert resolve() == ModelSettings(GPU_BOX, "qwen3-coder", None, 600, 40)
 
 
 def test_provider_prefix_selects_any_provider(
@@ -220,7 +220,7 @@ def test_a_profile_leaves_out_what_the_built_in_tuning_gives(
     )
     monkeypatch.setenv("WONKA_MODEL", "plain")
 
-    assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 20, 3)
+    assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 40, 3)
 
 
 def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> None:
@@ -302,11 +302,11 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     coder = ModelSettings(ANTHROPIC, "claude-opus-5-5", "medium", 120, 20)
     assert found["plan"].profile == "coder-high"
     assert found == {
-        "plan": ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 20),
-        "implement": coder,
+        "plan": ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 40),
+        "implement": replace(coder, max_agent_steps=120),
         "review": ModelSettings(OLLAMA, "qwen3-coder", "medium", 600, 60),
-        "refactor": coder,
-        "rebase": coder,
+        "refactor": replace(coder, max_agent_steps=60),
+        "rebase": replace(coder, max_agent_steps=40),
         "triage": ModelSettings(ANTHROPIC, "claude-haiku-5-5", "medium", 120, 20),
         "amend": coder,
         "pull_request": coder,
@@ -316,15 +316,18 @@ def test_roles_use_their_configured_models(config_file: Path) -> None:
     }
 
 
-def test_step_limits_come_from_the_role_then_default_then_twenty(
+def test_step_limits_come_from_the_role_then_default_then_built_in(
     config_file: Path,
 ) -> None:
     config_file.write_text("[max_agent_steps]\nimplement = 80\n", encoding="utf-8")
     assert (resolve("implement").max_agent_steps, resolve("plan").max_agent_steps) == (
         80,
-        20,
+        40,
     )
     assert resolve("review").max_agent_steps == 40
+
+    config_file.write_text("[max_agent_steps]\nreview = 50\n", encoding="utf-8")
+    assert resolve("implement").max_agent_steps == 120
 
     config_file.write_text(
         "[max_agent_steps]\ndefault = 30\nimplement = 80\n", encoding="utf-8"
@@ -697,3 +700,13 @@ def test_the_example_config_file_states_the_defaults() -> None:
     example = Path(__file__).parents[1] / "config.example.toml"
 
     assert load_config(example, required=True) == Config()
+
+
+def test_open_pull_requests_are_limited_to_five_unless_configured(
+    config_file: Path,
+) -> None:
+    config_file.write_text("", encoding="utf-8")
+    assert settings.max_open_pull_requests() == 5
+
+    config_file.write_text("[github]\nmax_open_pull_requests = 9\n", encoding="utf-8")
+    assert settings.max_open_pull_requests() == 9

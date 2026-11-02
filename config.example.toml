@@ -21,8 +21,11 @@
 [max_agent_steps]
 # Step limit of one agent, by role; `default` sets every role not listed.
 # default = 20
+# plan = 40
+# implement = 120
 # review = 40
-# implement = 80
+# refactor = 60
+# rebase = 40
 
 [github]
 url = "https://github.com"
@@ -48,8 +51,7 @@ trusted_associations = ["OWNER", "MEMBER", "COLLABORATOR"]
 trusted_logins = []              # such as ["coderabbitai[bot]"]
 max_bot_runs = 3                 # runs in a row bots alone may start on a pull request
 resolve_threads = "bots"         # threads resolved once code changed for them: bots, always, never
-# Open pull requests at which `wonka work` starts no other issue; unset, no limit:
-# max_open_pull_requests = 5
+max_open_pull_requests = 5       # open pull requests at which `wonka work` starts no other issue
 # A GitHub App to act as instead of the owner of the gh token:
 # app_id = 123456
 # app_key_file = "~/.wonka/app.pem"
