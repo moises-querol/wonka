@@ -77,7 +77,7 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
   prompts/          # packaged prompts and the fencing of untrusted text
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
-.github/workflows/  # CI, the release to PyPI, and the documentation site
+.github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
 dockerfiles/        # images for running repository code in a container
 ```
 
