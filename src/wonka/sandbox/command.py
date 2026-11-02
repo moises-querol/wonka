@@ -39,5 +39,6 @@ def run(args: argparse.Namespace) -> int:
             workspace.repository,
             args.arguments or _DEFAULT_COMMAND,
             install=args.install,
+            write=args.write,
             timeout=_TIMEOUT_SECONDS,
         )

@@ -180,14 +180,22 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "sandbox",
         parents=[debug],
         help=COMMANDS["sandbox"],
-        usage="wonka sandbox [-h] [--debug] [--install] issue [-- command ...]",
+        usage=(
+            "wonka sandbox [-h] [--debug] [--install] [--write] issue [-- command ...]"
+        ),
         epilog="The command after -- runs in the container; a shell by default.",
     )
     sandbox.add_argument("issue", help="issue URL, or <owner>/<repository>/<number>")
     sandbox.add_argument(
         "--install",
         action="store_true",
-        help="use an install's network and uv cache instead of no network",
+        help="use an install's network and uv cache instead of no network; "
+        "keeps changes to the clone",
+    )
+    sandbox.add_argument(
+        "--write",
+        action="store_true",
+        help="keep changes to the clone instead of losing them on exit",
     )
     sandbox.set_defaults(handler=sandbox_command.run, arguments=[])
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])

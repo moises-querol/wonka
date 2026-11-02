@@ -106,6 +106,7 @@ def _sandbox_command(
     repository: Path | None = None,
     network: bool = False,
     cache: Path | None = None,
+    overlay: bool = False,
 ) -> list[str]:
     """Return the whole podman command that runs one disposable container.
 
@@ -113,7 +114,8 @@ def _sandbox_command(
     path again read-only, so the code under test cannot rewrite its history.
     Podman itself stops the container at `timeout`, whatever happens to Wonka,
     and keeps the host's proxy variables, which it would pass on, out of it.
-    A container that runs a clone's code carries the issue's label.
+    A container that runs a clone's code carries the issue's label. With
+    `overlay`, what the container writes to the clone is lost when it exits.
     """
     arguments = [
         "podman",
@@ -135,7 +137,7 @@ def _sandbox_command(
             "--label",
             f"{ISSUE_LABEL}={_issue_identity(repository)}",
             "--volume",
-            f"{repository}:{repository}:rw",
+            f"{repository}:{repository}:{'O' if overlay else 'rw'}",
             "--volume",
             f"{repository / '.git'}:{repository / '.git'}:ro",
         ]
@@ -290,12 +292,22 @@ def run_module(
 
 
 def _program_command(
-    repository: Path, image: str, arguments: list[str], timeout: int
+    repository: Path,
+    image: str,
+    arguments: list[str],
+    timeout: int,
+    *,
+    overlay: bool = False,
 ) -> list[str]:
     """Return the podman command of a guideline command, the clone's tools first."""
     variables = _sandbox_variables(repository) | {"UV_FROZEN": "1"}
     return _sandbox_command(
-        image, arguments, variables, timeout=timeout, repository=repository
+        image,
+        arguments,
+        variables,
+        timeout=timeout,
+        repository=repository,
+        overlay=overlay,
     )
 
 
@@ -313,15 +325,21 @@ def attach(
     command: list[str],
     *,
     install: bool,
+    write: bool,
     timeout: int,
 ) -> int:
     """Run a command in the image on this terminal; return its exit code.
 
-    The container is the one an install or a guideline command gets. Its output
-    goes straight to the terminal, so podman's own errors need no repeating.
+    The container is the one an install or a guideline command gets, except that
+    only an install or `write` changes the clone. Its output goes straight to the
+    terminal, so podman's own errors need no repeating.
     """
-    build = _install_command if install else _program_command
-    arguments = build(repository, image, command, timeout)
+    if install:
+        arguments = _install_command(repository, image, command, timeout)
+    else:
+        arguments = _program_command(
+            repository, image, command, timeout, overlay=not write
+        )
     # Podman passes its input on only with `-i`, so a piped script reaches the shell.
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
     arguments[2:2] = ["-it"] if terminal else ["-i"]

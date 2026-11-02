@@ -132,6 +132,39 @@ def test_a_command_without_the_separator_is_refused(
     assert podman_calls == []
 
 
+def test_a_session_loses_what_it_writes_to_the_clone(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    arguments = podman_calls[0]["arguments"]
+    repository = issue_folder / "repo"
+    assert f"{repository}:{repository}:O" in arguments
+    assert f"{repository}:{repository}:rw" not in arguments
+
+
+@pytest.mark.parametrize("flag", ["--write", "--install"])
+def test_write_and_install_keep_what_they_write_to_the_clone(
+    flag: str, podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", flag])
+
+    arguments = podman_calls[0]["arguments"]
+    repository = issue_folder / "repo"
+    assert f"{repository}:{repository}:rw" in arguments
+    assert f"{repository}:{repository}:O" not in arguments
+
+
+def test_a_guideline_command_keeps_what_it_writes_to_the_clone(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    repository = issue_folder / "repo"
+
+    podman.run_program(repository, SANDBOX_IMAGE, ["make", "format"], 60)
+
+    assert f"{repository}:{repository}:rw" in podman_calls[0]["arguments"]
+
+
 def test_install_has_the_network_and_cache_of_an_install(
     podman_calls: list[dict[str, Any]], issue_folder: Path
 ) -> None:

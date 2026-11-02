@@ -199,7 +199,7 @@ def run_program(
 
 
 def open_sandbox(
-    repository: Path, command: list[str], *, install: bool, timeout: int
+    repository: Path, command: list[str], *, install: bool, write: bool, timeout: int
 ) -> int:
     """Run a person's command in the clone's container; return its exit code.
 
@@ -209,7 +209,9 @@ def open_sandbox(
     image = sandbox_image()
     if image is None:
         raise ValueError("Set [sandbox] image in the config file to open a sandbox.")
-    return sandbox.attach(repository, image, command, install=install, timeout=timeout)
+    return sandbox.attach(
+        repository, image, command, install=install, write=write, timeout=timeout
+    )
 
 
 def has_xdist(repository: Path) -> bool:

@@ -768,9 +768,16 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
   that the issue is in use and skip it, so a step a webhook asks for meanwhile waits
   for the next `work` run.
 - **It stops after an hour,** even in the middle of a session.
-- **Your changes to the clone stay,** and the next run works on them. Anything
-  else in the container is lost. `.git` is read-only, so commit from the clone on
-  this machine.
+- **Your changes are lost when the container exits,** so a command such as
+  `rm -rf` cannot harm the clone. Each `-- <command>` is its own container, so
+  join commands that build on each other with `bash -c`. Add `--write` to keep
+  changes to the clone, for the next run to work on; `--install` keeps them too:
+
+  ```bash
+  wonka sandbox <owner>/<repository>/<number> --write -- ruff format .
+  ```
+
+- **`.git` is read-only,** so commit from the clone on this machine.
 
 ## Safety
 
