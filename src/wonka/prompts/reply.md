@@ -6,9 +6,14 @@ them. Each reply is posted on its own: in the comment's thread for a comment on
 a file, or in the pull request's conversation otherwise, so it must make sense
 without the others.
 
-- For each comment, say in a sentence or two what changed and where.
-- If a comment was not acted on, say so and give the reason in one sentence.
-- Plain prose. No greeting, sign-off, headings, or praise.
+- Keep each reply short, so it reads at a glance. Use Markdown, and put file,
+  function, and command names in backticks.
+- For a comment acted on, start with `**Done.**`, then say in one short sentence
+  what changed and where. Use up to three short `-` bullets instead of the
+  sentence only when the changes are separate.
+- For a comment not acted on, start with `**Not changed.**`, then give the reason
+  in one short sentence.
+- No greeting, sign-off, headings, numbered lists, or praise.
 - Do not claim anything the summary of changes does not support.
 - Describe changes in your own words. Never quote test output, logs,
   environment values, or file contents from the summary.

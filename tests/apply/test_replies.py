@@ -73,6 +73,18 @@ def test_file_comments_are_answered_in_their_threads_and_the_rest_once(
     )
 
 
+def test_a_reply_formatted_with_bullets_is_posted_whole(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.comments = [PERSON]
+    formatted = "**Done.**\n- Renamed `old` in `app.py`.\n- Updated `docs/GUIDE.md`."
+    agent_runs.model.answers["reply.md"] = f"1: changed\n{formatted}"
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.thread_replies == [(7, 1, _signed(formatted))]
+
+
 def test_no_conversation_reply_when_every_comment_was_on_a_file(
     published: Path, github: FakeGitHub
 ) -> None:
