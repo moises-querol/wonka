@@ -101,20 +101,34 @@ def _tool_calls(
     """Summarise the tool calls made so far, without the content they carried.
 
     The calls of a `counted` tool are summed up in one entry, in the place of
-    its first call, since the caller records what they carried itself.
+    its first call, since the caller records what they carried itself. Every
+    other call says which of the agent's turns asked for it, and whether it
+    failed once its result is in.
     """
     calls: list[dict[str, object]] = []
     totals: dict[str, dict[str, object]] = {}
     counts: Counter[str] = Counter()
+    turn = 0
+    asked: dict[object, dict[str, object]] = {}
     for message in _messages(state):
-        for call in getattr(message, "tool_calls", None) or []:
+        if isinstance(message, ToolMessage):
+            if message.status == "error" and message.tool_call_id in asked:
+                asked[message.tool_call_id]["error"] = True
+            continue
+        turn_calls = getattr(message, "tool_calls", None) or []
+        if turn_calls:
+            turn += 1
+            asked = {}
+        for call in turn_calls:
             if call["name"] in counted:
                 if call["name"] not in totals:
                     totals[call["name"]] = {"tool": call["name"]}
                     calls.append(totals[call["name"]])
                 counts[call["name"]] += 1
                 continue
-            calls.append(_summary(call))
+            summary = {**_summary(call), "turn": turn}
+            calls.append(summary)
+            asked[call.get("id")] = summary
     for name, total in totals.items():
         total["calls"] = counts[name]
     return calls
@@ -180,7 +194,9 @@ def _final_message(state: object) -> str:
 
 def _describe(call: dict[str, object]) -> str:
     arguments = ", ".join(
-        f"{name}={value!r}" for name, value in call.items() if name != "tool"
+        f"{name}={value!r}"
+        for name, value in call.items()
+        if name not in ("tool", "turn", "error")
     )
     return f"{call['tool']}({arguments})"
 

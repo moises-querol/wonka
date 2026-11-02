@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
 from langchain.tools import BaseTool, tool
+from langchain_core.tools import ToolException
 
 from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
@@ -289,9 +290,11 @@ def _agent_tool(function: Callable[..., str]) -> BaseTool:
         except SandboxError:
             raise
         except (ValueError, OSError, GitError) as error:
-            return f"Error: {error}"
+            raise ToolException(f"Error: {error}") from error
 
-    return tool(reporting)
+    made = tool(reporting)
+    made.handle_tool_error = True
+    return made
 
 
 def reading_tools(repository: Path) -> list[BaseTool]:

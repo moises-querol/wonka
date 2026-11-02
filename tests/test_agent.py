@@ -148,7 +148,7 @@ def test_real_agent_calls_tools_and_reports_and_logs_them_without_file_content(
 
     assert report == "Wrote app.py."
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "SECRET = 1\n"
-    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py"}]
+    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py", "turn": 1}]
     assert caplog.messages == [
         "implementation agent: started, limit of 10 steps",
         "implementation agent: write_file(path='app.py')",
@@ -240,6 +240,44 @@ def test_a_read_sees_the_edit_before_it_in_its_batch(tmp_path: Path) -> None:
         )
 
         assert results[1] == f"new {BATCH_LINE}\n"
+
+
+def test_tool_calls_say_their_turn_and_which_failed(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    seen: list[AgentProgress] = []
+
+    _run_scripted(
+        tmp_path,
+        _tool_calls(
+            ("read_file", {"path": "app.py"}),
+            ("read_file", {"path": "missing.py"}),
+        ),
+        _tool_calls(("read_file", {"path": "app.py"})),
+        AIMessage("Done."),
+        on_progress=seen.append,
+    )
+
+    assert seen[-1].tool_calls == [
+        {"tool": "read_file", "path": "app.py", "turn": 1},
+        {"tool": "read_file", "path": "missing.py", "turn": 1, "error": True},
+        {"tool": "read_file", "path": "app.py", "turn": 2},
+    ]
+
+
+def test_a_file_that_starts_with_error_is_no_failed_call(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("Error: not ours\n", encoding="utf-8")
+    seen: list[AgentProgress] = []
+
+    _run_scripted(
+        tmp_path,
+        _tool_calls(("read_file", {"path": "notes.txt"})),
+        AIMessage("Done."),
+        on_progress=seen.append,
+    )
+
+    assert seen[-1].tool_calls == [
+        {"tool": "read_file", "path": "notes.txt", "turn": 1}
+    ]
 
 
 def test_the_step_limit_keeps_the_conversation_for_a_transcript(
@@ -412,6 +450,7 @@ def test_agent_spins_on_a_terminal_while_it_waits_for_the_model(
 def test_unlogged_tools_are_counted_in_one_entry_and_left_out_of_the_log(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / "app.py").write_text("print('hi')\n")
     caplog.set_level(logging.DEBUG, logger="wonka")
     progress: list[AgentProgress] = []
@@ -430,7 +469,7 @@ def test_unlogged_tools_are_counted_in_one_entry_and_left_out_of_the_log(
 
     assert progress[-1].tool_calls == [
         {"tool": "read_file", "calls": 2},
-        {"tool": "list_files", "path": "."},
+        {"tool": "list_files", "path": ".", "turn": 1},
     ]
     calls = [message for message in caplog.messages if "(path=" in message]
     assert calls == ["test agent: list_files(path='.')"]
@@ -461,7 +500,7 @@ def test_an_answer_cut_off_at_the_output_limit_is_refused_before_its_tools_run(
         )
 
     assert not (tmp_path / "app.py").exists()
-    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py"}]
+    assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py", "turn": 1}]
 
 
 def test_a_whole_answer_is_not_cut_off() -> None:
