@@ -37,7 +37,7 @@ _NOT_SENT = re.compile(
 _NO_ANSWER = re.compile(
     r"did not finish within|connection reset|timed out|timeout|\bEOF\b"
     r"|remote end hung up|unexpected disconnect|rpc failed|empty reply"
-    r"|\(HTTP 5\d\d\)|returned error: 5\d\d|gnutls|\\bssl\\b",
+    r"|\(HTTP 5\d\d\)|returned error: 5\d\d|gnutls|\bssl\b",
     re.IGNORECASE,
 )
 

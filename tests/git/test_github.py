@@ -926,6 +926,7 @@ RATE_LIMITED = "gh failed: gh: API rate limit exceeded for user (HTTP 403)"
         RATE_LIMITED,
         "gh did not finish within 60 seconds.",
         "gh failed: read tcp: connection reset by peer",
+        "gh failed: SSL error while reading the answer",
     ],
 )
 def test_a_read_is_retried_after_a_passing_failure(
