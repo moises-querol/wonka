@@ -28,6 +28,15 @@ caught, when the same check will catch it again: the next agent gets the same
 message, and fixes it the same way. Write one only for what those checks would
 let through, or for a check that was hard to pass even with its message.
 
+Do not write a lesson for a failure no rule for agents would prevent: a round
+that ran out of steps or time and left its work unfinished, or a file left
+corrupted, truncated, or missing an edit by no choice the evidence shows. Such
+a failure belongs to Wonka or the provider, not to the next agent.
+
+Name the cause the evidence shows, not one that sounds likely, and describe
+the kind of change the evidence shows. Write a lesson only when following it
+would have changed what happened.
+
 Before you write a lesson, compare it with every lesson already learned. When
 one of them already says it, even in other words, write `covered: ` followed
 by that lesson instead. Compare it with the guidelines too: when they already
