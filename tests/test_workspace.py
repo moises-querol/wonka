@@ -177,16 +177,20 @@ def test_lock_refuses_a_second_holder(tmp_path: Path) -> None:
     assert not (workspace.root / "run.lock").exists()
 
 
-def test_lock_left_by_a_dead_process_is_taken_over(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    workspace = IssueWorkspace(tmp_path)
+@pytest.fixture
+def dead_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave a lock naming a process that no longer runs."""
     (tmp_path / "run.lock").write_text("12345", encoding="utf-8")
 
     def no_such_process(process: int, signal: int) -> None:
         raise ProcessLookupError
 
     monkeypatch.setattr(os, "kill", no_such_process)
+
+
+@pytest.mark.usefixtures("dead_owner")
+def test_lock_left_by_a_dead_process_is_taken_over(tmp_path: Path) -> None:
+    workspace = IssueWorkspace(tmp_path)
 
     with workspace.lock():
         assert (tmp_path / "run.lock").read_text() == str(os.getpid())
@@ -198,16 +202,8 @@ def test_lock_held_is_true_while_its_process_runs(tmp_path: Path) -> None:
     assert lock_held(tmp_path) is True
 
 
-def test_lock_held_is_false_for_a_process_that_died(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "run.lock").write_text("12345", encoding="utf-8")
-
-    def no_such_process(process: int, signal: int) -> None:
-        raise ProcessLookupError
-
-    monkeypatch.setattr(os, "kill", no_such_process)
-
+@pytest.mark.usefixtures("dead_owner")
+def test_lock_held_is_false_for_a_process_that_died(tmp_path: Path) -> None:
     assert lock_held(tmp_path) is False
 
 

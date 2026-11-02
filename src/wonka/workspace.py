@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -625,7 +624,6 @@ class IssueLog:
     def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
         self.workspace = workspace
         self.data = data
-        self._code_steps_lock = threading.Lock()
 
     @classmethod
     def load(cls, workspace: IssueWorkspace) -> IssueLog:
@@ -690,16 +688,10 @@ class IssueLog:
         """Log one process that runs the clone's code, as `record_times` does.
 
         Steps are kept at the top level, since the install and the baseline come
-        before a run exists. Parallel tool calls report from their own threads.
+        before a run exists.
         """
-
-        def save() -> None:
-            with self._code_steps_lock:
-                self.save()
-
-        with self._code_steps_lock:
-            self.data.setdefault("code_steps", []).append(entry)
-        with record_times(entry, save):
+        self.data.setdefault("code_steps", []).append(entry)
+        with record_times(entry, self.save):
             yield
 
     def reload(self) -> None:

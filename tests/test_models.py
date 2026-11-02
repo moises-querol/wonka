@@ -550,15 +550,6 @@ def test_mimo_caps_an_answer_unless_its_profile_says_otherwise(
     assert payload("plan")["max_output_tokens"] == 4096
 
 
-def test_a_profile_s_output_cap_must_be_positive() -> None:
-    configure(
-        '[profiles.long]\nprovider = "mimo"\nmodel = "m"\nmax_output_tokens = 0\n'
-    )
-
-    with pytest.raises(ValueError, match="needs `max_output_tokens` as a positive"):
-        settings.config()
-
-
 class _StreamServer(ThreadingHTTPServer):
     """A model server whose streamed answer never brings a word of it.
 

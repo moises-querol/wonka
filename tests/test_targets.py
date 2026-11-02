@@ -132,17 +132,6 @@ def test_only_an_issue_whose_log_says_so_changes_another_repository(
     assert not changes(TRACKER_ISSUE, "acme/tracker")
 
 
-def test_a_malformed_code_repositories_entry_is_refused(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure('[github]\ncode_repositories = ["widgets"]\n')
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["work"])
-
-    assert "[github] code_repositories has 'widgets'" in capsys.readouterr().err
-
-
 @pytest.fixture
 def cloned(origin: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Clone every repository from the local remote; return the slugs cloned."""

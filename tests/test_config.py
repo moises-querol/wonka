@@ -114,6 +114,7 @@ def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
         ('repositories = ["acme"]', "[github] repositories has 'acme'"),
         ('repositories = ["acme/a/b"]', "[github] repositories has 'acme/a/b'"),
         ('repositories = "acme/widgets"', "[github] needs `repositories` as a list"),
+        ('code_repositories = ["widgets"]', "[github] code_repositories has 'widgets'"),
     ],
 )
 def test_bad_host_and_work_settings_name_the_setting(
@@ -533,6 +534,10 @@ def test_a_missing_wonka_config_file_is_an_error(
         (
             '[profiles.m]\nprovider = "openai"\nmodel = "x"\ntimeout_seconds = 0\n',
             "positive integer",
+        ),
+        (
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nmax_output_tokens = 0\n',
+            "needs `max_output_tokens` as a positive integer",
         ),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),

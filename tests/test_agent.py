@@ -380,7 +380,7 @@ def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
             AIMessage("Done."),
         )
 
-    assert sorted(step["command"][0] for step in recorded) == ["pytest", "ruff"]
+    assert [step["command"][0] for step in recorded] == ["pytest", "ruff"]
     assert [step["exit_code"] for step in recorded] == [0, 0]
 
 
