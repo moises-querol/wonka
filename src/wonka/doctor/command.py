@@ -359,6 +359,24 @@ def _role_detail(role: str, model: ModelSettings) -> str:
     return f"{', '.join(parts)}; {status}"
 
 
+def _probe(model: ModelSettings) -> str:
+    """Ask a model for one tool call, to show it has a working key and tools."""
+    response = (
+        ModelFactory.create(model)
+        # Not forced: Wonka's agents never force a tool, and providers
+        # such as Moonshot refuse a forced tool while thinking.
+        .bind_tools([doctor_probe])
+        .invoke("Call the doctor_probe tool once and return no other text.")
+    )
+    calls = getattr(response, "tool_calls", None) or []
+    if not any(call.get("name") == doctor_probe.name for call in calls):
+        raise ValueError(
+            "response did not contain the required doctor_probe tool call; "
+            "choose a model that supports tool calling"
+        )
+    return "returned the requested doctor_probe tool call"
+
+
 def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None:
     distinct = {model.label: model for model in models.values()}
     for model in distinct.values():
@@ -371,25 +389,8 @@ def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None
                 f"{variable} is not set; add it to .env or export it before probing",
             )
             continue
-
-        def probe(model: ModelSettings = model) -> str:
-            response = (
-                ModelFactory.create(model)
-                # Not forced: Wonka's agents never force a tool, and providers
-                # such as Moonshot refuse a forced tool while thinking.
-                .bind_tools([doctor_probe])
-                .invoke("Call the doctor_probe tool once and return no other text.")
-            )
-            calls = getattr(response, "tool_calls", None) or []
-            if not any(call.get("name") == doctor_probe.name for call in calls):
-                raise ValueError(
-                    "response did not contain the required doctor_probe tool call; "
-                    "choose a model that supports tool calling"
-                )
-            return "returned the requested doctor_probe tool call"
-
         try:
-            checklist.add(State.PASS, name, probe())
+            checklist.add(State.PASS, name, _probe(model))
         except (ModelAuthenticationError, ModelPermissionDeniedError) as error:
             checklist.add(
                 State.FAIL,
