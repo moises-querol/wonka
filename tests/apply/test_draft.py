@@ -178,14 +178,6 @@ def test_a_draft_stays_one_while_a_check_runs_or_failed(
     assert read_log(published)["draft_state"] == "draft"
 
 
-def test_a_draft_without_any_check_is_marked_ready_on_the_next_call(
-    published: Path, github: FakeGitHub
-) -> None:
-    assert cli.main(["apply", str(published)]) == 0
-
-    assert github.drafts == [False]
-
-
 def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
     plan: Path,
     agent_runs: FakeAgentRuns,
@@ -224,7 +216,7 @@ def test_no_checks_without_ci_merges_only_on_clean_evidence(
     assert read_log(plan)["status"] == "merged"
 
 
-def test_no_checks_is_not_merged_when_the_log_commit_differs(
+def test_a_head_pushed_after_the_clone_was_updated_is_not_merged(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
@@ -233,13 +225,16 @@ def test_no_checks_is_not_merged_when_the_log_commit_differs(
     configure('[github]\nauto_merge = "M"\n')
     publish(plan, agent_runs, github)
     mark_ready(plan)
+    # Someone pushed after the fetch, and checks already passed on their head.
     github.checks_ran_on("f" * 40)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
 
     assert github.merges == []
-    assert "merge_refused" not in read_log(plan)
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    assert "merge_refused" not in log
     assert (
         "Not marking the pull request ready or merging: the commit it recorded "
         "is not the pull request's latest." in printed(capsys.readouterr().out)
@@ -681,24 +676,6 @@ def test_a_reviewer_who_approved_after_requesting_changes_does_not_block_it(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "merged"
-
-
-def test_a_head_pushed_after_the_clone_was_updated_is_not_merged(
-    plan: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure('[github]\nauto_merge = "M"\n')
-    publish(plan, agent_runs, github)
-    mark_ready(plan)
-    # Someone pushed after the fetch, and checks already passed on their head.
-    github.checks_ran_on("f" * 40)
-    capsys.readouterr()
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert_not_merged(plan, github, capsys.readouterr().out)
 
 
 def test_a_commit_wonka_did_not_write_blocks_the_merge(

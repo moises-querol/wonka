@@ -190,6 +190,7 @@ def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
     assert log["last_step"]["step"] == "pr_open"
     assert log["last_step"]["finished_at"]
     assert len(github.created) == 1
+    assert github.drafts == [False]
 
 
 def test_running_out_of_rounds_fails_without_publishing_then_resumes(

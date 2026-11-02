@@ -196,7 +196,6 @@ def planned_issue(
     origin: Path,
     issue: Issue,
     agent_runs: FakeAgentRuns,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> str:
