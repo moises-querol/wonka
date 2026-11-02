@@ -425,15 +425,10 @@ def run(args: argparse.Namespace) -> int:
     # Issues with an open pull request go on at the limit, as they bring it down.
     in_review = _InReview(github)
     listed, failures = _labelled_issues(github, args.repository)
-    found = [(slug, issues) for slug, issues in listed if issues]
-    if not found and not failures:
+    if not any(issues for _, issues in listed) and not failures:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
-    for slug, issues in found:
-        try:
-            failures += sum(_take(github, issue, limit, in_review) for issue in issues)
-        except _ISSUE_FAILURES as error:
-            print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
-            failures += 1
+    for _, issues in listed:
+        failures += sum(_take(github, issue, limit, in_review) for issue in issues)
     return 1 if failures else 0
