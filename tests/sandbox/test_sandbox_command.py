@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -13,7 +12,7 @@ from helpers import SANDBOX_IMAGE, sandbox
 from wonka import cli
 from wonka.sandbox import podman
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.workspace import LOCK_FILE, lock_held
+from wonka.workspace import LOCK_FILE, IssueWorkspace, lock_held
 
 
 @pytest.fixture
@@ -231,9 +230,7 @@ def test_an_issue_wonka_works_on_is_refused(
     issue_folder: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (issue_folder / LOCK_FILE).write_text(str(os.getppid()), encoding="utf-8")
-
-    with pytest.raises(SystemExit) as stopped:
+    with IssueWorkspace(issue_folder).lock(), pytest.raises(SystemExit) as stopped:
         cli.main(["sandbox", "acme/widgets/42"])
 
     assert stopped.value.code == 2

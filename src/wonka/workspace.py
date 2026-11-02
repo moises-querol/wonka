@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -380,9 +381,44 @@ def _running_lock_owner(root: Path) -> int | None:
     return process if _is_running(process) else None
 
 
+def _take_flock(descriptor: int) -> bool:
+    """Take the issue's `flock` on `descriptor`, or say another process holds it."""
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _lock_refusal(root: Path) -> str:
+    """How to say another process holds the issue at `root`.
+
+    The holder is the one the kernel refused the lock to, which is not always
+    the process the file names: it may not have written its pid yet, or may
+    have left a stale one there.
+    """
+    owner = _running_lock_owner(root)
+    if owner is None:
+        return "Another wonka process is working on this issue."
+    return f"Another wonka process ({owner}) is working on this issue."
+
+
 def lock_held(root: Path) -> bool:
-    """Whether the issue at `root` is held by a process that still runs."""
-    return _running_lock_owner(root) is not None
+    """Whether a process holds the issue at `root` right now.
+
+    It asks the kernel for the same `flock` that `lock` takes, so it says
+    exactly when `lock` would refuse. A lock left behind by a process that
+    died holds nothing, since the kernel released it; the pid the file records
+    only names the holder in the refusal message.
+    """
+    try:
+        descriptor = os.open(root / LOCK_FILE, os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        return not _take_flock(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _audit_round(entry: Round, latest_review: bool) -> dict[str, object]:
@@ -579,27 +615,24 @@ class IssueWorkspace:
     def lock(self) -> Iterator[None]:
         """Hold the issue for this process; refuse when another one holds it.
 
-        A lock left behind by a process that no longer runs is taken over.
+        The kernel takes the `flock` at once, before any pid is written, and
+        releases it when the holder dies, even by `SIGKILL`, so a lock left
+        behind by a process that no longer runs does not block the next one.
+        The file records the holder's pid, for the refusal message only.
         """
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / LOCK_FILE
-        while True:
-            try:
-                descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                break
-            except FileExistsError:
-                owner = _running_lock_owner(self.root)
-                if owner is not None:
-                    raise ValueError(
-                        f"Another wonka process ({owner}) is working on this issue."
-                    ) from None
-                path.unlink(missing_ok=True)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(str(os.getpid()))
+        descriptor = os.open(path, os.O_CREAT | os.O_WRONLY)
+        if not _take_flock(descriptor):
+            os.close(descriptor)
+            raise ValueError(_lock_refusal(self.root)) from None
         try:
+            os.ftruncate(descriptor, 0)
+            os.write(descriptor, str(os.getpid()).encode())
             yield
         finally:
             path.unlink(missing_ok=True)
+            os.close(descriptor)
 
     def read_log(self) -> Log | None:
         """Return the issue's log, or None when none was written yet."""

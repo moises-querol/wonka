@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -15,6 +14,7 @@ from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Issue, IssueReference
 from wonka.plan import command as plan_command
+from wonka.workspace import IssueWorkspace
 
 
 def _folder(tmp_path: Path) -> Path:
@@ -347,9 +347,8 @@ def test_plan_refuses_an_issue_another_process_works_on(
 ) -> None:
     folder = _folder(tmp_path)
     folder.mkdir(parents=True)
-    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
 
-    with pytest.raises(SystemExit, match="2"):
+    with IssueWorkspace(folder).lock(), pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
     assert "Another wonka process" in capsys.readouterr().err
