@@ -86,6 +86,15 @@ def test_command_help_keeps_its_own_usage(
     assert capsys.readouterr().out.startswith("usage: wonka plan")
 
 
+def test_work_help_lists_workers(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["work", "--help"])
+
+    out = capsys.readouterr().out
+    assert "--workers N" in out
+    assert "issues `work` takes the next action on at once" in out
+
+
 @pytest.mark.parametrize("command", ["status", "clean"])
 def test_local_commands_require_no_provider_key(
     command: str, monkeypatch: pytest.MonkeyPatch

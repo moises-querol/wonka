@@ -53,6 +53,16 @@ def test_a_container_gets_the_hosts_share_per_issue_at_once(
     assert podman._cpu_limit() == limit
 
 
+def test_the_cpu_share_comes_from_work_workers() -> None:
+    configure("[serve]\nworkers = 3\n")
+
+    token = podman.set_workers(6)
+    assert podman._cpu_limit() == 2
+    podman.reset_workers(token)
+
+    assert podman._cpu_limit() == 4
+
+
 def sandbox_arguments(
     repository: Path,
     *command: str,

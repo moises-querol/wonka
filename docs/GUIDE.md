@@ -380,6 +380,9 @@ on.
 `wonka work` takes the next action on every labelled issue, so nobody has to
 run a command. People only label issues, review pull requests, and comment.
 
+By default it takes the issues one at a time. `wonka work --workers N` takes
+up to `N` of them in the same pass, so a backlog clears faster.
+
 ### What `work` does with each issue
 
 It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
@@ -538,6 +541,10 @@ covers them all:
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#safety)).
 
+`flock` lets one pass run at a time, so an issue labelled while a pass runs
+waits for the slowest issue of that pass before the next pass takes it, even
+with `--workers` above 1.
+
 ### Act on webhooks
 
 `wonka serve` receives GitHub's webhook deliveries and takes the next action
@@ -584,7 +591,8 @@ How deliveries are handled:
 
 `work` keeps working unchanged, so keep a cron entry, less often, to catch
 what arrived while `serve` was down. Both take the issue's lock, so they never
-work on the same issue at once.
+work on the same issue at once, even when either takes several issues at a
+time.
 
 ### Code in other repositories
 

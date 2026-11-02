@@ -98,6 +98,17 @@ def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
     parser.exit(2, f"{parser.prog}: error: {message}\n")
 
 
+def _positive_integer(value: str) -> int:
+    """Parse a whole number of at least 1, such as a count of workers."""
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def _offer_setup(dotenv: str) -> None:
     """Offer `wonka setup` on a terminal when first-run setup is missing.
 
@@ -141,6 +152,13 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     apply.add_argument("plan", help="plan.md written by `wonka plan`")
     apply.set_defaults(handler=apply_command.run)
     work = commands.add_parser("work", parents=[debug], help=COMMANDS["work"])
+    work.add_argument(
+        "--workers",
+        type=_positive_integer,
+        default=1,
+        metavar="N",
+        help="issues `work` takes the next action on at once",
+    )
     work.add_argument(
         "repository",
         nargs="?",
