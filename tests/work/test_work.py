@@ -66,6 +66,7 @@ def labelled(
     """
     configure("[github]\n")
     github.labelled = [LabelledIssue(ISSUE)]
+    github.issue_labels[42] = {"wonka"}
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
 
 
@@ -292,6 +293,50 @@ def test_work_continues_a_planned_issue_without_planning_again(
     )
 
 
+def test_work_skips_an_issue_whose_label_was_removed_after_listing(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.issue_labels[42] = set()
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert not labelled.exists()
+    assert github.created == []
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {ISSUE.url}",
+        "Skipped: the issue has no 'wonka' label.",
+    ]
+
+
+def test_work_reports_a_failure_when_the_label_cannot_be_read(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [
+        lambda tools: PLAN,
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    agent_runs.forget()
+    capsys.readouterr()
+    github.read_failures["issue"] = GitError("gh failed: HTTP 502")
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    output = capsys.readouterr()
+    assert agent_runs.requests == []
+    assert "gh failed: HTTP 502" in output.err
+    assert "### Wonka: Could not go on" in github.status()
+
+
 @pytest.mark.parametrize("state", ["merged", "closed"])
 def test_work_continues_after_a_finished_pull_request(
     labelled: Path,
@@ -312,6 +357,7 @@ def test_work_continues_after_a_finished_pull_request(
         github.pull_request_states[7] = state
     following = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(following)]
+    github.issue_labels[43] = {"wonka"}
     github.pull_request = None
     agent_runs.script = [
         lambda tools: PLAN,

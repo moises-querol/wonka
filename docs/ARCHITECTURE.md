@@ -477,7 +477,9 @@ branches.
 
 **Skipping.** An issue waits while a blocker is open, and when the open pull
 request limit is reached. Blockers are read only for issues GitHub says have
-some, to save requests.
+some, to save requests. The `[github]` `label` is re-read right before each
+step, so an issue whose label was taken off after listing or queuing is
+skipped.
 
 **One issue's action.** Holding the issue's lock throughout, `work` carries out
 new commands, decides the next action from the log, and shows the outcome on

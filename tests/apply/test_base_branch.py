@@ -112,6 +112,7 @@ def test_a_missing_base_branch_fails_the_issue_in_work(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     github.labelled = [LabelledIssue(IssueReference.parse(missing_base))]
+    github.issue_labels[42] = {"wonka"}
 
     assert cli.main(["work", "acme/widgets"]) == 1
 

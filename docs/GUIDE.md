@@ -419,8 +419,11 @@ within each repository, and takes the next action on each:
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
 
-To pause an issue, comment `/wonka cancel`, or take its label off; add it back
-to resume.
+To pause an issue, comment `/wonka cancel`, or take its label off. Removing
+the label stops the issue's next step from starting, whether a webhook queued
+it or `work` listed it, and Wonka prints that it skipped the issue; it does
+not stop an `apply` that is already running. Add the label back to resume at
+the next `work` call or webhook delivery.
 
 One failed issue does not stop the others, and neither does a repository whose
 issues cannot be listed; `work` exits 1 if any failed. When no repository has
