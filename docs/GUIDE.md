@@ -689,10 +689,12 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 
 - `status` is the current phase, such as `implementing`, `testing`, or
   `reviewing`.
-- `runs` holds every round, test result, review verdict, and lesson. Each entry
-  in a round's `tool_calls` has a `turn`, the agent's turn that asked for it, and
-  `error: true` if the tool refused or failed. A command that exits non-zero is
-  not an error here: its exit code is in `code_steps`.
+- `runs` holds every round, test result, review verdict, and lesson.
+- `tool_calls`, on each agent's entry, lists what the agent asked for. `turn` is
+  the turn that asked, numbered from 1 each time the agent starts, so a review
+  that runs again repeats numbers. `error: true` means the tool refused or
+  failed. A command that exits non-zero is not an error here: its exit code is
+  in `code_steps`.
 - `last_step` is where the last call got to. It ends on the issue's status, such
   as `pr_open`, or with an `error` on the phase the call stopped in, including
   those before a run starts, such as `clone`, `install`, and `baseline`. No
