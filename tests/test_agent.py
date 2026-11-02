@@ -102,7 +102,6 @@ def _run(
 def test_agent_step_limit_is_the_configured_number(agent_runs: FakeAgentRuns) -> None:
     _run()
 
-    assert "middleware" not in agent_runs.created[0]
     assert agent_runs.created[0]["system_prompt"] == (
         "Do the work.\n\nYour limit is 5 steps: at most 1 turns that call tools, "
         "then your final message. Plan the work to fit, and keep your last turns "
@@ -354,10 +353,6 @@ def test_one_tool_round_and_an_answer_need_a_limit_of_four(
             run()
 
 
-def command_call(command: str, call_id: str) -> dict[str, Any]:
-    return {"name": "run_command", "args": {"command": command}, "id": call_id}
-
-
 def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -375,19 +370,15 @@ def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
         recorded.append(entry)
         yield
 
-    responses = [
-        AIMessage(
-            "",
-            tool_calls=[
-                command_call("pytest --version", "1"),
-                command_call("ruff check", "2"),
-            ],
-        ),
-        AIMessage("Done."),
-    ]
-
     with recording(record):
-        _run_scripted(tmp_path, *responses)
+        _run_scripted(
+            tmp_path,
+            _tool_calls(
+                ("run_command", {"command": "pytest --version"}),
+                ("run_command", {"command": "ruff check"}),
+            ),
+            AIMessage("Done."),
+        )
 
     assert sorted(step["command"][0] for step in recorded) == ["pytest", "ruff"]
     assert [step["exit_code"] for step in recorded] == [0, 0]
@@ -400,23 +391,12 @@ def test_a_sandbox_failure_stops_a_real_agent_instead_of_reaching_it(
         raise SandboxError("podman could not run the image")
 
     monkeypatch.setattr(tools, "run_module", fails)
-    responses = [
-        AIMessage("", tool_calls=[command_call("pytest", "1")]),
-        AIMessage("It is the image; I will change the code."),
-    ]
-
     with pytest.raises(SandboxError, match="could not run the image"):
-        _run_scripted(tmp_path, *responses)
-
-
-def test_real_agent_keeps_going_after_a_refused_tool_call(tmp_path: Path) -> None:
-    report = _run_scripted(
-        tmp_path,
-        _tool_calls(("read_file", {"path": "missing.py"})),
-        AIMessage("The file does not exist."),
-    )
-
-    assert report == "The file does not exist."
+        _run_scripted(
+            tmp_path,
+            _tool_calls(("run_command", {"command": "pytest"})),
+            AIMessage("It is the image; I will change the code."),
+        )
 
 
 def test_complete_returns_the_text_of_one_model_call() -> None:

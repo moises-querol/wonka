@@ -267,23 +267,7 @@ def test_every_kind_of_step_is_recorded_in_the_sandbox(
     ]
 
 
-def test_a_failed_step_keeps_the_end_of_its_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sandbox()
-    podman_exits(monkeypatch, 3, "it broke")
-    steps = Steps()
-
-    with recording(steps.record):
-        environment.run_module(tmp_path, ["pytest"], 30)
-
-    (step,) = steps.entries
-    assert step["exit_code"] == 3
-    assert step["output_tail"] == "it broke"
-    assert step["timed_out"] is False
-
-
-def test_a_step_saves_at_most_the_redacted_end_of_its_output(
+def test_a_failed_step_saves_at_most_the_redacted_end_of_its_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sandbox()
@@ -294,6 +278,8 @@ def test_a_step_saves_at_most_the_redacted_end_of_its_output(
         environment.run_module(tmp_path, ["pytest"], 30)
 
     (step,) = steps.entries
+    assert step["exit_code"] == 3
+    assert step["timed_out"] is False
     assert len(step["output_tail"]) == OUTPUT_TAIL_CHARS
     assert step["output_tail"].endswith("password=<redacted>")
 

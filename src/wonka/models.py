@@ -201,14 +201,10 @@ def is_unavailable(error: BaseException) -> bool:
     A stream that breaks mid-answer raises the network's errors as they come.
     """
     passing = (*_RETRYABLE, httpx2.TransportError, ConnectionError, TimeoutError)
-    return (
-        isinstance(error, Exception)
-        and isinstance(error, passing)
-        and not _quota_spent(error)
-    )
+    return isinstance(error, passing) and not _quota_spent(error)
 
 
-def _quota_spent(error: Exception) -> bool:
+def _quota_spent(error: BaseException) -> bool:
     """Whether the provider refused the request because the account ran out."""
     kinds = (getattr(error, "type", None), getattr(error, "code", None))
     return any(isinstance(kind, str) and _SPENT in kind for kind in kinds)
