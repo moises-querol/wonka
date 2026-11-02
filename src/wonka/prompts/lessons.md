@@ -21,14 +21,14 @@ Write a lesson only when the evidence shows both. A lesson:
   lesson;
 - stays true as the code changes: name a function, class, constant, or line of
   code only when the rule is about that name itself;
-- covers only the code the evidence shows, such as `src/` but not its tests,
-  and keeps no wording from how this issue was fixed;
+- applies only as widely as the evidence does: a mistake seen only in tests, or
+  only outside them, makes a rule for those files alone;
 - describes a file or document only as the evidence shows it, since you cannot
   read the repository;
 - for a review lesson, can be judged by reading a diff;
-- is at most 200 characters, and states one rule. When a draft states two
-  separate rules, keep only those the evidence shows were broken, each as its
-  own lesson.
+- is at most 200 characters, and states one rule. Never combine two rules in
+  one lesson: write only those the evidence shows were broken, each as its own
+  lesson.
 
 Do not write a lesson for a mistake that a lint rule, a type check, or a test
 caught, when the same check will catch it again: the next agent gets the same
@@ -37,12 +37,12 @@ let through, or for a check that was hard to pass even with its message.
 
 Do not write a lesson for a failure no rule for agents would prevent: a round
 that ran out of steps or time and left its work unfinished, or a file left
-corrupted, truncated, or missing an edit by no choice the evidence shows. Such
-a failure belongs to Wonka or the provider, not to the next agent.
+corrupted, truncated, or missing an edit when the evidence shows no agent
+decision that caused it. Such a failure belongs to Wonka or the provider, not
+to the next agent.
 
-Name the cause the evidence shows, not one that sounds likely, and describe
-the kind of change the evidence shows. Write a lesson only when following it
-would have changed what happened.
+Name the cause the evidence shows, not one that sounds likely. Write a lesson
+only when following it would have changed what happened.
 
 Before you write a lesson, compare it with every lesson already learned. When
 one of them already says it, even in other words, write `covered: ` followed
