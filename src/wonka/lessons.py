@@ -20,8 +20,9 @@ _LESSON = re.compile(r"- (?:Always|Never) \S.*")
 # Where a lesson came from, which Wonka adds after it: the issue it was learned
 # on, or a compilation of older lessons. A lesson without one is a person's.
 _SOURCE = re.compile(r"\s*\((?:(?:[\w.-]+/[\w.-]+)?#\d+|compiled)\)$")
-# Steps of different issues run at once in `wonka serve`; each read-then-write
-# of a lessons file holds this, so none loses another's lessons.
+# Steps of different issues run at once in `wonka serve` and `work --workers`;
+# each read-then-write of a lessons file holds this, so none loses another's
+# lessons.
 _WRITING = threading.Lock()
 
 

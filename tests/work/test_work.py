@@ -607,6 +607,34 @@ def test_work_moves_on_when_one_issue_fails(
     ]
 
 
+def test_work_leaves_an_issue_a_serve_step_holds(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    served = IssueReference("acme", "widgets", 41)
+    github.labelled = [LabelledIssue(served), LabelledIssue(ISSUE)]
+    folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
+    folder.mkdir(parents=True)
+    (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
+    agent_runs.script = [
+        lambda tools: PLAN,
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
+
+    output = capsys.readouterr()
+    assert "Another wonka process" in output.err
+    assert f"acme/widgets#42: Issue {ISSUE.url}" in printed(output.out)
+    assert read_log(labelled)["status"] == "pr_open"
+    assert not (folder / "plan.md").exists()
+
+
 WAITING = (
     "Waiting: 1 of Wonka's pull requests are open in acme/widgets, as many as "
     "[github] max_open_pull_requests allows."

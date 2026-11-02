@@ -591,7 +591,8 @@ How deliveries are handled:
 
 `work` keeps working unchanged, so keep a cron entry, less often, to catch
 what arrived while `serve` was down. Both take the issue's lock, so they never
-work on the same issue at once.
+work on the same issue at once, even when either takes several issues at a
+time.
 
 ### Code in other repositories
 

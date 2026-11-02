@@ -459,7 +459,10 @@ stop the others.
 worker threads, so up to `N` issues run at once, and one by default. The open
 pull request limit is one reservation shared by the threads: an issue without
 an open pull request reserves a place before its action starts and gives it
-back when it ends, so together they never pass the limit.
+back when it ends, so together they never pass the limit. The reservation
+lives in the command's process, so a `work` pass and a `serve` step running
+together check the limit separately; the issue's lock, not the reservation, is
+what keeps the two from acting on one issue at once.
 
 **Choosing issues.** Listed repositories are read one by one. An organisation
 is read with one search, which is capped and lags a new label by a few minutes,
