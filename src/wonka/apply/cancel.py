@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, PullRequest, Trust
-from wonka.workspace import IssueLog
+from wonka.workspace import IssueLog, handled_commands
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +47,7 @@ def cancel_check(
     existing = {(c.kind, c.id, c.updated_at, c.body) for c in comments()}
 
     def cancelled() -> bool:
-        handled = {
-            (entry["kind"], entry["id"]) for entry in log.data.get("commands", [])
-        }
+        handled = handled_commands(log.data)
         for comment in comments():
             if (
                 is_cancel(comment, trust)

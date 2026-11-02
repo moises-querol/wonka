@@ -34,10 +34,11 @@ from wonka.git import (
     PullRequest,
     Repository,
     RepositoryReference,
+    Trust,
     UnreachableError,
     is_passing,
 )
-from wonka.models import is_unavailable
+from wonka.models import ModelSettings, is_unavailable
 from wonka.plan.sections import TOO_LARGE, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
@@ -361,6 +362,35 @@ def _finish_run(
     return 0
 
 
+def _amend_plan(
+    github: GitHub,
+    workspace: IssueWorkspace,
+    log: IssueLog,
+    model: ModelSettings,
+    slug: str,
+    pull_request: PullRequest | None,
+    plan: str,
+    comments: CommentCheck,
+    trusted: Trust,
+) -> tuple[str, CommentCheck]:
+    """Save what people's comments change in the plan; return it and the comments."""
+    amended, calls = amend_criteria(
+        github=github,
+        model=model,
+        slug=slug,
+        pull_request=pull_request,
+        plan=plan,
+        comments=comments.actionable,
+        trust=trusted,
+    )
+    if amended != plan:
+        workspace.plan.write_text(amended, encoding="utf-8")
+        # Wonka's own change is no edit of a person's, so it does not reapply the plan.
+        if log.data.get("plan_sha256") == plan_hash(plan):
+            log.set(plan_sha256=plan_hash(amended))
+    return amended, replace(comments, model_calls=[*comments.model_calls, *calls])
+
+
 def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
@@ -403,22 +433,17 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         )
         ci = replace(ci, failed=[])
         conflicted = False
-    amended, calls = amend_criteria(
-        github=github,
-        model=models["amend"],
-        slug=slug,
-        pull_request=pull_request,
-        plan=plan,
-        comments=comments.actionable,
-        trust=trusted,
+    plan, comments = _amend_plan(
+        github,
+        workspace,
+        log,
+        models["amend"],
+        slug,
+        pull_request,
+        plan,
+        comments,
+        trusted,
     )
-    comments = replace(comments, model_calls=[*comments.model_calls, *calls])
-    if amended != plan:
-        workspace.plan.write_text(amended, encoding="utf-8")
-        # Wonka's own change is no edit of a person's, so it does not reapply the plan.
-        if log.data.get("plan_sha256") == plan_hash(plan):
-            log.set(plan_sha256=plan_hash(amended))
-        plan = amended
     plan_sha256 = plan_hash(plan)
     if waiting:
         trigger = "pr_comments" if comments.actionable else None

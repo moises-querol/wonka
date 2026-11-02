@@ -16,7 +16,13 @@ from typing import Literal
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
 from wonka.plan.sections import refusal, too_large
-from wonka.workspace import FINISHED, HandledCommand, IssueLog, IssueWorkspace
+from wonka.workspace import (
+    FINISHED,
+    HandledCommand,
+    IssueLog,
+    IssueWorkspace,
+    handled_commands,
+)
 
 logger = logging.getLogger(__name__)
 HELP = "\n".join(
@@ -81,10 +87,6 @@ class Command:
         return replace(self.comment, body=words[1].strip())
 
 
-def _handled(log: IssueLog) -> set[tuple[str, int]]:
-    return {(entry["kind"], entry["id"]) for entry in log.data.get("commands", [])}
-
-
 def _record(
     log: IssueLog, command: Command, outcome: Literal["done", "refused"]
 ) -> None:
@@ -112,7 +114,7 @@ def _read(
             Command(comment, slug, recorded["number"])
             for comment in github.pull_request_comments(slug, recorded["number"])
         ]
-    handled = _handled(log)
+    handled = handled_commands(log.data)
     return sorted(
         (
             command

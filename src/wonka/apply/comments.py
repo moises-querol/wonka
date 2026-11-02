@@ -15,7 +15,13 @@ from wonka.agent import complete
 from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
-from wonka.workspace import AddressedComment, IssueLog, ModelCall, record_times
+from wonka.workspace import (
+    AddressedComment,
+    IssueLog,
+    ModelCall,
+    new_model_call,
+    record_times,
+)
 
 logger = logging.getLogger(__name__)
 _VERDICT = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(act|skip)\b", re.IGNORECASE)
@@ -141,12 +147,7 @@ def check_comments(
     if not found:
         return CommentCheck()
     # No run exists yet to save the call into; the next one keeps it.
-    call: ModelCall = {
-        "purpose": "triage",
-        "model": model.label,
-        "settings": model.logged,
-        "usage": {},
-    }
+    call = new_model_call("triage", model)
     with record_times(call, lambda: None):
         actionable, skipped, call["usage"] = triage(ModelFactory.create(model), found)
     logger.debug(

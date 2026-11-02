@@ -18,7 +18,7 @@ from wonka.apply.cancel import is_cancel
 from wonka.git import GitHub, IssueReference, is_slug
 from wonka.settings import trust, workspace_root
 from wonka.targets import branch_issue, changes
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import IssueWorkspace, handled_commands
 
 Payload = dict[str, Any]
 
@@ -56,10 +56,7 @@ class Router:
         if not isinstance(identifier, int) or slug is None:
             return False
         log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
-        if log and any(
-            entry["kind"] == "conversation" and entry["id"] == identifier
-            for entry in log.get("commands", [])
-        ):
+        if log and ("conversation", identifier) in handled_commands(log):
             return False
         # The comment is where the event happened: on the issue, or on a pull
         # request in the repository the issue changes.

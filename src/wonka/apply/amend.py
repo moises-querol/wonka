@@ -13,7 +13,7 @@ from wonka.apply.comments import comments_text
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.sections import acceptance_criteria, with_amended_criteria
-from wonka.workspace import ModelCall, record_times
+from wonka.workspace import ModelCall, new_model_call, record_times
 
 logger = logging.getLogger(__name__)
 _NUMBERED = re.compile(r"^\s*(waive|reword)\s+(\d+)\s*:\s*(\S.*)$", re.IGNORECASE)
@@ -115,12 +115,7 @@ def amend_criteria(
     numbered = "\n".join(
         f"{number}. {text}" for number, text in enumerate(criteria, start=1)
     )
-    call: ModelCall = {
-        "purpose": "amend",
-        "model": model.label,
-        "settings": model.logged,
-        "usage": {},
-    }
+    call = new_model_call("amend", model)
     with record_times(call, lambda: None):
         answer, call["usage"] = complete(
             model=ModelFactory.create(model),

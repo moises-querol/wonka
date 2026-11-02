@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict, Unpack, cast
 
 from wonka.git import IssueReference
-from wonka.models import LoggedSettings
+from wonka.models import LoggedSettings, ModelSettings
 from wonka.redact import log_tail
 
 LOG_VERSION = 1
@@ -313,6 +313,21 @@ def new_log(slug: str, issue: IssueDetails) -> Log:
         "status": "new",
         "runs": [],
     }
+
+
+def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
+    """Start the log entry of a model call made outside the agents."""
+    return {
+        "purpose": purpose,
+        "model": model.label,
+        "settings": model.logged,
+        "usage": {},
+    }
+
+
+def handled_commands(log: Log) -> set[tuple[str, int]]:
+    """Return the kind and id of each `/wonka` comment already acted on."""
+    return {(entry["kind"], entry["id"]) for entry in log.get("commands", [])}
 
 
 def _now() -> str:

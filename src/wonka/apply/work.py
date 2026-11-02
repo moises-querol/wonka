@@ -23,6 +23,7 @@ from wonka.workspace import (
     IssueWorkspace,
     ModelCall,
     audit_log,
+    new_model_call,
     record_times,
 )
 
@@ -73,12 +74,7 @@ class Work:
         The block sets the call's `usage`; its start and finish are recorded
         as `record_times` does.
         """
-        call: ModelCall = {
-            "purpose": role,
-            "model": self.models[role].label,
-            "settings": self.models[role].logged,
-            "usage": {},
-        }
+        call = new_model_call(role, self.models[role])
         self.log.data["runs"][-1]["model_calls"].append(call)
         with record_times(call, self.log.save):
             yield call
