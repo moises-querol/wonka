@@ -21,9 +21,10 @@ from wonka.agent import (
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.rebase import reviewed_update
-from wonka.apply.review import judged, review, words
+from wonka.apply.review import MAX_DIFF_CHARS, judged, review, tree_section, words
 from wonka.apply.work import Work
 from wonka.environment import run_pytest
+from wonka.git import GitError
 from wonka.models import ModelFactory
 from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
@@ -236,7 +237,59 @@ def _review(
         )
     outcome["criteria"] = verdicts
     outcome["passed"] = not unmet
+    if unmet:
+        work.log.data.pop("reviewed", None)
+    else:
+        work.log.set(
+            reviewed={
+                "tree": work.repository.working_tree(),
+                "plan_sha256": work.log.data.get("plan_sha256", ""),
+            }
+        )
     return verdicts
+
+
+def _reuse_review(work: Work, entry: Round, reviewed: Sequence[Criterion]) -> None:
+    """Keep the verdicts of the review that passed these same files and plan."""
+    model = work.models["review"]
+    outcome: Review = {
+        "model": model.label,
+        "settings": model.logged,
+        "passed": True,
+        "reused": True,
+        "criteria": list(reviewed),
+        "tool_calls": [],
+        "usage": {},
+    }
+    entry["review"] = outcome
+    with record_times(outcome, work.log.save):
+        logger.debug("review: reused, since no file changed since it passed")
+
+
+def _earlier_review(work: Work, tree: str) -> tuple[list[Criterion], str] | None:
+    """Return the verdicts to keep for unchanged work, and what changed since.
+
+    What changed is empty when the files are the ones the review passed, and
+    otherwise what moving onto the base branch brought. Returns None when the
+    work needs the full review: the latest review did not pass, the plan changed
+    since, or the changes are too long to show whole.
+    """
+    earlier = work.log.data.get("reviewed")
+    criteria = work.log.data.get("criteria", [])
+    if (
+        earlier is None
+        or earlier["plan_sha256"] != work.log.data.get("plan_sha256")
+        or not (criteria and all(verdict["met"] for verdict in criteria))
+    ):
+        return None
+    if earlier["tree"] == tree:
+        return criteria, ""
+    try:
+        diff = work.repository.tree_diff(earlier["tree"], tree)
+    except GitError:
+        logger.debug("review: the reviewed files are gone; reviewing it all")
+        return None
+    return None if len(diff) > MAX_DIFF_CHARS else (criteria, tree_section(diff))
 
 
 def test_and_review(
@@ -252,11 +305,15 @@ def test_and_review(
     the review runs only on a passing one; otherwise the round keeps no review
     and no criterion is returned. `reviewed` narrows the review to a refactor
     of work with those verdicts, or with `update` to an update of it, as
-    `review` says.
+    `review` says. An empty `update` means no file changed, so they are kept
+    with no review at all.
     """
     work.log.set(status="testing")
     result = run_tests(work, entry)
     if result["exit_code"] != 0:
+        return result, []
+    if reviewed is not None and update == "":
+        _reuse_review(work, entry, reviewed)
         return result, []
     work.log.set(status="reviewing")
     verdicts = _review(work, entry, reviewed, update)
@@ -299,6 +356,10 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     limit starts from its report, and any other is told it changed nothing.
     Raises `CancelledError` before a round once a person asked to end the run.
 
+    When no agent of this run changed a file, the tests still run but the review
+    that passed this plan is kept, or only what moved since it is reviewed, as
+    `_earlier_review` says.
+
     After resolved conflicts, the tests and review run first, as a round no
     agent works in and that does not count against the limit: the agents are
     needed only if the update broke something. Work that already passed review
@@ -316,12 +377,17 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     another_chance = True
     unmet_rounds: Counter[str] = Counter()
     refused: set[str] = set()
+    started = work.repository.working_tree()
     for _ in range(max_rounds()):
         work.check_cancelled()
         before = work.repository.working_tree()
         entry, cut_short = _implement(work, reason)
-        stalled = work.repository.working_tree() == before
-        tests, unmet = test_and_review(work, entry, None, None)
+        after = work.repository.working_tree()
+        stalled = after == before
+        earlier = (
+            None if cut_short or after != started else _earlier_review(work, after)
+        )
+        tests, unmet = test_and_review(work, entry, *(earlier or (None, None)))
         work.check_cancelled()
         failure = _failure(tests, unmet)
         if failure is None:

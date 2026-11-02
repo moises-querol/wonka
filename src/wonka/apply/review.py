@@ -70,13 +70,18 @@ def update_section(
     return prompts.join(sections)
 
 
+def tree_section(diff: str) -> str:
+    """What changed since a review of the same plan, as a request section."""
+    return "The files that changed since the review:\n" + prompts.fence("diff", diff)
+
+
 def _update_sections(
     plan: str, reviewed: Sequence[Criterion], changes: str
 ) -> list[str]:
     """What the review of an update needs besides the guidelines and lessons."""
     return [
         "Work that already passed review was brought up to date with its base "
-        "branch and its conflicts resolved. The diffs below hold only what that "
+        "branch, and any conflicts resolved. The diffs below hold only what that "
         "changed.",
         prompts.fence("earlier_verdicts", json.dumps(list(reviewed), indent=1)),
         prompts.fence("plan", plan),

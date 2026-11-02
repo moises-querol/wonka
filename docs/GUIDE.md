@@ -49,7 +49,8 @@ own files, so you can stop and run a command again at any time.
 - **Round**: one try at the plan. The implementation agent changes the code,
   the full test suite runs, and the review agent checks each acceptance
   criterion. A round whose tests or review fail starts the next one, up to
-  `[apply]` `max_rounds`.
+  `[apply]` `max_rounds`. A run that changed no file keeps the review that
+  already passed the same plan, and reviews only what a rebase brought.
 - **Step**: the unit of an agent's work inside its own conversation. Each model
   decision is a step, and so is running the tool calls it asked for. An agent
   may take up to its role's `[max_agent_steps]`, within `[apply]`

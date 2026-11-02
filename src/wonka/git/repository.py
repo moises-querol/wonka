@@ -427,6 +427,10 @@ class Repository:
         self._git("add", "--all")
         return self._git("write-tree").strip()
 
+    def tree_diff(self, before: str, after: str) -> str:
+        """Return what changed between two trees that `working_tree` returned."""
+        return self._git("diff", before, after)
+
     def commit(self, message: str) -> None:
         """Commit every change in the working tree."""
         self._git("add", "--all")

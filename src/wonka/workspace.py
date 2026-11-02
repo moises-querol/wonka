@@ -114,9 +114,19 @@ class AgentEntry(StepTimes, TypedDict):
 
 
 class Review(AgentEntry):
+    """`reused` says no agent judged these files again: they had passed already."""
+
     model: str
     passed: bool
     criteria: list[Criterion]
+    reused: NotRequired[bool]
+
+
+class ReviewedWork(TypedDict):
+    """The files and plan the latest passed review judged."""
+
+    tree: str
+    plan_sha256: str
 
 
 class Tests(StepTimes, TypedDict):
@@ -257,6 +267,7 @@ class LogFields(TypedDict, total=False):
     ci_reviewed_commit: str
     pull_request: PullRequestDetails
     criteria: list[Criterion]
+    reviewed: ReviewedWork
     draft_state: Literal["draft", "ready", "manual"]
     squashed: bool
     merge_refused: bool

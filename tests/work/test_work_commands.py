@@ -159,7 +159,12 @@ def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
     assert agent_runs.requests == []
     assert "Cancelled by `/wonka cancel`;" in capsys.readouterr().out
     github.on_issue.append(command(103, "/wonka apply"))
-    implements(agent_runs)
+    # Files the cancelled run's review passed keep its verdicts.
+    agent_runs.script += (
+        [writes("feature.py"), lambda tools: "Clean."]
+        if met
+        else [writes("feature.py"), verdict(), lambda tools: "Clean."]
+    )
 
     assert work() == 0
 

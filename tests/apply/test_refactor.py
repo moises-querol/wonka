@@ -182,10 +182,11 @@ def test_a_refactor_that_died_is_discarded_by_the_next_call(
     assert (clone / "feature.py").read_text(encoding="utf-8") == "HALF DONE\n"
     assert read_log(plan)["runs"][0]["refactor"]["outcome"] is None
 
-    agent_runs.script = [lambda tools: "Nothing is missing.", verdict()]
+    agent_runs.script = [lambda tools: "Nothing is missing."]
 
     assert cli.main(["apply", str(plan)]) == 0
 
+    assert read_log(plan)["runs"][-1]["rounds"][-1]["review"]["reused"]
     assert subjects(origin) == ["feat: add the feature (#42)"]
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 1"
     assert not (clone / "helper.py").exists()

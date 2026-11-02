@@ -382,6 +382,13 @@ forced only if the remote is still at the commit Wonka last saw, so someone
 else's push is never overwritten. The first push opens the pull request, and a
 pull request replacing an earlier one closes it.
 
+A round in a run where no agent changed a file still runs the tests, but does not
+repeat the review that passed the same plan. It keeps those verdicts when the files
+match what that review saw, and otherwise reviews only the difference, such as what
+a rebase brought. A changed plan, a failed review, or a difference too long to show
+gets the full review. Merging treats kept verdicts as the review they came from,
+since the files and plan are the ones it judged.
+
 Before a run on comments, one model call may amend the plan's acceptance
 criteria for comments of people with a trusted role, never bots. Wonka writes the
 change, not an agent, so the implementation cannot weaken what judges it; the
