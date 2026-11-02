@@ -160,6 +160,7 @@ def _save_log(
         "model": model.label,
         "settings": model.logged,
         "max_steps": model.max_agent_steps,
+        "tool_calls": [],
         "usage": {},
     }
     log["planning"] = [*log.get("planning", []), entry]
@@ -209,6 +210,7 @@ def _write_plan(
     log, entry, unplanned = _save_log(workspace, issue, slug, model)
 
     def save_progress(progress: AgentProgress) -> None:
+        entry["tool_calls"] = progress.tool_calls
         entry["usage"] = progress.usage
         if progress.limit:
             entry["limit"] = progress.limit

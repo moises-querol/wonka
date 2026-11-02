@@ -297,11 +297,12 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     usage: dict[str, object] = {"planner": {"input_tokens": 12, "output_tokens": 8}}
+    calls: list[dict[str, object]] = [{"tool": "read_file", "path": "app.py"}]
 
     def fail_after_progress(**kwargs: object) -> str:
         callback = kwargs["on_progress"]
         assert callable(callback)
-        callback(AgentProgress([], usage))
+        callback(AgentProgress(calls, usage))
         raise StepLimitError("The agent reached its limit of 20 steps.")
 
     monkeypatch.setattr(plan_command, "run_agent", fail_after_progress)
@@ -324,6 +325,7 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
     (planning,) = log["planning"]
     assert planning["model"] == "openai:gpt-5.6-Terra"
     assert planning["usage"] == usage
+    assert planning["tool_calls"] == calls
     assert planning["started_at"] <= planning["finished_at"]
 
 

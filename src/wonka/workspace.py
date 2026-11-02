@@ -233,12 +233,8 @@ class AddressedComment(TypedDict):
     action: Literal["addressed", "skipped"]
 
 
-class Planning(StepTimes, TypedDict):
+class Planning(AgentEntry):
     model: str
-    usage: Usage
-    settings: NotRequired[LoggedSettings]
-    max_steps: NotRequired[int]
-    limit: NotRequired[Literal["steps", "time"]]
 
 
 class HandledCommand(TypedDict):
