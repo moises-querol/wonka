@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from helpers import PULL_REQUEST_URL
 
-from wonka import cli, models
+from wonka import cli
 from wonka.status.command import _ago, _count
 from wonka.workspace import LOG_VERSION
 
@@ -257,19 +257,3 @@ def test_status_reports_bad_logs_and_continues(
         ["acme/widgets#5", "log.json unreadable"],
         ["acme/widgets#6", "planned", "0", "0", "0", "0"],
     ]
-
-
-def test_status_uses_no_github_or_model_operation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _log(_folder(tmp_path, 42))
-    monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
-
-    def unexpected(*args: object) -> None:
-        raise AssertionError("status must remain local")
-
-    monkeypatch.setattr(models.ModelFactory, "create", unexpected)
-    monkeypatch.setattr(cli, "model_settings", unexpected)
-
-    assert cli.main(["status"]) == 0

@@ -27,6 +27,28 @@ def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:
         return None
 
 
+def _record_ending(
+    workspace: IssueWorkspace, log: Log, number: int, github: GitHub
+) -> bool:
+    """Record how the issue's pull request ended; return whether it has.
+
+    A merge is recorded with its merged profile, once its lessons are learned.
+    """
+    state = github.pull_request_state(log["repository"], number)
+    if state not in FINISHED:
+        return False
+    if state == "merged":
+        profile = read_merged_profile(github, log["repository"], number, workspace.root)
+        if profile is None:
+            return False
+        log["merged"] = profile
+        if not learn_merged(workspace, IssueLog(workspace, log)):
+            return False
+    log["status"] = state
+    workspace.write_log(log, touch=False)
+    return True
+
+
 def run(args: argparse.Namespace) -> int:
     """Delete the clones of idle issues whose pull request is merged or closed.
 
@@ -53,22 +75,9 @@ def run(args: argparse.Namespace) -> int:
         try:
             with workspace.lock():
                 if not cleaned:
-                    if github is None:
-                        github = GitHub(github_account())
-                    state = github.pull_request_state(log["repository"], number)
-                    if state not in FINISHED:
+                    github = github or GitHub(github_account())
+                    if not _record_ending(workspace, log, number, github):
                         continue
-                    if state == "merged":
-                        profile = read_merged_profile(
-                            github, log["repository"], number, workspace.root
-                        )
-                        if profile is None:
-                            continue
-                        log["merged"] = profile
-                        if not learn_merged(workspace, IssueLog(workspace, log)):
-                            continue
-                    log["status"] = state
-                    workspace.write_log(log, touch=False)
                 if target.exists():
                     shutil.rmtree(target)
         except ValueError as error:

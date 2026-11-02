@@ -152,6 +152,7 @@ def test_category_reads_only_the_first_non_empty_line() -> None:
         ("feat, s", {"type": "feat", "size": "S"}),
         ("**fix**, **S**", {"type": "fix", "size": "S"}),
         ("Feat, M", {"type": "feat", "size": "M"}),
+        ("feat, XL", {"type": "feat", "size": "XL"}),
         ("banana, S", {"size": "S"}),
         ("feat, banana", {"type": "feat"}),
         ("feat", {"type": "feat"}),
@@ -176,10 +177,6 @@ def test_split_for_a_person_keeps_the_text_around_the_section() -> None:
         "## For a person\n\n- Enable it.",
     )
     assert split_for_a_person(" Body. ") == ("Body.", None)
-
-
-def test_a_category_line_may_name_the_extra_large_size() -> None:
-    assert category("## Category\n\nfeat, XL\n") == {"type": "feat", "size": "XL"}
 
 
 def test_numbered_subheadings_are_the_steps_and_their_bullets_are_not() -> None:

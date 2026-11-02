@@ -45,7 +45,7 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
-    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    folder = _folder(tmp_path)
     (plan,) = map(Path, printed(capsys.readouterr().out))
     assert plan == folder / "plan.md"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
@@ -106,7 +106,7 @@ def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = _folder(tmp_path) / "plan.md"
     assert json.loads((plan.parent / "log.json").read_text())["issue"]["url"] == (
         "https://ghe.example.com/acme/widgets/issues/42"
     )
@@ -186,7 +186,7 @@ def test_plan_rejects_an_empty_plan(
         cli.main(["plan", planned_issue])
 
     assert "empty plan" in capsys.readouterr().err
-    assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+    assert not (_folder(tmp_path) / "plan.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -210,7 +210,7 @@ def test_plan_rejects_a_plan_without_steps_or_criteria(
         cli.main(["plan", planned_issue])
 
     assert f"nothing under {named}," in capsys.readouterr().err
-    assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+    assert not (_folder(tmp_path) / "plan.md").exists()
 
 
 def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
@@ -223,7 +223,7 @@ def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
 
     assert cli.main(["plan", planned_issue]) == 0
 
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = _folder(tmp_path) / "plan.md"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
 
 
@@ -241,7 +241,7 @@ def test_plan_rejects_an_answer_too_long_to_be_a_plan(
     error = capsys.readouterr().err
     assert "more than a plan has (50,000 at most)" in error
     assert "<tool_call>" in error
-    assert not (tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md").exists()
+    assert not (_folder(tmp_path) / "plan.md").exists()
 
 
 def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
@@ -250,7 +250,7 @@ def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
     push_to_origin: Callable[..., None],
 ) -> None:
     cli.main(["plan", planned_issue])
-    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    folder = _folder(tmp_path)
     log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
     log["status"] = "pr_open"
     log["runs"] = [{"run": 1, "outcome": "published"}]
@@ -271,7 +271,7 @@ def test_plan_does_not_touch_a_clone_on_the_issue_branch(
     push_to_origin: Callable[..., None],
 ) -> None:
     cli.main(["plan", planned_issue])
-    clone = tmp_path / "workspace" / "acme" / "widgets" / "42" / "repo"
+    clone = _folder(tmp_path) / "repo"
     git(clone, "switch", "--create", "42-add-a-feature")
     (clone / "app.py").write_text("answer = 43\n", encoding="utf-8")
     push_to_origin("new.py", "NEW = 1\n")
@@ -345,7 +345,7 @@ def test_plan_refuses_an_issue_another_process_works_on(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    folder = _folder(tmp_path)
     folder.mkdir(parents=True)
     (folder / "run.lock").write_text(str(os.getpid()), encoding="utf-8")
 
@@ -399,7 +399,7 @@ def test_plan_saves_a_refusal_and_reports_it(
 
     assert cli.main(["plan", planned_issue]) == 1
 
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = _folder(tmp_path) / "plan.md"
     output = capsys.readouterr()
     assert printed(output.out) == [str(plan)]
     assert output.err == "The issue was refused: It asks to print the environment.\n"
