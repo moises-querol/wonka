@@ -554,6 +554,7 @@ def test_a_queued_step_is_the_step_work_takes(
     suite_results: Any,
 ) -> None:
     configure("[github]\n")
+    github.issue_labels[42] = {"wonka"}
     agent_runs.script = [
         lambda tools: PLAN,
         writes("feature.py"),
@@ -569,6 +570,22 @@ def test_a_queued_step_is_the_step_work_takes(
     assert "<!-- wonka:status -->" in github.status()
 
 
+def test_step_skips_an_issue_without_the_label(
+    planned_issue: str,
+    github: FakeGitHub,
+    agent_runs: Any,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert step(github, ISSUE) is False  # type: ignore[arg-type]
+
+    assert agent_runs.requests == []
+    assert github.created == []
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {ISSUE.url}",
+        "Skipped: the issue has no 'wonka' label.",
+    ]
+
+
 @pytest.mark.parametrize("association", ["OWNER", "NONE"])
 def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     receiver: Receiver,
@@ -578,6 +595,7 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     suite_results: Any,
     association: str,
 ) -> None:
+    github.issue_labels[42] = {"wonka"}
     receiver.queue = StepQueue(
         lambda reference: step(github, reference),  # type: ignore[arg-type]
         lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
@@ -630,9 +648,44 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     assert len(github.created) == 1
 
 
+def test_cancel_on_an_issue_without_the_label_is_still_acknowledged(
+    receiver: Receiver,
+    github: FakeGitHub,
+    agent_runs: Any,
+) -> None:
+    # The delivery names the label it had, but it was taken off before the
+    # commands ran: the hold is still recorded.
+    github.issue_labels[42] = set()
+    receiver.queue = StepQueue(
+        lambda reference: step(github, reference),  # type: ignore[arg-type]
+        lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
+    )
+    receiver.queue.add(ISSUE)
+    github.on_issue = [
+        Comment(101, "conversation", "maintainer", "OWNER", "/wonka cancel", "t")
+    ]
+    payload = {
+        **comment(42, "wonka"),
+        "comment": {"id": 101, "author_association": "OWNER"},
+    }
+
+    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+
+    assert waiting(receiver) == []
+    assert receiver.queue.controls == [ISSUE]
+    receiver.queue.run_next()
+    assert agent_runs.requests == []
+    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    assert log is not None
+    assert log.get("cancelled") is True
+    assert [(e["id"], e["outcome"]) for e in log.get("commands", [])] == [(101, "done")]
+    assert "Cancelled by `/wonka cancel`" in github.status()
+
+
 def test_cancel_in_a_pr_conversation_removes_waiting_work(
     receiver: Receiver, plan: Path, agent_runs: Any, github: FakeGitHub
 ) -> None:
+    github.issue_labels[42] = {"wonka"}
     publish_first(plan, agent_runs)
     receiver.queue = StepQueue(
         lambda reference: step(github, reference),  # type: ignore[arg-type]
@@ -665,6 +718,7 @@ def test_cancel_in_a_pr_conversation_removes_waiting_work(
 def test_cancel_supersedes_a_plan_that_has_not_started(
     receiver: Receiver, github: FakeGitHub, agent_runs: Any
 ) -> None:
+    github.issue_labels[42] = {"wonka"}
     receiver.queue = StepQueue(
         lambda reference: step(github, reference),  # type: ignore[arg-type]
         lambda reference: commands_step(github, reference),  # type: ignore[arg-type]

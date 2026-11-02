@@ -40,6 +40,7 @@ def labelled(
     """Issue 42 carries the label; its first `work` plans `PLAN` and implements
     it. Return the plan's path."""
     github.labelled = [LabelledIssue(ISSUE)]
+    github.issue_labels[42] = {"wonka"}
     agent_runs.script = [lambda tools: PLAN]
     implements(agent_runs)
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"

@@ -158,6 +158,7 @@ def stopped(published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> P
     """Issue 42 carries the label and one more bot run reaches the stop."""
     _answer(published, agent_runs, github, _bot(1))
     github.labelled = [LabelledIssue(IssueReference("acme", "widgets", 42))]
+    github.issue_labels[42] = {"wonka"}
     github.comments.append(_bot(2))
     agent_runs.script = [writes("feature.py", "VALUE = 9\n"), verdict()]
     github.replies.clear()

@@ -95,6 +95,11 @@ def _gave_up(log: Log, plan: str) -> bool:
     return runs[-1]["outcome"] == "stalled" or _unfinished(log) >= _UNFINISHED_RUNS
 
 
+def _has_label(github: GitHub, reference: IssueReference) -> bool:
+    """Whether the issue still carries the label, as it did when it was listed."""
+    return label() in github.issue_details(reference).labels
+
+
 def _open_log(
     github: GitHub, reference: IssueReference, workspace: IssueWorkspace
 ) -> IssueLog:
@@ -197,6 +202,11 @@ def _work_on(
                 )
                 code = 0
             else:
+                # The label may have been taken off since the issue was listed
+                # or the step that takes it was queued.
+                if not _has_label(github, reference):
+                    print(f"Skipped: the issue has no '{label()}' label.")
+                    return 0
                 situation, code = _next_step(reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
