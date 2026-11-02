@@ -40,6 +40,8 @@ def checks_text(checks: Sequence[Check]) -> str:
         details: list[str] = []
         if check.summary:
             details.append(check.summary)
+        if check.html_url:
+            details.append(check.html_url)
         if check.log:
             details.append(f"End of its log:\n{check.log}")
         text = "\n".join(details) or "GitHub reports no output for it."

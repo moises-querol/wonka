@@ -149,7 +149,7 @@ wonka doctor [issue-or-repository-url] [--models]
 | Checks | When |
 | --- | --- |
 | `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -243,9 +243,13 @@ merges: `never` (the default), `S`, or `M`. It needs `[github]` `draft` to be
 `until-green`, the default; with `always` or `never`, Wonka merges nothing and
 does not warn you.
 
+A commit status counts as a check under its context, so a failed one holds the
+merge like a failed check, and `skip_checks` matches status contexts as it
+matches check names.
+
 Wonka merges on the call after it marks the pull request ready, when every
-check on its latest commit passed apart from `skip_checks`, and the plan's
-`## Category` line names a size no larger than `auto_merge`:
+check and commit status on its latest commit passed apart from `skip_checks`,
+and the plan's `## Category` line names a size no larger than `auto_merge`:
 
 | `## Category` size | Changed lines | Files | Modules |
 | --- | --- | --- | --- |
@@ -573,8 +577,10 @@ To set it up:
 | Issue comments, on a labelled issue | That issue |
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
+| Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
+| Statuses (`success`, `failure`, `error`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 
 How deliveries are handled:
 
@@ -586,9 +592,9 @@ How deliveries are handled:
 - Deliveries for an issue that is already waiting are merged, so a burst of
   comments starts one action.
 - A `/wonka cancel` takes the issue's waiting action off the queue.
-- A completed check suite on the base branch concerns no issue of yours, so it
-  skips the queue: Wonka reads the branch's own latest commit and reports what
-  it finds in the `wk-base-broken` marker issue.
+- A completed check suite or a final commit status on the base branch concerns
+  no issue of yours, so it skips the queue: Wonka reads the branch's own latest
+  commit and reports what it finds in the `wk-base-broken` marker issue.
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
 
@@ -1050,7 +1056,7 @@ Relative paths are relative to the config file.
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
-| `[github]` `skip_checks` | `[]` | CI checks to ignore, `*` as wildcard, such as `["deploy-*"]` |
+| `[github]` `skip_checks` | `[]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]` |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |
 | `[github]` `resolve_threads` | `bots` | Threads Wonka resolves after changing code for them: `bots`, `always`, or `never` |
@@ -1095,7 +1101,9 @@ relies on:
 A token needs Issues read and write, for `work`'s status comment, notices,
 and replies. A fine-grained token works except for CI checks, which
 it cannot read: Wonka then skips fixing failed checks and, under
-`until-green`, leaves the pull request a draft.
+`until-green`, leaves the pull request a draft. It also needs Commit statuses
+read: a token without it cannot read commit statuses, and Wonka treats the CI
+results as unreadable.
 
 - Commits are authored as `wonka[bot]`, and pull requests and replies are
   signed `— wonka[bot]`.
@@ -1115,8 +1123,8 @@ approve like anyone's.
    - Turn **Webhook** off, unless `wonka serve` receives the App's
      deliveries; then set it as in "Act on webhooks".
    - Grant repository permissions: Contents, Issues, and Pull requests read
-     and write; Checks and Actions read. Add Workflows read and write only if
-     GitHub refuses a push that brings in workflow changes.
+     and write; Checks, Actions, and Commit statuses read. Add Workflows read
+     and write only if GitHub refuses a push that brings in workflow changes.
 2. Note the **App ID** and generate a private key. Keep the `.pem` outside any
    repository, such as `~/.wonka/app.pem`, with `chmod 600`.
 3. Install the App on the repositories Wonka works on.

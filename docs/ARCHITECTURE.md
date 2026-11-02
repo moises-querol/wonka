@@ -145,8 +145,10 @@ then [resolves it](#resolving-conflicts).
 
 **The GitHub API.** Almost everything goes through `gh api`. Draft changes and
 review threads use GraphQL, since REST can neither change a draft nor show
-threads. A failed Actions job's log is cut to the part before its last error,
-since the steps after a failure say nothing about it.
+threads. A commit's checks are its check runs together with the latest commit
+status of each context, which has no Actions log. A failed Actions job's log is
+cut to the part before its last error, since the steps after a failure say
+nothing about it.
 
 **Hosts.** One command, installation, and workspace work with one GitHub host,
 github.com or an Enterprise one. Issue and repository references accept only
@@ -513,17 +515,18 @@ threads.
 A delivery's signature is checked before anything else is read, and a valid
 delivery is answered at once, since GitHub does not wait long. The router then
 works out which issues the event concerns, using as little of the payload as it
-can: a label, a comment, a pull request's branch, a finished check, or a push
-to the base branch.
+can: a label, a comment, a pull request's branch, a finished check or status,
+or a push to the base branch.
 
-A completed check suite on the base branch concerns no issue at all, so it
-never reaches the queue. Before a delivery that concerns no issue is dropped,
-`serve/base.py` checks that the suite completed on the base branch, reads that
-branch's latest commit and its checks itself, and writes the marker issue
-outside the queue. The commit in the payload decides nothing, so a suite for an
-older commit changes nothing, and neither does a commit without checks. No
-model runs and no CI log is read: the text lists each failing check with its
-run, and the pull request GitHub associates with the commit.
+A completed check suite or a final commit status on the base branch concerns
+no issue at all, so it never reaches the queue. Before a delivery that concerns
+no issue is dropped, `serve/base.py` checks that the suite completed or the
+status finished on the base branch, reads that branch's latest commit and its
+checks itself, and writes the marker issue outside the queue. The commit in
+the payload decides nothing, so a suite for an older commit changes nothing,
+and neither does a commit without checks. No model runs and no CI log is read:
+the text lists each failing check with its run, and the pull request GitHub
+associates with the commit.
 
 The queue holds each issue once, so a burst of comments starts one action, and
 an issue that arrives while its action runs gets exactly one more. No issue

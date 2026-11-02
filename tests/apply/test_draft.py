@@ -45,6 +45,21 @@ PASSED = Check(1, "tests", "completed", "success", actions=True)
 SKIPPED = Check(2, "docs", "completed", "skipped")
 FAILED = Check(3, "lint", "completed", "failure", actions=True)
 RUNNING = Check(4, "build", "in_progress", None)
+PASSED_STATUS = Check(
+    5,
+    "ci/external",
+    "completed",
+    "success",
+    html_url="https://ci.example.com/statuses/5",
+)
+FAILED_STATUS = Check(
+    6,
+    "ci/external",
+    "completed",
+    "failure",
+    summary="Build failed",
+    html_url="https://ci.example.com/statuses/6",
+)
 
 
 @pytest.fixture
@@ -176,6 +191,41 @@ def test_a_draft_stays_one_while_a_check_runs_or_failed(
 
     assert False not in github.drafts
     assert read_log(published)["draft_state"] == "draft"
+
+
+def test_a_draft_whose_only_check_is_a_passing_status_is_marked_ready(
+    published: Path, github: FakeGitHub
+) -> None:
+    github.check_statuses = [PASSED_STATUS]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.drafts == [False]
+    assert read_log(published)["draft_state"] == "ready"
+
+
+def test_a_failed_status_on_the_head_keeps_the_draft_and_blocks_the_merge(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    github.check_statuses = [FAILED_STATUS]
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    agent_runs.script = [
+        lambda tools: "The status comes from another service.",
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.drafts == []
+    assert github.merges == []
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.drafts == []
+    assert github.merges == []
+    assert read_log(published)["draft_state"] == "draft"
+    assert read_log(published)["status"] == "pr_open"
 
 
 def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
@@ -759,6 +809,26 @@ def test_a_ready_pull_request_is_not_merged_while_the_base_fails(
     assert "merge_refused" not in read_log(plan)
 
     github.checks_by_commit[github.latest_commit_sha] = [PASSED]
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_a_ready_pull_request_is_not_merged_while_a_base_status_fails(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    github.statuses_by_commit[github.latest_commit_sha] = [FAILED_STATUS]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
+    assert "merge_refused" not in read_log(plan)
+
+    github.statuses_by_commit[github.latest_commit_sha] = [PASSED_STATUS]
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "merged"

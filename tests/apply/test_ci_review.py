@@ -24,6 +24,15 @@ from wonka.git import Check, Comment, GitError
 
 LINT = Check(1, "lint", "completed", "failure", actions=True)
 TESTS = Check(2, "tests", "completed", "success", actions=True)
+STATUS_URL = "https://ci.example.com/statuses/9"
+FAILED_STATUS = Check(
+    9,
+    "ci/external",
+    "completed",
+    "failure",
+    summary="Build failed",
+    html_url=STATUS_URL,
+)
 
 
 @pytest.fixture
@@ -194,6 +203,43 @@ def test_checks_text_says_when_github_reports_nothing() -> None:
         "GitHub reports no output for it.\n"
         "</ci_check>"
     )
+
+
+def test_a_failed_commit_status_starts_a_repair_round_without_its_log(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    pushed = read_log(published)["head_commit"]
+    github.check_statuses = [FAILED_STATUS]
+    agent_runs.script = [
+        lambda tools: "The status comes from another service.",
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    request = agent_runs.requests[0]
+    assert (
+        '<ci_check name="ci/external" conclusion="failure">\n'
+        f"Build failed\n{STATUS_URL}\n"
+        "</ci_check>"
+    ) in request
+    assert github.requested_logs == []
+    assert github.checked_commits == [pushed]
+    assert read_log(published)["runs"][1]["ci_failures"] == ["ci/external"]
+
+
+def test_a_failed_status_context_named_in_skip_checks_counts_as_green(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nskip_checks = ["ci/*"]\n')
+    github.check_statuses = [FAILED_STATUS]
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert github.requested_logs == []
+    assert github.drafts == [False]
 
 
 def test_checks_named_in_the_skip_setting_are_ignored(

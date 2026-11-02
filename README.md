@@ -132,8 +132,9 @@ see which version is installed.
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it
-  squash-merges its own small pull requests once their checks pass; without CI,
-  once its last run finished cleanly on the latest commit.
+  squash-merges its own small pull requests once their checks and commit
+  statuses pass; without CI, once its last run finished cleanly on the latest
+  commit.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.

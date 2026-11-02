@@ -12,6 +12,7 @@ from wonka.git.account import (
 )
 from wonka.git.github import (
     ASSOCIATIONS,
+    FINAL_STATUS_STATES,
     Check,
     Comment,
     GitHub,
@@ -32,6 +33,7 @@ from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
 
 __all__ = [
     "ASSOCIATIONS",
+    "FINAL_STATUS_STATES",
     "GITHUB_COM",
     "Account",
     "AppError",

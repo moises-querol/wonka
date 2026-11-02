@@ -1080,6 +1080,8 @@ def test_work_reserves_the_pull_request_limit(
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    # Either worker may reserve the place, and the step re-reads the label.
+    github.issue_labels[43] = {"wonka"}
     agent_runs.script = [
         lambda tools: PLAN,
         writes("feature.py"),
