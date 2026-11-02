@@ -138,6 +138,7 @@ def test_each_step_of_apply_uses_its_role(
     assert [settings.label for settings in used] == [
         CHEAP,
         CODER,
+        CODER,
         LOCAL,
         CHEAP,
         "openai:gpt-5.6-Terra",
@@ -145,6 +146,7 @@ def test_each_step_of_apply_uses_its_role(
     ]
     assert [call["model"] for call in read_log(plan)["runs"][1]["model_calls"]] == [
         CHEAP,
+        CODER,
         CHEAP,
         "openai:gpt-5.6-Terra",
         CODER,

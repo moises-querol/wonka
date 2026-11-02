@@ -161,6 +161,8 @@ def _next_step(
     # Unfinished work on a pull request goes on when a person comments there.
     code = apply_held(workspace.plan, waiting=waiting)
     log.reload()
+    # A person's comment may have amended the plan.
+    plan = workspace.plan.read_text(encoding="utf-8")
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
     if _gave_up(log.data, plan):

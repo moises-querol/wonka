@@ -128,6 +128,7 @@ see which version is installed.
   reviews its work against the plan, and opens the pull request once both pass.
   Work it cannot finish becomes a draft that lists what is still unmet.
 - **Follows up.** It addresses your review comments, replying in each thread,
+  updates the plan's acceptance criteria when you overrule one,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it

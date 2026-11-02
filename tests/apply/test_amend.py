@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from helpers import (
+    PLAN,
+    FakeAgentRuns,
+    FakeGitHub,
+    Step,
+    configure,
+    publish_first,
+    read_log,
+    writes,
+)
+from langchain.tools import BaseTool
+
+from wonka import cli
+from wonka.apply.amend import _changes, _too_large
+from wonka.apply.command import plan_hash
+from wonka.apply.review import SECURITY_CRITERION
+from wonka.bot import REPLY_MARKER
+from wonka.git import Comment
+from wonka.plan.sections import acceptance_criteria, amended, with_amended_criteria
+
+CRITERIA = ["The feature works", "It has a limit", "It logs", "It is documented"]
+FOUR = PLAN.replace(
+    "- The feature works\n", "".join(f"- {text}\n" for text in CRITERIA)
+)
+
+
+def _met(*criteria: str) -> Step:
+    """A review that finds every criterion met, the security rules included."""
+
+    def step(tools: dict[str, BaseTool]) -> str:
+        for criterion in [*criteria, SECURITY_CRITERION]:
+            tools["record_criterion"].invoke(
+                {"criterion": criterion, "met": True, "evidence": "checked"}
+            )
+        return "Reviewed."
+
+    return step
+
+
+def _comment(
+    association: str = "OWNER", author: str = "maintainer", *, bot: bool = False
+) -> Comment:
+    return Comment(
+        1, "conversation", author, association, "Remove the limit.", "t1", bot=bot
+    )
+
+
+@pytest.fixture
+def four(plan: Path, agent_runs: FakeAgentRuns) -> Path:
+    """A plan of four criteria whose pull request is open."""
+    plan.write_text(FOUR, encoding="utf-8")
+    publish_first(plan, agent_runs, review=_met(*CRITERIA))
+    return plan
+
+
+def _comment_on(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    answer: str,
+    *criteria: str,
+) -> str:
+    """Run on a comment, the amendment answering as given; return the plan."""
+    github.comments = [_comment()]
+    agent_runs.model.answers["amend.md"] = answer
+    agent_runs.script = [
+        writes("feature.py", "GONE = 1\n", "Removed it."),
+        _met(*(criteria or CRITERIA)),
+    ]
+    assert cli.main(["apply", str(plan)]) == 0
+    return plan.read_text(encoding="utf-8")
+
+
+def test_a_comment_that_overrules_a_criterion_changes_what_the_review_judges(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    text = _comment_on(
+        four,
+        agent_runs,
+        github,
+        "waive 2: only a daily limit is wanted\nreword 3: It logs errors\n"
+        "add: The limit is gone",
+        "The feature works",
+        "It logs errors",
+        "It is documented",
+        "The limit is gone",
+    )
+
+    assert acceptance_criteria(text) == [
+        "The feature works",
+        "It logs errors",
+        "It is documented",
+        "The limit is gone",
+    ]
+    assert amended(text)
+    assert (
+        "- Waived for maintainer: It has a limit Reason: only a daily limit is wanted"
+        in text
+    )
+    assert "- Reworded for maintainer: It logs Now: It logs errors" in text
+    assert "- Added for maintainer: The limit is gone" in text
+    review = agent_runs.requests[1]
+    assert "The limit is gone" in review
+    log = read_log(four)
+    assert log["plan_sha256"] == plan_hash(text)
+    run = log["runs"][-1]
+    assert run["trigger"] == "pr_comments"
+    assert [call["purpose"] for call in run["model_calls"]][:2] == ["triage", "amend"]
+    posted = [body for _, body in github.replies]
+    assert any(
+        "Wonka will not merge" in body and REPLY_MARKER in body for body in posted
+    )
+
+
+def test_an_amendment_starts_no_second_run(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _comment_on(
+        four,
+        agent_runs,
+        github,
+        "waive 2: not wanted",
+        "The feature works",
+        "It logs",
+        "It is documented",
+    )
+    runs = len(read_log(four)["runs"])
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    assert len(read_log(four)["runs"]) == runs
+    assert agent_runs.requests == []
+
+
+def test_most_comments_leave_the_plan_as_it_is(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    assert _comment_on(four, agent_runs, github, "none") == FOUR
+
+
+def test_a_comment_that_changes_too_much_needs_a_new_plan(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    text = _comment_on(four, agent_runs, github, "waive 1: a\nwaive 2: b\nwaive 3: c")
+
+    assert text == FOUR
+    assert any("/wonka plan <guidance>" in body for _, body in github.replies)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"association": "NONE"}, {"bot": True}, {"association": "NONE", "author": "ok"}],
+)
+def test_only_people_with_a_trusted_role_amend_the_plan(
+    four: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    fields: dict[str, Any],
+) -> None:
+    configure('[github]\ntrusted_logins = ["ok"]\n')
+    github.comments = [_comment(**fields)]
+    agent_runs.model.answers["amend.md"] = "waive 2: not wanted"
+    agent_runs.script = [writes("feature.py", "GONE = 1\n"), _met(*CRITERIA)]
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    assert four.read_text(encoding="utf-8") == FOUR
+    assert "amend.md" not in [name for name, _ in agent_runs.model.calls]
+
+
+def test_an_answer_changes_only_what_it_states_of_known_criteria() -> None:
+    changes = _changes(
+        "waive 2: because\nwaive 9: unknown\nreword 2: again\nremove 1: no\nprose",
+        3,
+    )
+
+    assert changes.waived == {2: "because"}
+    assert changes.reworded == {}
+    assert changes.added == []
+
+
+def test_a_later_amendment_keeps_the_earlier_record() -> None:
+    once = with_amended_criteria(FOUR, ["The feature works"], ["First."])
+    twice = with_amended_criteria(once, ["It works"], ["Second."])
+
+    assert acceptance_criteria(twice) == ["It works"]
+    assert twice.index("- First.") < twice.index("- Second.")
+    assert twice.count("## Amended criteria") == 1
+
+
+def test_rewording_keeps_a_criterion_so_only_waiving_counts_as_too_large() -> None:
+    four_waived_of_eight = _changes(
+        "waive 1: a\nwaive 2: b\nwaive 3: c\nwaive 4: d\nreword 5: e", 8
+    )
+    five_waived_of_eight = _changes(
+        "waive 1: a\nwaive 2: b\nwaive 3: c\nwaive 4: d\nwaive 5: e", 8
+    )
+
+    assert not _too_large(four_waived_of_eight, 8)
+    assert _too_large(five_waived_of_eight, 8)
+    assert _too_large(_changes("waive 1: only one", 1), 1)
+    assert not _too_large(_changes("waive 1: a\nadd: b", 1), 1)

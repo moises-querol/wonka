@@ -382,6 +382,12 @@ forced only if the remote is still at the commit Wonka last saw, so someone
 else's push is never overwritten. The first push opens the pull request, and a
 pull request replacing an earlier one closes it.
 
+Before a run on comments, one model call may amend the plan's acceptance
+criteria for comments of people with a trusted role, never bots. Wonka writes the
+change, not an agent, so the implementation cannot weaken what judges it; the
+plan's stored hash follows, so this does not count as an edit. A plan with
+`## Amended criteria` is never merged by Wonka.
+
 After addressing comments, one model call answers each comment. A file comment
 gets its reply in its thread; the others share one conversation comment. Every
 reply carries a hidden marker, so Wonka never reads it back as a comment.
@@ -556,7 +562,7 @@ answer.
 
 **Which tools.** Planning and review only read, and the review also records
 verdicts. The rebase agent also edits files, and the implementation and refactor
-agents also edit files and run commands. The small tasks, such as triage, commit messages, and replies,
+agents also edit files and run commands. The small tasks, such as triage, plan amendments, commit messages, and replies,
 are single model calls with no tools.
 
 **Limited results.** What one tool call returns is limited, and every cut says

@@ -56,6 +56,7 @@ TOOLS = {
         "delete_file",
     ),
     "triage.md": (),
+    "amend.md": (),
     "pull_request.md": (),
     "commit.md": (),
     "reply.md": (),

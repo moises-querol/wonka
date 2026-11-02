@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from wonka.apply.amend import amend_criteria
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
@@ -393,7 +394,6 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
     logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"
     )
-    plan_sha256 = plan_hash(plan)
     if waiting:
         # The work stopped unfinished and waits for a person: only their new
         # comments on its pull request resume it, not CI, conflicts, or bots.
@@ -403,6 +403,24 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         )
         ci = replace(ci, failed=[])
         conflicted = False
+    amended, calls = amend_criteria(
+        github=github,
+        model=models["amend"],
+        slug=slug,
+        pull_request=pull_request,
+        plan=plan,
+        comments=comments.actionable,
+        trust=trusted,
+    )
+    comments = replace(comments, model_calls=[*comments.model_calls, *calls])
+    if amended != plan:
+        workspace.plan.write_text(amended, encoding="utf-8")
+        # Wonka's own change is no edit of a person's, so it does not reapply the plan.
+        if log.data.get("plan_sha256") == plan_hash(plan):
+            log.set(plan_sha256=plan_hash(amended))
+        plan = amended
+    plan_sha256 = plan_hash(plan)
+    if waiting:
         trigger = "pr_comments" if comments.actionable else None
     else:
         trigger = _trigger(

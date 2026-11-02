@@ -26,6 +26,7 @@ from helpers import (
 )
 
 from wonka import cli
+from wonka.apply.command import plan_hash
 from wonka.bot import IDENTITY
 from wonka.git import (
     Check,
@@ -37,6 +38,7 @@ from wonka.git import (
     UserAccount,
 )
 from wonka.git import github as github_module
+from wonka.plan.sections import AMENDED
 from wonka.profiles import merged_profile
 
 PASSED = Check(1, "tests", "completed", "success", actions=True)
@@ -539,6 +541,24 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
     output = printed(capsys.readouterr().out)
     assert f"Merged the pull request: {PULL_REQUEST_URL}" in output
     assert "Nothing to do" not in "\n".join(output)
+
+
+def test_a_plan_a_comment_amended_is_left_to_a_person(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    amended = f"{plan.read_text(encoding='utf-8')}\n{AMENDED}\n\n- Waived for you.\n"
+    plan.write_text(amended, encoding="utf-8")
+    log = read_log(plan)
+    log["plan_sha256"] = plan_hash(amended)
+    (plan.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == []
 
 
 def test_a_plan_over_the_policy_is_left_open(

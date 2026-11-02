@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import NotRequired, TypedDict
 
 # The first line of a plan that refuses its issue instead of planning it.
@@ -13,6 +14,8 @@ TOO_LARGE = "## Too large"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
+# The plan's heading for the changes people's comments made to its criteria.
+AMENDED = "## Amended criteria"
 # The plan's heading for the kind and size of the change it plans.
 CATEGORY = "## Category"
 # The Conventional Commit types and the sizes a category line may name.
@@ -75,6 +78,35 @@ def acceptance_criteria(plan: str) -> list[str]:
     A plan without the section yields no criteria.
     """
     return _items(plan_section(plan, "Acceptance criteria") or [])
+
+
+def amended(plan: str) -> bool:
+    """Whether a person's comment changed the plan's acceptance criteria."""
+    return plan_section(plan, AMENDED.removeprefix("## ")) is not None
+
+
+def with_amended_criteria(
+    plan: str, criteria: Sequence[str], record: Sequence[str]
+) -> str:
+    """Return the plan with these criteria, and the record of what changed them.
+
+    The record joins any earlier one, so it stays after the plan is amended again.
+    """
+    lines = plan.splitlines()
+    section = _section(lines, "Acceptance criteria")
+    if section is None:
+        raise ValueError("The plan has no acceptance criteria to amend.")
+    lines[section.start + 1 : section.stop] = [
+        "",
+        *(f"- {criterion}" for criterion in criteria),
+        "",
+    ]
+    entries = [f"- {line}" for line in record]
+    earlier = _section(lines, AMENDED.removeprefix("## "))
+    if earlier is None:
+        return "\n".join([*lines, "", AMENDED, "", *entries]).strip() + "\n"
+    lines[earlier.stop : earlier.stop] = entries
+    return "\n".join(lines).strip() + "\n"
 
 
 def steps(plan: str) -> list[str]:

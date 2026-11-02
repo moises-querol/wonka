@@ -80,9 +80,9 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
         "openai:gpt-5.6-Terra, effort medium, 40 steps; OPENAI_API_KEY is not set"
     ]
     assert lines(
-        output, "model roles triage, pull_request, commit, reply, lessons"
+        output, "model roles triage, amend, pull_request, commit, reply, lessons"
     ) == [
-        "[PASS] model roles triage, pull_request, commit, reply, lessons: "
+        "[PASS] model roles triage, amend, pull_request, commit, reply, lessons: "
         "openai:gpt-5.6-Terra, effort medium; OPENAI_API_KEY is not set"
     ]
 

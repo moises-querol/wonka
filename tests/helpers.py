@@ -81,6 +81,7 @@ class FakeModel:
             "reply.md": "1: changed\nRenamed it as asked.",
             # Without verdicts every comment is acted on.
             "triage.md": "",
+            "amend.md": "none",
             "lessons.md": "none",
             # Without lessons a compilation leaves the file as it is.
             "compile_lessons.md": "",
@@ -633,11 +634,14 @@ def assert_timed_in_order(*steps: Any) -> None:
 
 
 def publish_first(
-    plan: Path, agent_runs: FakeAgentRuns, implement: Step | None = None
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    implement: Step | None = None,
+    review: Step | None = None,
 ) -> None:
     agent_runs.script = [
         implement or writes("feature.py"),
-        verdict(),
+        review or verdict(),
         lambda tools: "Clean.",
     ]
     assert cli.main(["apply", str(plan)]) == 0

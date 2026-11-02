@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
-from wonka.plan.sections import SIZES, category, for_a_person
+from wonka.plan.sections import SIZES, amended, category, for_a_person
 from wonka.profiles import fits_size, merged_profile
 from wonka.settings import auto_merge, draft_mode, is_skipped_check, squash_on_ready
 from wonka.workspace import IssueLog, last_review, last_tests
@@ -161,6 +161,8 @@ def _left_to_a_person(
         return "the base branch's latest commit has failed checks"
     if for_a_person(plan) is not None:
         return "the plan leaves work to a person"
+    if amended(plan):
+        return "a comment amended the plan's acceptance criteria"
     if repository.has_foreign_commit(pull_request.head_commit):
         return "the head holds a commit Wonka did not write"
     if _changes_requested(github.reviews(slug, pull_request.number)):

@@ -72,6 +72,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
     assert [name for name, _ in agent_runs.model.calls] == [
         "pull_request.md",
         "triage.md",
+        "amend.md",
         "commit.md",
         "reply.md",
         "lessons.md",
@@ -90,6 +91,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
     model_calls = log["runs"][1]["model_calls"]
     assert [call["purpose"] for call in model_calls] == [
         "triage",
+        "amend",
         "commit",
         "reply",
         "lessons",

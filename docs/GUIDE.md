@@ -300,7 +300,7 @@ Run the same command again whenever something changed:
 | Nothing changed | Prints the pull request URL |
 | Every check passed on Wonka's commit | Marks the draft ready for review, and merges it when `auto_merge` allows |
 | No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
-| New or edited comments | Addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
+| New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Says so and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
@@ -308,6 +308,27 @@ Run the same command again whenever something changed:
 | You edited `plan.md` | Applies the plan again on top of the existing work |
 | The pull request is merged | Prints its merged status and URL and stops successfully |
 | The pull request was closed without merging | Says how to recover, as the FAQ shows, and stops successfully |
+
+### Comments that change the plan
+
+The review judges the work against the plan's acceptance criteria, so a comment
+that overrules one would otherwise fail work that does what the comment asked. Before
+a run, one model call reads the comments of people with a role in
+`[github]` `trusted_associations`, and may waive, reword, or add criteria. Bots and
+logins trusted only through `trusted_logins` cannot amend a plan.
+
+- `plan.md` keeps every change under `## Amended criteria`, and the pull request
+  gets a comment listing them.
+- Wonka does not merge a pull request whose plan was amended, whatever
+  `auto_merge` says. Merge it yourself once you have read the changes.
+- Comments that would waive more than half of the criteria, or leave none, change
+  nothing: the pull request gets a comment suggesting `/wonka plan <guidance>`, and
+  the run goes on with the plan as it was.
+- The security and guideline checks are not plan criteria, so a comment cannot
+  amend them.
+
+To undo a change, edit `plan.md`, which applies the plan again, or leave another
+comment.
 
 ### Keeping up with the base branch
 
@@ -885,7 +906,7 @@ Each agent has a role, named after its prompt:
 | Roles | Kind |
 | --- | --- |
 | `plan`, `implement`, `review`, `refactor`, `rebase` | Agents, each with a step limit |
-| `triage`, `pull_request`, `commit`, `reply`, `lessons` | A single call, with no step limit |
+| `triage`, `amend`, `pull_request`, `commit`, `reply`, `lessons` | A single call, with no step limit |
 
 - A role cannot change its profile's tuning: to run a role at another effort,
   define another profile and point the role at it.
