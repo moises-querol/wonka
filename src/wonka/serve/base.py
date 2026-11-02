@@ -14,8 +14,8 @@ import re
 from collections.abc import Sequence
 
 from wonka import bot
-from wonka.git import Check, GitError, GitHub, IssueReference, PullRequest, is_slug
-from wonka.serve.events import Payload
+from wonka.git import Check, GitError, GitHub, IssueReference, PullRequest
+from wonka.serve.events import Payload, payload_slug
 from wonka.settings import is_skipped_check
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def base_delivery(
     branch = base or _default_branch(payload)
     if not branch or not _is_completed_on(payload, branch):
         return None
-    slug = _slug(payload)
+    slug = payload_slug(payload)
     if slug is None:
         return None
     try:
@@ -183,12 +183,6 @@ def _still_failing_text(branch: str, commit: str) -> str:
 def _is_completed_on(payload: Payload, branch: str) -> bool:
     suite = payload.get("check_suite") or {}
     return payload.get("action") == "completed" and suite.get("head_branch") == branch
-
-
-def _slug(payload: Payload) -> str | None:
-    repository = payload.get("repository") or {}
-    slug = str(repository.get("full_name") or "")
-    return slug if is_slug(slug) else None
 
 
 def _default_branch(payload: Payload) -> str:

@@ -52,7 +52,7 @@ class Router:
         ):
             return False
         identifier = (payload.get("comment") or {}).get("id")
-        slug = _slug(payload)
+        slug = payload_slug(payload)
         if not isinstance(identifier, int) or slug is None:
             return False
         log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
@@ -72,7 +72,7 @@ class Router:
 
     def route(self, event: str, payload: Payload) -> list[IssueReference]:
         """Return the issues an event concerns; none for any other event."""
-        slug = _slug(payload)
+        slug = payload_slug(payload)
         if slug is None:
             return []
         action = payload.get("action")
@@ -136,7 +136,8 @@ class Router:
         return [issue] if issue and changes(issue, slug) else []
 
 
-def _slug(payload: Payload) -> str | None:
+def payload_slug(payload: Payload) -> str | None:
+    """Return the repository a delivery names, when it names one properly."""
     repository = payload.get("repository") or {}
     slug = str(repository.get("full_name") or "")
     return slug if is_slug(slug) else None
