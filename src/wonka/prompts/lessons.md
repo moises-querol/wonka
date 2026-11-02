@@ -21,7 +21,13 @@ Write a lesson only when the evidence shows both. A lesson:
   lesson;
 - stays true as the code changes: name a function, class, constant, or line of
   code only when the rule is about that name itself;
-- is at most 200 characters, and says one thing.
+- covers only the code the evidence shows, such as `src/` but not its tests,
+  and keeps no wording from how this issue was fixed;
+- describes a file or document only as the evidence shows it, since you cannot
+  read the repository;
+- for a review lesson, can be judged by reading a diff;
+- is at most 200 characters, and says one rule: of two joined by "and", keep
+  the one the evidence shows was broken.
 
 Do not write a lesson for a mistake that a lint rule, a type check, or a test
 caught, when the same check will catch it again: the next agent gets the same
