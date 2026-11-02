@@ -19,6 +19,8 @@ from wonka.redact import OUTPUT_TAIL_CHARS, log_tail, redact
         ("got github_pat_" + "a" * 30, "github_pat_"),
         ("got sk-" + "a" * 30, "sk-"),
         ("got AKIAABCDEFGHIJKLMNOP", "AKIAABCDEFGHIJKLMNOP"),
+        ("got xoxb-1234567890", "xoxb-"),
+        ("got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIx.c2lnbmF0dXJl", "eyJ"),
         ("-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----", "abc"),
         ("-----BEGIN PRIVATE KEY-----\nabc cut off here", "abc"),
     ],

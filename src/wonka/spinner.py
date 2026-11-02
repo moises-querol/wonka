@@ -11,6 +11,7 @@ from typing import TextIO
 
 FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 CLEAR_LINE = "\r\x1b[K"
+_INTERVAL = 0.1
 
 
 class Spinner:
@@ -20,12 +21,9 @@ class Spinner:
     only what the command prints.
     """
 
-    def __init__(
-        self, label: str, stream: TextIO | None = None, interval: float = 0.1
-    ) -> None:
+    def __init__(self, label: str, stream: TextIO | None = None) -> None:
         self.label = label
         self.stream = stream or sys.stdout
-        self.interval = interval
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -51,7 +49,7 @@ class Spinner:
             waited = int(time.monotonic() - started)
             self.stream.write(f"\r{frame} {self.label} {waited}s")
             self.stream.flush()
-            if self._stopped.wait(self.interval):
+            if self._stopped.wait(_INTERVAL):
                 break
         self.stream.write(CLEAR_LINE)
         self.stream.flush()
