@@ -33,7 +33,7 @@ from wonka.git import (
     ReviewThread,
     UserAccount,
 )
-from wonka.sandbox import ISSUE_LABEL
+from wonka.sandbox.podman import ISSUE_LABEL
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 BRANCH = "wonka/42-add-a-feature"

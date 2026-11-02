@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from wonka.sandbox.podman import (
-    ISSUE_LABEL,
     ListedContainer,
     SandboxError,
     attach,
     has_xdist,
     issue_in_use,
-    labelled_containers,
     list_containers,
     probe,
     remove_leftover_containers,
@@ -20,13 +18,11 @@ from wonka.sandbox.podman import (
 )
 
 __all__ = [
-    "ISSUE_LABEL",
     "ListedContainer",
     "SandboxError",
     "attach",
     "has_xdist",
     "issue_in_use",
-    "labelled_containers",
     "list_containers",
     "probe",
     "remove_leftover_containers",

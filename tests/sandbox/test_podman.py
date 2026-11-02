@@ -85,10 +85,11 @@ def sandbox_arguments(
         f"{repository}:{repository}:rw",
         "--volume",
         f"{repository / '.git'}:{repository / '.git'}:ro",
+        "--workdir",
+        str(repository),
     ]
     if cache is not None:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
-    arguments += ["--workdir", str(repository)]
     for name, value in variables:
         arguments += ["--env", f"{name}={value}"]
     arguments.append(SANDBOX_IMAGE)
@@ -223,7 +224,7 @@ def test_podmans_own_failure_is_an_error_not_a_test_result(
         environment.run_pytest(tmp_path, 60)
 
 
-@pytest.mark.parametrize("returncode", [1, 126, 127])
+@pytest.mark.parametrize("returncode", [1, 126, 127, 255])
 def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
@@ -246,15 +247,6 @@ def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
 
     with pytest.raises(subprocess.TimeoutExpired):
         environment.run_pytest(tmp_path, 30)
-
-
-def test_the_codes_own_exit_255_before_the_limit_is_its_result(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sandbox()
-    podman_exits(monkeypatch, 255)
-
-    assert environment.run_pytest(tmp_path, 30).returncode == 255
 
 
 def test_debug_logging_shows_a_container_start_and_end(

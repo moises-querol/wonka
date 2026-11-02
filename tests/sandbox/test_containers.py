@@ -12,12 +12,12 @@ from helpers import FakePodman, container, printed
 from wonka.sandbox import (
     ListedContainer,
     SandboxError,
-    labelled_containers,
     list_containers,
     podman,
     remove_leftover_containers,
     runs_image,
 )
+from wonka.sandbox.podman import labelled_containers
 
 LISTING = ["podman", "ps", "-a", "--format", "json"]
 

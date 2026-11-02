@@ -11,7 +11,8 @@ import pytest
 from helpers import SANDBOX_IMAGE, sandbox
 
 from wonka import cli
-from wonka.sandbox import ISSUE_LABEL, podman
+from wonka.sandbox import podman
+from wonka.sandbox.podman import ISSUE_LABEL
 from wonka.workspace import LOCK_FILE, lock_held
 
 

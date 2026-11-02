@@ -140,11 +140,11 @@ def _sandbox_command(
             f"{repository}:{repository}:{'O' if overlay else 'rw'}",
             "--volume",
             f"{repository / '.git'}:{repository / '.git'}:ro",
+            "--workdir",
+            str(repository),
         ]
     if cache is not None:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
-    if repository is not None:
-        arguments += ["--workdir", str(repository)]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
     return [*arguments, image, *command]
