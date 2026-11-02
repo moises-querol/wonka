@@ -247,7 +247,12 @@ def run_agent(
         try:
             for state in agent.stream(
                 {"messages": [{"role": "user", "content": request}]},
-                {"recursion_limit": max_steps, "callbacks": [_Deadline()]},
+                {
+                    "recursion_limit": max_steps,
+                    # A turn's tool calls share one clone, so they run in order.
+                    "max_concurrency": 1,
+                    "callbacks": [_Deadline()],
+                },
                 stream_mode="values",
             ):
                 spinner.stop()

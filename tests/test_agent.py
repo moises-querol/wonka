@@ -13,7 +13,12 @@ import pytest
 from helpers import FakeAgentRuns, Terminal
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    ToolMessage,
+)
 from langchain_core.outputs import ChatGenerationChunk
 
 from wonka import agent, environment, models, tools
@@ -149,6 +154,92 @@ def test_real_agent_calls_tools_and_reports_and_logs_them_without_file_content(
         "implementation agent: write_file(path='app.py')",
         "implementation agent: finished after 1 tool calls; token usage {}",
     ]
+
+
+class RecordingModel(ScriptedModel):
+    """A scripted model that keeps the tool results it was sent."""
+
+    results: list[str]
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        self.results[:] = [
+            str(message.content)
+            for message in messages
+            if isinstance(message, ToolMessage)
+        ]
+        return super()._generate(messages, *args, **kwargs)
+
+
+def _run_batch(repository: Path, *calls: tuple[str, dict[str, object]]) -> list[str]:
+    """Run an agent that asks for `calls` in one turn; return their results."""
+    model = RecordingModel(
+        responses=[_tool_calls(*calls), AIMessage("Done.")], results=[]
+    )
+    agent.run_agent(
+        name="test",
+        model=model,
+        system_prompt="Do the work.",
+        tools=repository_tools(repository, 10),
+        request="Do it.",
+        max_steps=10,
+        max_seconds=60,
+        on_progress=lambda progress: None,
+    )
+    return model.results
+
+
+def _edit(old_text: str, new_text: str) -> tuple[str, dict[str, object]]:
+    return "edit_file", {"path": "f.txt", "old_text": old_text, "new_text": new_text}
+
+
+# A batch that ran its calls at once fails these only some of the time.
+BATCH_REPEATS = 20
+BATCH_LINE = "x" * 2000
+
+
+def test_every_edit_of_a_batch_lands_whole(tmp_path: Path) -> None:
+    target = tmp_path / "f.txt"
+    for _ in range(BATCH_REPEATS):
+        target.write_text(
+            "".join(f"line {number} {BATCH_LINE}\n" for number in range(8))
+        )
+
+        results = _run_batch(
+            tmp_path,
+            *(_edit(f"line {number} ", f"L{number} ") for number in range(8)),
+        )
+
+        assert results == ["Edited f.txt"] * 8
+        assert target.read_text() == "".join(
+            f"L{number} {BATCH_LINE}\n" for number in range(8)
+        )
+
+
+def test_an_edit_sees_the_edit_before_it_in_its_batch(tmp_path: Path) -> None:
+    target = tmp_path / "f.txt"
+    for _ in range(BATCH_REPEATS):
+        target.write_text(f"alpha {BATCH_LINE}\n")
+
+        _run_batch(
+            tmp_path,
+            _edit("alpha", "beta"),
+            _edit("beta", "gamma"),
+            _edit("gamma", "delta"),
+        )
+
+        assert target.read_text() == f"delta {BATCH_LINE}\n"
+
+
+def test_a_read_sees_the_edit_before_it_in_its_batch(tmp_path: Path) -> None:
+    target = tmp_path / "f.txt"
+    for _ in range(BATCH_REPEATS):
+        target.write_text(f"old {BATCH_LINE}\n")
+
+        results = _run_batch(
+            tmp_path, _edit("old", "new"), ("read_file", {"path": "f.txt"})
+        )
+
+        assert results[1] == f"new {BATCH_LINE}\n"
 
 
 def test_the_step_limit_keeps_the_conversation_for_a_transcript(

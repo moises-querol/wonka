@@ -572,6 +572,10 @@ verdicts. The rebase agent also edits files, and the implementation and refactor
 agents also edit files and run commands. The small tasks, such as triage, plan amendments, commit messages, and replies,
 are single model calls with no tools.
 
+**One call at a time.** The tool calls a model asks for in one turn run one
+after another, in the order it listed them. They share one clone, so each must
+see what the one before it did, and a command must test the edits before it.
+
 **Limited results.** What one tool call returns is limited, and every cut says
 so, so a large file or a verbose test run cannot fill an agent's context. A
 call that is refused or fails returns a message instead of raising, so one
