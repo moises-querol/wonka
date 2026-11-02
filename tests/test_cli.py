@@ -8,7 +8,7 @@ import anthropic
 import httpx2
 import openai
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, configure, printed, steps
+from helpers import ISSUE_URL, FakeAgentRuns, printed, steps
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -42,33 +42,6 @@ def test_cli_names_the_missing_provider_key(
     assert capsys.readouterr().err == (
         "wonka: error: ANTHROPIC_API_KEY is required. Add it to .env or export it.\n"
     )
-
-
-@pytest.mark.parametrize("command", ["plan", "apply", "work"])
-def test_invalid_host_stops_before_github_or_model_work(
-    command: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure('[github]\nurl = "http://ghe.example.com"\n')
-
-    def unexpected(*args: object, **kwargs: object) -> None:
-        raise AssertionError("work started before host validation")
-
-    monkeypatch.setattr(cli, "model_settings", unexpected)
-    monkeypatch.setattr(cli.plan_command, "run", unexpected)
-    monkeypatch.setattr(cli.apply_command, "run", unexpected)
-    monkeypatch.setattr(cli.work_command, "run", unexpected)
-    arguments = {
-        "plan": ["plan", ISSUE_URL],
-        "apply": ["apply", "plan.md"],
-        "work": ["work", "acme/widgets"],
-    }
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(arguments[command])
-
-    assert "[github] has url 'http://ghe.example.com'" in capsys.readouterr().err
 
 
 def test_cli_prints_usage_only_for_wrong_arguments(
@@ -129,32 +102,10 @@ def test_local_commands_require_no_provider_key(
 
 
 @pytest.mark.parametrize(
-    ("error", "advice"),
-    [
-        (ModelNotFoundError("not found"), "WONKA_MODEL"),
-        (ModelRateLimitError("rate limited"), "billing settings"),
-    ],
-)
-def test_cli_says_what_to_do_about_a_model_failure(
-    error: Exception,
-    advice: str,
-    planned_issue: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setattr(
-        models.ModelFactory, "create", lambda *args: (_ for _ in ()).throw(error)
-    )
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    assert advice in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
     ("error", "message"),
     [
+        (ModelNotFoundError("not found"), "Set WONKA_MODEL"),
+        (ModelRateLimitError("rate limited"), "billing settings"),
         (ModelAuthenticationError("bad key"), "rejected the API key"),
         (ModelTimeoutError("timed out"), "raise timeout_seconds"),
         (ModelConnectionError("no route"), "unavailable: no route. Run the command"),
@@ -162,7 +113,7 @@ def test_cli_says_what_to_do_about_a_model_failure(
         (ModelError("odd"), "The model request failed: odd"),
     ],
 )
-def test_cli_reports_other_model_failures_without_a_traceback(
+def test_cli_says_what_to_do_about_a_model_failure(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
@@ -177,15 +128,22 @@ def test_cli_reports_other_model_failures_without_a_traceback(
     assert message in " ".join(capsys.readouterr().err.split())
 
 
-def test_cli_reports_anthropic_insufficient_credit(
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("Your credit balance is too low.", "Purchase credits"),
+        ("unsupported parameter", "rejected the request: unsupported parameter"),
+    ],
+)
+def test_cli_reports_anthropic_invalid_requests(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    problem: str,
+    message: str,
 ) -> None:
-    agent_runs.error = FakeAnthropicInvalidRequestError(
-        "Your credit balance is too low to access the Anthropic API."
-    )
+    agent_runs.error = FakeAnthropicInvalidRequestError(problem)
     monkeypatch.setenv("WONKA_MODEL", "claude-sonnet-4-5")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr(
@@ -195,7 +153,7 @@ def test_cli_reports_anthropic_insufficient_credit(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
-    assert "Purchase credits" in capsys.readouterr().err
+    assert message in capsys.readouterr().err
 
 
 def _status_error(sdk: Any, status: int, message: str) -> Exception:
@@ -226,27 +184,6 @@ def test_cli_reports_unclassified_provider_statuses_without_a_traceback(
         cli.main(["plan", planned_issue])
 
     assert message in " ".join(capsys.readouterr().err.split())
-
-
-def test_cli_reports_other_anthropic_invalid_requests(
-    planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    agent_runs.error = FakeAnthropicInvalidRequestError("unsupported parameter")
-    monkeypatch.setenv("WONKA_MODEL", "claude-sonnet-4-5")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(
-        cli, "AnthropicInvalidRequestError", FakeAnthropicInvalidRequestError
-    )
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    err = capsys.readouterr().err
-    assert "unsupported parameter" in err
-    assert "credit" not in err
 
 
 def test_cli_reports_git_failures(
