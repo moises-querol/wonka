@@ -90,7 +90,7 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
 
 
 def test_an_implementation_round_fixes_what_resolved_conflicts_broke(
-    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    conflicted: Path, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
@@ -204,7 +204,6 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
     conflicted: Path,
     agent_runs: FakeAgentRuns,
     origin: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[apply]\nmax_rounds = 2\n")

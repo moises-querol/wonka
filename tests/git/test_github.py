@@ -836,7 +836,7 @@ def test_add_label_posts_its_name(gh: FakeGh) -> None:
 
 
 def test_a_404_is_told_apart_from_other_failures(
-    gh: FakeGh, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def missing(arguments: list[str], **kwargs: object) -> str:
         raise GitError("gh failed: gh: Not Found (HTTP 404)")
@@ -966,7 +966,7 @@ def test_a_write_that_may_have_happened_is_not_repeated(
 
 
 def test_a_comment_is_not_posted_twice_after_a_lost_answer(
-    monkeypatch: pytest.MonkeyPatch, waits: list[float]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = FlakyGh("gh did not finish within 60 seconds.")
     monkeypatch.setattr(github, "run", fake)
@@ -979,7 +979,7 @@ def test_a_comment_is_not_posted_twice_after_a_lost_answer(
 
 @pytest.mark.parametrize("failure", [NOT_SENT, RATE_LIMITED])
 def test_a_write_github_did_not_carry_out_is_retried(
-    monkeypatch: pytest.MonkeyPatch, waits: list[float], failure: str
+    monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     fake = FlakyGh(failure)
     monkeypatch.setattr(github, "run", fake)
@@ -998,7 +998,7 @@ def test_a_write_github_did_not_carry_out_is_retried(
     ],
 )
 def test_a_write_that_repeats_harmlessly_is_retried(
-    monkeypatch: pytest.MonkeyPatch, waits: list[float], arguments: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch, arguments: tuple[str, ...]
 ) -> None:
     fake = FlakyGh(BAD_GATEWAY)
     monkeypatch.setattr(github, "run", fake)

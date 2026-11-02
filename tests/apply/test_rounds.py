@@ -159,7 +159,6 @@ def test_a_review_without_verdicts_does_not_pass(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")

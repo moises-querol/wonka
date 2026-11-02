@@ -302,7 +302,6 @@ def test_one_app_setting_alone_stops_the_cli(
 
 
 def test_a_missing_key_file_stops_the_cli(
-    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -330,7 +329,6 @@ def test_github_refusing_the_app_stops_plan_before_cloning(
     answer: tuple[tuple[str, str], tuple[int, object]],
     message: str,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     key, value = answer
@@ -417,7 +415,6 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
 def test_plan_reads_the_issue_and_clones_as_the_app(
     app_settings: None,
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
     api: FakeApi,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

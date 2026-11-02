@@ -411,7 +411,6 @@ def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configure('[github]\ndraft = "never"\n')
     publish_first(plan, agent_runs)
@@ -431,7 +430,6 @@ def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
 def test_an_unknown_draft_setting_stops_the_command(
     plan: Path,
     agent_runs: FakeAgentRuns,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\ndraft = "sometimes"\n')

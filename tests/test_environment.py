@@ -351,9 +351,7 @@ def test_a_podman_failure_is_recorded_as_an_error(
     assert step["exit_code"] is None
 
 
-def test_nothing_is_recorded_outside_a_recording_block(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
-) -> None:
+def test_nothing_is_recorded_outside_a_recording_block(tmp_path: Path) -> None:
     steps = Steps()
 
     with recording(steps.record):

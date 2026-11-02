@@ -141,8 +141,6 @@ def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
 def test_an_enterprise_plan_resumes_through_its_stored_host_url(
     plan: Path,
     agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     log_path = plan.parent / "log.json"
     log = json.loads(log_path.read_text(encoding="utf-8"))
@@ -157,7 +155,7 @@ def test_an_enterprise_plan_resumes_through_its_stored_host_url(
 
 
 def test_commits_use_the_configured_email_domain(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: Path, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     configure('[github]\ncommit_email_domain = "acme.com"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -200,7 +198,6 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
     origin: Path,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[apply]\nmax_rounds = 2\n")
@@ -277,7 +274,6 @@ def test_an_existing_branch_for_the_issue_is_reused_and_pulled(
 def test_a_branch_outside_the_prefix_is_left_to_its_owner(
     plan: Path,
     agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
     origin: Path,
     push_to_origin: Callable[..., None],
 ) -> None:
@@ -297,7 +293,6 @@ def test_the_prefix_of_new_branches_can_be_configured(
     plan: Path,
     agent_runs: FakeAgentRuns,
     origin: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configure('[github]\nbranch_prefix = "bot/"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -622,7 +617,7 @@ def test_an_issue_marked_base_broken_skips_the_baseline(
 
 
 def test_an_issue_without_the_marker_runs_the_baseline(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: Path, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 

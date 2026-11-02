@@ -119,9 +119,7 @@ def test_a_prompt_in_the_prompts_folder_replaces_the_packaged_one(
     assert prompts.load("review.md").endswith(PACKAGED["review.md"])
 
 
-def test_the_prompts_folder_follows_its_setting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_prompts_folder_follows_its_setting(tmp_path: Path) -> None:
     folder = tmp_path / "elsewhere"
     folder.mkdir()
     (folder / "reply.md").write_text("Reply briefly.", encoding="utf-8")

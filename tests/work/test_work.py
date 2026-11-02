@@ -78,7 +78,6 @@ def test_no_selection_names_both_settings(
 
 
 def test_work_removes_a_leftover_container_before_it_lists_issues(
-    github: FakeGitHub,
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -95,7 +94,7 @@ def test_work_removes_a_leftover_container_before_it_lists_issues(
 
 
 def test_work_without_a_sandbox_image_asks_podman_nothing(
-    github: FakeGitHub, fake_podman: FakePodman
+    fake_podman: FakePodman,
 ) -> None:
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -197,7 +196,6 @@ def test_repository_listing_failure_does_not_stop_later_work(
 
 def test_organisation_search_failure_is_reported(
     github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\norg = "acme"\n')
@@ -717,7 +715,6 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
 def test_work_without_labelled_issues_does_nothing(
     github: FakeGitHub,
     agent_runs: FakeAgentRuns,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nlabel = "ready"\n')

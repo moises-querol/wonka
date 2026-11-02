@@ -920,7 +920,7 @@ def test_a_rejected_push_is_not_retried(
 
 
 def test_a_clone_killed_at_its_limit_starts_over(
-    origin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waits: list[float]
+    origin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "clone"
     calls = _failing_first(

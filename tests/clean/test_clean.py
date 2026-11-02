@@ -36,7 +36,6 @@ def _log(folder: Path, pull_request: int | None = 7) -> None:
 
 def test_clean_removes_a_leftover_container_before_it_cleans_issues(
     tmp_path: Path,
-    github: FakeGitHub,
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -54,7 +53,7 @@ def test_clean_removes_a_leftover_container_before_it_cleans_issues(
 
 
 def test_clean_without_a_sandbox_image_asks_podman_nothing(
-    github: FakeGitHub, fake_podman: FakePodman
+    fake_podman: FakePodman,
 ) -> None:
     assert cli.main(["clean"]) == 0
 

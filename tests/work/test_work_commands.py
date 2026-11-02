@@ -65,7 +65,7 @@ def work() -> int:
 
 
 def test_a_new_plan_is_implemented_in_the_same_run(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: Path, github: FakeGitHub
 ) -> None:
     assert work() == 0
 
@@ -300,7 +300,7 @@ def test_help_and_unknown_commands_reply_with_the_commands(
 
 
 def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: Path, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["rabbit[bot]"]\n')
     github.on_issue = [

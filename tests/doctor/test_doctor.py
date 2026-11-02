@@ -200,7 +200,6 @@ def test_enterprise_identity_guidance_and_token_source(
 
 def test_enterprise_identity_failure_suggests_host_login(
     diagnostics: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nurl = "https://ghe.example.com"\n')

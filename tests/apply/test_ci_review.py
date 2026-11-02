@@ -200,7 +200,6 @@ def test_checks_named_in_the_skip_setting_are_ignored(
     published: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configure('[github]\nskip_checks = ["lint", "deploy-*"]\n')
     github.check_runs = [

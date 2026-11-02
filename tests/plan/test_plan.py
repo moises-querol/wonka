@@ -68,7 +68,6 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
 
 def test_plan_appends_each_call_with_its_own_usage(
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -103,10 +102,7 @@ def test_plan_appends_each_call_with_its_own_usage(
 @pytest.mark.parametrize("planned_issue", ["https://ghe.example.com"], indirect=True)
 def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    origin: Path,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
@@ -117,7 +113,7 @@ def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
 
 
 def test_plan_rejects_a_github_com_url_when_enterprise_is_configured(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nurl = "https://ghe.example.com"\n')
 
@@ -128,7 +124,7 @@ def test_plan_rejects_a_github_com_url_when_enterprise_is_configured(
 
 
 def test_plan_gives_the_agent_the_issue_and_read_only_tools(
-    planned_issue: str, agent_runs: FakeAgentRuns, tmp_path: Path
+    planned_issue: str, agent_runs: FakeAgentRuns
 ) -> None:
     cli.main(["plan", planned_issue])
 
@@ -250,7 +246,6 @@ def test_plan_rejects_an_answer_too_long_to_be_a_plan(
 
 def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
     tmp_path: Path,
     push_to_origin: Callable[..., None],
 ) -> None:
@@ -272,7 +267,6 @@ def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
 
 def test_plan_does_not_touch_a_clone_on_the_issue_branch(
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
     tmp_path: Path,
     push_to_origin: Callable[..., None],
 ) -> None:
@@ -291,7 +285,6 @@ def test_plan_does_not_touch_a_clone_on_the_issue_branch(
 
 def test_plan_failure_after_progress_saves_usage_but_no_plan(
     planned_issue: str,
-    agent_runs: FakeAgentRuns,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
