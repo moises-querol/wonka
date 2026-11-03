@@ -468,6 +468,12 @@ def test_the_settings_of_the_commands_come_from_the_file(
     )
 
 
+def test_config_auto_merge_yolo(config_file: Path) -> None:
+    config_file.write_text('[github]\nauto_merge = "yolo"\n', encoding="utf-8")
+    loaded = settings.config()
+    assert loaded.github.auto_merge == "yolo"
+
+
 def test_whose_comments_are_trusted_comes_from_the_file(config_file: Path) -> None:
     config_file.write_text(
         '[github]\ntrusted_associations = ["OWNER", "MEMBER"]\n'

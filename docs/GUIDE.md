@@ -253,9 +253,10 @@ review stay separate on top, so reviewers see what changed since they looked.
 
 `[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
 instead of leaving every one to a person. It names the largest size Wonka
-merges: `never` (the default), `S`, or `M`. It needs `[github]` `draft` to be
-`until-green`, the default; with `always` or `never`, Wonka merges nothing and
-does not warn you.
+merges: `never` (the default), `S`, or `M`, or `yolo` to merge pull requests of
+any size without requiring manual approval for `## For a person` steps. It
+needs `[github]` `draft` to be `until-green`, the default; with `always` or
+`never`, Wonka merges nothing and does not warn you.
 
 A commit status counts as a check under its context, so a failed one holds the
 merge like a failed check, and `skip_checks` matches status contexts as it
@@ -1223,7 +1224,7 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
-| `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
+| `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |

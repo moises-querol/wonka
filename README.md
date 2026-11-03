@@ -145,8 +145,8 @@ see which version is installed.
   only you can answer, or anything you ask in a comment to track for later
   becomes a `bug` or `question` issue, linked from the pull request.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it
-  squash-merges its own small pull requests once their checks and commit
-  statuses pass; without CI, once its last run finished cleanly on the latest
+  squash-merges its own pull requests once their checks and commit
+  statuses pass (or any size in `yolo` mode); without CI, once its last run finished cleanly on the latest
   commit.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow

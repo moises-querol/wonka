@@ -159,7 +159,7 @@ def _left_to_a_person(
         return "the base branch's checks cannot be read"
     if any(check.failed and not is_skipped_check(check.name) for check in base_checks):
         return "the base branch's latest commit has failed checks"
-    if for_a_person(plan) is not None:
+    if auto_merge() != "yolo" and for_a_person(plan) is not None:
         return "the plan leaves work to a person"
     if amended(plan):
         return "a comment amended the plan's acceptance criteria"
@@ -223,7 +223,7 @@ def merge(
     ):
         return False
     size = measure(github, slug, pull_request, log)
-    if size is None or SIZES.index(size) > SIZES.index(policy):
+    if policy != "yolo" and (size is None or SIZES.index(size) > SIZES.index(policy)):
         logger.debug("merge: the change measures %s, larger than auto_merge", size)
         return False
     reason = _left_to_a_person(github, repository, slug, pull_request, plan)

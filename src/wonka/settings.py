@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -125,6 +126,14 @@ def draft_mode() -> DraftMode:
     return config().github.draft
 
 
+_yolo: ContextVar[bool] = ContextVar("yolo", default=False)
+
+
+def set_yolo(enabled: bool) -> None:
+    """Set whether yolo execution mode is enabled for auto-merging."""
+    _yolo.set(enabled)
+
+
 def squash_on_ready() -> bool:
     """Return whether Wonka's commits are squashed when a draft is marked ready."""
     return config().github.squash
@@ -132,6 +141,8 @@ def squash_on_ready() -> bool:
 
 def auto_merge() -> AutoMerge:
     """Return the largest plan size Wonka squash-merges, or `never`."""
+    if _yolo.get():
+        return "yolo"
     return config().github.auto_merge
 
 

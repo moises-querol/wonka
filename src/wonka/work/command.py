@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextvars
 import logging
+import os
 import queue
 import sys
 import threading
@@ -33,7 +34,9 @@ from wonka.plan.command import plan_held
 from wonka.plan.sections import already_done, person_only, refusal, too_large
 from wonka.sandbox import podman
 from wonka.settings import (
+    auto_merge,
     code_repositories,
+    draft_mode,
     github_account,
     github_repositories,
     label,
@@ -41,6 +44,7 @@ from wonka.settings import (
     max_tokens_per_repository_per_day,
     organisation,
     prefix,
+    set_yolo,
     trust,
     workspace_root,
 )
@@ -361,7 +365,7 @@ class _InReview:
     issues taken at once share the limit instead of each seeing it as reached.
     """
 
-    def __init__(self, github: GitHub, limit: int) -> None:
+    def __init__(self, github: GitHub, limit: int | None) -> None:
         self.github = github
         self.limit = limit
         self.lock = threading.Lock()
@@ -376,7 +380,7 @@ class _InReview:
             if reference in found:
                 return _Place(reference, "go", slug)
             reserved = self.reserved.get(slug, 0)
-            if len(found) + reserved >= self.limit:
+            if self.limit is not None and len(found) + reserved >= self.limit:
                 return _Place(reference, "wait", slug, len(found))
             self.reserved[slug] = reserved + 1
             return _Place(reference, "reserved", slug)
@@ -738,6 +742,15 @@ def _take_each_issue(
 
 
 def run(args: argparse.Namespace) -> int:
+    yolo = getattr(args, "yolo", False) or auto_merge() == "yolo"
+    if yolo:
+        set_yolo(True)
+    if yolo and draft_mode() != "until-green":
+        print(
+            "work --yolo requires [github] draft = 'until-green' in configuration.",
+            file=sys.stderr,
+        )
+        return 1
     if not (args.repository or github_repositories() or organisation()):
         print(
             "Name a repository: `wonka work <owner>/<repository>`, or set "
@@ -748,17 +761,19 @@ def run(args: argparse.Namespace) -> int:
     sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     # Issues with an open pull request go on at the limit, as they bring it down.
-    in_review = _InReview(github, max_open_pull_requests())
+    limit = None if yolo else max_open_pull_requests()
+    in_review = _InReview(github, limit)
     listed, failures = _labelled_issues(github, args.repository)
     if not any(issues for _, issues in listed) and not failures:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
     issues = [issue for _, issues in listed for issue in issues]
-    token = podman.set_workers(args.workers)
+    workers = args.workers or ((os.cpu_count() or 1) if yolo else 1)
+    token = podman.set_workers(workers)
     try:
-        with _prefixed_by_issue(args.workers):
-            failures += _take_each_issue(github, issues, in_review, args.workers)
+        with _prefixed_by_issue(workers):
+            failures += _take_each_issue(github, issues, in_review, workers)
     finally:
         podman.reset_workers(token)
     return 1 if failures else 0
