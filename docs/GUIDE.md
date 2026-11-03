@@ -548,7 +548,11 @@ covers them all:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
+0 4 * * * /home/ubuntu/.local/bin/wonka clean >> /home/ubuntu/wonka-work.log 2>&1
 ```
+
+The second line deletes the clones of finished issues each day, so they do not
+fill the disk.
 
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#safety)).
@@ -854,9 +858,17 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
 Wonka runs the repository's tests, the commands its guidelines name, and
 `uv sync` on your machine, with your permissions. Setting `[sandbox]` `image`
 runs them instead in a disposable Podman container, so a hostile issue has
-much less to reach. The sandbox needs the `podman` and `passt` packages, such as
+much less to reach. Use the published image:
+
+```toml
+[sandbox]
+image = "ghcr.io/moises-querol/wonka-python:0.1.0"
+```
+
+The sandbox needs the `podman` and `passt` packages, such as
 `sudo apt-get install podman passt`: `passt` provides the `pasta` command the
-install's network uses, and Podman's package may only recommend it.
+install's network uses, and Podman's package may only recommend it. Add system
+libraries a repository needs in your own image, and set that instead.
 `ARCHITECTURE.md` describes that container boundary, the
 issue label every such container carries, the narrowed install network, and
 when Wonka may remove a container left behind. `serve` and `work` remove the
@@ -869,6 +881,8 @@ Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
 run `git` or `gh`, and security rules steer every prompt, but a hostile issue
 can still talk a model into breaking them. So:
 
+- **Cap what it can spend.** Wonka has no spending limit of its own, so give
+  it a dedicated API key with a spending cap at your model provider.
 - **Label only issues you trust, on repositories you trust.** Only comments
   from the roles in `trusted_associations` and the logins in `trusted_logins`
   reach the models, and never Wonka's own.
@@ -1136,7 +1150,8 @@ results as unreadable.
 - Commits are authored as `wonka[bot]`, and pull requests and replies are
   signed `— wonka[bot]`.
 - GitHub still shows the token's owner as the one who pushed and commented,
-  and will not let that person approve the pull requests.
+  and will not let that person approve the pull requests. So a team should not
+  use a developer's token: use a machine user's, or give Wonka its own identity.
 - Commits use `wonka-bot@noreply.invalid`; set `[github]`
   `commit_email_domain` when a ruleset requires your domain.
 

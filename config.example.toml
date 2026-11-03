@@ -71,7 +71,7 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 # Runs the repository's tests, its commands, and `uv sync` in a disposable
 # Podman container instead of on this machine with your permissions. Unset,
 # they run here:
-# image = "localhost/wonka-python"
+# image = "ghcr.io/moises-querol/wonka-python:0.1.0"
 
 [paths]
 # Relative paths are relative to the folder of this file.

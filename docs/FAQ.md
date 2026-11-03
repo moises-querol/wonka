@@ -7,6 +7,16 @@ Run `wonka doctor` on the issue or repository first. The issue's clone and
 
 Nothing changed. Fix the base branch and run `apply` again.
 
+A repository that does not use uv needs a committed `uv.lock` that includes
+pytest. For one with a `requirements.txt`:
+
+```bash
+uv init --bare
+uv add -r requirements.txt
+uv add --dev pytest
+git add pyproject.toml uv.lock
+```
+
 ## The rounds ran out
 
 The error names the failing tests or criteria; nothing was pushed and the
@@ -102,3 +112,11 @@ Pull request closed without merging: <url>. Reopen it on GitHub to continue the 
 
 Reopen it on GitHub and run `apply` to continue the same work, or delete the
 issue's folder and branch and run `plan` to start over.
+
+## Report a problem
+
+Open a bug report with the issue's `log.json` and `plan.md` from its workspace
+folder. Secrets in command output are removed on a best effort, but both files
+hold plan text, issue titles, file names, and test output, so read them first.
+If they are private, say so in the report without attaching them, and a
+maintainer will arrange another way to send them.

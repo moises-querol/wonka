@@ -79,8 +79,9 @@ as they arrive:
 wonka work <owner>/<repository>
 ```
 
-The user guide covers cron, webhooks, and giving Wonka its own GitHub App
-identity.
+The user guide covers cron, webhooks, and spending caps. Give Wonka its own
+GitHub App or machine user, as it also explains: GitHub does not let a token's
+owner approve the pull requests Wonka opens with it.
 
 ### Check it on one issue
 
