@@ -14,6 +14,7 @@ from functools import cached_property
 from typing import Any, Literal, TypedDict, cast
 
 import anthropic
+import httpx
 import httpx2
 import openai
 from langchain_anthropic import ChatAnthropic
@@ -27,12 +28,13 @@ from langchain_core.exceptions import (
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from wonka.retry import backoff
 
-APIS = ("openai-chat", "openai-responses", "anthropic")
+APIS = ("openai-chat", "openai-responses", "anthropic", "gemini")
 # How hard a model reasons, in the only names the config uses: those of the
 # OpenAI-compatible APIs, which their servers get unchanged.
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -40,6 +42,7 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 # the nearest they have, rounding up.
 _API_EFFORTS = {"anthropic": {"none": "low", "minimal": "low"}}
 AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
+GeminiEffort = Literal["minimal", "low", "medium", "high"]
 # Kimi K3 and DeepSeek V4 take low, high, or max.
 _LOW_HIGH_MAX_EFFORTS = {
     "none": "low",
@@ -54,13 +57,15 @@ _TOOL_CALL_EXTRAS = "tool_call_extra_content"
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
 # A busy provider answers 429 or 5xx; a request can also fail to connect or time
-# out. The Anthropic client leaves a timeout as it comes from the network.
+# out. The Anthropic and Gemini clients leave a timeout as it comes from the
+# network, the Gemini one through httpx rather than httpx2.
+_TIMEOUTS = (httpx2.TimeoutException, httpx.TimeoutException)
 _RETRYABLE = (
     ModelRateLimitError,
     ModelAPIError,
     ModelConnectionError,
     ModelTimeoutError,
-    httpx2.TimeoutException,
+    *_TIMEOUTS,
 )
 # A type or code naming one of these says the account's credit or quota is
 # spent, such as Moonshot's exceeded_current_quota_error, OpenAI's
@@ -100,8 +105,9 @@ def builtin_providers() -> dict[str, Provider]:
         "openai": Provider("openai", "openai-responses", api_key_env="OPENAI_API_KEY"),
         "gemini": Provider(
             "gemini",
-            "openai-chat",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            # Gemini's own API, unlike its OpenAI-compatible one, reports each
+            # answer's tokens once rather than summed over its streamed chunks.
+            "gemini",
             api_key_env="GEMINI_API_KEY",
             efforts=_GEMINI_EFFORTS,
         ),
@@ -213,16 +219,26 @@ def is_unavailable(error: BaseException) -> bool:
 
     A stream that breaks mid-answer raises the network's errors as they come.
     """
-    passing = (*_RETRYABLE, httpx2.TransportError, ConnectionError, TimeoutError)
+    passing = (
+        *_RETRYABLE,
+        httpx2.TransportError,
+        httpx.TransportError,
+        ConnectionError,
+        TimeoutError,
+    )
     return isinstance(error, passing) and not is_out_of_credit(error)
 
 
 def is_out_of_credit(error: BaseException) -> bool:
     """Whether the provider refused the request because the account ran out.
 
-    DeepSeek says so with a 402, and Anthropic with a 400 naming the balance.
+    DeepSeek and Gemini say so with a 402, and Anthropic with a 400 naming the
+    balance. The Gemini client keeps the status only on the error it raised from.
     """
-    if getattr(error, "status_code", None) == 402:
+    if 402 in (
+        getattr(error, "status_code", None),
+        getattr(error.__cause__, "code", None),
+    ):
         return True
     if isinstance(
         error, (AnthropicInvalidRequestError, anthropic.BadRequestError)
@@ -286,7 +302,7 @@ class _TimedStream(httpx2.SyncByteStream):
     never reaches a callback; its bytes still pass here.
     """
 
-    def __init__(self, stream: httpx2.SyncByteStream) -> None:
+    def __init__(self, stream: httpx2.SyncByteStream | httpx.SyncByteStream) -> None:
         self._stream = stream
 
     def __iter__(self) -> Iterator[bytes]:
@@ -298,9 +314,17 @@ class _TimedStream(httpx2.SyncByteStream):
         self._stream.close()
 
 
-def _timed(response: httpx2.Response) -> None:
-    if isinstance(response.stream, httpx2.SyncByteStream):
-        response.stream = _TimedStream(response.stream)
+class _TimedHttpxStream(_TimedStream, httpx.SyncByteStream):
+    """`_TimedStream` for the Gemini client, which reads through httpx."""
+
+
+def _timed(response: httpx2.Response | httpx.Response) -> None:
+    stream = response.stream
+    if isinstance(response, httpx2.Response):
+        if isinstance(stream, httpx2.SyncByteStream):
+            response.stream = _TimedStream(stream)
+    elif isinstance(stream, httpx.SyncByteStream):
+        response.stream = _TimedHttpxStream(stream)
 
 
 def _with_retries(
@@ -310,12 +334,12 @@ def _with_retries(
 
     A failure after the first chunk is raised, since a retry would repeat what
     was already streamed. A read that times out while the answer streams is
-    raised as `ModelTimeoutError`, as one before it is: the Anthropic client
-    leaves it as it comes from the network.
+    raised as `ModelTimeoutError`, as one before it is: the Anthropic and Gemini
+    clients leave it as it comes from the network.
     """
     try:
         yield from _retried(stream, retries)
-    except httpx2.TimeoutException as error:
+    except _TIMEOUTS as error:
         raise ModelTimeoutError(str(error)) from error
 
 
@@ -413,6 +437,17 @@ class _RetryingChatAnthropic(ChatAnthropic):
         return _with_retries(stream, self.retries)
 
 
+class _RetryingChatGoogleGenerativeAI(ChatGoogleGenerativeAI):
+    # Not `retries`, which the client takes as another name for `max_retries`.
+    wonka_retries: int = 0
+
+    def _stream(
+        self, messages: list[BaseMessage], *args: Any, **kwargs: Any
+    ) -> Iterator[ChatGenerationChunk]:
+        stream = functools.partial(super()._stream, messages, *args, **kwargs)
+        return _with_retries(stream, self.wonka_retries)
+
+
 class ModelFactory:
     """Create the LangChain chat model that model settings describe."""
 
@@ -460,6 +495,22 @@ class ModelFactory:
                     use_responses_api=provider.api == "openai-responses",
                     streaming=True,
                     stream_usage=True,
+                )
+            case "gemini":
+                return _RetryingChatGoogleGenerativeAI(
+                    wonka_retries=settings.max_retries,
+                    model=settings.model,
+                    api_key=SecretStr(api_key),
+                    # The client's fields go by these other names here.
+                    client_options=provider.base_url,
+                    thinking_level=cast(GeminiEffort | None, effort),
+                    max_tokens=settings.max_output_tokens,
+                    request_timeout=settings.timeout,
+                    # Its own retries; the SDK reads 0 as its default, so 1 is
+                    # one try and no retry.
+                    retries=1,
+                    client_args={"event_hooks": {"response": [_timed]}},
+                    streaming=True,
                 )
             case api:
                 raise ValueError(f"Unsupported model API: {api}")

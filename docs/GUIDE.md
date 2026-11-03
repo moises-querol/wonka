@@ -930,7 +930,7 @@ never guessed, so a typo is an error. For example:
 
 ```toml
 [providers.openrouter]
-api = "openai-chat"                        # or openai-responses, anthropic
+api = "openai-chat"                        # or openai-responses, anthropic, gemini
 base_url = "https://openrouter.ai/api/v1"  # required for openai-chat
 api_key_env = "OPENROUTER_API_KEY"         # must end in _KEY, _TOKEN, or _SECRET
 

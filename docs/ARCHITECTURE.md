@@ -99,9 +99,9 @@ profile, so no setting outlives a move to another one. A model is named exactly
 in the config file, so a typo is an error; only the one-off environment
 variable may guess a provider from a model's name.
 
-**Providers.** A provider is an address, a key, and one of three APIs (OpenAI
-chat completions, OpenAI Responses, or Anthropic Messages), so adding one takes
-a config table and no code. Providers differ in ways Wonka smooths over:
+**Providers.** A provider is an address, a key, and one of four APIs (OpenAI
+chat completions, OpenAI Responses, Anthropic Messages, or Gemini's own), so
+adding one takes a config table and no code. Providers differ in ways Wonka smooths over:
 
 - **Reasoning effort.** Every provider takes the same levels, and each is sent
   its own nearest name for the level asked for.
@@ -109,8 +109,12 @@ a config table and no code. Providers differ in ways Wonka smooths over:
   send back the model's reasoning, and Qwen Cloud answers worse without it. Only
   the Anthropic client sends it back, so both are spoken to through their
   Anthropic-compatible APIs. Gemini instead attaches its reasoning to tool
-  calls, in a field the OpenAI chat client drops, so Wonka keeps that field and
-  sends it back.
+  calls. Its own client sends it back; over its OpenAI-compatible API the
+  OpenAI chat client drops that field, so Wonka keeps it and sends it back.
+- **Token counts.** Gemini's OpenAI-compatible API repeats an answer's usage
+  in several streamed chunks, which the OpenAI client adds up, so the built-in
+  `gemini` provider uses Gemini's own API, whose client counts each answer
+  once.
 - **Output caps.** Some providers get a cap on one answer: the Anthropic client
   would otherwise cut an unknown model very short, and a model that loops on
   MiMo would otherwise run on for a very long time.

@@ -14,6 +14,7 @@ import anthropic
 import httpx2
 import openai
 import pytest
+from google.genai import errors as genai_errors
 from helpers import configure
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import (
@@ -31,6 +32,8 @@ from langchain_core.messages import (
 )
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -51,6 +54,18 @@ def describe(model: BaseChatModel) -> dict[str, Any]:
             "timeout": model.default_request_timeout,
             "max_retries": model.max_retries,
             "streaming": (model.streaming, model.stream_usage),
+        }
+    if isinstance(model, ChatGoogleGenerativeAI):
+        assert model.google_api_key is not None
+        return {
+            "client": "gemini",
+            "model": model.model,
+            "api_key": model.google_api_key.get_secret_value(),
+            "base_url": model.base_url,
+            "reasoning_effort": model.reasoning_effort,
+            "timeout": model.timeout,
+            "max_retries": model.max_retries,
+            "streaming": model.streaming,
         }
     assert isinstance(model, ChatOpenAI)
     assert isinstance(model.openai_api_key, SecretStr)
@@ -108,11 +123,15 @@ def test_without_a_config_file_names_pick_their_provider(
             "streaming": (True, True),
         },
         "gemini-3.8-flash": {
-            **openai,
+            "client": "gemini",
             "model": "gemini-3.8-flash",
             "api_key": "gemini-key",
-            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-            "use_responses_api": False,
+            "base_url": None,
+            "reasoning_effort": "medium",
+            "timeout": 120,
+            # One try: Wonka retries, and the SDK reads 0 as its own default.
+            "max_retries": 1,
+            "streaming": True,
         },
         "mimo-v2.6-pro": {
             **openai,
@@ -169,12 +188,19 @@ def test_without_a_config_file_names_pick_their_provider(
         assert create() == configured, name
 
 
-def test_gemini_gets_its_thought_signature_back_with_the_tool_call(
+def test_gemini_on_its_openai_api_gets_its_thought_signature_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
-    monkeypatch.setenv("WONKA_MODEL", "gemini-3.8-flash")
-    model = models.ModelFactory.create(settings.model_settings(["plan"])["plan"])
+    provider = Provider(
+        "gemini-openai",
+        "openai-chat",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        api_key_env="GEMINI_API_KEY",
+    )
+    model = models.ModelFactory.create(
+        ModelSettings(provider, "gemini-3.8-flash", "medium", 120, 20)
+    )
     assert isinstance(model, ChatOpenAI)
     signed = {"google": {"thought_signature": "signature"}}
     call = {
@@ -375,6 +401,12 @@ def test_factory_leaves_out_a_reasoning_effort_of_none(
 
 MOONSHOT = models.builtin_providers()["moonshot"]
 ANTHROPIC = models.builtin_providers()["anthropic"]
+GEMINI = models.builtin_providers()["gemini"]
+CLIENTS = [
+    (MOONSHOT, ChatOpenAI),
+    (ANTHROPIC, ChatAnthropic),
+    (GEMINI, ChatGoogleGenerativeAI),
+]
 
 
 class RetryAfterError(ModelRateLimitError):
@@ -391,6 +423,16 @@ class OpenAIQuotaError(ModelRateLimitError):
     code = "insufficient_quota"
 
 
+def _gemini_error(code: int, message: str) -> ChatGoogleGenerativeAIError:
+    """The error the Gemini client raises, from the SDK's, for a status."""
+    status = genai_errors.ClientError(
+        code, {"error": {"code": code, "message": message, "status": "X"}}
+    )
+    error = ChatGoogleGenerativeAIError(message)
+    error.__cause__ = status
+    return error
+
+
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record the waits between retries instead of waiting."""
@@ -399,6 +441,7 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     monkeypatch.setattr(retry.random, "uniform", lambda low, high: high)
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
     return waited
 
 
@@ -420,9 +463,7 @@ def fail_then_answer(
     return calls
 
 
-@pytest.mark.parametrize(
-    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
-)
+@pytest.mark.parametrize(("provider", "client"), CLIENTS)
 def test_a_busy_provider_is_retried_with_a_growing_wait(
     sleeps: list[float],
     monkeypatch: pytest.MonkeyPatch,
@@ -537,8 +578,9 @@ def test_only_a_failure_that_may_pass_makes_a_provider_unavailable(
             response=httpx2.Response(400, request=httpx2.Request("POST", "https://a")),
             body=None,
         ),
+        _gemini_error(402, "Your prepayment credits are depleted."),
     ],
-    ids=["deepseek", "moonshot", "openai", "anthropic"],
+    ids=["deepseek", "moonshot", "openai", "anthropic", "gemini"],
 )
 def test_each_provider_s_spent_account_is_out_of_credit(error: Exception) -> None:
     assert models.is_out_of_credit(error)
@@ -547,6 +589,7 @@ def test_each_provider_s_spent_account_is_out_of_credit(error: Exception) -> Non
 
 def test_a_rate_limit_or_other_bad_request_is_not_out_of_credit() -> None:
     assert not models.is_out_of_credit(ModelRateLimitError("engine overloaded"))
+    assert not models.is_out_of_credit(_gemini_error(400, "bad request"))
     assert not models.is_out_of_credit(
         anthropic.BadRequestError(
             "messages: too long",
@@ -637,11 +680,13 @@ class _StreamServer(ThreadingHTTPServer):
     """A model server whose streamed answer never brings a word of it.
 
     It sends an SSE comment every 50 ms, as a server keeping the connection
-    alive does, or with `pings` False, nothing after the headers.
+    alive does, or with `pings` False, nothing after the headers. The Gemini
+    client fails on a comment, so it gets blank lines instead.
     """
 
     daemon_threads = True
     pings = True
+    ping = b": ping\n\n"
 
 
 class _StreamHandler(BaseHTTPRequestHandler):
@@ -655,7 +700,7 @@ class _StreamHandler(BaseHTTPRequestHandler):
             time.sleep(0.05)
             if cast(_StreamServer, self.server).pings:
                 try:
-                    self.wfile.write(b": ping\n\n")
+                    self.wfile.write(cast(_StreamServer, self.server).ping)
                     self.wfile.flush()
                 except OSError:
                     return
@@ -676,7 +721,7 @@ def stream_server(monkeypatch: pytest.MonkeyPatch) -> Iterator[_StreamServer]:
 
 def _served_model(server: _StreamServer, api: str, timeout: int) -> BaseChatModel:
     host, port = server.server_address[:2]
-    path = "/anthropic" if api == "anthropic" else "/v1"
+    path = {"anthropic": "/anthropic", "gemini": ""}.get(api, "/v1")
     provider = Provider(
         "server",
         api,
@@ -689,10 +734,12 @@ def _served_model(server: _StreamServer, api: str, timeout: int) -> BaseChatMode
     )
 
 
-@pytest.mark.parametrize("api", ["anthropic", "openai-responses", "openai-chat"])
+@pytest.mark.parametrize("api", models.APIS)
 def test_a_stream_kept_alive_without_an_answer_ends_at_the_time_limit(
     stream_server: _StreamServer, api: str
 ) -> None:
+    if api == "gemini":
+        stream_server.ping = b"\n\n"
     started = time.monotonic()
 
     with pytest.raises(TimeLimitError, match="time limit of 1 seconds"):
@@ -711,7 +758,7 @@ def test_a_stream_kept_alive_without_an_answer_ends_at_the_time_limit(
     assert time.monotonic() - started < 4
 
 
-@pytest.mark.parametrize("api", ["anthropic", "openai-responses", "openai-chat"])
+@pytest.mark.parametrize("api", models.APIS)
 def test_a_stream_that_goes_silent_is_a_model_timeout(
     stream_server: _StreamServer, api: str
 ) -> None:
@@ -719,6 +766,113 @@ def test_a_stream_that_goes_silent_is_a_model_timeout(
 
     with pytest.raises(ModelTimeoutError):
         _served_model(stream_server, api, timeout=1).invoke("hi")
+
+
+class _GeminiServer(ThreadingHTTPServer):
+    """A Gemini server that streams each scripted answer in turn.
+
+    An answer is a list of events, each a `GenerateContentResponse`. `bodies`
+    keeps the requests it got.
+    """
+
+    daemon_threads = True
+
+    def __init__(self, answers: list[list[dict[str, Any]]]) -> None:
+        super().__init__(("127.0.0.1", 0), _GeminiHandler)
+        self.answers = answers
+        self.bodies: list[dict[str, Any]] = []
+
+
+class _GeminiHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        server = cast(_GeminiServer, self.server)
+        server.bodies.append(
+            json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for event in server.answers.pop(0):
+            self.wfile.write(b"data: " + json.dumps(event).encode() + b"\r\n\r\n")
+            self.wfile.flush()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def _gemini_event(parts: list[dict[str, Any]], tokens: tuple[int, int, int]) -> dict:
+    """One streamed event; Gemini reports the answer's tokens so far in each."""
+    prompt, answer, cached = tokens
+    return {
+        "candidates": [{"content": {"role": "model", "parts": parts}, "index": 0}],
+        "usageMetadata": {
+            "promptTokenCount": prompt,
+            "candidatesTokenCount": answer,
+            "totalTokenCount": prompt + answer,
+            "cachedContentTokenCount": cached,
+        },
+    }
+
+
+def test_gemini_counts_each_answer_once_and_gets_its_signature_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    call = {"functionCall": {"name": "read_file", "args": {"path": "app.py"}}}
+    server = _GeminiServer(
+        [
+            [_gemini_event([{**call, "thoughtSignature": "c2lnbmVk"}], (100, 5, 40))],
+            [
+                _gemini_event([{"text": "Done"}], (200, 1, 150)),
+                _gemini_event([{"text": ", all of it."}], (200, 6, 150)),
+            ],
+        ]
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address[:2]
+    provider = Provider(
+        "server",
+        "gemini",
+        base_url=f"http://{host}:{port}",
+        api_key_env="GEMINI_API_KEY",
+    )
+
+    @tool
+    def read_file(path: str) -> str:
+        """Read a file."""
+        return "VALUE = 1"
+
+    seen: list[agent.AgentProgress] = []
+    try:
+        agent.run_agent(
+            name="test",
+            model=models.ModelFactory.create(
+                ModelSettings(provider, "gemini-3.6-flash", "medium", 60, 20)
+            ),
+            system_prompt="Do the work.",
+            tools=[read_file],
+            request="Read app.py.",
+            max_steps=5,
+            max_seconds=60,
+            on_progress=seen.append,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    first, second = server.bodies
+    assert first["generationConfig"]["thinkingConfig"] == {"thinking_level": "MEDIUM"}
+    (sent_call,) = [
+        part for part in second["contents"][1]["parts"] if "functionCall" in part
+    ]
+    assert sent_call["thoughtSignature"] == "c2lnbmVk"
+    assert [
+        {kind: request[kind] for kind in ("input", "output", "cache_read")}
+        for request in seen[-1].requests
+    ] == [
+        {"input": 100, "output": 5, "cache_read": 40},
+        {"input": 200, "output": 6, "cache_read": 150},
+    ]
 
 
 def _run_agent_on(settings_: ModelSettings) -> list[agent.AgentProgress]:
@@ -738,9 +892,7 @@ def _run_agent_on(settings_: ModelSettings) -> list[agent.AgentProgress]:
     return seen
 
 
-@pytest.mark.parametrize(
-    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
-)
+@pytest.mark.parametrize(("provider", "client"), CLIENTS)
 def test_an_agent_counts_retries_and_records_a_retried_request_once(
     sleeps: list[float],
     monkeypatch: pytest.MonkeyPatch,
@@ -760,9 +912,7 @@ def test_an_agent_counts_retries_and_records_a_retried_request_once(
     assert "failed" not in request
 
 
-@pytest.mark.parametrize(
-    ("provider", "client"), [(MOONSHOT, ChatOpenAI), (ANTHROPIC, ChatAnthropic)]
-)
+@pytest.mark.parametrize(("provider", "client"), CLIENTS)
 def test_an_agent_records_a_request_that_fails_after_its_retries(
     sleeps: list[float],
     monkeypatch: pytest.MonkeyPatch,
