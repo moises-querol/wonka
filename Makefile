@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 # The sandbox image has it installed, and no network for uvx to fetch it.
 ZENSICAL := $(shell command -v zensical || echo uvx zensical)
+# Tagged with Wonka's version, so a report can name the image it ran on.
+PYTHON_IMAGE = ghcr.io/moises-querol/wonka-python:$(shell uv version --short)
 
 .PHONY: help install reinstall update test lint docs docs-serve image-python push-python
 
@@ -35,5 +37,5 @@ image-python: ## Build the image that runs Python repositories' code with Podman
 	podman build -t wonka-python -f dockerfiles/python.Dockerfile dockerfiles
 
 push-python: image-python ## Build the Python image and push it to GHCR, once logged in with podman login ghcr.io
-	podman tag localhost/wonka-python ghcr.io/moises-querol/wonka-python:3.12
-	podman push ghcr.io/moises-querol/wonka-python:3.12
+	podman tag localhost/wonka-python $(PYTHON_IMAGE)
+	podman push $(PYTHON_IMAGE)
