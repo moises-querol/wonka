@@ -800,6 +800,7 @@ def test_the_limit_counts_each_repositorys_own_pull_requests(
         "max_open_pull_requests = 1\n"
     )
     gadget = IssueReference("other", "gadgets", 9)
+    github.issue_labels = {ISSUE.number: {"wonka"}, gadget.number: {"wonka"}}
     github.by_repository = {
         "acme/widgets": [LabelledIssue(ISSUE)],
         "other/gadgets": [LabelledIssue(gadget)],
@@ -836,6 +837,7 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    github.issue_labels[43] = {"wonka"}
     agent_runs.script = [
         lambda tools: PLAN,
         writes("feature.py"),
@@ -1134,16 +1136,38 @@ def test_work_defaults_to_one_issue_at_a_time(
     assert overlaps.taken == [ISSUE, later]
 
 
+def test_an_issue_without_the_label_holds_no_place_under_the_limit(
+    labelled: Path, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure("max_open_pull_requests = 1\n")
+    later = IssueReference("acme", "widgets", 43)
+    github.issue_labels[43] = set()
+    in_review = work_command._InReview(cast(GitHub, github), 1)
+    held: list[int] = []
+
+    def work_on(github: object, reference: object) -> int:
+        held.append(in_review.reserved.get("acme/widgets", 0))
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert not work_command._take(cast(GitHub, github), LabelledIssue(later), in_review)
+
+    assert held == [0]
+
+
+@pytest.mark.parametrize("first", [42, 43])
 def test_work_reserves_the_pull_request_limit(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    first: int,
 ) -> None:
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
-    # Either worker may reserve the place, and the step re-reads the label.
     github.issue_labels[43] = {"wonka"}
     agent_runs.script = [
         lambda tools: PLAN,
@@ -1151,6 +1175,28 @@ def test_work_reserves_the_pull_request_limit(
         verdict(),
         lambda tools: "Clean.",
     ]
+    reserved = threading.Event()
+    refused = threading.Event()
+    take_place = work_command._InReview.take_place
+    work_on = work_command._work_on
+
+    def in_order(
+        in_review: work_command._InReview, reference: IssueReference
+    ) -> object:
+        """Let `first` reserve the place before the other issue asks for it."""
+        if reference.number != first:
+            assert reserved.wait(10)
+        place = take_place(in_review, reference)
+        (reserved if reference.number == first else refused).set()
+        return place
+
+    def after_the_refusal(github_: GitHub, reference: IssueReference) -> int:
+        """Hold the place until the other issue has been told to wait."""
+        assert refused.wait(10)
+        return work_on(github_, reference)
+
+    monkeypatch.setattr(work_command._InReview, "take_place", in_order)
+    monkeypatch.setattr(work_command, "_work_on", after_the_refusal)
 
     assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 0
 

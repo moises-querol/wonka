@@ -112,6 +112,14 @@ def _has_label(github: GitHub, reference: IssueReference) -> bool:
     return label() in github.issue_details(reference).labels
 
 
+def _lost_label(github: GitHub, reference: IssueReference) -> bool:
+    """Whether the label is known to be gone; the step shows a read that failed."""
+    try:
+        return not _has_label(github, reference)
+    except GitError:
+        return False
+
+
 def _open_log(
     github: GitHub, reference: IssueReference, workspace: IssueWorkspace
 ) -> IssueLog:
@@ -388,6 +396,11 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
             return False
+        # An issue that lost its label only acts on its commands, so it must
+        # not hold a place another issue could use meanwhile.
+        if _lost_label(github, reference):
+            place = _Place(reference, "go", reference.slug)
+            return _work_with_place(github, reference, place, in_review)
         place = in_review.take_place(reference)
         if place.outcome == "wait":
             print(
