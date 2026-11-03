@@ -43,7 +43,7 @@ EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 _API_EFFORTS = {"anthropic": {"none": "low", "minimal": "low"}}
 AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
 GeminiEffort = Literal["minimal", "low", "medium", "high"]
-# Kimi K3 and DeepSeek V4 take low, high, or max.
+# Kimi K3, DeepSeek V4, and GLM-5.3 take low, high, or max.
 _LOW_HIGH_MAX_EFFORTS = {
     "none": "low",
     "minimal": "low",
@@ -156,6 +156,21 @@ def builtin_providers() -> dict[str, Provider]:
             api_key_env="QWEN_API_KEY",
             # The Anthropic client does not know Qwen's models, so it would cut
             # their answers at 4,096 tokens; Qwen 3.5 and later allow 64K.
+            max_output_tokens=65_536,
+        ),
+        "zai": Provider(
+            "zai",
+            # GLM reasons between tool calls and wants that reasoning back
+            # with each tool result: the Anthropic client sends it, the OpenAI
+            # one drops it.
+            "anthropic",
+            # Keys issued on open.bigmodel.cn work only at
+            # https://open.bigmodel.cn/api/anthropic.
+            base_url="https://api.z.ai/api/anthropic",
+            api_key_env="ZAI_API_KEY",
+            efforts=_LOW_HIGH_MAX_EFFORTS,
+            # The Anthropic client does not know GLM's models, so it would cut
+            # their answers at 4,096 tokens; GLM-5.3 allows 128K.
             max_output_tokens=65_536,
         ),
         "ollama": Provider(

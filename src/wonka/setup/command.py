@@ -30,6 +30,7 @@ SUGGESTED_MODELS = {
     "moonshot": "kimi-k2.6",
     "deepseek": "deepseek-v4-pro",
     "qwen": "qwen3.7-plus",
+    "zai": "glm-5.3",
     "ollama": "qwen3",
 }
 DRAFT_MODES: tuple[str, ...] = get_args(DraftMode)

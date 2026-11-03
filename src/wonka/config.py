@@ -266,8 +266,8 @@ class Config:
 
         Names starting with `claude` go to Anthropic, `gemini-` to Google
         Gemini, `mimo-` to Xiaomi MiMo, `kimi-` or `moonshot-` to Moonshot AI,
-        `deepseek-` to DeepSeek, `qwen` to Qwen Cloud, and everything else to
-        OpenAI.
+        `deepseek-` to DeepSeek, `qwen` to Qwen Cloud, `glm-` to Z.ai, and
+        everything else to OpenAI.
         """
         found = self.find(reference)
         if found:
@@ -285,6 +285,8 @@ class Config:
             provider = "deepseek"
         elif lowered.startswith("qwen"):
             provider = "qwen"
+        elif lowered.startswith("glm-"):
+            provider = "zai"
         else:
             provider = "openai"
         chosen = self.providers[provider]

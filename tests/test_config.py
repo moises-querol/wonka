@@ -194,6 +194,7 @@ def test_a_provider_in_the_file_replaces_the_builtin_one(
             "qwen3.8-max",
             "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic",
         ),
+        ("zai", "glm-5.3", "https://open.bigmodel.cn/api/anthropic"),
     ],
 )
 def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
@@ -260,6 +261,7 @@ def test_a_profile_can_turn_retries_off(config_file: Path) -> None:
         ("moonshot", ["low", "low", "low", "high", "high", "max", "max"]),
         ("deepseek", ["low", "low", "low", "high", "high", "max", "max"]),
         ("qwen", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
+        ("zai", ["low", "low", "low", "high", "high", "max", "max"]),
     ],
 )
 def test_each_provider_is_sent_its_own_name_for_every_level(

@@ -83,6 +83,8 @@ prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
 # base_url = "https://api.moonshot.cn/v1"   # keys issued in mainland China
 # [providers.qwen]
 # base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"   # keys issued in Frankfurt
+# [providers.zai]
+# base_url = "https://open.bigmodel.cn/api/anthropic"   # keys issued on open.bigmodel.cn
 # [providers.ollama]
 # base_url = "http://gpu-box:11434/v1"
 

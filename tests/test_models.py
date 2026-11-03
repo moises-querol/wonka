@@ -99,6 +99,7 @@ def test_without_a_config_file_names_pick_their_provider(
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
     monkeypatch.setenv("QWEN_API_KEY", "qwen-key")
+    monkeypatch.setenv("ZAI_API_KEY", "zai-key")
     openai = {
         "client": "openai",
         "api_key": "test-key",
@@ -171,6 +172,16 @@ def test_without_a_config_file_names_pick_their_provider(
             "api_key": "qwen-key",
             "base_url": "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic",
             "reasoning_effort": "medium",
+            "timeout": 120,
+            "max_retries": 0,
+            "streaming": (True, True),
+        },
+        "glm-5.3": {
+            "client": "anthropic",
+            "model": "glm-5.3",
+            "api_key": "zai-key",
+            "base_url": "https://api.z.ai/api/anthropic",
+            "reasoning_effort": "high",
             "timeout": 120,
             "max_retries": 0,
             "streaming": (True, True),
@@ -341,15 +352,19 @@ def read_file(path: str) -> str:
     return path
 
 
-def test_qwen_gets_streamed_reasoning_back_and_room_to_answer(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("provider", "key", "model_name"),
+    [("qwen", "QWEN_API_KEY", "qwen3.8-max"), ("zai", "ZAI_API_KEY", "glm-5.3")],
+)
+def test_streamed_reasoning_goes_back_with_room_to_answer(
+    monkeypatch: pytest.MonkeyPatch, provider: str, key: str, model_name: str
 ) -> None:
     server = _ReasoningServer()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host, port = server.server_address[:2]
-    configure(f'[providers.qwen]\nbase_url = "http://{host!s}:{port}"\n')
-    monkeypatch.setenv("QWEN_API_KEY", "qwen-key")
-    monkeypatch.setenv("WONKA_MODEL", "qwen3.8-max")
+    configure(f'[providers.{provider}]\nbase_url = "http://{host!s}:{port}"\n')
+    monkeypatch.setenv(key, "key")
+    monkeypatch.setenv("WONKA_MODEL", model_name)
     model = models.ModelFactory.create(
         settings.model_settings(["plan"])["plan"]
     ).bind_tools([read_file])

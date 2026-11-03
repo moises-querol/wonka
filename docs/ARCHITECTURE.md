@@ -106,9 +106,9 @@ adding one takes a config table and no code. Providers differ in ways Wonka smoo
 - **Reasoning effort.** Every provider takes the same levels, and each is sent
   its own nearest name for the level asked for.
 - **Reasoning across turns.** DeepSeek refuses a later request that does not
-  send back the model's reasoning, and Qwen Cloud answers worse without it. Only
-  the Anthropic client sends it back, so both are spoken to through their
-  Anthropic-compatible APIs. Gemini instead attaches its reasoning to tool
+  send back the model's reasoning, and Qwen Cloud and Z.ai's GLM answer worse
+  without it. Only the Anthropic client sends it back, so all three are spoken
+  to through their Anthropic-compatible APIs. Gemini instead attaches its reasoning to tool
   calls. Its own client sends it back; over its OpenAI-compatible API the
   OpenAI chat client drops that field, so Wonka keeps it and sends it back.
 - **Token counts.** Gemini's OpenAI-compatible API repeats an answer's usage

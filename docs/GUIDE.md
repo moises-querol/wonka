@@ -988,8 +988,8 @@ Describe other servers (OpenRouter, vLLM, a company gateway) as providers, as
 `[providers.openrouter]` does in the example above. The key itself never goes
 in the file.
 
-`anthropic`, `openai`, `gemini`, `mimo`, `moonshot`, `deepseek`, `qwen`, and
-`ollama` are built in. A table of the same name changes only the fields it sets, so
+`anthropic`, `openai`, `gemini`, `mimo`, `moonshot`, `deepseek`, `qwen`, `zai`,
+and `ollama` are built in. A table of the same name changes only the fields it sets, so
 `[providers.moonshot]` with `base_url = "https://api.moonshot.cn/v1"` serves
 keys issued in mainland China.
 
@@ -1003,11 +1003,15 @@ base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"
 # base_url = "https://token-plan.maas.qwencloudapi.com/apps/anthropic"
 ```
 
+`zai` is Z.ai, for GLM models, and takes GLM Coding Plan keys too. Keys issued
+on open.bigmodel.cn need `base_url = "https://open.bigmodel.cn/api/anthropic"`.
+
 **Reasoning effort.** `reasoning_effort` takes `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh`, or `max` for every provider.
 
-- Anthropic, Gemini, Moonshot, DeepSeek, and Qwen Cloud get their nearest level,
-  rounding up (Kimi K3 and DeepSeek V4 accept only `low`, `high`, and `max`).
+- Anthropic, Gemini, Moonshot, DeepSeek, Qwen Cloud, and Z.ai get their nearest
+  level, rounding up (Kimi K3, DeepSeek V4, and GLM-5.3 accept only `low`,
+  `high`, and `max`).
   Gemini stops at `high`, so `xhigh` and `max` send that.
   Qwen Cloud itself maps `high` and `max` to `xhigh` on Qwen 3.8.
 - A profile's `efforts` table renames levels for that profile only, such as
@@ -1033,6 +1037,7 @@ its provider:
 | `kimi-…` or `moonshot-…` | Moonshot AI | `MOONSHOT_API_KEY` |
 | `deepseek-…` | DeepSeek | `DEEPSEEK_API_KEY` |
 | `qwen…` | Qwen Cloud | `QWEN_API_KEY` |
+| `glm-…` | Z.ai | `ZAI_API_KEY` |
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
@@ -1070,7 +1075,7 @@ Relative paths are relative to the config file.
 | `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
 | `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
 | `[profiles.<name>]` `max_retries` | `3` | Retries of a request that fails before its answer begins (429, 5xx, a lost connection, a timeout), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried, and `0` turns retries off |
-| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek` and `qwen`, the client's own for the others |
+| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek`, `qwen`, and `zai`, the client's own for the others |
 | `[max_agent_steps]` `default`, `<role>` | `40` for `plan`, `review`, and `rebase`; `120` for `implement`; `60` for `refactor` | Steps one agent may take; `default` sets every role not listed |
 
 **Apply**
