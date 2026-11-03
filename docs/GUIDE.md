@@ -639,6 +639,12 @@ repositories the issues are in, such as
 Once chosen, the repository stays, even if the labels change. To move an
 issue, delete its workspace folder and label it again.
 
+Wonka does not split work that needs changes in several repositories; split
+it by hand. File one issue per repository, each with its own
+`wonka:<owner>/<repository>` label and acceptance criteria, and write what the
+changes must agree on, such as names, versions, or settings, in each. When one
+must merge first, mark the other as blocked by it, so Wonka waits for it.
+
 What happens where:
 
 - **On the issue:** the plan, the status comment, notices, and `/wonka`
