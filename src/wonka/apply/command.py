@@ -274,7 +274,8 @@ def _report_idle(
         count = len(comments.skipped)
         print(f"Checked {count} new comment(s); none asks for a change.")
     if ci.pending:
-        print(f"{len(ci.pending)} CI check(s) are still running.")
+        names = ", ".join(check.name for check in ci.pending)
+        print(f"{len(ci.pending)} CI check(s) are still running: {names}")
     passed, blocked = _green(repository, pull_request, log, ci)
     if release(github, repository, slug, pull_request, log, passed):
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"

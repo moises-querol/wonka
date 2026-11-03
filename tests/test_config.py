@@ -438,6 +438,14 @@ def test_branches_catch_up_by_rebase_unless_the_file_says_merge(
     assert settings.branch_update() == "merge"
 
 
+def test_an_empty_skip_list_replaces_the_default(config_file: Path) -> None:
+    config_file.write_text("", encoding="utf-8")
+    assert settings.skipped_checks() == (".github/dependabot.yml",)
+
+    config_file.write_text("[github]\nskip_checks = []\n", encoding="utf-8")
+    assert settings.skipped_checks() == ()
+
+
 def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
     config_file.write_text("", encoding="utf-8")
 

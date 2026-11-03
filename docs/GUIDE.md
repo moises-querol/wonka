@@ -307,7 +307,7 @@ Run the same command again whenever something changed:
 | No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
 | New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
-| CI checks still running | Says so and does nothing |
+| CI checks still running | Names them and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
@@ -1077,7 +1077,7 @@ Relative paths are relative to the config file.
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
-| `[github]` `skip_checks` | `[]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]` |
+| `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |
 | `[github]` `resolve_threads` | `bots` | Threads Wonka resolves after changing code for them: `bots`, `always`, or `never` |

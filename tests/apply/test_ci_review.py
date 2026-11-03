@@ -87,10 +87,27 @@ def test_checks_that_are_still_running_start_no_run(
     assert cli.main(["apply", str(published)]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "1 CI check(s) are still running.",
+        "1 CI check(s) are still running: lint",
         f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
     ]
     assert agent_runs.requests == []
+
+
+def test_a_queued_dependabot_check_holds_nothing_by_default(
+    published: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.check_runs = [Check(1, ".github/dependabot.yml", "queued", None), TESTS]
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert "still running" not in capsys.readouterr().out
+    assert agent_runs.requests == []
+    assert github.drafts == [False]
 
 
 def test_failed_checks_of_a_head_someone_else_pushed_are_fixed(

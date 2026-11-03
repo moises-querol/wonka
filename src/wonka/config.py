@@ -185,7 +185,7 @@ class GitHubSettings:
     squash: bool = True
     auto_merge: AutoMerge = "never"
     max_open_pull_requests: int = 5
-    skip_checks: tuple[str, ...] = ()
+    skip_checks: tuple[str, ...] = (".github/dependabot.yml",)
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
     trusted_logins: tuple[str, ...] = ()
     max_bot_runs: int = 3
@@ -537,7 +537,9 @@ class _Parser:
                 "[github]", "max_open_pull_requests", table
             )
             or defaults.max_open_pull_requests,
-            skip_checks=self.strings("[github]", "skip_checks", table),
+            skip_checks=self.strings("[github]", "skip_checks", table)
+            if "skip_checks" in table
+            else defaults.skip_checks,
             trusted_associations=associations,
             trusted_logins=tuple(
                 login.lower()
