@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal, TypeVar, cast, get_args
+from typing import Final, Literal, TypeVar, cast, get_args
 
 from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod, is_slug
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
@@ -108,6 +108,8 @@ DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, `never`, or
 # `yolo` for any size.
 AutoMerge = Literal["never", "S", "M", "yolo"]
+# The `auto_merge` value that merges a pull request of any plan size.
+YOLO: Final = "yolo"
 ResolveThreads = Literal["bots", "always", "never"]
 _CHOICES = {
     "draft": DraftMode,

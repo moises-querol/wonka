@@ -17,6 +17,7 @@ from dotenv import dotenv_values
 from wonka import bot
 from wonka.config import (
     ROLES,
+    YOLO,
     AutoMerge,
     Config,
     DraftMode,
@@ -142,7 +143,7 @@ def squash_on_ready() -> bool:
 def auto_merge() -> AutoMerge:
     """Return the largest plan size Wonka squash-merges, or `never`."""
     if _yolo.get():
-        return "yolo"
+        return YOLO
     return config().github.auto_merge
 
 

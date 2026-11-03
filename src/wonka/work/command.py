@@ -22,6 +22,7 @@ from wonka import bot, sandbox
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
 from wonka.apply.work import settle_daily_spend
+from wonka.config import YOLO
 from wonka.git import (
     GitError,
     GitHub,
@@ -742,7 +743,7 @@ def _take_each_issue(
 
 
 def run(args: argparse.Namespace) -> int:
-    yolo = getattr(args, "yolo", False) or auto_merge() == "yolo"
+    yolo = getattr(args, "yolo", False) or auto_merge() == YOLO
     if yolo:
         set_yolo(True)
     if yolo and draft_mode() != "until-green":
