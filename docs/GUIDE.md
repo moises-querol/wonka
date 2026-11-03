@@ -969,8 +969,8 @@ Describe other servers (OpenRouter, vLLM, a company gateway) as providers, as
 `[providers.openrouter]` does in the example above. The key itself never goes
 in the file.
 
-`anthropic`, `openai`, `mimo`, `moonshot`, `deepseek`, `qwen`, and `ollama` are
-built in. A table of the same name changes only the fields it sets, so
+`anthropic`, `openai`, `gemini`, `mimo`, `moonshot`, `deepseek`, `qwen`, and
+`ollama` are built in. A table of the same name changes only the fields it sets, so
 `[providers.moonshot]` with `base_url = "https://api.moonshot.cn/v1"` serves
 keys issued in mainland China.
 
@@ -987,8 +987,9 @@ base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"
 **Reasoning effort.** `reasoning_effort` takes `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh`, or `max` for every provider.
 
-- Anthropic, Moonshot, DeepSeek, and Qwen Cloud get their nearest level,
+- Anthropic, Gemini, Moonshot, DeepSeek, and Qwen Cloud get their nearest level,
   rounding up (Kimi K3 and DeepSeek V4 accept only `low`, `high`, and `max`).
+  Gemini stops at `high`, so `xhigh` and `max` send that.
   Qwen Cloud itself maps `high` and `max` to `xhigh` on Qwen 3.8.
 - A profile's `efforts` table renames levels for that profile only, such as
   `efforts = { xhigh = "high", max = "high" }`.
@@ -1008,6 +1009,7 @@ its provider:
 | Model name | Provider | Key |
 | --- | --- | --- |
 | `claude…` | Anthropic | `ANTHROPIC_API_KEY` |
+| `gemini-…` | Google Gemini | `GEMINI_API_KEY` |
 | `mimo-…` | Xiaomi MiMo | `MIMO_API_KEY` |
 | `kimi-…` or `moonshot-…` | Moonshot AI | `MOONSHOT_API_KEY` |
 | `deepseek-…` | DeepSeek | `DEEPSEEK_API_KEY` |

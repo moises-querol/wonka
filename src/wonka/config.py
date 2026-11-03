@@ -264,9 +264,10 @@ class Config:
     def choose(self, reference: str) -> Profile:
         """Resolve a model name from the environment, guessing its provider last.
 
-        Names starting with `claude` go to Anthropic, `mimo-` to Xiaomi MiMo,
-        `kimi-` or `moonshot-` to Moonshot AI, `deepseek-` to DeepSeek, `qwen`
-        to Qwen Cloud, and everything else to OpenAI.
+        Names starting with `claude` go to Anthropic, `gemini-` to Google
+        Gemini, `mimo-` to Xiaomi MiMo, `kimi-` or `moonshot-` to Moonshot AI,
+        `deepseek-` to DeepSeek, `qwen` to Qwen Cloud, and everything else to
+        OpenAI.
         """
         found = self.find(reference)
         if found:
@@ -274,6 +275,8 @@ class Config:
         lowered = reference.lower()
         if lowered.startswith("claude"):
             provider = "anthropic"
+        elif lowered.startswith("gemini-"):
+            provider = "gemini"
         elif lowered.startswith("mimo-"):
             provider = "mimo"
         elif lowered.startswith(("kimi-", "moonshot-")):

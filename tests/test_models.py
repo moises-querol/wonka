@@ -76,6 +76,7 @@ def test_without_a_config_file_names_pick_their_provider(
     monkeypatch.delenv("WONKA_CONFIG")
     monkeypatch.setenv("HOME", "/nonexistent")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
     monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
     monkeypatch.setenv("MOONSHOT_API_KEY", "moonshot-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
@@ -102,6 +103,13 @@ def test_without_a_config_file_names_pick_their_provider(
             "timeout": 120,
             "max_retries": 0,
             "streaming": (True, True),
+        },
+        "gemini-3.8-flash": {
+            **openai,
+            "model": "gemini-3.8-flash",
+            "api_key": "gemini-key",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "use_responses_api": False,
         },
         "mimo-v2.6-pro": {
             **openai,
@@ -156,6 +164,43 @@ def test_without_a_config_file_names_pick_their_provider(
     for name, configured in expected.items():
         monkeypatch.setenv("WONKA_MODEL", name)
         assert create() == configured, name
+
+
+def test_gemini_gets_its_thought_signature_back_with_the_tool_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setenv("WONKA_MODEL", "gemini-3.8-flash")
+    model = models.ModelFactory.create(settings.model_settings(["plan"])["plan"])
+    assert isinstance(model, ChatOpenAI)
+    signed = {"google": {"thought_signature": "signature"}}
+    call = {
+        "index": 0,
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "read_file", "arguments": '{"path": "app.py"}'},
+        "extra_content": signed,
+    }
+    unsigned = {**call, "index": 1, "id": "c2"}
+    del unsigned["extra_content"]
+    chunk = {
+        "choices": [{"delta": {"role": "assistant", "tool_calls": [call, unsigned]}}]
+    }
+
+    generation = model._convert_chunk_to_generation_chunk(chunk, AIMessageChunk, None)
+    assert generation is not None
+    payload = model._get_request_payload(
+        [
+            HumanMessage("Plan it."),
+            generation.message,
+            ToolMessage("VALUE = 1", tool_call_id="c1"),
+            ToolMessage("VALUE = 1", tool_call_id="c2"),
+        ]
+    )
+
+    first, second = payload["messages"][1]["tool_calls"]
+    assert first["extra_content"] == signed
+    assert "extra_content" not in second
 
 
 def test_deepseek_gets_its_reasoning_back_and_room_to_answer(

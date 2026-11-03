@@ -25,6 +25,7 @@ ENV_EXAMPLE = ".env.example"
 SUGGESTED_MODELS = {
     "anthropic": "claude-opus-5-5",
     "openai": "gpt-5.6-Terra",
+    "gemini": "gemini-3.6-flash",
     "mimo": "mimo-v2.6-pro",
     "moonshot": "kimi-k2.6",
     "deepseek": "deepseek-v4-pro",

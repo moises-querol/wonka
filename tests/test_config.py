@@ -256,6 +256,7 @@ def test_a_profile_can_turn_retries_off(config_file: Path) -> None:
         ("openai", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
         ("ollama", ["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
         ("anthropic", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
+        ("gemini", ["minimal", "minimal", "low", "medium", "high", "high", "high"]),
         ("moonshot", ["low", "low", "low", "high", "high", "max", "max"]),
         ("deepseek", ["low", "low", "low", "high", "high", "max", "max"]),
         ("qwen", ["low", "low", "low", "medium", "high", "xhigh", "max"]),

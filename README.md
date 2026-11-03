@@ -45,8 +45,8 @@ on. The rest of the team only uses it from GitHub.
   uses Python, uv, and pytest: it has a committed `uv.lock` that includes
   pytest, and its tests pass. You need push access to it; forks are not
   supported.
-- An **API key** for a model provider: Anthropic, OpenAI, Moonshot AI (Kimi),
-  DeepSeek, Qwen Cloud, or Xiaomi MiMo. A local [Ollama](https://ollama.com)
+- An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
+  Moonshot AI (Kimi), DeepSeek, Qwen Cloud, or Xiaomi MiMo. A local [Ollama](https://ollama.com)
   model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`), and

@@ -23,7 +23,7 @@ from langchain_core.exceptions import (
     ModelRateLimitError,
     ModelTimeoutError,
 )
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_openai import ChatOpenAI
@@ -46,6 +46,10 @@ _LOW_HIGH_MAX_EFFORTS = {
     "medium": "high",
     "xhigh": "max",
 }
+# Gemini takes minimal, low, medium, or high.
+_GEMINI_EFFORTS = {"none": "minimal", "xhigh": "high", "max": "high"}
+# Where a message keeps what its server added to its tool calls, by call ID.
+_TOOL_CALL_EXTRAS = "tool_call_extra_content"
 # Clients of keyless servers still insist on a key.
 _NO_KEY = "no-key"
 # A busy provider answers 429 or 5xx; a request can also fail to connect or time
@@ -92,6 +96,13 @@ def builtin_providers() -> dict[str, Provider]:
             "anthropic", "anthropic", api_key_env="ANTHROPIC_API_KEY"
         ),
         "openai": Provider("openai", "openai-responses", api_key_env="OPENAI_API_KEY"),
+        "gemini": Provider(
+            "gemini",
+            "openai-chat",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            api_key_env="GEMINI_API_KEY",
+            efforts=_GEMINI_EFFORTS,
+        ),
         "mimo": Provider(
             "mimo",
             # Not in MiMo's documentation, but it keeps the model's reasoning
@@ -323,6 +334,47 @@ def _retried(
 
 class _RetryingChatOpenAI(ChatOpenAI):
     retries: int = 0
+
+    def _convert_chunk_to_generation_chunk(
+        self,
+        chunk: dict,
+        default_chunk_class: type,
+        base_generation_info: dict | None,
+    ) -> ChatGenerationChunk | None:
+        """Keep what a server adds to a tool call, which the client drops.
+
+        Gemini puts its thought signature there and refuses a later request
+        that does not send it back.
+        """
+        generation = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info
+        )
+        extras = {
+            call["id"]: call["extra_content"]
+            for choice in chunk.get("choices") or []
+            for call in (choice.get("delta") or {}).get("tool_calls") or []
+            if call.get("id") and call.get("extra_content")
+        }
+        if generation and extras:
+            generation.message.additional_kwargs[_TOOL_CALL_EXTRAS] = extras
+        return generation
+
+    def _get_request_payload(
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        extras: dict[str, Any] = {}
+        for message in self._convert_input(input_).to_messages():
+            extras |= message.additional_kwargs.get(_TOOL_CALL_EXTRAS, {})
+        for message in payload.get("messages", []):
+            for call in message.get("tool_calls", []):
+                if call["id"] in extras:
+                    call["extra_content"] = extras[call["id"]]
+        return payload
 
     def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any

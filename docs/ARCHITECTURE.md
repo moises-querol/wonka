@@ -108,7 +108,9 @@ a config table and no code. Providers differ in ways Wonka smooths over:
 - **Reasoning across turns.** DeepSeek refuses a later request that does not
   send back the model's reasoning, and Qwen Cloud answers worse without it. Only
   the Anthropic client sends it back, so both are spoken to through their
-  Anthropic-compatible APIs.
+  Anthropic-compatible APIs. Gemini instead attaches its reasoning to tool
+  calls, in a field the OpenAI chat client drops, so Wonka keeps that field and
+  sends it back.
 - **Output caps.** Some providers get a cap on one answer: the Anthropic client
   would otherwise cut an unknown model very short, and a model that loops on
   MiMo would otherwise run on for a very long time.
