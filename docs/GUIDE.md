@@ -148,7 +148,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 

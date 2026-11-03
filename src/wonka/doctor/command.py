@@ -261,6 +261,12 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         checklist.add(State.PASS, "sandbox", "disabled; commands run on the host")
         return
     checklist.run(
+        "sandbox image",
+        lambda: sandbox.pull(image),
+        "Install podman, check the image's name, and make its package public or "
+        "run `podman login` for its registry.",
+    )
+    checklist.run(
         "sandbox",
         lambda: sandbox.probe(image),
         "Install podman, pull [sandbox] image, and confirm it stays offline.",

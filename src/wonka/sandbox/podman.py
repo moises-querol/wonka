@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # or a reboot leaves containers Wonka can find and remove again.
 ISSUE_LABEL = "io.wonka.issue"
 _ERROR_TAIL_CHARS = 2000
+_PULL_TIMEOUT_SECONDS = 600
 # The install downloads packages without pasta mapping the gateway or Podman's
 # guest address, 169.254.1.2, to the host, so neither reaches its services.
 _INSTALL_NETWORK = "--network=pasta:--no-map-gw,--map-guest-addr,none"
@@ -253,6 +254,27 @@ def probe(image: str) -> str:
     return "runs with --network=none and cannot reach the network"
 
 
+def pull(image: str) -> str:
+    """Pull the image from its registry, so a copy here cannot hide a lost access.
+
+    Returns what `wonka doctor` reports; raises ValueError when the registry
+    refuses it. A name without a registry, such as `localhost/wonka-python`,
+    has nowhere to be pulled from.
+    """
+    first, separator, _ = image.partition("/")
+    if not separator or not {".", ":"} & set(first):
+        return f"{image} names no registry, so only this machine can use it"
+    result = _podman_control(
+        ["podman", "pull", "--quiet", image], _PULL_TIMEOUT_SECONDS
+    )
+    if result.returncode:
+        raise ValueError(
+            f"podman could not pull {image}: "
+            f"{result.stderr[-_ERROR_TAIL_CHARS:].strip()}"
+        )
+    return f"{image} can be pulled"
+
+
 def _install_command(
     repository: Path, image: str, command: list[str], timeout: int
 ) -> list[str]:
@@ -383,11 +405,13 @@ def has_xdist(repository: Path) -> bool:
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
 
 
-def _podman_control(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+def _podman_control(
+    arguments: list[str], timeout: int | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run a podman command that starts no container, such as a listing."""
     logger.debug("$ %s", shlex.join(arguments))
     return subprocess.run(  # noqa: S603
-        arguments, text=True, capture_output=True, check=False
+        arguments, text=True, capture_output=True, timeout=timeout, check=False
     )
 
 

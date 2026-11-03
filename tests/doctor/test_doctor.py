@@ -396,6 +396,82 @@ def test_the_sandbox_image_runs_without_a_network(
     ]
 
 
+def test_a_sandbox_image_of_a_registry_is_pulled_even_with_a_copy_here(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    image = "ghcr.io/acme/wonka-python:0.1.0"
+    configure(f'[sandbox]\nimage = "{image}"\n')
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert cli.main(["doctor"]) == 0
+
+    assert ["podman", "pull", "--quiet", image] in calls
+    assert lines(capsys.readouterr().out, "sandbox image") == [
+        f"[PASS] sandbox image: {image} can be pulled"
+    ]
+
+
+def test_a_sandbox_image_its_registry_refuses_fails_though_a_copy_still_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[sandbox]\nimage = "ghcr.io/acme/wonka-python:0.1.0"\n')
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if arguments[1] == "pull":
+            return subprocess.CompletedProcess(arguments, 125, "", "unauthorized")
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert cli.main(["doctor"]) == 1
+
+    output = capsys.readouterr().out
+    assert lines(output, "sandbox image") == [
+        "[FAIL] sandbox image: podman could not pull "
+        "ghcr.io/acme/wonka-python:0.1.0: unauthorized. Install podman, check the "
+        "image's name, and make its package public or run `podman login` for its "
+        "registry."
+    ]
+    assert lines(output, "sandbox")[0].startswith("[PASS] sandbox:")
+
+
+@pytest.mark.parametrize("image", ["localhost/wonka-python", "wonka-python"])
+def test_a_sandbox_image_with_no_registry_is_not_pulled(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], image: str
+) -> None:
+    configure(f'[sandbox]\nimage = "{image}"\n')
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert cli.main(["doctor"]) == 0
+
+    assert not [arguments for arguments in calls if arguments[1] == "pull"]
+    assert lines(capsys.readouterr().out, "sandbox image") == [
+        f"[PASS] sandbox image: {image} names no registry, so only this machine "
+        "can use it"
+    ]
+
+
 def test_a_leftover_container_fails_and_names_wonka_clean(
     monkeypatch: pytest.MonkeyPatch,
     fake_podman: FakePodman,
