@@ -18,14 +18,21 @@ from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.plan.sections import category, refusal, too_large
 from wonka.settings import status_label_prefix
-from wonka.workspace import UNAVAILABLE, IssueLog, deciding_runs
+from wonka.workspace import OUT_OF_CREDIT, UNAVAILABLE, IssueLog, deciding_runs
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
 MAX_OPEN_FAILURE_LINES = 10
 Situation = Literal[
-    "working", "retrying", "cancelled", "refused", "too_large", "attention", "error"
+    "working",
+    "retrying",
+    "cancelled",
+    "refused",
+    "too_large",
+    "attention",
+    "error",
+    "out_of_credit",
 ]
 
 
@@ -34,9 +41,10 @@ class _Shown:
     """What Wonka shows on an issue in one situation.
 
     `phase` heads the status comment; empty, the log's status does. `notice`
-    asks a person to act, once for each `plan`, count of `runs`, or `failure`
-    that `asks_about` names; it goes on the pull request once there is one,
-    worded as `pr_notice` when that is set, and ends with what failed.
+    asks a person to act, once for each `plan`, count of `runs`, `failure`, or
+    `outage` of the provider's credit that `asks_about` names; it goes on the
+    pull request once there is one, worded as `pr_notice` when that is set, and
+    ends with what failed.
     `label`, after `[github]` `status_label_prefix`, marks an issue that waits
     for a person, beside `planned` and the plan's `size-` on an issue with a
     plan; Wonka at work, or a pull request, shows for itself.
@@ -45,7 +53,7 @@ class _Shown:
     phase: str
     next_step: str
     notice: str | None = None
-    asks_about: Literal["plan", "runs", "failure"] | None = None
+    asks_about: Literal["plan", "runs", "failure", "outage"] | None = None
     label: str | None = None
     pr_notice: str | None = None
 
@@ -104,6 +112,15 @@ _SHOWN: dict[Situation, _Shown] = {
         "Wonka could not go on with this issue; its status comment shows the failure.",
         asks_about="failure",
         label="stuck",
+    ),
+    "out_of_credit": _Shown(
+        "Paused: the model provider is out of credit",
+        "Top up its balance or switch to another model in the config file; Wonka "
+        "goes on by itself at its next run.",
+        "Wonka paused: the model provider account is out of credit. Top up its "
+        "balance or switch to another model in the config file, and Wonka goes on "
+        "by itself; nothing here needs a comment.",
+        asks_about="outage",
     ),
 }
 
@@ -199,6 +216,8 @@ def _notice_key(
         "plan": plan,
         "runs": str(len(log.data["runs"])),
         "failure": failure,
+        # Runs other than the refused ones, so one outage's runs are one thing.
+        "outage": str(sum(run["outcome"] != OUT_OF_CREDIT for run in log.data["runs"])),
     }.get(_SHOWN[situation].asks_about or "")
     digest = hashlib.sha256((about or "").encode("utf-8")).hexdigest()[:16]
     return f"{situation}:{digest}"

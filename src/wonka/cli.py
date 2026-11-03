@@ -30,7 +30,7 @@ from wonka.clean import command as clean_command
 from wonka.config import ROLES
 from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
-from wonka.models import builtin_providers
+from wonka.models import builtin_providers, is_out_of_credit
 from wonka.plan import command as plan_command
 from wonka.sandbox import command as sandbox_command
 from wonka.serve import command as serve_command
@@ -40,6 +40,10 @@ from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
 from wonka.work import command as work_command
 
+_OUT_OF_CREDIT = (
+    "The model provider account is out of credit. Top up its balance or switch "
+    "to another model in the config file."
+)
 COMMANDS = {
     "setup": "Guide the first run: write the config file and keys",
     "doctor": "Check the setup and repository access",
@@ -283,7 +287,9 @@ def main(argv: list[str] | None = None) -> int:
             f"A model is unavailable: {error}. Set WONKA_MODEL or the models "
             "of the config file to models available to the provider accounts.",
         )
-    except ModelRateLimitError:
+    except ModelRateLimitError as error:
+        if is_out_of_credit(error):
+            _fail(parser, _OUT_OF_CREDIT)
         _fail(
             parser,
             "Model provider rejected the request. Check rate limits, available "
@@ -322,12 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     # LangChain leaves a status it does not classify, such as DeepSeek's 402
     # for a spent balance, as the provider SDK raised it.
     except (anthropic.APIStatusError, openai.APIStatusError) as error:
-        if error.status_code == 402:
-            _fail(
-                parser,
-                "The model provider account is out of credit. Top up its "
-                "balance or switch to another model in the config file.",
-            )
+        if is_out_of_credit(error):
+            _fail(parser, _OUT_OF_CREDIT)
         _fail(parser, f"The model provider rejected the request: {error}")
     except TimeLimitError:
         _fail(

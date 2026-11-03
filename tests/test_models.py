@@ -10,6 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from typing import Any, cast
 
+import anthropic
+import httpx2
+import openai
 import pytest
 from helpers import configure
 from langchain_anthropic import ChatAnthropic
@@ -517,6 +520,40 @@ def test_only_a_failure_that_may_pass_makes_a_provider_unavailable(
     error: Exception, unavailable: bool
 ) -> None:
     assert models.is_unavailable(error) is unavailable
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        openai.APIStatusError(
+            "Insufficient Balance",
+            response=httpx2.Response(402, request=httpx2.Request("POST", "https://a")),
+            body=None,
+        ),
+        MoonshotCreditError("Your credit balance is running low"),
+        OpenAIQuotaError("You exceeded your current quota"),
+        anthropic.BadRequestError(
+            "Your credit balance is too low",
+            response=httpx2.Response(400, request=httpx2.Request("POST", "https://a")),
+            body=None,
+        ),
+    ],
+    ids=["deepseek", "moonshot", "openai", "anthropic"],
+)
+def test_each_provider_s_spent_account_is_out_of_credit(error: Exception) -> None:
+    assert models.is_out_of_credit(error)
+    assert not models.is_unavailable(error)
+
+
+def test_a_rate_limit_or_other_bad_request_is_not_out_of_credit() -> None:
+    assert not models.is_out_of_credit(ModelRateLimitError("engine overloaded"))
+    assert not models.is_out_of_credit(
+        anthropic.BadRequestError(
+            "messages: too long",
+            response=httpx2.Response(400, request=httpx2.Request("POST", "https://a")),
+            body=None,
+        )
+    )
 
 
 def test_a_failure_after_the_answer_began_is_not_retried(

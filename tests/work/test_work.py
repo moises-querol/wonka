@@ -6,6 +6,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
 
+import httpx2
+import openai
 import pytest
 from helpers import (
     PLAN,
@@ -40,7 +42,7 @@ from wonka.git import (
     PullRequest,
 )
 from wonka.work import command as work_command
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import IssueWorkspace, Log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -488,6 +490,67 @@ def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
 
     assert read_log(labelled)["runs"][-1]["outcome"] == "published"
     assert github.created
+
+
+def _spent(tools: object) -> str:
+    request = httpx2.Request("POST", "https://api.deepseek.com/chat/completions")
+    raise openai.APIStatusError(
+        "Insufficient Balance",
+        response=httpx2.Response(402, request=request),
+        body=None,
+    )
+
+
+def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [
+        lambda tools: PLAN,
+        *[_spent] * 10,
+        writes("feature.py"),
+        verdict(),
+    ]
+
+    for _ in range(10):
+        with pytest.raises(SystemExit):
+            cli.main(["work", "acme/widgets"])
+    log = read_log(labelled)
+    assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"] * 10
+    assert "Paused: the model provider is out of credit" in github.status()
+    assert "wk-stuck" not in log["status_labels"]
+    assert len(notices(github)) == 1
+    assert "nothing here needs a comment" in notices(github)[0]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert read_log(labelled)["runs"][-1]["outcome"] == "published"
+    assert github.created
+    assert "Paused" not in github.status()
+
+
+def test_a_spent_balance_stops_the_pass_before_the_next_issue(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    later = IssueReference("acme", "widgets", 43)
+    github.labelled = [*github.labelled, LabelledIssue(later)]
+    agent_runs.script = [lambda tools: PLAN, _spent]
+
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+
+    assert read_log(labelled)["runs"][-1]["outcome"] == "out_of_credit"
+    assert "issues/43" not in capsys.readouterr().out
+
+
+def test_a_refused_run_a_person_started_is_tried_again_without_them() -> None:
+    runs = [{"outcome": "stalled"}, {"outcome": "out_of_credit"}]
+    log = {"runs": runs, "plan_sha256": work_command.plan_hash(PLAN)}
+
+    assert not work_command._gave_up(cast(Log, log), PLAN)
+    assert work_command._gave_up(cast(Log, {**log, "runs": runs[:1]}), PLAN)
 
 
 def test_a_lasting_failure_still_counts_as_unfinished(

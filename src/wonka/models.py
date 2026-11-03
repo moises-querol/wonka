@@ -17,6 +17,7 @@ import anthropic
 import httpx2
 import openai
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelConnectionError,
@@ -61,10 +62,11 @@ _RETRYABLE = (
     ModelTimeoutError,
     httpx2.TimeoutException,
 )
-# A 429 whose type or code names a quota says the account's credit or quota is
-# spent, such as Moonshot's exceeded_current_quota_error or OpenAI's
-# insufficient_quota, so a retry would fail the same way.
-_SPENT = "quota"
+# A type or code naming one of these says the account's credit or quota is
+# spent, such as Moonshot's exceeded_current_quota_error, OpenAI's
+# insufficient_quota, or DeepSeek's insufficient_balance_error, so a retry would
+# fail the same way.
+_SPENT = ("quota", "insufficient_balance")
 FIRST_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 60
 logger = logging.getLogger(__name__)
@@ -212,13 +214,24 @@ def is_unavailable(error: BaseException) -> bool:
     A stream that breaks mid-answer raises the network's errors as they come.
     """
     passing = (*_RETRYABLE, httpx2.TransportError, ConnectionError, TimeoutError)
-    return isinstance(error, passing) and not _quota_spent(error)
+    return isinstance(error, passing) and not is_out_of_credit(error)
 
 
-def _quota_spent(error: BaseException) -> bool:
-    """Whether the provider refused the request because the account ran out."""
+def is_out_of_credit(error: BaseException) -> bool:
+    """Whether the provider refused the request because the account ran out.
+
+    DeepSeek says so with a 402, and Anthropic with a 400 naming the balance.
+    """
+    if getattr(error, "status_code", None) == 402:
+        return True
+    if isinstance(
+        error, (AnthropicInvalidRequestError, anthropic.BadRequestError)
+    ) and "credit balance" in str(error):
+        return True
     kinds = (getattr(error, "type", None), getattr(error, "code", None))
-    return any(isinstance(kind, str) and _SPENT in kind for kind in kinds)
+    return any(
+        isinstance(kind, str) and spent in kind for kind in kinds for spent in _SPENT
+    )
 
 
 # When the time limit of the model calls under way ends, by `time.monotonic`.
@@ -316,7 +329,7 @@ def _retried(
         except StopIteration:
             return
         except _RETRYABLE as error:
-            if _quota_spent(error):
+            if is_out_of_credit(error):
                 raise
             delay = retry_delay(retry, error)
             logger.debug(

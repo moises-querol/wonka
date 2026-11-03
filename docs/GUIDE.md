@@ -404,6 +404,11 @@ within each repository, and takes the next action on each:
   its retries, is logged as `unavailable` and is resumed at the next call. It
   does not count as a run that did not finish. After five in a row, the work
   waits for `/wonka apply`.
+- **A run the model provider refused because the account is out of credit** is
+  logged as `out_of_credit` and ends the `work` call with an error, so the next
+  issues do not start. The status comment says the work is paused, and a notice
+  says so once per outage. However long it lasts, the run does not count as
+  unfinished, and the next call goes on by itself once the account has credit.
 - **An issue whose work stopped unfinished**, because a second run in a row
   did not finish or a run published unfinished work, has what it did pushed
   as a draft pull request that lists what is still unmet, and gets

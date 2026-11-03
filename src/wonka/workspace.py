@@ -29,6 +29,9 @@ INTERRUPTED = "interrupted"
 # The outcome of a run stopped by GitHub, a remote, or a model provider failing
 # for now, after its retries: it says nothing about the work.
 UNAVAILABLE = "unavailable"
+# The outcome of a run the model provider refused because the account ran out:
+# it says nothing about the work, and no number of them makes the work wait.
+OUT_OF_CREDIT = "out_of_credit"
 # The files an issue's folder holds beside its clone and its folders.
 PLAN_FILE = "plan.md"
 LOG_FILE = "log.json"
@@ -497,11 +500,10 @@ def last_review(run: Run) -> Review | None:
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
     """The runs that decided how the work stands.
 
-    Not `UPDATED`, `INTERRUPTED`, or `UNAVAILABLE`.
+    Not `UPDATED`, `INTERRUPTED`, `UNAVAILABLE`, or `OUT_OF_CREDIT`.
     """
-    return [
-        run for run in runs if run["outcome"] not in (UPDATED, INTERRUPTED, UNAVAILABLE)
-    ]
+    passed_over = (UPDATED, INTERRUPTED, UNAVAILABLE, OUT_OF_CREDIT)
+    return [run for run in runs if run["outcome"] not in passed_over]
 
 
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:

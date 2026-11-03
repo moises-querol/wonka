@@ -27,6 +27,7 @@ from wonka.git import (
     LabelledIssue,
     RepositoryReference,
 )
+from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
 from wonka.plan.sections import refusal, too_large
 from wonka.sandbox import podman
@@ -46,6 +47,7 @@ from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
+    OUT_OF_CREDIT,
     UNAVAILABLE,
     IssueLog,
     IssueWorkspace,
@@ -83,10 +85,12 @@ def _gave_up(log: Log, plan: str) -> bool:
     It stops once a run published unfinished work as a draft, a second run in
     a row did not finish, or third parties stopped `_UNAVAILABLE_RUNS` runs in
     a row. `/wonka apply` since then tries once more, and a new plan starts
-    over.
+    over. A run the provider refused for lack of credit stops nothing, and is
+    tried again, even if a person's comment or command started it.
     """
     if (
         not log["runs"]
+        or log["runs"][-1]["outcome"] == OUT_OF_CREDIT
         or log.get("retry_after_run") == len(log["runs"])
         or log.get("plan_sha256") != plan_hash(plan)
     ):
@@ -225,6 +229,11 @@ def _work_on(
             log.reload()
             failure = str(error) or type(error).__name__
             publish(github, reference, log, _plan_text(workspace), "error", failure)
+            raise
+        except Exception as error:
+            if is_out_of_credit(error):
+                log.reload()
+                publish(github, reference, log, _plan_text(workspace), "out_of_credit")
             raise
         publish(
             github,
