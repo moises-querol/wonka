@@ -30,6 +30,8 @@ from helpers import (
 from langchain_core.exceptions import ModelAuthenticationError
 
 from wonka import cli
+from wonka.apply.command import plan_hash
+from wonka.apply.draft import merge_lock
 from wonka.git import (
     Check,
     Comment,
@@ -40,7 +42,7 @@ from wonka.git import (
     PullRequest,
 )
 from wonka.work import command as work_command
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import IssueLog, IssueWorkspace, new_log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -157,7 +159,7 @@ def test_organisation_search_groups_sorts_and_keeps_blockers_lazy(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference, run=None: 0)
     configure('[github]\norg = "acme"\n')
     older = IssueReference("acme", "widgets", 8)
     same_time_lower = IssueReference("acme", "widgets", 2)
@@ -186,7 +188,7 @@ def test_repository_listing_failure_does_not_stop_later_work(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference, run=None: 0)
     configure('[github]\nrepositories = ["acme/broken", "acme/widgets"]\n')
     github.listing_errors["acme/broken"] = GitError("listing failed")
     github.by_repository["acme/widgets"] = [LabelledIssue(ISSUE)]
@@ -227,7 +229,7 @@ def test_each_selected_repository_keeps_its_workspace_and_lessons(
     monkeypatch.setattr(
         work_command,
         "_work_on",
-        lambda github, reference: (
+        lambda github, reference, run=None: (
             seen.append((reference, work_command.workspace_root())) or 0
         ),
     )
@@ -751,7 +753,7 @@ def test_the_limit_counts_each_repositorys_own_pull_requests(
     monkeypatch.setattr(
         work_command,
         "_work_on",
-        lambda github, reference: worked.append(reference) or 0,
+        lambda github, reference, run=None: worked.append(reference) or 0,
     )
 
     assert cli.main(["work"]) == 0
@@ -1026,7 +1028,9 @@ class Overlaps:
         self.taken: list[IssueReference] = []
         self.overlapped: list[IssueReference] = []
 
-    def __call__(self, github: FakeGitHub, reference: IssueReference) -> int:
+    def __call__(
+        self, github: FakeGitHub, reference: IssueReference, run: object = None
+    ) -> int:
         with self.lock:
             if reference in self.running:
                 self.overlapped.append(reference)
@@ -1121,7 +1125,9 @@ def test_a_failed_issue_does_not_stop_the_others(
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
     taken: list[IssueReference] = []
 
-    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+    def work_on(
+        github: FakeGitHub, reference: IssueReference, run: object = None
+    ) -> int:
         taken.append(reference)
         if reference == ISSUE:
             raise GitError("gh failed: HTTP 404")
@@ -1180,7 +1186,7 @@ def test_work_prefixes_output_when_parallel(
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference, run=None: 0)
 
     assert cli.main(["work", "acme/widgets", "--workers", "2", "--debug"]) == 0
 
@@ -1195,3 +1201,223 @@ def test_work_prefixes_output_when_parallel(
     assert "acme/widgets#43: issue #43: open blockers: []" in logged
     for line in [*printed_lines, *logged]:
         assert line.startswith(("acme/widgets#42:", "acme/widgets#43:"))
+
+
+def mark_merged(reference: IssueReference) -> None:
+    """Leave the issue's log as a merged pull request leaves it."""
+    workspace = IssueWorkspace.for_issue(work_command.workspace_root(), reference)
+    workspace.root.mkdir(parents=True, exist_ok=True)
+    if workspace.read_log() is None:
+        workspace.write_log(
+            new_log(
+                "acme/widgets",
+                {
+                    "url": reference.url,
+                    "number": reference.number,
+                    "title": "Add a feature",
+                },
+            )
+        )
+    log = IssueLog.load(workspace)
+    log.set(status="merged")
+
+
+def merge_on_apply(plan: Path, *, waiting: bool = False, yolo: bool = False) -> int:
+    """Stand in for applying a plan, which yolo then reports as merged."""
+    mark_merged(IssueReference("acme", "widgets", 42))
+    return 0
+
+
+def test_yolo_refuses_to_start_unless_drafts_are_until_green(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[github]\ndraft = "always"\n')
+
+    assert cli.main(["work", "acme/widgets", "--yolo"]) == 1
+
+    error = capsys.readouterr().err
+    assert "[github] draft" in error
+    assert "until-green" in error
+    assert github.listed == []
+
+
+@pytest.mark.parametrize(("given", "expected"), [(None, 4), ("2", 2)])
+def test_yolo_defaults_workers_to_the_cpu_count_and_respects_one_given(
+    given: str | None,
+    expected: int,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure("[github]\nmax_open_pull_requests = 1\n")
+    github.labelled = [LabelledIssue(ISSUE)]
+    monkeypatch.setattr(work_command.os, "cpu_count", lambda: 4)
+    seen: list[tuple[int, int | None]] = []
+
+    def take_each_issue(
+        github: FakeGitHub,
+        issues: list[LabelledIssue],
+        in_review: work_command._InReview,
+        workers: int,
+        run: object = None,
+    ) -> int:
+        seen.append((workers, in_review.limit))
+        return 0
+
+    monkeypatch.setattr(work_command, "_take_each_issue", take_each_issue)
+    arguments = ["work", "acme/widgets", "--yolo"]
+    if given is not None:
+        arguments += ["--workers", given]
+
+    assert cli.main(arguments) == 0
+
+    assert seen == [(expected, None)]
+    assert github.listed == [("acme/widgets", "wonka")]
+
+
+def test_yolo_takes_a_blocked_issue_once_its_blocker_closes(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    blocker = IssueReference("acme", "widgets", 40)
+    github.labelled = [LabelledIssue(ISSUE, total_blocked_by=1)]
+    github.issue_labels[42] = {"wonka"}
+    github.blocking_issues[42] = [blocker]
+    taken: list[IssueReference] = []
+    slept: list[int] = []
+
+    def work_on(
+        github: FakeGitHub, reference: IssueReference, run: object = None
+    ) -> int:
+        taken.append(reference)
+        mark_merged(reference)
+        return 0
+
+    def sleep(seconds: int) -> None:
+        slept.append(seconds)
+        github.blocking_issues.pop(42)
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+    monkeypatch.setattr(work_command.time, "sleep", sleep)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "1"]) == 0
+
+    assert slept == [work_command._YOLO_POLL_SECONDS]
+    assert taken == [ISSUE]
+    assert f"Issue {ISSUE.url}: merged" in printed(capsys.readouterr().out)
+
+
+def test_yolo_reports_each_issue_and_a_failure_does_not_stop_the_others(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    later = IssueReference("acme", "widgets", 43)
+    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    github.issue_labels = {42: {"wonka"}, 43: {"wonka"}}
+    taken: list[IssueReference] = []
+
+    def work_on(
+        github: FakeGitHub, reference: IssueReference, run: object = None
+    ) -> int:
+        taken.append(reference)
+        if reference == ISSUE:
+            raise GitError("gh failed: HTTP 404")
+        mark_merged(reference)
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "1"]) == 1
+
+    assert sorted(taken, key=lambda reference: reference.number) == [ISSUE, later]
+    output = printed(capsys.readouterr().out)
+    assert f"Issue {ISSUE.url}: needs a person (gh failed: HTTP 404)" in output
+    assert f"Issue {later.url}: merged" in output
+
+
+def test_yolo_replans_a_too_large_plan_once_as_one_pull_request(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: TOO_LARGE_PLAN, lambda tools: SMALLER_PLAN]
+    monkeypatch.setattr(work_command, "apply_held", merge_on_apply)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "1"]) == 0
+
+    assert len(agent_runs.requests) == 2
+    assert read_log(labelled)["yolo_replanned"] == plan_hash(TOO_LARGE_PLAN)
+    assert f"Issue {ISSUE.url}: merged" in printed(capsys.readouterr().out)
+
+
+def test_yolo_reports_a_second_too_large_plan_as_needing_a_person(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: TOO_LARGE_PLAN, lambda tools: TOO_LARGE_PLAN]
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "1"]) == 1
+
+    assert len(agent_runs.requests) == 2
+    output = printed(capsys.readouterr().out)
+    reason = "its plan is too large for one pull request"
+    assert f"Issue {ISSUE.url}: needs a person ({reason})" in output
+
+
+def test_yolo_lists_the_steps_a_merged_plan_leaves_to_a_person(
+    labelled: Path,
+    github: FakeGitHub,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["plan", ISSUE.url]) == 0
+    labelled.write_text(
+        f"{PLAN}\n## For a person\n\n- Change the CI.\n", encoding="utf-8"
+    )
+    agent_runs.forget()
+    capsys.readouterr()
+    monkeypatch.setattr(work_command, "apply_held", merge_on_apply)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "1"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    assert f"Issue {ISSUE.url}: merged" in output
+    assert "  left to a person: - Change the CI." in output
+
+
+def test_yolo_workers_share_one_merge_lock_per_repository(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    later = IssueReference("acme", "widgets", 43)
+    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    github.issue_labels = {42: {"wonka"}, 43: {"wonka"}}
+    lock = merge_lock("acme/widgets")
+    active = 0
+    overlapped: list[IssueReference] = []
+
+    def work_on(
+        github: FakeGitHub, reference: IssueReference, run: object = None
+    ) -> int:
+        nonlocal active
+        assert merge_lock("acme/widgets") is lock
+        with lock:
+            active += 1
+            if active > 1:
+                overlapped.append(reference)
+            threading.Event().wait(0.05)
+            active -= 1
+        mark_merged(reference)
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", "--workers", "2"]) == 0
+
+    assert len(overlapped) == 0

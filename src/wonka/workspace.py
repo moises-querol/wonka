@@ -288,6 +288,7 @@ class LogFields(TypedDict, total=False):
     merged: MergedProfile
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
+    yolo_replanned: str
     superseded_pull_request: PullRequestDetails
     code_steps: list[CodeStep]
     last_step: LastStep

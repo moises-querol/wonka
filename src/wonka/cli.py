@@ -155,9 +155,20 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     work.add_argument(
         "--workers",
         type=_positive_integer,
-        default=1,
+        default=None,
         metavar="N",
-        help="issues `work` takes the next action on at once",
+        help=(
+            "issues `work` takes the next action on at once; without it, the "
+            "host's CPU count with `--yolo`, else 1"
+        ),
+    )
+    work.add_argument(
+        "--yolo",
+        action="store_true",
+        help=(
+            "run the labelled issues to completion: no pull-request limit, and "
+            "every green pull request merged"
+        ),
     )
     work.add_argument(
         "repository",

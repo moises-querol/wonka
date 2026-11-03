@@ -494,6 +494,24 @@ class Repository:
         """Return the paths that differ from the remote base branch."""
         return self._staged_names(self._remote_base())
 
+    def branch_files(self, head: str = "HEAD") -> list[str]:
+        """Return the files the branch changed since it left the base branch."""
+        return self._changed_between(self._remote_base(), head)
+
+    def base_files_since(self, head: str) -> list[str]:
+        """Return the files the base branch changed since the branch left it.
+
+        `head` is where the branch and the base branch parted, so a base
+        commit that brought the branch in does not count as its change.
+        """
+        return self._changed_between(head, self._remote_base())
+
+    def _changed_between(self, before: str, after: str) -> list[str]:
+        """Return the paths that differ between what two commits reached apart."""
+        arguments = ("diff", "--name-only", "-z", f"{before}...{after}")
+        names = self._git(*arguments).split("\0")
+        return [name for name in names if name]
+
     def commits_ahead(self) -> int:
         """Count the commits the remote base branch does not have."""
         return int(self._git("rev-list", "--count", f"{self._remote_base()}..HEAD"))

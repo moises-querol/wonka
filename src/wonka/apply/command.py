@@ -16,14 +16,27 @@ from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
-from wonka.apply.draft import awaits_green, hold, merge, no_checks_passed, release
+from wonka.apply.draft import (
+    awaits_green,
+    hold,
+    merge,
+    merge_lock,
+    needs_retest,
+    no_checks_passed,
+    release,
+)
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import Work
-from wonka.environment import check_baseline, install_dependencies, recording
+from wonka.environment import (
+    check_baseline,
+    install_dependencies,
+    recording,
+    run_pytest,
+)
 from wonka.git import (
     Account,
     Check,
@@ -251,6 +264,56 @@ def _green(
     return no_checks_passed(repository, pull_request, log)
 
 
+def _merge_moved(
+    github: GitHub,
+    repository: Repository,
+    slug: str,
+    pull_request: PullRequest,
+    log: IssueLog,
+) -> bool:
+    """Merge a green pull request GitHub refused because its base or branch moved.
+
+    The clone already holds the branch brought up to date with its base, so
+    only the branch itself may be behind what GitHub has. Its green head still
+    speaks for the branch when the base changed other files since it and
+    neither side changed a lock file or a workflow; then the tests need not run
+    again. Otherwise they do, and only a passing head is pushed and merged.
+
+    Returns whether it merged. A merge GitHub refuses again raises, so the
+    issue waits for a person instead of being retried for ever.
+    """
+    head = pull_request.head_commit
+    with merge_lock(slug):
+        if needs_retest(repository, head):
+            print(
+                "The base branch changed the files this branch changes, so the "
+                "tests run again before the pull request is merged."
+            )
+            if run_pytest(repository.path, command_timeout()).returncode != 0:
+                print(
+                    "The tests fail after bringing the branch up to date, so the "
+                    "pull request stays open.",
+                    file=sys.stderr,
+                )
+                return False
+        updated = repository.head_commit()
+        if updated != head:
+            repository.push()
+            log.set(head_commit=updated)
+        try:
+            github.merge_pull_request(
+                slug, pull_request.number, pull_request.title, updated
+            )
+        except GitError as error:
+            raise GitError(
+                f"GitHub refused the merge of {pull_request.url} even after the "
+                f"branch was brought up to date with its base: {error}. A person "
+                "has to merge it."
+            ) from error
+        log.set(status="merged")
+    return True
+
+
 def _report_idle(
     github: GitHub,
     repository: Repository,
@@ -260,12 +323,14 @@ def _report_idle(
     comments: CommentCheck,
     ci: CiReview,
     plan: str,
+    yolo: bool = False,
 ) -> None:
     """Say why a call has nothing to do, marking a green draft ready and merging.
 
     A commit GitHub reports no checks for is judged by the log of the run that
     made it, and the condition that blocks it is printed. A pull request the
-    policy merges is reported instead of the idle message.
+    policy merges is reported instead of the idle message; with `yolo`, one
+    whose base or branch moved under it is brought up to date and merged.
     """
     # A pull request that is no longer open is still the one in the log.
     recorded = log.data.get("pull_request", {}).get("url", "none")
@@ -279,8 +344,19 @@ def _report_idle(
     if release(github, repository, slug, pull_request, log, passed):
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
         print(f"{evidence}; marked the pull request ready for review.")
-    if merge(github, repository, slug, pull_request, log, passed, plan):
+        if yolo and pull_request is not None:
+            # A `--yolo` run merges in this same call, so the pull request it
+            # was just given is the ready one, not the marked draft.
+            pull_request = replace(pull_request, draft=False)
+    outcome = merge(
+        github, repository, slug, pull_request, log, passed, plan, yolo=yolo
+    )
+    if outcome == "merged":
         print(f"Merged the pull request: {url}")
+        return
+    if outcome == "moved" and pull_request is not None:
+        if _merge_moved(github, repository, slug, pull_request, log):
+            print(f"Merged the pull request: {url}")
         return
     if blocked and pull_request and awaits_green(log, pull_request):
         print(f"Not marking the pull request ready or merging: {blocked}.")
@@ -391,7 +467,13 @@ def _amend_plan(
     return amended, replace(comments, model_calls=[*comments.model_calls, *calls])
 
 
-def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
+def _apply(
+    workspace: IssueWorkspace,
+    log: IssueLog,
+    plan: str,
+    waiting: bool,
+    yolo: bool = False,
+) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
@@ -463,7 +545,9 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         )
         return 0
     if trigger is None:
-        _report_idle(github, repository, slug, pull_request, log, comments, ci, plan)
+        _report_idle(
+            github, repository, slug, pull_request, log, comments, ci, plan, yolo=yolo
+        )
         return 0
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):
@@ -546,12 +630,13 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
     return _finish_run(work, pull_request, ci, updated, unfinished)
 
 
-def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
+def apply_held(plan_path: Path, *, waiting: bool = False, yolo: bool = False) -> int:
     """Carry the issue of a plan as far as it can go in one call.
 
     The caller holds the issue's lock. `waiting` says the work stopped
     unfinished and waits for a person, so only a person's new comments on its
-    pull request start a run.
+    pull request start a run. `yolo` merges every green pull request, whatever
+    its plan says, and retries a merge whose base or branch moved.
     """
     plan_path = plan_path.resolve()
     plan = plan_path.read_text(encoding="utf-8")
@@ -575,7 +660,7 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
     log = IssueLog.load(workspace)
     log.start_call()
     with recording(log.code_step):
-        result = _apply(workspace, log, plan, waiting)
+        result = _apply(workspace, log, plan, waiting, yolo)
     log.settle_last_step()
     return result
 

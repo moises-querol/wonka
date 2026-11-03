@@ -26,7 +26,8 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.apply.command import plan_hash
+from wonka.apply.command import apply_held, plan_hash
+from wonka.apply.draft import merge_lock
 from wonka.bot import IDENTITY
 from wonka.git import (
     Check,
@@ -873,3 +874,176 @@ def test_a_ready_pull_request_is_not_merged_when_the_base_checks_cannot_be_read(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "merged"
+
+
+NO_SIZE_PLAN = """\
+# Generated plan
+
+## Steps
+1. Create `feature.py`.
+
+## Acceptance criteria
+- The feature works.
+"""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        PLAN.replace("feat, S", "feat, L"),
+        PLAN.replace("feat, S", "feat, XL"),
+        NO_SIZE_PLAN,
+    ],
+)
+def test_yolo_merges_a_green_pull_request_of_any_size(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    text: str,
+) -> None:
+    publish(plan, agent_runs, github, text)
+    mark_ready(plan)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_yolo_merges_a_plan_that_leaves_work_to_a_person(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish(plan, agent_runs, github, f"{PLAN}\n## For a person\n\n- Change the CI.\n")
+    mark_ready(plan)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert read_log(plan)["status"] == "merged"
+
+
+def test_yolo_leaves_a_pull_request_open_while_the_base_fails(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.checks_by_commit[github.latest_commit_sha] = [FAILED]
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == []
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_yolo_leaves_a_pull_request_open_when_the_base_checks_cannot_be_read(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.latest_commit_error = GitError("gh failed: HTTP 403")
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == []
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_yolo_leaves_an_amended_plan_open(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    amended = f"{plan.read_text(encoding='utf-8')}\n{AMENDED}\n\n- Waived for you.\n"
+    plan.write_text(amended, encoding="utf-8")
+    log = read_log(plan)
+    log["plan_sha256"] = plan_hash(amended)
+    (plan.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == []
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_yolo_leaves_a_pull_request_open_with_a_foreign_commit(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    origin: Path,
+    push_to_origin: Callable[..., None],
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    push_to_origin("theirs.py", "THEIRS = 1\n", branch=BRANCH)
+    github.checks_ran_on(git(origin, "rev-parse", BRANCH))
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == []
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_yolo_leaves_a_pull_request_open_that_a_review_asks_to_change(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    github.review_summaries = [
+        Comment(1, "review", "maintainer", "OWNER", "", "", state="CHANGES_REQUESTED")
+    ]
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert github.merges == []
+    assert read_log(plan)["status"] == "pr_open"
+
+
+def test_a_merge_github_refuses_under_yolo_is_retried_and_not_recorded(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    attempts: list[str] = []
+    merge = github.merge_pull_request
+
+    def refuse_once(slug: str, number: int, title: str, head_commit: str) -> None:
+        attempts.append(head_commit)
+        if len(attempts) == 1:
+            raise GitError("gh failed: not mergeable (HTTP 405)")
+        merge(slug, number, title, head_commit)
+
+    monkeypatch.setattr(github, "merge_pull_request", refuse_once)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    log = read_log(plan)
+    assert log["status"] == "merged"
+    assert "merge_refused" not in log
+    assert len(attempts) == 2
+
+
+def test_a_merge_holds_the_repository_lock(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+    lock = merge_lock("acme/widgets")
+    held: list[bool] = []
+    merge = github.merge_pull_request
+
+    def check_lock(slug: str, number: int, title: str, head_commit: str) -> None:
+        held.append(lock.locked())
+        merge(slug, number, title, head_commit)
+
+    monkeypatch.setattr(github, "merge_pull_request", check_lock)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert held == [True]
+    assert merge_lock("acme/widgets") is lock
+    assert merge_lock("acme/gadgets") is not lock

@@ -79,6 +79,10 @@ as they arrive:
 wonka work <owner>/<repository>
 ```
 
+Add `--yolo` to repeat passes until nothing can progress and merge every green
+pull request, whatever its plan's size: anyone who can label an issue can then
+get code merged without review, so use it only where that is acceptable.
+
 The user guide covers cron, webhooks, and giving Wonka its own GitHub App
 identity.
 
@@ -110,7 +114,7 @@ again to have Wonka address your comments.
 | `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [--workers N] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once |
+| `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once; `--yolo` repeats until nothing can progress and merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
@@ -134,7 +138,8 @@ see which version is installed.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it
   squash-merges its own small pull requests once their checks and commit
   statuses pass; without CI, once its last run finished cleanly on the latest
-  commit.
+  commit. `wonka work --yolo` instead merges every green pull request and
+  prints what each issue still needs when it finishes.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.

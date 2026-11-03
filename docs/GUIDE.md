@@ -291,6 +291,36 @@ A merge GitHub refuses, such as one a branch protection rule blocks or one
 whose branch moved since its checks passed, leaves the pull request open and
 ends the command successfully; Wonka does not try that merge again.
 
+### Merge everything with `--yolo`
+
+`wonka work --yolo` keeps taking passes over the labelled issues until none can
+progress, and squash-merges every green pull request instead of only the small
+ones. It ignores `[github]` `auto_merge` and its size limits, and merges a plan
+that leaves steps to a person; those steps are listed in the report at the end.
+It needs `[github]` `draft` to be `until-green`, and refuses to start, naming
+the setting, otherwise. `--workers` defaults to the machine's CPU count, and
+`[github]` `max_open_pull_requests` does not limit it.
+
+The run takes an issue whose blocker closed in a later pass, and looks again
+after a delay while checks are still running on a pull request it may merge. One
+failed issue does not stop the others. A plan whose only problem is a
+`## Too large` section is planned once more as one pull request; if it is still
+too large, the issue needs a person. At the end the command prints each issue
+as merged, open, or needing a person with the reason, and exits non-zero if any
+issue failed or needs a person.
+
+A failed or unreadable check on the base branch, an amended plan, a commit Wonka
+did not write, and a review that requests changes still stop a merge. A merge
+GitHub refuses because the base or branch moved is not recorded as refused.
+When the base changed only files the branch did not, and neither side changed a
+lock file or a CI workflow, the branch merges without running the tests again;
+otherwise it is brought up to date, tested, and merged once its new head is
+green.
+
+> **Safety.** Anyone who can label an issue can get code merged during a
+> `--yolo` run, without reading the plan or the pull request. Use the flag only
+> where that is acceptable.
+
 ## Follow up on a pull request
 
 Wonka does not stay running. Each call of `apply` looks at what changed and
@@ -307,7 +337,7 @@ Run the same command again whenever something changed:
 | No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
 | New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
-| CI checks still running | Says so and does nothing |
+| CI checks still running | Says so and does nothing; a `--yolo` run waits, then looks again |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |

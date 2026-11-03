@@ -12,6 +12,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
+    Step,
     assert_timed_in_order,
     configure,
     failed,
@@ -28,7 +29,7 @@ from helpers import (
 from wonka import cli, environment
 from wonka.apply import command as apply_command
 from wonka.apply import rounds
-from wonka.apply.command import branch_name
+from wonka.apply.command import apply_held, branch_name
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import Check, Comment, GitError, PullRequestFile
 from wonka.sandbox import SandboxError
@@ -980,3 +981,116 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     assert log["runs"][0]["outcome"] == "interrupted"
     assert "error" not in log["runs"][0]
     assert not (plan.parent / "run.lock").exists()
+
+
+def publish_green(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    implement: Step | None = None,
+) -> None:
+    """Publish the plan's work and say its checks ran on the pushed commit."""
+    agent_runs.script = [
+        implement or writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+    assert cli.main(["apply", str(plan)]) == 0
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    agent_runs.forget()
+
+
+def refuse_merge_once(github: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Refuse the first merge as GitHub does when the branch moved, then merge."""
+    attempts: list[str] = []
+    merge = github.merge_pull_request
+
+    def once(slug: str, number: int, title: str, head_commit: str) -> None:
+        attempts.append(head_commit)
+        if len(attempts) == 1:
+            raise GitError("gh failed: not mergeable (HTTP 405)")
+        merge(slug, number, title, head_commit)
+
+    monkeypatch.setattr(github, "merge_pull_request", once)
+    return attempts
+
+
+def record_test_runs(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Run no tests, but record the clone whose tests a merge would run."""
+    runs: list[Path] = []
+
+    def run_pytest(path: Path, timeout: int) -> CompletedProcess[str]:
+        runs.append(path)
+        return CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(apply_command, "run_pytest", run_pytest)
+    return runs
+
+
+def test_a_branch_behind_its_base_merges_without_a_new_test_run(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publish_green(plan, agent_runs, github)
+    push_to_origin("base.py", "BASE = 1\n")
+    attempts = refuse_merge_once(github, monkeypatch)
+    runs = record_test_runs(monkeypatch)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert runs == []
+    assert len(attempts) == 2
+    assert attempts[0] != attempts[1]
+    assert read_log(plan)["status"] == "merged"
+
+
+SHARED_BASE = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n"
+SHARED_BRANCH = "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n"
+SHARED_UPSTREAM = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nNINE\n"
+
+
+def test_a_branch_behind_its_base_with_overlapping_files_is_tested_again(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    push_to_origin("shared.py", SHARED_BASE)
+    publish_green(plan, agent_runs, github, writes("shared.py", SHARED_BRANCH))
+    push_to_origin("shared.py", SHARED_UPSTREAM)
+    attempts = refuse_merge_once(github, monkeypatch)
+    runs = record_test_runs(monkeypatch)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert len(runs) == 1
+    assert len(attempts) == 2
+    assert read_log(plan)["status"] == "merged"
+
+
+@pytest.mark.parametrize("changed", ["package-lock.json", ".github/workflows/ci.yml"])
+def test_a_branch_behind_a_lock_or_workflow_change_is_tested_again(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    changed: str,
+) -> None:
+    publish_green(plan, agent_runs, github)
+    push_to_origin(changed, "changed\n")
+    if changed.startswith(".github/"):
+        # The clone now has a workflow, so only a check on the head counts.
+        github.check_runs = [Check(1, "tests", "completed", "success", actions=True)]
+    attempts = refuse_merge_once(github, monkeypatch)
+    runs = record_test_runs(monkeypatch)
+
+    assert apply_held(plan, yolo=True) == 0
+
+    assert len(runs) == 1
+    assert len(attempts) == 2
+    assert read_log(plan)["status"] == "merged"

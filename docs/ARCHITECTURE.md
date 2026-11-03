@@ -283,8 +283,9 @@ clone then give the reason for a run, the first of these that applies:
 | The branch conflicts with its base | Resolves the conflicts |
 | None of these | No run: marks a green draft ready, may merge it, and exits |
 
-Wonka never waits for checks. Failed checks join whatever run is next, so
-comments and failures that arrive together are handled in one run.
+Wonka never waits for checks, except in a `--yolo` run, which polls a pull
+request whose checks are still running. Failed checks join whatever run is
+next, so comments and failures that arrive together are handled in one run.
 
 **The bot limit.** Review bots review every push, and Wonka pushes in answer,
 which could go on forever. So runs started only by bots are counted, and at the
@@ -425,7 +426,22 @@ Merging, when configured, needs that default draft setting, and happens on a
 later call that finds the pull request ready and green, under the conditions
 the user guide lists. The merge is pinned to the commit whose checks passed, so
 GitHub refuses it once the branch has moved. A refusal is remembered, and no
-later call tries again.
+later call tries again, except under `--yolo`.
+
+**`--yolo`.** A `--yolo` run merges any green pull request: it ignores
+`[github]` `auto_merge`, the plan's size, and the `## For a person` section,
+while the base branch's checks, an amended plan, a foreign commit, and a
+changes-requested review still hold the merge. Every merge takes the
+repository's merge lock, so two issues changing one repository never merge at
+once; the lock is shared by the worker threads and, like the reservation,
+lives in the command's process. When GitHub refuses because the base or branch
+moved, the refusal is not recorded as `merge_refused`. `needs_retest` compares the branch's files, from
+`branch_files`, with the files the base changed since the branch's green
+commit, from `base_files_since`: no common file, and neither side changing a
+lock file or a path under `.github/workflows`, lets the green head merge
+without a test run. Otherwise the branch is updated onto its base, tested, and
+merged once its new head is green; a second refusal raises, so the issue waits
+for a person.
 
 The merge also waits while the base branch's latest commit has a failed check,
 or while its checks cannot be read. That is judged from the base branch's own
@@ -467,6 +483,19 @@ back when it ends, so together they never pass the limit. The reservation
 lives in the command's process, so a `work` pass and a `serve` step running
 together check the limit separately; the issue's lock, not the reservation, is
 what keeps the two from acting on one issue at once.
+
+**`--yolo`.** With `--yolo`, `work` resolves `--workers` to the machine's CPU
+count unless given, takes no open pull request limit, and repeats passes over
+the labelled issues until none can progress. A blocked issue whose blocker
+closed, and a pull request whose checks were still running, are taken in a
+later pass after `_YOLO_POLL_SECONDS`. The run refuses to start unless
+`[github]` `draft` is `until-green`, since it decides the draft state it
+merges. A too-large plan is planned once more as one pull request, recorded by
+its hash under `yolo_replanned`; a plan that is still too large needs a
+person. At the
+end, the command reports each issue as merged, open, or needing a person, with
+the steps a merged plan left to a person, and exits non-zero if any issue
+failed or needs a person.
 
 **Choosing issues.** Listed repositories are read one by one. An organisation
 is read with one search, which is capped and lags a new label by a few minutes,
@@ -544,6 +573,10 @@ may overshoot it.
 
 ## Supporting commands
 
+`plan`, `apply`, and `work` are described above; the commands here support
+them, and `work`'s `--yolo` flag changes its passes and merges as Working on
+many issues describes.
+
 **`status`** reads only local logs, and never builds a GitHub client or a
 model, so it works offline. It starts no sandbox work and removes no container,
 leaving the leftover ones that the Code under test section describes to
@@ -601,7 +634,10 @@ wrong path does not end the run.
 ## Security boundaries
 
 Wonka merges a pull request without a person only when configured to, on the
-conditions the user guide lists.
+conditions the user guide lists. A `wonka work --yolo` run is that
+configuration: while it runs, anyone who can label an issue can get code merged
+without review, since the flag ignores `[github]` `auto_merge`, the plan's
+size, and the work its plan leaves to a person.
 
 ### Prompts and untrusted text
 
