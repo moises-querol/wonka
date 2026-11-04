@@ -980,7 +980,8 @@ Each agent has a role, named after its prompt:
 - A role cannot change its profile's tuning: to run a role at another effort,
   define another profile and point the role at it.
 - A review that reaches its step or time limit is followed, in the same round, by a
-  second review of only the criteria still without a verdict. The round fails
+  second review of only the criteria still without a verdict, given what the
+  first one read so it need not search again. The round fails
   for an unfinished review only when that one leaves some without a verdict
   too.
 - `plan` checks the plan role's key at start, and `apply`, `work`, and `serve`

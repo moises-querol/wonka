@@ -8,15 +8,24 @@ from collections.abc import Callable, Sequence
 
 from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import BaseMessage
 
 from wonka import prompts
-from wonka.agent import AgentProgress, StepLimitError, combined_usage, run_agent
+from wonka.agent import (
+    AgentProgress,
+    StepLimitError,
+    combined_usage,
+    run_agent,
+    transcript,
+)
 from wonka.git import Repository
 from wonka.plan.sections import acceptance_criteria
 from wonka.tools import reading_tools
 from wonka.workspace import Criterion
 
 MAX_DIFF_CHARS = 60_000
+# What a second review gets of the first, cut short: its latest turns, ~10K tokens.
+MAX_TRANSCRIPT_CHARS = 40_000
 # Recorded on every review besides the plan's own criteria; review.md quotes it.
 SECURITY_CRITERION = "The changes follow Wonka's security rules"
 # Recorded besides them when the repository has review lessons.
@@ -149,9 +158,11 @@ def review(
     checked as one more criterion.
 
     A review that reaches its step or time limit is followed by one more, asked only
-    for the criteria still without a verdict; `on_progress` then receives the
-    tool calls and token usage of both. The verdicts are unfinished only when
-    that one reaches its limit too.
+    for the criteria still without a verdict. It gets the first's transcript, so
+    it need not search again for what the first found, in place of the audit
+    log the first already used; `on_progress` then receives the tool calls and token
+    usage of both. The verdicts are unfinished only when that one reaches its
+    limit too.
 
     `reviewed` holds the verdicts of the work a refactor just changed: the
     review then gets the refactor's diff and those verdicts instead of the
@@ -171,14 +182,16 @@ def review(
         required.append(GUIDELINES_CRITERION)
     if lessons:
         required.append(LESSONS_CRITERION)
+    # Given to the first review only: a second one has the first's transcript.
+    audit = ""
     if reviewed is None:
         sections = [
             prompts.fence("plan", plan),
             diff_section(repository),
             guidelines,
             lessons,
-            history,
         ]
+        audit = history
     else:
         sections = [
             *(
@@ -203,8 +216,8 @@ def review(
         )
         on_progress(latest)
 
-    def run(request: str) -> bool:
-        """Run the review agent once; return whether it finished in its steps."""
+    def run(request: str) -> Sequence[BaseMessage] | None:
+        """Run the review agent once; return its conversation if it was cut short."""
         try:
             run_agent(
                 name="review",
@@ -218,23 +231,35 @@ def review(
                 # `rounds` logs the verdicts once the review ends.
                 unlogged_tools={"record_criterion"},
             )
-        except StepLimitError:
-            return False
-        return True
+        except StepLimitError as error:
+            return error.messages
+        return None
 
-    finished = run(prompts.join(sections))
-    if not finished and (missing := _missing(required, verdicts)):
+    cut_short = run(prompts.join([*sections, audit]))
+    finished = cut_short is None
+    if cut_short is not None and (missing := _missing(required, verdicts)):
         earlier = latest
         remaining = "\n".join(f"- {criterion}" for criterion in missing)
-        finished = run(
-            prompts.join(
-                [
-                    "An earlier review reached its step or time limit after recording "
-                    "verdicts on the other criteria. Record a verdict on only "
-                    f"these criteria, quoting each as written:\n{remaining}",
-                    *sections,
-                ]
+        read = transcript(cut_short, MAX_TRANSCRIPT_CHARS)
+        finished = (
+            run(
+                prompts.join(
+                    [
+                        "An earlier review reached its step or time limit after "
+                        "recording verdicts on the other criteria. Record a verdict "
+                        "on only these criteria, quoting each as written:\n"
+                        f"{remaining}",
+                        read
+                        and "What the earlier review read and noted is in the "
+                        "`<transcript>` tag. Go straight to the lines the "
+                        "remaining verdicts need; do not search again for what it "
+                        "found.\n"
+                        + prompts.fence("transcript", read),
+                        *sections,
+                    ]
+                )
             )
+            is None
         )
     if not finished and _missing(required, verdicts):
         # Verdicts recorded so far do not cover every criterion, so the review

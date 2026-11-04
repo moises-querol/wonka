@@ -174,7 +174,8 @@ class ReviewRuns:
     """Stand-in for the review's agent: each run records verdicts, then may stop.
 
     A run is `(verdicts, finishes)`: the criteria it records as met, and
-    whether it ends within its steps. Each reports one tool call and usage.
+    whether it ends within its steps. Each reports one tool call and usage,
+    and a run cut short holds a conversation that reads one file.
     """
 
     def __init__(self, *runs: tuple[list[str], bool]) -> None:
@@ -205,7 +206,25 @@ class ReviewRuns:
             )
         )
         if not finishes:
-            raise StepLimitError("out of steps")
+            raise StepLimitError(
+                "out of steps",
+                [
+                    HumanMessage(request),
+                    AIMessage(
+                        "Checking the feature.",
+                        tool_calls=[
+                            {
+                                "name": "read_file",
+                                "args": {"path": f"{number}.py"},
+                                "id": f"call-{number}",
+                            }
+                        ],
+                    ),
+                    ToolMessage(
+                        f"contents of {number}.py", tool_call_id=f"call-{number}"
+                    ),
+                ],
+            )
         return "Reviewed."
 
 
@@ -245,6 +264,32 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
         {"input": 2, "seconds": 1.0},
     ]
     assert review["retries"] == 3
+
+
+def test_a_second_review_gets_the_first_ones_transcript_instead_of_the_audit_log(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = ["`wonka --help` lists the new command", "**Docs** are updated."]
+    reviews = ReviewRuns(
+        (["The feature works"], False), ([*others, SECURITY_CRITERION], True)
+    )
+    monkeypatch.setattr(review_module, "run_agent", reviews)
+    plan.write_text(PLAN_WITH_CRITERIA)
+    configure("[apply]\nmax_rounds = 1\n")
+    agent_runs.script = [writes("feature.py")]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    first, second = reviews.requests
+    assert "<audit_log>" in first
+    assert "<transcript>" not in first
+    assert "<audit_log>" not in second
+    read = fenced(second, "transcript")
+    assert "Agent: Checking the feature." in read
+    assert "Tool call: read_file(path='1.py')" in read
+    assert "Tool result: contents of 1.py" in read
+    assert fenced(second, "plan") == fenced(first, "plan")
+    assert fenced(second, "diff") == fenced(first, "diff")
 
 
 @pytest.mark.parametrize("second_finishes", [False, True])
