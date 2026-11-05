@@ -1,11 +1,27 @@
 # Wonka's config file, read from ~/.wonka/config.toml or the path in
 # WONKA_CONFIG. Every setting is optional; the values below are the defaults.
 # Keys never go here: name the variable that holds one with `api_key_env`.
+# Relative paths are relative to the folder of this file.
 
-# A profile is a model and its tuning. Profiles live in the `*.toml` files of
-# the `profiles` folder beside this file, one table each, named after the
-# profile; a name may appear in only one file. Fields a profile leaves out
-# take these values:
+# Providers: the built-in ones keep the fields a table leaves out.
+# [providers.moonshot]
+# base_url = "https://api.moonshot.cn/v1"   # keys issued in mainland China
+# [providers.qwen]
+# base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"   # keys issued in Frankfurt
+# [providers.zai]
+# base_url = "https://open.bigmodel.cn/api/anthropic"   # keys issued on open.bigmodel.cn
+# [providers.ollama]
+# base_url = "http://gpu-box:11434/v1"
+# Any other server:
+# [providers.openrouter]
+# api = "openai-chat"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+
+# Profiles, each a model and its tuning, live in the `profiles` folder beside
+# this file: one table per profile, named after it, in any of its `*.toml`
+# files, and each name in one file only. A profile's fields, with the default
+# of each it may leave out:
 # [opus-high]
 # provider = "anthropic"
 # model = "claude-opus-5-5"
@@ -77,22 +93,5 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 # image = "ghcr.io/moises-querol/wonka-python:0.1.0"
 
 [paths]
-# Relative paths are relative to the folder of this file.
 workspace = "~/.wonka/workspace"
 prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
-
-# Built-in providers keep the fields a table leaves out:
-# [providers.moonshot]
-# base_url = "https://api.moonshot.cn/v1"   # keys issued in mainland China
-# [providers.qwen]
-# base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"   # keys issued in Frankfurt
-# [providers.zai]
-# base_url = "https://open.bigmodel.cn/api/anthropic"   # keys issued on open.bigmodel.cn
-# [providers.ollama]
-# base_url = "http://gpu-box:11434/v1"
-
-# Any other server:
-# [providers.openrouter]
-# api = "openai-chat"
-# base_url = "https://openrouter.ai/api/v1"
-# api_key_env = "OPENROUTER_API_KEY"
