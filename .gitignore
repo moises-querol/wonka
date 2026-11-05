@@ -16,3 +16,4 @@ site/
 *_PLAN.md
 # Config files hold real settings; never track them
 /config.toml
+*.pem
