@@ -408,7 +408,7 @@ def test_complete_returns_the_text_of_one_model_call() -> None:
     assert usage == {}
 
 
-def test_agent_spins_on_a_terminal_while_it_waits_for_the_model(
+def test_agent_spins_on_a_terminal_with_its_step_while_it_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     terminal = Terminal()
@@ -423,7 +423,8 @@ def test_agent_spins_on_a_terminal_while_it_waits_for_the_model(
 
     output = terminal.getvalue()
     assert output.count("\r\x1b[K") == 2
-    assert "⠋ planning agent: thinking 0s" in output
+    assert "⠋ planning agent: step 1 of 10, thinking 0s" in output
+    assert "⠋ planning agent: step 3 of 10, thinking 0s" in output
     assert output.endswith("\r\x1b[K")
 
 

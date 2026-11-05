@@ -306,6 +306,8 @@ def run_agent(
     logger.info("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
+    # The stream yields the request first, then the state after each step.
+    taken = -1
     limit: AgentLimit | None = None
     requests = _RequestLog()
     with (
@@ -326,6 +328,7 @@ def run_agent(
                 stream_mode="values",
             ):
                 spinner.stop()
+                taken += 1
                 calls = _tool_calls(state, unlogged_tools)
                 for call in calls[logged:]:
                     if call["tool"] not in unlogged_tools:
@@ -350,6 +353,9 @@ def run_agent(
                         "answer needs more."
                     )
                 if _awaits_model(state):
+                    spinner.label = (
+                        f"{name} agent: step {taken + 1} of {max_steps}, thinking"
+                    )
                     spinner.start()
         except GraphRecursionError as error:
             logger.debug("%s agent: reached its step limit", name)
