@@ -72,6 +72,19 @@ def too_large(plan: str) -> str | None:
     return None if lines is None else "\n".join(lines).strip()
 
 
+def person_only(plan: str) -> str | None:
+    """Return what a person must do for a plan that leaves Wonka nothing, or None.
+
+    Such a plan has no `## Steps` section and lists the whole issue under
+    `## For a person`, such as adding dependencies, which Wonka's agents cannot
+    do. A plan with an empty `## Steps` is malformed instead.
+    """
+    lines = plan_section(plan, FOR_A_PERSON.removeprefix("## ")) or []
+    if plan_section(plan, "Steps") is not None or not _items(lines):
+        return None
+    return "\n".join(lines).strip()
+
+
 def acceptance_criteria(plan: str) -> list[str]:
     """Return the items listed under the plan's "Acceptance criteria" heading.
 
@@ -125,10 +138,10 @@ def steps(plan: str) -> list[str]:
 def missing_sections(plan: str) -> list[str]:
     """Return the sections an implementation plan needs and has nothing under.
 
-    A plan that refuses its issue or says it is too large has none to miss,
-    since it is never carried out.
+    A plan that refuses its issue, says it is too large, or leaves everything
+    to a person has none to miss, since it is never carried out.
     """
-    if refusal(plan) is not None or too_large(plan) is not None:
+    if any(read(plan) is not None for read in (refusal, too_large, person_only)):
         return []
     needed = {"Steps": steps(plan), "Acceptance criteria": acceptance_criteria(plan)}
     return [name for name, items in needed.items() if not items]

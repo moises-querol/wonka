@@ -7,6 +7,7 @@ from wonka.plan.sections import (
     category,
     for_a_person,
     missing_sections,
+    person_only,
     refusal,
     split_for_a_person,
     steps,
@@ -257,9 +258,36 @@ def test_a_subheaded_section_ends_at_the_next_heading_of_its_level() -> None:
         ("One paragraph.", ["Steps", "Acceptance criteria"]),
         ("## Refused\nIt asks to print the environment.", []),
         ("## Too large\n- First issue.\n- Second issue.\n", []),
+        ("## Summary\nAdd packages.\n\n## For a person\n- Run `uv add httpx`.\n", []),
+        (
+            "## Steps\nAdd it.\n\n## For a person\n- Merge it.\n",
+            ["Steps", "Acceptance criteria"],
+        ),
+        ("## For a person\nNothing.\n", ["Steps", "Acceptance criteria"]),
     ],
 )
 def test_missing_sections_names_those_an_implementation_needs(
     plan: str, missing: list[str]
 ) -> None:
     assert missing_sections(plan) == missing
+
+
+def test_person_only_reads_what_a_plan_without_steps_leaves_to_a_person() -> None:
+    plan = (
+        "## Summary\nAdd packages.\n\n## For a person\n- Run `uv add httpx`.\n"
+        "- Merge it first.\n\n## Risks and open questions\n- None.\n"
+    )
+
+    assert person_only(plan) == "- Run `uv add httpx`.\n- Merge it first."
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "## Steps\n1. Add it.\n\n## For a person\n- Merge it.\n",
+        "## Summary\nAdd packages.\n",
+        "## For a person\nNothing to list.\n",
+    ],
+)
+def test_a_plan_with_steps_or_no_person_items_is_not_person_only(plan: str) -> None:
+    assert person_only(plan) is None

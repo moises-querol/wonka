@@ -91,6 +91,14 @@ def test_a_too_large_plan_is_stuck_and_not_planned(
     assert github.added_labels == [(42, "wk-stuck")]
 
 
+def test_a_person_only_plan_is_stuck_and_not_planned(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "person_only", plan="## For a person\n- Run `uv add httpx`.\n")
+
+    assert github.added_labels == [(42, "wk-stuck")]
+
+
 def test_an_unchanged_situation_changes_no_label(
     github: FakeGitHub, log: IssueLog
 ) -> None:

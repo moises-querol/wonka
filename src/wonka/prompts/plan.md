@@ -109,7 +109,10 @@ related one. Write it as a list, without subheadings.
 
 ## For a person
 What only a person can do for this issue, each item saying what to do.
-Omit the section when the issue needs nothing from a person.
+Omit the section when the issue needs nothing from a person. When everything
+the issue asks for belongs here, such as adding dependencies, leave out
+`## Steps`, `## Tests`, and `## Acceptance criteria`: the plan is not carried
+out, and a person is shown this section instead.
 
 ## Too large
 The smaller issues to file instead when the issue is too large for one pull

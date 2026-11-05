@@ -961,6 +961,22 @@ def test_apply_does_not_carry_out_a_too_large_plan(
     assert git(plan.parent / "repo", "status", "--porcelain") == ""
 
 
+def test_apply_does_not_carry_out_a_plan_that_leaves_everything_to_a_person(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan.write_text("## For a person\n- Run `uv add httpx`.\n", encoding="utf-8")
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    assert "- Run `uv add httpx`." in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert github.created == []
+    assert read_log(plan)["runs"] == []
+
+
 def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:

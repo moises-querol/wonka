@@ -933,6 +933,33 @@ def test_work_does_not_implement_a_too_large_plan(
     assert "- Add the command." in notice
 
 
+PERSON_ONLY_PLAN = (
+    "## Summary\nAdd the packages.\n\n## For a person\n- Run `uv add httpx`.\n"
+)
+
+
+def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: PERSON_ONLY_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert labelled.read_text(encoding="utf-8") == PERSON_ONLY_PLAN
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Only a person can do this" in status
+    assert "- Run `uv add httpx`." in status
+    (notice,) = notices(github)
+    assert "Only a person can do this issue" in notice
+    assert "- Run `uv add httpx`." in notice
+
+
 def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
     labelled: Path,
     agent_runs: FakeAgentRuns,

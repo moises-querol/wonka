@@ -15,7 +15,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.sections import refusal, too_large
+from wonka.plan.sections import person_only, refusal, too_large
 from wonka.workspace import (
     FINISHED,
     HandledCommand,
@@ -217,6 +217,13 @@ class _Commander:
                 "there is nothing to implement. Split the issue into these "
                 f"smaller ones, or comment `/wonka plan <guidance>` to plan it "
                 f"as one pull request:\n\n{split}"
+            )
+        tasks = person_only(plan)
+        if tasks is not None:
+            return (
+                "The plan leaves everything to a person, so there is nothing to "
+                "implement. Do these by hand and close the issue, or comment "
+                f"`/wonka plan <guidance>` to plan it again:\n\n{tasks}"
             )
         self.log.set(retry_after_run=len(self.log.data["runs"]))
         return None

@@ -249,6 +249,29 @@ def test_apply_retries_the_same_plan_instead_of_planning_again(
     assert read_log(labelled)["runs"][-1]["outcome"] == "published"
 
 
+def test_apply_refuses_a_plan_that_leaves_everything_to_a_person(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    tasks = "- Run `uv add httpx`."
+    agent_runs.script = [lambda tools: f"## For a person\n{tasks}\n"]
+
+    assert work() == 0
+
+    github.on_issue = [command(101, "/wonka apply")]
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (101, "refused")
+    ]
+    assert github.created == []
+    (reply,) = [body for body in notices(github) if "a person, so there" in body]
+    assert tasks in reply
+
+
 def test_apply_refuses_a_too_large_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,

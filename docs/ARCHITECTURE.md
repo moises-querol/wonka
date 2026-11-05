@@ -240,10 +240,11 @@ size limit the oldest rounds are dropped, and the latest is always kept.
 3. The agent's final message is saved as the plan. It follows fixed sections,
    including the acceptance criteria the review later judges, limited in number
    since the review judges each one. A plan with no steps or no criteria is
-   not saved.
+   not saved, unless it is one of the kinds below that are not carried out.
 
-Two kinds of plan are not carried out: one that refuses its issue, and one that
-says the issue is too large and lists the smaller ones to file. Both are kept,
+Three kinds of plan are not carried out: one that refuses its issue, one that
+says the issue is too large and lists the smaller ones to file, and one with no
+steps that leaves everything to a person under `## For a person`. All are kept,
 so a person can read them and act.
 
 ## Carrying out a plan

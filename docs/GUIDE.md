@@ -191,6 +191,12 @@ each a title and a one-line scope. `apply` will not carry it out. To go on, spli
 the issue into those smaller ones, replace `plan.md` with a plan that has no such
 section, or comment `/wonka plan <guidance>` to plan it as one pull request.
 
+**Issues only a person can do.** When everything the issue asks for is out of
+the agents' reach, such as adding dependencies, the plan has no `## Steps` and
+lists the work under `## For a person`. `apply` will not carry it out. Do the
+work by hand and close the issue, or comment `/wonka plan <guidance>` to plan
+it again.
+
 ## Pull requests
 
 `wonka apply <plan.md>` carries out the plan. The pull request opens once the
@@ -424,6 +430,8 @@ within each repository, and takes the next action on each:
 - **A too-large plan** gets `wk-stuck` and a notice on the issue, and `work`
   spends nothing on it until a person acts on it, as Plan says. `/wonka apply`
   is refused too.
+- **A plan only a person can carry out** is handled the same way, with what
+  to do by hand in its status comment and notice.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
@@ -447,13 +455,15 @@ place:
 - the reason the plan refuses the issue, if it does; nothing else of the
   plan is shown;
 - the smaller issues a plan too large for one pull request proposes;
+- what to do by hand, when the plan leaves everything to a person;
 - the pull request, once one is open;
 - why the last run stopped, when it did not finish, collapsed when the output
   is long;
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did
-not finish, a refused issue, a too-large plan, or a failure such as a failing
+not finish, a refused issue, a too-large plan, a plan only a person can carry
+out, or a failure such as a failing
 baseline), Wonka also posts a short new comment saying so, once each time.
 
 ### Status labels
@@ -465,13 +475,13 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it or is too large, its work stopped unfinished, or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, is too large, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
-  A refused issue or a too-large plan has nothing to carry out, so it is never
-  `wk-planned`.
+  A refused issue, a too-large plan, or a plan only a person can carry out has
+  nothing for Wonka to do, so it is never `wk-planned`.
 - `wk-base-broken` is on a marker issue of its own, not on one of yours. Add
   `wonka` to it to hand the repair to Wonka, fix the failing check by hand, or
   close the marker issue. Wonka comments on it when the base branch still
@@ -1164,8 +1174,8 @@ relies on:
 
 - the tools it names;
 - its output format: `## Steps`, `## Acceptance criteria`, and `## Category`,
-  with an optional `## For a person` section, or only `## Too large`, or
-  `## Refused`, for `plan.md`;
+  with an optional `## For a person` section, or only `## For a person`
+  without `## Steps`, or only `## Too large`, or `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 
 ## GitHub access

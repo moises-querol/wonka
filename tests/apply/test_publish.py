@@ -105,7 +105,8 @@ def test_the_for_a_person_section_ends_the_description_after_the_notes(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     plan.write_text(
-        "# Generated plan\n\n## For a person\n\n- Enable the flag.\n\n## Risks\n",
+        "# Generated plan\n\n## Steps\n1. Add feature.py.\n\n"
+        "## For a person\n\n- Enable the flag.\n\n## Risks\n",
         encoding="utf-8",
     )
     agent_runs.script = [

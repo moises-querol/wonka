@@ -29,7 +29,7 @@ from wonka.git import (
 )
 from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
-from wonka.plan.sections import refusal, too_large
+from wonka.plan.sections import person_only, refusal, too_large
 from wonka.sandbox import podman
 from wonka.settings import (
     code_repositories,
@@ -176,6 +176,13 @@ def _next_step(
             f"as one pull request:\n{split}"
         )
         return "too_large", 0
+    tasks = person_only(plan)
+    if tasks is not None:
+        print(
+            "Only a person can do this issue. Do these by hand and close it, or "
+            f"comment `/wonka plan <guidance>` to plan it again:\n{tasks}"
+        )
+        return "person_only", 0
     waiting = _gave_up(log.data, plan)
     if waiting and not log.data.get("pull_request"):
         print(

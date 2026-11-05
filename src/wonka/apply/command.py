@@ -39,7 +39,7 @@ from wonka.git import (
     is_passing,
 )
 from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
-from wonka.plan.sections import TOO_LARGE, refusal, too_large
+from wonka.plan.sections import TOO_LARGE, person_only, refusal, too_large
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
 from wonka.serve.base import marker_label
@@ -574,6 +574,14 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             f"the issue into these smaller ones, or remove the `{TOO_LARGE}` "
             f"section from {plan_path} to implement it as one pull request:\n"
             f"{split}",
+            file=sys.stderr,
+        )
+        return 1
+    tasks = person_only(plan)
+    if tasks is not None:
+        print(
+            "The plan has no steps: it leaves everything to a person. Do these "
+            f"by hand, or add steps to {plan_path} to implement it:\n{tasks}",
             file=sys.stderr,
         )
         return 1

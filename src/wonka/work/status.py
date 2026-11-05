@@ -16,7 +16,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.plan.sections import category, refusal, too_large
+from wonka.plan.sections import category, person_only, refusal, too_large
 from wonka.settings import status_label_prefix
 from wonka.workspace import OUT_OF_CREDIT, UNAVAILABLE, IssueLog, deciding_runs
 
@@ -30,6 +30,7 @@ Situation = Literal[
     "cancelled",
     "refused",
     "too_large",
+    "person_only",
     "attention",
     "error",
     "out_of_credit",
@@ -88,6 +89,16 @@ _SHOWN: dict[Situation, _Shown] = {
         "Wonka judged this issue too large for one pull request; the smaller "
         "issues it proposes follow. Split the issue into them, or comment "
         "`/wonka plan <guidance>` to plan it as one pull request.",
+        asks_about="plan",
+        label="stuck",
+    ),
+    "person_only": _Shown(
+        "Only a person can do this",
+        "Do what the list below says by hand and close the issue, or comment "
+        "`/wonka plan <guidance>` to plan it again.",
+        "Only a person can do this issue: the plan leaves Wonka nothing to "
+        "implement. Do what follows by hand and close the issue, or comment "
+        "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
         label="stuck",
     ),
@@ -161,8 +172,9 @@ def render(
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
-    gives and the smaller issues a too-large plan proposes; what the last run
-    failed on is shown in full.
+    gives, the smaller issues a too-large plan proposes, and what a plan that
+    leaves everything to a person asks of them; what the last run failed on is
+    shown in full.
     """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
@@ -176,6 +188,9 @@ def render(
     split = too_large(plan) if plan else None
     if split is not None:
         pieces.append("**Too large for one pull request:**\n\n" + _fenced(split))
+    tasks = person_only(plan) if plan else None
+    if tasks is not None:
+        pieces.append("**For a person:**\n\n" + _fenced(tasks))
     if failure:
         pieces.append("**Why it stopped:**\n\n" + _failure_block(failure))
     return "\n\n".join(pieces)
@@ -200,12 +215,15 @@ def publish(
     shown = _SHOWN[situation]
     _comment(github, reference, log, render(log, plan, situation, failure))
     split = too_large(plan) if plan else None
-    planned = "planned" if plan and refusal(plan) is None and split is None else None
+    tasks = person_only(plan) if plan else None
+    carried_out = plan and refusal(plan) is None and split is None and tasks is None
+    planned = "planned" if carried_out else None
     size = category(plan).get("size") if planned and plan else None
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
-        _notice(github, reference, log, shown, key, failure, split)
+        listed = split if split is not None else tasks
+        _notice(github, reference, log, shown, key, failure, listed)
 
 
 def _notice_key(
@@ -295,12 +313,13 @@ def _notice(
     shown: _Shown,
     key: str,
     failure: str | None,
-    split: str | None,
+    listed: str | None,
 ) -> None:
     """Post a notice, unless the log shows the person was asked about `key`.
 
     Once the work has a pull request, the conversation is there, so the
-    notice is too. A too-large plan's proposed split ends it.
+    notice is too. A too-large plan's proposed split, or what a plan leaves to
+    a person, ends it.
     """
     if log.data.get("notice") == key:
         return
@@ -311,8 +330,8 @@ def _notice(
     else:
         slug, number = reference.slug, reference.number
         text = shown.notice or ""
-    if split is not None:
-        text = f"{text}\n\n{_fenced(split)}"
+    if listed is not None:
+        text = f"{text}\n\n{_fenced(listed)}"
     if failure and shown.asks_about in ("runs", "failure"):
         text = f"{text}\n\n{_failure_block(failure)}"
     body = bot.signed_reply(text, github.account.name())
