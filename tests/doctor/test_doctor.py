@@ -14,6 +14,7 @@ from helpers import (
     container,
     printed,
     steps,
+    write_profiles,
 )
 from langchain_core.exceptions import (
     ModelAPIError,
@@ -94,11 +95,11 @@ def test_local_checks_pass_without_provider_keys_or_model_requests(
 def test_roles_with_their_own_settings_get_their_own_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure(
-        '[profiles.deep]\nprovider = "openai"\nmodel = "gpt-5.6-Terra"\n'
-        'reasoning_effort = "high"\n[roles]\nimplement = "deep"\n'
-        "[max_agent_steps]\nimplement = 60\n"
+    write_profiles(
+        '[deep]\nprovider = "openai"\nmodel = "gpt-5.6-Terra"\n'
+        'reasoning_effort = "high"\n'
     )
+    configure('[roles]\nimplement = "deep"\n[max_agent_steps]\nimplement = 60\n')
 
     assert cli.main(["doctor"]) == 0
 

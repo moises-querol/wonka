@@ -1,4 +1,8 @@
-"""The config file: providers, profiles, roles, and the settings of the commands."""
+"""The config file and its profiles folder.
+
+The file holds providers, roles, and the settings of the commands; each
+`*.toml` in the `profiles` folder beside it holds profiles, one table each.
+"""
 
 from __future__ import annotations
 
@@ -31,7 +35,6 @@ SINGLE_CALL_ROLES = ("triage", "amend", "pull_request", "commit", "reply", "less
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")
 _SECTIONS = {
     "providers",
-    "profiles",
     "roles",
     "max_agent_steps",
     "github",
@@ -303,18 +306,47 @@ class Config:
 
 
 def load_config(path: Path, required: bool) -> Config:
-    """Read the config file; without one, return the built-in configuration.
+    """Read the config file and the profiles folder beside it.
 
-    A missing file is an error only when `required` is set.
+    A missing file is an error only when `required` is set; without it, the
+    built-in settings hold, with the folder's profiles.
     """
     try:
-        text = path.read_text(encoding="utf-8")
+        data = _read_toml(path)
     except FileNotFoundError:
         if required:
             raise ConfigError(f"Config file {path} does not exist.") from None
-        return Config()
+        data = {}
+    parser = _Parser(path)
+    parser.fields("the file", data, _SECTIONS)
+    providers = builtin_providers()
+    for name, table in parser.tables("providers", data).items():
+        providers[name] = parser.provider(providers.get(name), name, table)
+    profiles = _profiles(path.parent / "profiles", providers)
+    return parser.parse(data, Config(providers=providers, profiles=profiles))
+
+
+def _profiles(folder: Path, providers: Mapping[str, Provider]) -> dict[str, Profile]:
+    """Read every profile of the folder; a name may be defined only once."""
+    profiles: dict[str, Profile] = {}
+    found_in: dict[str, Path] = {}
+    files = sorted(folder.glob("*.toml")) if folder.is_dir() else []
+    for file in files:
+        parser = _Parser(file)
+        for name, value in _read_toml(file).items():
+            if name in found_in:
+                raise parser.fail(f"[{name}] is defined in {found_in[name]} too.")
+            profiles[name] = parser.profile(
+                providers, name, parser.table(f"[{name}]", value)
+            )
+            found_in[name] = file
+    return profiles
+
+
+def _read_toml(path: Path) -> dict[str, object]:
+    text = path.read_text(encoding="utf-8")
     try:
-        return _Parser(path).parse(tomllib.loads(text))
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path}: invalid TOML: {error}") from error
 
@@ -326,16 +358,8 @@ class _Parser:
     def fail(self, problem: str) -> ConfigError:
         return ConfigError(f"{self.path}: {problem}")
 
-    def parse(self, data: dict[str, object]) -> Config:
-        self.fields("the file", data, _SECTIONS)
-        providers = builtin_providers()
-        for name, table in self.tables("providers", data).items():
-            providers[name] = self.provider(providers.get(name), name, table)
-        profiles = {
-            name: self.profile(providers, name, table)
-            for name, table in self.tables("profiles", data).items()
-        }
-        config = Config(providers=providers, profiles=profiles)
+    def parse(self, data: dict[str, object], config: Config) -> Config:
+        """Read the rest of the file, given its providers and the profiles."""
         return replace(
             config,
             roles=self.roles(config, self.section("roles", data)),
@@ -384,7 +408,7 @@ class _Parser:
     def profile(
         self, providers: Mapping[str, Provider], name: str, table: dict[str, object]
     ) -> Profile:
-        where = f"[profiles.{name}]"
+        where = f"[{name}]"
         if ":" in name:
             raise self.fail(f"{where}: a profile's name may not contain ':'.")
         self.fields(where, table, _PROFILE_FIELDS)

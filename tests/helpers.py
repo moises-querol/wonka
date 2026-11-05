@@ -54,6 +54,13 @@ def configure(text: str) -> None:
         file.write(f"\n{text}")
 
 
+def write_profiles(text: str, name: str = "models") -> None:
+    """Write TOML profile tables to a file of the test's profiles folder."""
+    folder = config_file().parent / "profiles"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{name}.toml").write_text(text, encoding="utf-8")
+
+
 def sandbox(image: str = SANDBOX_IMAGE) -> None:
     """Run this test's clones in a sandbox of the given image."""
     configure(f'[sandbox]\nimage = "{image}"\n')

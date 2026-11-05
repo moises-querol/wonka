@@ -11,6 +11,7 @@ from helpers import (
     configure,
     read_log,
     verdict,
+    write_profiles,
     writes,
 )
 
@@ -18,26 +19,27 @@ from wonka import cli
 from wonka.git import Comment
 from wonka.models import ModelFactory, ModelSettings
 
-CONFIG = """
-[profiles.coder]
+PROFILES = """
+[coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "medium"
 
-[profiles.coder-high]
+[coder-high]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "high"
 
-[profiles.local]
+[local]
 provider = "ollama"
 model = "qwen3-coder"
 timeout_seconds = 600
 
-[profiles.cheap]
+[cheap]
 provider = "anthropic"
 model = "claude-haiku-5-5"
-
+"""
+CONFIG = """
 [roles]
 default = "coder"
 plan = "coder-high"
@@ -60,6 +62,7 @@ def used(
     agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> list[ModelSettings]:
     """Configure the roles and record the settings of every model created."""
+    write_profiles(PROFILES)
     configure(CONFIG)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     created: list[ModelSettings] = []

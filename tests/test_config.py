@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from helpers import ISSUE_URL
+from helpers import ISSUE_URL, write_profiles
 
 from wonka import cli, settings
 from wonka.config import (
@@ -31,41 +31,43 @@ api_key_env = "OPENROUTER_API_KEY"
 api = "openai-chat"
 base_url = "http://gpu-box:8000/v1"
 
-[profiles.coder]
+[roles]
+default = "coder"
+"""
+PROVIDERS_PROFILES = """
+[coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "high"
 
-[profiles.local]
+[local]
 provider = "gpu-box"
 model = "qwen3-coder"
 reasoning_effort = false
 timeout_seconds = 600
-
-[roles]
-default = "coder"
 """
 
-ROLES_EXAMPLE = """
-[profiles.coder]
+ROLES_PROFILES = """
+[coder]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "medium"
 
-[profiles.coder-high]
+[coder-high]
 provider = "anthropic"
 model = "claude-opus-5-5"
 reasoning_effort = "high"
 
-[profiles.local]
+[local]
 provider = "ollama"
 model = "qwen3-coder"
 timeout_seconds = 600
 
-[profiles.cheap]
+[cheap]
 provider = "anthropic"
 model = "claude-haiku-5-5"
-
+"""
+ROLES_EXAMPLE = """
 [roles]
 default = "coder"
 plan = "coder-high"
@@ -130,6 +132,7 @@ def test_bad_host_and_work_settings_name_the_setting(
 
 def test_default_model_of_the_file_is_used(config_file: Path) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    write_profiles(PROVIDERS_PROFILES)
 
     assert resolve() == ModelSettings(ANTHROPIC, "claude-opus-5-5", "high", 120, 40)
 
@@ -138,6 +141,7 @@ def test_a_named_model_brings_its_provider_and_settings(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    write_profiles(PROVIDERS_PROFILES)
     monkeypatch.setenv("WONKA_MODEL", "local")
 
     assert resolve() == ModelSettings(GPU_BOX, "qwen3-coder", None, 600, 40)
@@ -147,6 +151,7 @@ def test_provider_prefix_selects_any_provider(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    write_profiles(PROVIDERS_PROFILES)
     monkeypatch.setenv("WONKA_MODEL", "openrouter:meta-llama/llama-3.3-70b-instruct")
 
     found = resolve()
@@ -164,6 +169,7 @@ def test_a_prefix_that_is_no_provider_is_guessed(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    write_profiles(PROVIDERS_PROFILES)
     monkeypatch.setenv("WONKA_MODEL", "ft:gpt-4o:acme::abc")
 
     assert (resolve().provider, resolve().model) == (OPENAI, "ft:gpt-4o:acme::abc")
@@ -216,21 +222,18 @@ def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
 def test_a_profile_leaves_out_what_the_built_in_tuning_gives(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config_file.write_text(
-        '[profiles.plain]\nprovider = "openai"\nmodel = "gpt-5"\n', encoding="utf-8"
-    )
+    write_profiles('[plain]\nprovider = "openai"\nmodel = "gpt-5"\n')
     monkeypatch.setenv("WONKA_MODEL", "plain")
 
     assert resolve() == ModelSettings(OPENAI, "gpt-5", "medium", 120, 40, 3)
 
 
 def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> None:
-    config_file.write_text(
-        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+    write_profiles(
+        '[kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
         'reasoning_effort = "low"\ntimeout_seconds = 300\nmax_retries = 5\n'
-        '[roles]\ncommit = "kimi"\n',
-        encoding="utf-8",
     )
+    config_file.write_text('[roles]\ncommit = "kimi"\n', encoding="utf-8")
 
     found = resolve("commit")
 
@@ -242,11 +245,10 @@ def test_a_role_gets_exactly_the_settings_of_its_profile(config_file: Path) -> N
 
 
 def test_a_profile_can_turn_retries_off(config_file: Path) -> None:
-    config_file.write_text(
-        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
-        'max_retries = 0\n[roles]\ncommit = "kimi"\n',
-        encoding="utf-8",
+    write_profiles(
+        '[kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\nmax_retries = 0\n'
     )
+    config_file.write_text('[roles]\ncommit = "kimi"\n', encoding="utf-8")
 
     assert resolve("commit").max_retries == 0
 
@@ -270,24 +272,28 @@ def test_each_provider_is_sent_its_own_name_for_every_level(
     levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
     resolved = []
     for level in levels:
-        config_file.write_text(
-            f'[profiles.m]\nprovider = "{provider}"\nmodel = "x"\n'
-            f'reasoning_effort = "{level}"\n[roles]\ndefault = "m"\n',
-            encoding="utf-8",
+        write_profiles(
+            f'[m]\nprovider = "{provider}"\nmodel = "x"\nreasoning_effort = "{level}"\n'
         )
+        config_file.write_text('[roles]\ndefault = "m"\n', encoding="utf-8")
         resolved.append(resolve().reasoning_effort)
 
     assert resolved == sent
 
 
 def test_a_profile_renames_levels_for_itself_only(config_file: Path) -> None:
-    config_file.write_text(
-        '[profiles.kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+    write_profiles(
+        '[kimi]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
         'reasoning_effort = "xhigh"\nefforts = { xhigh = "high", none = "off" }\n'
-        '[profiles.kimi-off]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
+        '[kimi-off]\nprovider = "moonshot"\nmodel = "kimi-k3.1-pro"\n'
         'reasoning_effort = "none"\nefforts = { none = "off" }\n'
-        '[profiles.other]\nprovider = "moonshot"\nmodel = "kimi-k3"\n'
-        'reasoning_effort = "xhigh"\n'
+    )
+    write_profiles(
+        '[other]\nprovider = "moonshot"\nmodel = "kimi-k3"\n'
+        'reasoning_effort = "xhigh"\n',
+        "other",
+    )
+    config_file.write_text(
         '[roles]\ndefault = "kimi"\nreview = "kimi-off"\ncommit = "other"\n',
         encoding="utf-8",
     )
@@ -299,6 +305,7 @@ def test_a_profile_renames_levels_for_itself_only(config_file: Path) -> None:
 
 def test_roles_use_their_configured_models(config_file: Path) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
 
     found = settings.model_settings()
 
@@ -358,6 +365,7 @@ def test_wonka_model_replaces_only_roles_without_their_own_profile(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
     monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3:8b")
 
     found = settings.model_settings()
@@ -475,6 +483,10 @@ def test_the_default_config_file_is_read_from_home(
     path = tmp_path / "home" / ".wonka" / "config.toml"
     path.parent.mkdir(parents=True)
     path.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    (path.parent / "profiles").mkdir()
+    (path.parent / "profiles" / "models.toml").write_text(
+        PROVIDERS_PROFILES, encoding="utf-8"
+    )
 
     assert resolve().label == "anthropic:claude-opus-5-5"
 
@@ -491,11 +503,11 @@ def test_a_missing_wonka_config_file_is_an_error(
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
-        ("[profiles\n", "invalid TOML"),
+        ("[roles\n", "invalid TOML"),
         ("[other]\n", "unknown field(s): other"),
         (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nextra = 1\n',
-            "unknown field(s): extra",
+            '[profiles.m]\nprovider = "openai"\nmodel = "x"\n',
+            "unknown field(s): profiles",
         ),
         (
             '[providers.x]\napi = "anthropic"\napi_key = "sk-1"\n',
@@ -507,52 +519,12 @@ def test_a_missing_wonka_config_file_is_an_error(
             '[providers.x]\napi = "anthropic"\napi_key_env = "MY_CREDENTIAL"\n',
             "must end in _KEY, _TOKEN, or _SECRET",
         ),
-        ('[profiles.m]\nmodel = "gpt-5"\n', "needs `provider`"),
-        ('[profiles.m]\nprovider = "openai"\n', "needs `model`"),
-        (
-            '[profiles.m]\nprovider = "nowhere"\nmodel = "x"\n',
-            "unknown provider 'nowhere'",
-        ),
-        (
-            '[profiles."a:b"]\nprovider = "openai"\nmodel = "x"\n',
-            "may not contain ':'",
-        ),
         ('[roles]\ndefault = "gpt-5"\n', "[roles] default names 'gpt-5'"),
         ('[roles]\nplan = "nowhere:gpt-5"\n', "[roles] plan names 'nowhere:gpt-5'"),
         ('[roles]\nplanning = "openai:x"\n', "[roles] has unknown role(s) planning"),
         ("[roles]\nplan = 3\n", "needs `plan` as a non-empty string"),
         ("[max_agent_steps]\nplanning = 5\n", "unknown role(s) planning"),
         ("[max_agent_steps]\ntriage = 5\n", "take(s) no step limit"),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nmax_retries = -1\n',
-            "0 or more",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nreasoning_effort = true\n',
-            "reasoning_effort",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\n'
-            'reasoning_effort = "turbo"\n',
-            "use one of none, minimal, low, medium, high, xhigh, max, or false",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\n'
-            'efforts = { ultra = "y" }\n',
-            "renames unknown level(s) ultra",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nefforts = { max = 1 }\n',
-            "needs `max` as a non-empty string",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\ntimeout_seconds = 0\n',
-            "positive integer",
-        ),
-        (
-            '[profiles.m]\nprovider = "openai"\nmodel = "x"\nmax_output_tokens = 0\n',
-            "needs `max_output_tokens` as a positive integer",
-        ),
         ('[github]\ndraft = "sometimes"\n', "has draft 'sometimes'"),
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
@@ -613,6 +585,87 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
     error = " ".join(capsys.readouterr().err.split())
     assert str(config_file) in error
     assert problem in error
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("[m\n", "invalid TOML"),
+        ("m = 1\n", "[m] must be a table"),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nextra = 1\n',
+            "unknown field(s): extra",
+        ),
+        ('[m]\nmodel = "gpt-5"\n', "needs `provider`"),
+        ('[m]\nprovider = "openai"\n', "needs `model`"),
+        (
+            '[m]\nprovider = "nowhere"\nmodel = "x"\n',
+            "unknown provider 'nowhere'",
+        ),
+        (
+            '["a:b"]\nprovider = "openai"\nmodel = "x"\n',
+            "may not contain ':'",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nmax_retries = -1\n',
+            "0 or more",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nreasoning_effort = true\n',
+            "reasoning_effort",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nreasoning_effort = "turbo"\n',
+            "use one of none, minimal, low, medium, high, xhigh, max, or false",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nefforts = { ultra = "y" }\n',
+            "renames unknown level(s) ultra",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nefforts = { max = 1 }\n',
+            "needs `max` as a non-empty string",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\ntimeout_seconds = 0\n',
+            "positive integer",
+        ),
+        (
+            '[m]\nprovider = "openai"\nmodel = "x"\nmax_output_tokens = 0\n',
+            "needs `max_output_tokens` as a positive integer",
+        ),
+    ],
+)
+def test_a_broken_profile_stops_the_cli_naming_its_file(
+    config_file: Path, text: str, problem: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_profiles(text, "broken")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", ISSUE_URL])
+
+    error = " ".join(capsys.readouterr().err.split())
+    assert str(config_file.parent / "profiles" / "broken.toml") in error
+    assert problem in error
+
+
+def test_a_profile_defined_in_two_files_is_an_error(config_file: Path) -> None:
+    write_profiles('[m]\nprovider = "openai"\nmodel = "x"\n', "a")
+    write_profiles('[m]\nprovider = "openai"\nmodel = "y"\n', "b")
+
+    with pytest.raises(ConfigError, match=r"b\.toml: \[m\] is defined in .*a\.toml"):
+        load_config(config_file, required=True)
+
+
+def test_profiles_are_read_without_a_config_file(tmp_path: Path) -> None:
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "models.toml").write_text(
+        '[m]\nprovider = "openai"\nmodel = "x"\n', encoding="utf-8"
+    )
+
+    loaded = load_config(tmp_path / "config.toml", required=False)
+
+    assert loaded.profiles["m"].model == "x"
 
 
 @pytest.mark.parametrize(
@@ -677,6 +730,7 @@ def test_a_missing_key_of_a_configured_provider_stops_every_command(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
+    write_profiles(PROVIDERS_PROFILES)
     monkeypatch.setenv("WONKA_MODEL", "openrouter:some/model")
     if value is None:
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -695,6 +749,7 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.delenv("OPENAI_API_KEY")
 
@@ -707,8 +762,10 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     assert "Not a GitHub issue URL" in capsys.readouterr().err
 
 
-def test_the_example_config_file_states_the_defaults() -> None:
-    example = Path(__file__).parents[1] / "config.example.toml"
+def test_the_example_config_file_states_the_defaults(tmp_path: Path) -> None:
+    example = tmp_path / "config.toml"
+    source = Path(__file__).parents[1] / "config.example.toml"
+    example.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
     assert load_config(example, required=True) == Config()
 

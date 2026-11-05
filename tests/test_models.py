@@ -15,7 +15,7 @@ import httpx2
 import openai
 import pytest
 from google.genai import errors as genai_errors
-from helpers import configure
+from helpers import configure, write_profiles
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import (
     ModelAPIError,
@@ -676,11 +676,10 @@ def test_mimo_caps_an_answer_unless_its_profile_says_otherwise(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("MIMO_API_KEY", "mimo-key")
-    configure(
-        '[profiles.long]\nprovider = "mimo"\nmodel = "mimo-v2.6-pro"\n'
-        "max_output_tokens = 4096\n"
-        '[roles]\ndefault = "mimo:mimo-v2.6-pro"\nplan = "long"\n'
+    write_profiles(
+        '[long]\nprovider = "mimo"\nmodel = "mimo-v2.6-pro"\nmax_output_tokens = 4096\n'
     )
+    configure('[roles]\ndefault = "mimo:mimo-v2.6-pro"\nplan = "long"\n')
     roles = settings.model_settings(["implement", "plan"])
 
     def payload(role: str) -> dict[str, object]:

@@ -89,14 +89,14 @@ when it is loaded, so a mistake stops a command before anything is cloned, and
 the rest of Wonka can trust its values. A test keeps the example config equal
 to the code's defaults.
 
-Before any work, a command loads the environment and the config file, and
-checks that the keys of the models it will use are set.
+Before any work, a command loads the environment, the config file, and the
+profiles folder beside it, and checks that the keys of the models it will use are set.
 `doctor` reports the same problems as checklist lines instead.
 
 **Models.** Each agent or model call has a role, and each role runs one
 profile: a model and its tuning. Every tuning setting comes from that one
 profile, so no setting outlives a move to another one. A model is named exactly
-in the config file, so a typo is an error; only the one-off environment
+in the config, so a typo is an error; only the one-off environment
 variable may guess a provider from a model's name.
 
 **Providers.** A provider is an address, a key, and one of four APIs (OpenAI

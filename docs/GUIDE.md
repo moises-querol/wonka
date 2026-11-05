@@ -913,8 +913,9 @@ can still talk a model into breaking them. So:
 
 ## Configuration
 
-Settings live in `~/.wonka/config.toml`, or the file `WONKA_CONFIG` names;
-`config.example.toml` lists every one with its default.
+Settings live in `~/.wonka/config.toml`, or the file `WONKA_CONFIG` names,
+and model profiles in the `profiles` folder beside it;
+`config.example.toml` lists every setting with its default.
 
 - The environment holds only secrets, `WONKA_CONFIG`, and `WONKA_MODEL`; an
   empty value in `.env` counts as unset.
@@ -927,35 +928,48 @@ Three sections choose the models, each answering one question:
 
 | Section | Answers |
 | --- | --- |
-| `[profiles.<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, `max_output_tokens`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the default under [Settings](#settings) |
+| `profiles/*.toml` `[<name>]` | Which model, and how it is tuned: `provider`, `model`, `reasoning_effort`, `timeout_seconds`, `max_retries`, `max_output_tokens`, and `efforts`. Two profiles may run the same model with different tuning. A field a profile leaves out takes the default under [Settings](#settings) |
 | `[roles]` | Which profile each role runs, one line per role, or `<provider>:<model>` with the built-in tuning. `default` covers every role not listed |
 | `[max_agent_steps]` | How many steps each role's agent may take, with `default` for the roles not listed |
 
+Each `*.toml` file in the `profiles` folder beside the config file holds
+profiles, one table each, named after the profile; split them however suits
+you, such as one file per provider. A profile name defined in two files is an
+error.
+
 Inside the config file, a model is always a profile or `<provider>:<model>`,
-never guessed, so a typo is an error. For example:
+never guessed, so a typo is an error. For example, `profiles/anthropic.toml`:
+
+```toml
+[opus-high]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "high"
+
+[opus-low]
+provider = "anthropic"
+model = "claude-opus-5-5"
+reasoning_effort = "low"
+```
+
+`profiles/openrouter.toml`:
+
+```toml
+[qwen-coder]
+provider = "openrouter"
+model = "qwen/qwen3-coder"
+reasoning_effort = false                   # leave the field out of requests
+timeout_seconds = 600
+max_retries = 3
+```
+
+And `config.toml`:
 
 ```toml
 [providers.openrouter]
 api = "openai-chat"                        # or openai-responses, anthropic, gemini
 base_url = "https://openrouter.ai/api/v1"  # required for openai-chat
 api_key_env = "OPENROUTER_API_KEY"         # must end in _KEY, _TOKEN, or _SECRET
-
-[profiles.opus-high]
-provider = "anthropic"
-model = "claude-opus-5-5"
-reasoning_effort = "high"
-
-[profiles.opus-low]
-provider = "anthropic"
-model = "claude-opus-5-5"
-reasoning_effort = "low"
-
-[profiles.qwen-coder]
-provider = "openrouter"
-model = "qwen/qwen3-coder"
-reasoning_effort = false                   # leave the field out of requests
-timeout_seconds = 600
-max_retries = 3
 
 [roles]
 default = "opus-low"
@@ -1050,12 +1064,18 @@ its provider:
 
 ### Local models with Ollama
 
+In `profiles/ollama.toml`:
+
 ```toml
-[profiles.qwen]
+[qwen]
 provider = "ollama"
 model = "qwen3"
 timeout_seconds = 600
+```
 
+In `config.toml`:
+
+```toml
 [roles]
 default = "qwen"
 
@@ -1079,10 +1099,10 @@ Relative paths are relative to the config file.
 | --- | --- | --- |
 | `[roles]` `default` | `gpt-5.6-Terra` | Profile, or `<provider>:<model>`, of the roles not listed |
 | `[roles]` `<role>` | `default` | Profile, or `<provider>:<model>`, the role runs |
-| `[profiles.<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
-| `[profiles.<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
-| `[profiles.<name>]` `max_retries` | `3` | Retries of a request that fails before its answer begins (429, 5xx, a lost connection, a timeout), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried, and `0` turns retries off |
-| `[profiles.<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek`, `qwen`, and `zai`, the client's own for the others |
+| `profiles/*.toml` `[<name>]` `reasoning_effort` | `medium` | Effort the profile sends; `false` leaves it out |
+| `profiles/*.toml` `[<name>]` `timeout_seconds` | `120` | How long a model request may wait for the next piece of its answer |
+| `profiles/*.toml` `[<name>]` `max_retries` | `3` | Retries of a request that fails before its answer begins (429, 5xx, a lost connection, a timeout), waiting for `Retry-After` or 5 to 60 seconds; a 429 for a spent quota or credit is not retried, and `0` turns retries off |
+| `profiles/*.toml` `[<name>]` `max_output_tokens` | The provider's | The most tokens one answer may take: 32,768 for `mimo`, 65,536 for `deepseek`, `qwen`, and `zai`, the client's own for the others |
 | `[max_agent_steps]` `default`, `<role>` | `40` for `plan`, `review`, and `rebase`; `120` for `implement`; `60` for `refactor` | Steps one agent may take; `default` sets every role not listed |
 
 **Apply**
