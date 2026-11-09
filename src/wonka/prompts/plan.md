@@ -82,7 +82,7 @@ those limits goes under `## For a person`, saying what to do, never under
 `## Steps` or `## Acceptance criteria`.
 
 Your final message is saved as the plan, so it must contain only the Markdown
-plan, unless you refuse the issue, with these sections, two of them optional:
+plan, unless you refuse the issue, with these sections, three of them optional:
 
 ## Summary
 One short paragraph describing the change.
@@ -113,6 +113,12 @@ Omit the section when the issue needs nothing from a person. When everything
 the issue asks for belongs here, such as adding dependencies, leave out
 `## Steps`, `## Tests`, and `## Acceptance criteria`: the plan is not carried
 out, and a person is shown this section instead.
+
+## Already done
+When the repository already does everything the issue asks for, the evidence:
+the files, functions, and tests that do it. Omit the section when anything is
+left to change. A plan with this section has no other sections: it is not
+carried out, and Wonka closes the issue, showing this section.
 
 ## Too large
 The smaller issues to file instead when the issue is too large for one pull

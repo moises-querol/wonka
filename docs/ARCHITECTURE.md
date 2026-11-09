@@ -242,10 +242,12 @@ size limit the oldest rounds are dropped, and the latest is always kept.
    since the review judges each one. A plan with no steps or no criteria is
    not saved, unless it is one of the kinds below that are not carried out.
 
-Three kinds of plan are not carried out: one that refuses its issue, one that
-says the issue is too large and lists the smaller ones to file, and one with no
-steps that leaves everything to a person under `## For a person`. All are kept,
-so a person can read them and act.
+Four kinds of plan are not carried out: one that refuses its issue, one that
+says the issue is too large and lists the smaller ones to file, one with no
+steps that leaves everything to a person under `## For a person`, and one with
+no steps that finds the issue already done under `## Already done`. All are
+kept, so a person can read them and act; `work` closes the issue of the last
+kind once for each plan.
 
 ## Carrying out a plan
 
@@ -256,7 +258,10 @@ do from GitHub, the clone, and the log.
 ### Check the pull request
 
 Before touching the clone, `apply` checks the pull request the log records. A
-merged one finishes the issue, once its profile has been read. A closed one
+merged one finishes the issue, once its profile has been read, and the issue
+is closed when it is still open: GitHub's closing keyword does not always
+close it. The issue is looked up once per merge, so a person may reopen it. A
+closed one
 ends the call too, but is looked up again each time, so reopening it resumes
 the work.
 

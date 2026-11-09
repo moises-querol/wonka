@@ -15,7 +15,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.sections import person_only, refusal, too_large
+from wonka.plan.sections import already_done, person_only, refusal, too_large
 from wonka.workspace import (
     FINISHED,
     HandledCommand,
@@ -56,6 +56,7 @@ _WORK_FIELDS = (
     "criteria",
     "bot_runs",
     "bot_stop",
+    "issue_closed",
 )
 MISPLACED = (
     "Commands go in the pull request's conversation, not in a comment on a "
@@ -225,6 +226,11 @@ class _Commander:
                 "The plan leaves everything to a person, so there is nothing to "
                 "implement. Do these by hand and close the issue, or comment "
                 f"`/wonka plan <guidance>` to plan it again:\n\n{tasks}"
+            )
+        if already_done(plan) is not None:
+            return (
+                "The plan finds the issue already done, so there is nothing to "
+                "implement. Comment `/wonka plan <guidance>` to plan it again."
             )
         self.log.set(retry_after_run=len(self.log.data["runs"]))
         return None

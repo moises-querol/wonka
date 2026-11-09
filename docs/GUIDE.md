@@ -197,6 +197,13 @@ lists the work under `## For a person`. `apply` will not carry it out. Do the
 work by hand and close the issue, or comment `/wonka plan <guidance>` to plan
 it again.
 
+**Issues already done.** When the repository already does everything the issue
+asks for, the plan has no `## Steps` and gives the evidence under
+`## Already done`. `apply` will not carry it out, and `work` closes the issue,
+showing the evidence in its status comment. If the issue is not done, reopen
+it and comment `/wonka plan <guidance>`: Wonka leaves a reopened issue open
+until a new plan.
+
 ## Pull requests
 
 `wonka apply <plan.md>` carries out the plan. The pull request opens once the
@@ -216,8 +223,9 @@ Different issues can run at the same time, each in its own terminal.
 - A base branch the repository lacks stops `plan`, `apply`, and `work` before
   any model is called.
 - GitHub closes an issue through the pull request's `Closes` line only when
-  the pull request merges into the default branch, so with another base
-  branch the issue stays open after the merge.
+  the pull request merges into the default branch. Whatever the base branch,
+  Wonka closes an issue the merge left open the next time it looks at it, and
+  only once, so an issue you reopen stays open.
 
 ### Drafts
 
@@ -322,7 +330,7 @@ Run the same command again whenever something changed:
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
-| The pull request is merged | Prints its merged status and URL and stops successfully |
+| The pull request is merged | Closes the issue if it is still open, prints the merged status and URL, and stops successfully |
 | The pull request was closed without merging | Says how to recover, as the FAQ shows, and stops successfully |
 
 ### Comments that change the plan
@@ -1180,7 +1188,8 @@ relies on:
 - the tools it names;
 - its output format: `## Steps`, `## Acceptance criteria`, and `## Category`,
   with an optional `## For a person` section, or only `## For a person`
-  without `## Steps`, or only `## Too large`, or `## Refused`, for `plan.md`;
+  without `## Steps`, or only `## Already done`, or only `## Too large`, or
+  `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 
 ## GitHub access

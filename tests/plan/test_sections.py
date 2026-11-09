@@ -4,6 +4,7 @@ import pytest
 
 from wonka.plan.sections import (
     acceptance_criteria,
+    already_done,
     category,
     for_a_person,
     missing_sections,
@@ -264,6 +265,8 @@ def test_a_subheaded_section_ends_at_the_next_heading_of_its_level() -> None:
             ["Steps", "Acceptance criteria"],
         ),
         ("## For a person\nNothing.\n", ["Steps", "Acceptance criteria"]),
+        ("## Already done\n`merge.py` does it.\n", []),
+        ("## Already done\n", ["Steps", "Acceptance criteria"]),
     ],
 )
 def test_missing_sections_names_those_an_implementation_needs(
@@ -291,3 +294,21 @@ def test_person_only_reads_what_a_plan_without_steps_leaves_to_a_person() -> Non
 )
 def test_a_plan_with_steps_or_no_person_items_is_not_person_only(plan: str) -> None:
     assert person_only(plan) is None
+
+
+def test_already_done_reads_the_evidence_of_a_plan_without_steps() -> None:
+    plan = "## Already done\n- `merge.py` dedupes predictions.\n- Tested.\n"
+
+    assert already_done(plan) == "- `merge.py` dedupes predictions.\n- Tested."
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "## Steps\n1. Add it.\n\n## Already done\n- Half of it.\n",
+        "## Summary\nAdd it.\n",
+        "## Already done\n\n",
+    ],
+)
+def test_a_plan_with_steps_or_no_evidence_is_not_already_done(plan: str) -> None:
+    assert already_done(plan) is None

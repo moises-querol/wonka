@@ -112,6 +112,14 @@ def test_a_person_only_plan_is_stuck_and_not_planned(
     assert github.added_labels == [(42, "wk-stuck")]
 
 
+def test_an_already_done_plan_is_neither_stuck_nor_planned(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "already_done", plan="## Already done\n- `merge.py`.\n")
+
+    assert github.added_labels == []
+
+
 def test_an_unchanged_situation_changes_no_label(
     github: FakeGitHub, log: IssueLog
 ) -> None:

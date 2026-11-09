@@ -295,6 +295,21 @@ def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
     assert "--paginate" in gh.calls[1]
 
 
+@pytest.mark.parametrize(("state", "is_open"), [("open", True), ("closed", False)])
+def test_issue_details_reads_whether_the_issue_is_open(
+    gh: FakeGh, state: str, is_open: bool
+) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42": json.dumps(
+            {"title": "T", "body": "B", "state": state}
+        )
+    }
+
+    issue = GitHub(ACCOUNT).issue_details(IssueReference("acme", "widgets", 42))
+
+    assert issue.open is is_open
+
+
 def test_comment_from_a_deleted_account_has_a_placeholder_author(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/issues/42": json.dumps({"title": "T", "body": "B"}),

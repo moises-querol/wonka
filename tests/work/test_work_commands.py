@@ -272,6 +272,28 @@ def test_apply_refuses_a_plan_that_leaves_everything_to_a_person(
     assert tasks in reply
 
 
+def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: "## Already done\n- `merge.py`.\n"]
+
+    assert work() == 0
+
+    github.labelled.extend(github.closed_labelled)
+    github.on_issue = [command(101, "/wonka apply")]
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (101, "refused")
+    ]
+    assert github.created == []
+    assert any("already done, so there" in body for body in notices(github))
+
+
 def test_apply_refuses_a_too_large_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,

@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
 from helpers import (
     BRANCH,
+    ISSUE_URL,
     PULL_REQUEST_URL,
     FakeAgentRuns,
     FakeGitHub,
@@ -650,10 +652,13 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert printed(capsys.readouterr().out) == [
-        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
+        f"Closed the issue, which the merge left open: {ISSUE_URL}",
+        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do.",
     ]
+    assert github.closed_issue_numbers == [42]
     log = read_log(plan)
     assert log["status"] == "merged"
+    assert log["issue_closed"] is True
     assert log["merged"] == {
         "changed": ["src/wonka/work/feature.py"],
         "added": ["src/wonka/work/feature.py"],
@@ -683,6 +688,7 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
     log_file = plan.parent / "log.json"
     log = json.loads(log_file.read_text(encoding="utf-8"))
     log["status"] = "merged"
+    log["issue_closed"] = True
     log_file.write_text(json.dumps(log), encoding="utf-8")
     agent_runs.model.calls.clear()
     monkeypatch.setattr(
@@ -697,6 +703,7 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
     assert printed(capsys.readouterr().out) == [
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
     ]
+    assert github.closed_issue_numbers == []
     assert github.state_lookups == []
     assert github.file_lookups == []
     assert github.checked_commits == []
@@ -704,6 +711,79 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
     assert github.replies == []
     assert agent_runs.requests == []
     assert agent_runs.model.calls == []
+
+
+def _merged_and_recorded(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Publish, then record the pull request as merged, as Wonka's own merge does."""
+    publish_first(plan, agent_runs)
+    log_file = plan.parent / "log.json"
+    log = json.loads(log_file.read_text(encoding="utf-8"))
+    log["status"] = "merged"
+    log_file.write_text(json.dumps(log), encoding="utf-8")
+    monkeypatch.setattr(
+        apply_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a merged pull request must not open a clone"),
+    )
+
+
+def test_an_issue_github_closed_after_the_merge_is_left_alone(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _merged_and_recorded(plan, agent_runs, monkeypatch)
+    github.diagnostic_issue = replace(github.diagnostic_issue, open=False)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert printed(capsys.readouterr().out) == [
+        f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
+    ]
+    assert github.closed_issue_numbers == []
+    assert read_log(plan)["issue_closed"] is True
+
+
+def test_an_issue_reopened_after_wonka_closed_it_stays_open(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _merged_and_recorded(plan, agent_runs, monkeypatch)
+
+    assert cli.main(["apply", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.closed_issue_numbers == [42]
+
+
+def test_a_failed_issue_read_after_a_merge_is_printed_and_retried(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _merged_and_recorded(plan, agent_runs, monkeypatch)
+    github.read_failures["issue"] = GitError("gh failed: HTTP 502")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Could not close the issue" in capsys.readouterr().err
+    assert "issue_closed" not in read_log(plan)
+
+    del github.read_failures["issue"]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.closed_issue_numbers == [42]
 
 
 def test_a_failed_files_read_of_a_merge_is_printed_and_retried_by_a_later_apply(
@@ -974,6 +1054,23 @@ def test_apply_does_not_carry_out_a_plan_that_leaves_everything_to_a_person(
     assert "- Run `uv add httpx`." in capsys.readouterr().err
     assert agent_runs.requests == []
     assert github.created == []
+    assert read_log(plan)["runs"] == []
+
+
+def test_apply_does_not_carry_out_a_plan_that_finds_the_issue_already_done(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan.write_text("## Already done\n- `merge.py` does it.\n", encoding="utf-8")
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    assert "- `merge.py` does it." in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert github.created == []
+    assert github.closed_issue_numbers == []
     assert read_log(plan)["runs"] == []
 
 
