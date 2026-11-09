@@ -1,7 +1,8 @@
 # Setup and commands
-See `CONTRIBUTING.md`. Run `make test` before you finish, except when the
-change touches only Markdown documentation: then skip the tests and run
-`make docs` instead.
+See `CONTRIBUTING.md`. Before you finish, run only the tests of the modules
+the change affects, such as `uv run pytest -q tests/apply/test_draft.py`, not
+the whole `make test`. When the change touches only Markdown documentation,
+skip the tests and run `make docs` instead.
 
 # Code style
 - Python: PEP 8 with type hints.
