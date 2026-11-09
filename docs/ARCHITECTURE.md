@@ -177,9 +177,11 @@ Wonka acts through an account, chosen per command, that supplies credentials,
 the identity of commits, and the name that signs posts. It is either the user's
 own login or a GitHub App.
 
-The identity reaches each git command through that command's environment, so
-the user's git configuration is neither read nor changed. Commits a rebase
-replays keep their author and are committed under Wonka's identity.
+The identity reaches each git command through that command's environment, and
+Wonka's git commands never read the host's global or system git configuration.
+So a URL rewrite there cannot send a push over the user's SSH key, and nothing
+there signs or names a commit as the user. Commits a rebase replays keep their
+author and are committed under Wonka's identity.
 
 Credentials also travel only through the environment of the command that needs
 them, so no token is stored in a clone or passed as an argument, and a missing
