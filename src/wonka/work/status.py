@@ -25,7 +25,14 @@ from wonka.plan.sections import (
     too_large,
 )
 from wonka.settings import status_label_prefix
-from wonka.workspace import OUT_OF_CREDIT, UNAVAILABLE, IssueLog, deciding_runs
+from wonka.workspace import (
+    BUDGET,
+    OUT_OF_CREDIT,
+    UNAVAILABLE,
+    IssueLog,
+    deciding_runs,
+    spent_tokens,
+)
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
@@ -34,6 +41,7 @@ MAX_OPEN_FAILURE_LINES = 10
 Situation = Literal[
     "working",
     "retrying",
+    "budget",
     "cancelled",
     "refused",
     "too_large",
@@ -77,6 +85,10 @@ _SHOWN: dict[Situation, _Shown] = {
         "The last run did not finish",
         "Nothing: Wonka tries once more at its next run, then publishes what it "
         "has as a draft pull request. `/wonka cancel` holds it.",
+    ),
+    "budget": _Shown(
+        "Stopped: the repository reached its daily token budget",
+        "Nothing: the work goes on tomorrow, in UTC, without a command.",
     ),
     "cancelled": _Shown(
         "Cancelled by `/wonka cancel`",
@@ -176,7 +188,7 @@ def last_failure(log: IssueLog) -> str | None:
     if latest and latest[0]["outcome"] == UNAVAILABLE:
         return latest[0].get("error")
     runs = deciding_runs(log.data["runs"])
-    if not runs or runs[-1]["outcome"] == "published":
+    if not runs or runs[-1]["outcome"] in ("published", BUDGET):
         return None
     return runs[-1].get("failure") or runs[-1].get("error")
 
@@ -212,6 +224,12 @@ def render(
     opened = opened_issues(log.data["runs"])
     if opened:
         pieces.append("**Issues opened for later:**\n\n" + issue_list(opened))
+    if situation == "budget":
+        counted = spent_tokens(log.data)
+        pieces.append(
+            f"**Tokens counted:** {counted} for this issue, "
+            "toward its repository's daily budget."
+        )
     if failure:
         pieces.append("**Why it stopped:**\n\n" + _failure_block(failure))
     return "\n\n".join(pieces)

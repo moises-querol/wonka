@@ -460,6 +460,9 @@ within each repository, and takes the next action on each:
   `work` spends nothing on the issue; bots' comments, CI failures, and
   conflicts do not resume it. With nothing to publish, there is no draft,
   and `/wonka apply` on the issue tries again.
+- **A repository at its daily token budget** starts no new step for the rest
+  of that UTC day, and a running step stops at its next round boundary with
+  no command. The first call after midnight UTC goes on by itself.
 - **`/wonka plan <guidance>` starts afresh**: the new plan, told why the old
   one stopped, is carried out on a new branch, and the new pull request
   closes the earlier one, saying it was superseded.
@@ -832,6 +835,10 @@ them:
 
 `wonka clean` keeps the logs, so both work after merging.
 
+A token budget counts every kind of token, `CACHE READ` included, since
+providers bill them all. When a daily budget stops
+a run, the issue's status comment shows the tokens counted for it.
+
 ### Workspace
 
 ```text
@@ -1194,6 +1201,12 @@ Relative paths are relative to the config file.
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, install, or agent command |
 | `[apply]` `agent_timeout_seconds` | `3600` | Time limit of one agent: a planning, or one round's implementation, review, refactor, or conflict resolution. Unlike `timeout_seconds`, it also stops a model that keeps answering |
 | `[apply]` `max_opened_issues` | `3` | Bug or question issues one run may open for later |
+
+**Budget**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `[budget]` `max_tokens_per_repository_per_day` | Unset | Tokens issues changing one repository may spend in a UTC day; at the limit no new step starts, and running steps stop at their next round boundary. Unset, no limit |
 
 **GitHub**
 

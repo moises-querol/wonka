@@ -39,6 +39,7 @@ _SECTIONS = {
     "max_agent_steps",
     "github",
     "apply",
+    "budget",
     "paths",
     "serve",
     "repositories",
@@ -97,6 +98,7 @@ _APPLY_FIELDS = {
     "agent_timeout_seconds",
     "max_opened_issues",
 }
+_BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
 # The detected toolchains, each with an image `[toolchains.<name>]` may set.
 TOOLCHAINS = ("python", "go", "node")
@@ -243,6 +245,16 @@ def _home_path(name: str) -> Path:
 
 
 @dataclass(frozen=True)
+class BudgetSettings:
+    """The token limit of one repository in a UTC day.
+
+    It counts every billed token, cache reads included, and is off when None.
+    """
+
+    max_tokens_per_repository_per_day: int | None = None
+
+
+@dataclass(frozen=True)
 class Paths:
     """The folder of one sub-folder per issue, and of prompts that replace ours."""
 
@@ -265,6 +277,7 @@ class Config:
     max_agent_steps: Mapping[str, int] = field(default_factory=dict)
     github: GitHubSettings = GitHubSettings()
     apply: ApplySettings = ApplySettings()
+    budget: BudgetSettings = BudgetSettings()
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
@@ -385,6 +398,7 @@ class _Parser:
             max_agent_steps=self.steps(self.section("max_agent_steps", data)),
             github=self.github(self.section("github", data)),
             apply=self.apply(self.section("apply", data)),
+            budget=self.budget(self.section("budget", data)),
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
             repositories=self.repositories(data),
@@ -643,6 +657,15 @@ class _Parser:
             or defaults.agent_timeout_seconds,
             max_opened_issues=self.positive("[apply]", "max_opened_issues", table)
             or defaults.max_opened_issues,
+        )
+
+    def budget(self, table: dict[str, object]) -> BudgetSettings:
+        """Read the daily token limit, off when it is left out."""
+        self.fields("[budget]", table, _BUDGET_FIELDS)
+        return BudgetSettings(
+            max_tokens_per_repository_per_day=self.positive(
+                "[budget]", "max_tokens_per_repository_per_day", table
+            ),
         )
 
     def serve(self, table: dict[str, object]) -> ServeSettings:

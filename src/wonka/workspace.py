@@ -6,6 +6,7 @@ import fcntl
 import json
 import logging
 import os
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -24,6 +25,9 @@ MAX_AUDIT_LOG_CHARS = 30_000
 # The outcome of a run that only brought unfinished work up to date with the
 # base branch, running no round.
 UPDATED = "updated"
+# The outcome of a run stopped at a round boundary because the issues changing
+# its repository spent the day's token budget.
+BUDGET = "budget"
 # The outcome of a run a person stopped with Ctrl+C.
 INTERRUPTED = "interrupted"
 # The outcome of a run stopped by GitHub, a remote, or a model provider failing
@@ -37,6 +41,8 @@ PLAN_FILE = "plan.md"
 LOG_FILE = "log.json"
 REPORT_FILE = "report.md"
 LOCK_FILE = "run.lock"
+# The tokens issues changing one repository spent in each UTC day.
+BUDGET_FILE = "budget.json"
 # The statuses of an issue no call is working on.
 _RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
@@ -300,6 +306,7 @@ class LogFields(TypedDict, total=False):
     planning: list[Planning]
     bot_runs: int
     bot_stop: Literal["stopped", "announced"]
+    budget_counted: int
     status_comment_id: int
     status_labels: list[str]
     retry_after_run: int
@@ -360,6 +367,50 @@ def handled_commands(log: Log) -> set[tuple[str, int]]:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _today() -> str:
+    """The UTC day the shared daily spend is counted for."""
+    return datetime.now(UTC).date().isoformat()
+
+
+def _number(mapping: dict[str, object], key: str) -> int:
+    """The integer under `key`, or 0 when it is missing or not a number."""
+    value = mapping.get(key)
+    return value if isinstance(value, int) else 0
+
+
+def tokens(value: object) -> Counter[str]:
+    """The tokens of every request, by kind: uncached input, cache reads and
+    writes, and output.
+
+    LangChain counts cache reads and writes in `input_tokens`, so they are
+    taken out of it.
+    """
+    if isinstance(value, list):
+        return sum((tokens(item) for item in value), Counter())
+    if not isinstance(value, dict):
+        return Counter()
+    if "input_tokens" not in value:
+        return sum((tokens(item) for item in value.values()), Counter())
+    details = value.get("input_token_details")
+    details = details if isinstance(details, dict) else {}
+    cache_read = _number(details, "cache_read")
+    cache_creation = _number(details, "cache_creation")
+    uncached = _number(value, "input_tokens") - cache_read - cache_creation
+    return Counter(
+        input=max(uncached, 0),
+        cache_read=cache_read,
+        cache_creation=cache_creation,
+        output=_number(value, "output_tokens"),
+    )
+
+
+def spent_tokens(value: object) -> int:
+    """The tokens a budget counts: every kind, since providers bill them all,
+    cache reads included.
+    """
+    return tokens(value).total()
 
 
 @contextmanager
@@ -637,6 +688,14 @@ class IssueWorkspace:
         """
         return self.root.parents[2] / slug / "baseline"
 
+    def budget(self, slug: str) -> Path:
+        """The file of the tokens spent each UTC day by issues changing `slug`.
+
+        It is shared by every issue that changes the repository, like the
+        lessons.
+        """
+        return self.root.parents[2] / slug / BUDGET_FILE
+
     @contextmanager
     def lock(self) -> Iterator[None]:
         """Hold the issue for this process; refuse when another one holds it.
@@ -685,6 +744,49 @@ class IssueWorkspace:
         temporary = self.log.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.log)
+
+
+def _daily_total(path: Path) -> int:
+    """The total a budget file holds for today; a day gone by counts nothing."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(data, dict) or data.get("day") != _today():
+        return 0
+    total = data.get("tokens")
+    return total if isinstance(total, int) and not isinstance(total, bool) else 0
+
+
+def _write_daily_total(path: Path, total: int) -> None:
+    """Replace a budget file in one step so readers never see a partial file."""
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps({"day": _today(), "tokens": total}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def daily_tokens_spent(workspace: IssueWorkspace, slug: str) -> int:
+    """Return the tokens issues changing `slug` spent today, in UTC."""
+    return _daily_total(workspace.budget(slug))
+
+
+def record_daily_tokens(workspace: IssueWorkspace, slug: str, delta: int) -> None:
+    """Add `delta` tokens to today's total for issues changing `slug`.
+
+    The read and the write hold a cross-process lock, so spends of concurrent
+    `serve` workers all add up.
+    """
+    path = workspace.budget(slug)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_WRONLY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        _write_daily_total(path, _daily_total(path) + delta)
+    finally:
+        os.close(descriptor)
 
 
 class IssueLog:

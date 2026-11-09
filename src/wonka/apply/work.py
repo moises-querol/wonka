@@ -15,7 +15,11 @@ from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
-from wonka.settings import agent_timeout, command_timeout
+from wonka.settings import (
+    agent_timeout,
+    command_timeout,
+    max_tokens_per_repository_per_day,
+)
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.tools import repository_tools
@@ -23,11 +27,36 @@ from wonka.workspace import (
     AgentEntry,
     IssueLog,
     IssueWorkspace,
+    Log,
     ModelCall,
     audit_log,
+    daily_tokens_spent,
     new_model_call,
+    record_daily_tokens,
     record_times,
+    spent_tokens,
 )
+
+
+class DailyBudgetError(Exception):
+    """Its repository reached the day's token limit, so no run goes on now."""
+
+
+def settle_daily_spend(workspace: IssueWorkspace, log: Log) -> None:
+    """Add an issue's newly spent tokens to its repository's daily total.
+
+    `budget_counted` is how much of the issue's spend was already added, so the
+    same tokens are never counted twice after a restart.
+    """
+    if max_tokens_per_repository_per_day() is None:
+        return
+    spent = spent_tokens(log)
+    counted = log.get("budget_counted", 0)
+    if spent <= counted:
+        return
+    record_daily_tokens(workspace, log["repository"], spent - counted)
+    log["budget_counted"] = spent
+    workspace.write_log(log)
 
 
 @dataclass(frozen=True)
@@ -50,6 +79,20 @@ class Work:
         """Stop at a safe boundary before more work is started or published."""
         if self.cancelled():
             raise CancelledError
+
+    def check_budget(self) -> None:
+        """Stop at a safe boundary once its repository is over the day's limit.
+
+        The issue's newly spent tokens join the repository's daily total first,
+        so the day's check counts this run too.
+        """
+        settle_daily_spend(self.workspace, self.log.data)
+        limit = max_tokens_per_repository_per_day()
+        if (
+            limit is not None
+            and daily_tokens_spent(self.workspace, self.log.code_slug) >= limit
+        ):
+            raise DailyBudgetError
 
     @property
     def guidelines(self) -> str:

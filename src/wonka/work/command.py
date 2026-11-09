@@ -20,6 +20,7 @@ from langchain_core.exceptions import ModelTimeoutError
 from wonka import bot, sandbox
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
+from wonka.apply.work import settle_daily_spend
 from wonka.git import (
     GitError,
     GitHub,
@@ -37,6 +38,7 @@ from wonka.settings import (
     github_repositories,
     label,
     max_open_pull_requests,
+    max_tokens_per_repository_per_day,
     organisation,
     prefix,
     trust,
@@ -46,11 +48,13 @@ from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
+    BUDGET,
     OUT_OF_CREDIT,
     UNAVAILABLE,
     IssueLog,
     IssueWorkspace,
     Log,
+    daily_tokens_spent,
     deciding_runs,
     new_log,
 )
@@ -72,7 +76,7 @@ def _unfinished(log: Log) -> int:
     return sum(
         1
         for _ in takewhile(
-            lambda run: run["outcome"] not in ("published", "cancelled"),
+            lambda run: run["outcome"] not in ("published", "cancelled", BUDGET),
             reversed(runs),
         )
     )
@@ -203,6 +207,8 @@ def _next_step(
     plan = workspace.plan.read_text(encoding="utf-8")
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
+    if log.data["runs"] and log.data["runs"][-1]["outcome"] == BUDGET:
+        return "budget", code
     if _gave_up(log.data, plan):
         return "attention", code
     return ("retrying" if _unfinished(log.data) else "working"), code
@@ -272,6 +278,10 @@ def _work_on(
                 log.reload()
                 publish(github, reference, log, _plan_text(workspace), "out_of_credit")
             raise
+        finally:
+            # Planning spends tokens too, with or without an apply after it.
+            log.reload()
+            settle_daily_spend(workspace, log.data)
         publish(
             github,
             reference,
@@ -360,7 +370,7 @@ class _InReview:
 
     def take_place(self, reference: IssueReference) -> _Place:
         """Take a place under the limit, or say the issue has to wait for one."""
-        slug = self._repository(reference)
+        slug = self.slug_of(reference)
         found = self._in_review(slug)
         with self.lock:
             if reference in found:
@@ -379,7 +389,7 @@ class _InReview:
             if has_open_pr:
                 self.found.setdefault(place.slug, set()).add(place.reference)
 
-    def _repository(self, reference: IssueReference) -> str:
+    def slug_of(self, reference: IssueReference) -> str:
         """The repository `reference` changes, as its log or its labels say."""
         log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
         if log:
@@ -425,6 +435,18 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
             return False
+        daily = max_tokens_per_repository_per_day()
+        if daily is not None:
+            changed = in_review.slug_of(reference)
+            workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+            spent = daily_tokens_spent(workspace, changed)
+            if spent >= daily:
+                print(
+                    f"Waiting: issues changing {changed} spent {spent} tokens "
+                    "today, as many as [budget] max_tokens_per_repository_per_day "
+                    "allows. They go on tomorrow, in UTC."
+                )
+                return False
         # An issue that lost its label only acts on its commands, so it must
         # not hold a place another issue could use meanwhile.
         if _lost_label(github, reference):

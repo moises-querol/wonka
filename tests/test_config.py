@@ -13,6 +13,7 @@ from wonka.config import (
     ROLES,
     AppCredentials,
     ApplySettings,
+    BudgetSettings,
     Config,
     ConfigError,
     GitHubSettings,
@@ -444,6 +445,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
         "agent_timeout_seconds = 900\nmax_opened_issues = 1\n"
+        "[budget]\nmax_tokens_per_repository_per_day = 9000\n"
         '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
         encoding="utf-8",
     )
@@ -459,6 +461,8 @@ def test_the_settings_of_the_commands_come_from_the_file(
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
     assert loaded.apply == ApplySettings(2, 60, 900, 1)
+    assert loaded.budget == BudgetSettings(max_tokens_per_repository_per_day=9000)
+    assert settings.max_tokens_per_repository_per_day() == 9000
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
     )
@@ -742,6 +746,10 @@ def test_profiles_are_read_without_a_config_file(tmp_path: Path) -> None:
         ("apply", "command_timeout_seconds", "0"),
         ("apply", "agent_timeout_seconds", "0"),
         ("apply", "max_opened_issues", "0"),
+        *[
+            ("budget", "max_tokens_per_repository_per_day", v)
+            for v in ("0", "-1", "1.5", '"many"', "true")
+        ],
         ("serve", "workers", "0"),
     ],
 )
