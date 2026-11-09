@@ -389,9 +389,12 @@ def _ask_login(
         )
         if not Path(app_key_file).expanduser().is_file():
             print(f"{app_key_file} does not exist yet; save the App's key there.")
-    elif login == "gh" and not signed_in:
-        if process.attached(["gh", "auth", "login", *host.hostname_arguments]):
-            print("`gh auth login` did not finish; run it yourself later.")
+    elif (
+        login == "gh"
+        and not signed_in
+        and process.attached(["gh", "auth", "login", *host.hostname_arguments])
+    ):
+        print("`gh auth login` did not finish; run it yourself later.")
     return app_id, app_key_file, app is not None and login != "app"
 
 
