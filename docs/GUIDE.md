@@ -825,8 +825,10 @@ requests, issues without one, folders in use, and GitHub branches alone. It
 also clears the leftover sandbox containers, as [Safety](#safety) describes.
 Before it deletes the clone of unfinished work whose pull request merged, it
 learns implement lessons from it with the `lessons` role's model; when that
-fails, the clone stays and the next `clean` tries again. To delete the whole
-folders, logs included:
+fails, the clone stays and the next `clean` tries again. A pull request it
+cannot look up, such as one on a repository the GitHub App is not installed
+on, is named and keeps its clone, and the other issues are still cleaned. To
+delete the whole folders, logs included:
 
 ```bash
 wonka clean --purge
