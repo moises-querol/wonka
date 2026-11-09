@@ -679,6 +679,29 @@ def test_network_commands_authenticate_through_gh_without_prompting(
     assert not any("credential" in argument for argument in local[0])
 
 
+def test_the_hosts_git_configuration_cannot_reroute_the_remote(
+    repository: Repository,
+    origin: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Like `url.git@github.com:.insteadOf https://github.com/`, which sends
+    # pushes over the user's SSH key instead of the account's token.
+    host_config = tmp_path / "gitconfig"
+    host_config.write_text(
+        f'[url "{tmp_path / "elsewhere.git"}"]\n\tinsteadOf = {origin}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(host_config))
+    repository.create_branch("feature")
+    commit_file(repository.path, "feature.py", "x = 1\n")
+
+    repository.fetch()
+    repository.push()
+
+    assert "refs/heads/feature" in git(origin, "show-ref")
+
+
 def test_network_commands_receive_the_enterprise_account_environment(
     repository: Repository, monkeypatch: pytest.MonkeyPatch
 ) -> None:

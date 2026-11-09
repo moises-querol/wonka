@@ -24,6 +24,10 @@ CREDENTIALS = [
     "-c",
     "credential.helper=!gh auth git-credential",
 ]
+# Leave out the host's own git configuration. A `url.<base>.insteadOf` there
+# would send pushes over the user's SSH key instead of the account's token, and
+# settings such as `commit.gpgsign` would sign Wonka's commits as the user.
+ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 _RATE_LIMITED = re.compile(
     r"rate limit|abuse detection|\(HTTP 429\)|returned error: 429", re.IGNORECASE
 )
@@ -57,7 +61,8 @@ def execute(
     """Run a command without a shell or prompts and return its result.
 
     `environment` adds variables to the ones the command inherits, and
-    `stdin` is the command's input.
+    `stdin` is the command's input. The command never reads the host's global
+    or system git configuration.
     """
     logger.debug(
         "$ %s",
@@ -77,6 +82,7 @@ def execute(
                 **os.environ,
                 "GIT_TERMINAL_PROMPT": "0",
                 "GH_PROMPT_DISABLED": "1",
+                **ISOLATED,
                 **(environment or {}),
             },
         )
