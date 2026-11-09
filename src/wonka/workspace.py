@@ -297,6 +297,8 @@ class LogFields(TypedDict, total=False):
     notice: str
     commands: list[HandledCommand]
     merged: MergedProfile
+    issue_closed: bool
+    closed_as_done: str
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
     superseded_pull_request: PullRequestDetails

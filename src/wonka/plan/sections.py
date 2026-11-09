@@ -14,6 +14,9 @@ TOO_LARGE = "## Too large"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
+# The plan's heading for an issue the repository already resolves: it shows
+# the evidence instead of steps, and the issue is closed.
+ALREADY_DONE = "## Already done"
 # The plan's heading for the changes people's comments made to its criteria.
 AMENDED = "## Amended criteria"
 # The plan's heading for the kind and size of the change it plans.
@@ -85,6 +88,18 @@ def person_only(plan: str) -> str | None:
     return "\n".join(lines).strip()
 
 
+def already_done(plan: str) -> str | None:
+    """Return what in the repository already resolves the issue, or None.
+
+    Such a plan has no `## Steps` section and gives the evidence under
+    `## Already done`. A plan with steps is carried out instead.
+    """
+    lines = plan_section(plan, ALREADY_DONE.removeprefix("## "))
+    if lines is None or plan_section(plan, "Steps") is not None:
+        return None
+    return "\n".join(lines).strip() or None
+
+
 def acceptance_criteria(plan: str) -> list[str]:
     """Return the items listed under the plan's "Acceptance criteria" heading.
 
@@ -138,10 +153,12 @@ def steps(plan: str) -> list[str]:
 def missing_sections(plan: str) -> list[str]:
     """Return the sections an implementation plan needs and has nothing under.
 
-    A plan that refuses its issue, says it is too large, or leaves everything
-    to a person has none to miss, since it is never carried out.
+    A plan that refuses its issue, says it is too large, leaves everything to
+    a person, or finds it already done has none to miss, since it is never
+    carried out.
     """
-    if any(read(plan) is not None for read in (refusal, too_large, person_only)):
+    kinds = (refusal, too_large, person_only, already_done)
+    if any(read(plan) is not None for read in kinds):
         return []
     needed = {"Steps": steps(plan), "Acceptance criteria": acceptance_criteria(plan)}
     return [name for name, items in needed.items() if not items]

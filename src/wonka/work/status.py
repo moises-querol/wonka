@@ -16,7 +16,13 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.plan.sections import category, person_only, refusal, too_large
+from wonka.plan.sections import (
+    already_done,
+    category,
+    person_only,
+    refusal,
+    too_large,
+)
 from wonka.settings import status_label_prefix
 from wonka.workspace import OUT_OF_CREDIT, UNAVAILABLE, IssueLog, deciding_runs
 
@@ -31,6 +37,7 @@ Situation = Literal[
     "refused",
     "too_large",
     "person_only",
+    "already_done",
     "attention",
     "error",
     "out_of_credit",
@@ -103,6 +110,12 @@ _SHOWN: dict[Situation, _Shown] = {
         asks_about="plan",
         label="stuck",
     ),
+    "already_done": _Shown(
+        "Already done",
+        "Nothing: the plan finds the issue already done, so Wonka closed it. "
+        "If it is not, reopen it and comment `/wonka plan <guidance>` to plan "
+        "it again.",
+    ),
     "attention": _Shown(
         "Stopped: the work did not finish",
         "Comment on the draft pull request with what to change, or "
@@ -173,9 +186,9 @@ def render(
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
-    gives, the smaller issues a too-large plan proposes, and what a plan that
-    leaves everything to a person asks of them; what the last run failed on is
-    shown in full.
+    gives, the smaller issues a too-large plan proposes, what a plan that
+    leaves everything to a person asks of them, and what a plan finds already
+    does the issue; what the last run failed on is shown in full.
     """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
@@ -192,6 +205,9 @@ def render(
     tasks = person_only(plan) if plan else None
     if tasks is not None:
         pieces.append("**For a person:**\n\n" + _fenced(tasks))
+    evidence = already_done(plan) if plan else None
+    if evidence is not None:
+        pieces.append("**Already done:**\n\n" + _fenced(evidence))
     if failure:
         pieces.append("**Why it stopped:**\n\n" + _failure_block(failure))
     return "\n\n".join(pieces)
@@ -217,7 +233,13 @@ def publish(
     _comment(github, reference, log, render(log, plan, situation, failure))
     split = too_large(plan) if plan else None
     tasks = person_only(plan) if plan else None
-    carried_out = plan and refusal(plan) is None and split is None and tasks is None
+    carried_out = (
+        plan
+        and refusal(plan) is None
+        and split is None
+        and tasks is None
+        and already_done(plan) is None
+    )
     planned = "planned" if carried_out else None
     measured = log.data.get("measured", {}).get("size")
     size = (measured or category(plan).get("size")) if planned and plan else None

@@ -29,7 +29,7 @@ from wonka.git import (
 )
 from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
-from wonka.plan.sections import person_only, refusal, too_large
+from wonka.plan.sections import already_done, person_only, refusal, too_large
 from wonka.sandbox import podman
 from wonka.settings import (
     code_repositories,
@@ -183,6 +183,13 @@ def _next_step(
             f"comment `/wonka plan <guidance>` to plan it again:\n{tasks}"
         )
         return "person_only", 0
+    evidence = already_done(plan)
+    if evidence is not None:
+        print(
+            "The issue is already done, so Wonka closes it. Comment `/wonka plan "
+            f"<guidance>` to plan it again:\n{evidence}"
+        )
+        return "already_done", 0
     waiting = _gave_up(log.data, plan)
     if waiting and not log.data.get("pull_request"):
         print(
@@ -200,6 +207,20 @@ def _next_step(
     if _gave_up(log.data, plan):
         return "attention", code
     return ("retrying" if _unfinished(log.data) else "working"), code
+
+
+def _close_done(
+    github: GitHub, reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
+) -> None:
+    """Close an issue its plan finds already done, once for each plan.
+
+    An issue a person reopens stays open until a new plan.
+    """
+    plan = plan_hash(workspace.plan.read_text(encoding="utf-8"))
+    if log.data.get("closed_as_done") == plan:
+        return
+    github.close_issue(reference.slug, reference.number)
+    log.set(closed_as_done=plan)
 
 
 def _plan_text(workspace: IssueWorkspace) -> str | None:
@@ -235,6 +256,8 @@ def _work_on(
                     print(f"Skipped: the issue has no '{label()}' label.")
                     return 0
                 situation, code = _next_step(reference, workspace, log)
+                if situation == "already_done":
+                    _close_done(github, reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
                 take_commands(github, reference, workspace, log, trusted, replan)

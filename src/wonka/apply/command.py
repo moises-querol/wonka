@@ -46,7 +46,13 @@ from wonka.git import (
     is_passing,
 )
 from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
-from wonka.plan.sections import TOO_LARGE, person_only, refusal, too_large
+from wonka.plan.sections import (
+    TOO_LARGE,
+    already_done,
+    person_only,
+    refusal,
+    too_large,
+)
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
 from wonka.serve.base import marker_label
@@ -300,13 +306,16 @@ def _report_idle(
     print(f"Nothing to do. Pull request: {url}")
 
 
-def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
+def _finished(
+    github: GitHub, workspace: IssueWorkspace, log: IssueLog, issue: IssueReference
+) -> bool:
     """Check a recorded pull request before touching the clone.
 
     Return whether the issue is finished. Unfinished work that was merged is
-    learned from first. A merge is recorded together with the pull request's
-    merged profile or not at all, so a files read that fails is printed and
-    leaves the record for a later call to retry.
+    learned from first, and the issue is closed if GitHub left it open. A
+    merge is recorded together with the pull request's merged profile or not
+    at all, so a files read that fails is printed and leaves the record for a
+    later call to retry.
     """
     recorded = log.data.get("pull_request")
     if not recorded:
@@ -333,8 +342,28 @@ def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
             return True
         log.set(status="merged", merged=profile)
     learn_merged(workspace, log)
+    _close_issue(github, log, issue)
     print(f"Pull request merged: {url}. Nothing more to do.")
     return True
+
+
+def _close_issue(github: GitHub, log: IssueLog, issue: IssueReference) -> None:
+    """Close the issue a merged pull request finished, if it is still open.
+
+    GitHub closes it from the pull request's closing keyword, but not always.
+    The issue is looked up once per merge, so one a person reopens stays open.
+    A failed read or close is printed and tried again by a later call.
+    """
+    if log.data.get("issue_closed"):
+        return
+    try:
+        if github.issue_details(issue).open:
+            github.close_issue(issue.slug, issue.number)
+            print(f"Closed the issue, which the merge left open: {issue.url}")
+    except GitError as error:
+        print(f"Could not close the issue {issue.url}: {error}", file=sys.stderr)
+        return
+    log.set(issue_closed=True)
 
 
 def _finish_run(
@@ -408,7 +437,7 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
-    if _finished(github, workspace, log):
+    if _finished(github, workspace, log, reference):
         return 0
     repository, conflicted = _prepare_repository(workspace, reference, log, account)
     models = model_settings()
@@ -593,6 +622,14 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
         print(
             "The plan has no steps: it leaves everything to a person. Do these "
             f"by hand, or add steps to {plan_path} to implement it:\n{tasks}",
+            file=sys.stderr,
+        )
+        return 1
+    evidence = already_done(plan)
+    if evidence is not None:
+        print(
+            "The plan has no steps: it finds the issue already done. Close the "
+            f"issue, or add steps to {plan_path} to implement it:\n{evidence}",
             file=sys.stderr,
         )
         return 1

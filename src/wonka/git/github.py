@@ -206,6 +206,7 @@ class Issue:
     body: str
     comments: tuple[Comment, ...]
     labels: tuple[str, ...] = ()
+    open: bool = True
 
 
 @dataclass(frozen=True)
@@ -466,6 +467,7 @@ class GitHub:
             str(payload.get("body") or ""),
             (),
             labels,
+            payload.get("state", "open") == "open",
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:

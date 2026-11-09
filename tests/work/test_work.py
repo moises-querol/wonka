@@ -354,6 +354,7 @@ def test_work_continues_after_a_finished_pull_request(
     log = json.loads(log_file.read_text(encoding="utf-8"))
     if state == "merged":
         log["status"] = state
+        log["issue_closed"] = True
         log_file.write_text(json.dumps(log), encoding="utf-8")
     else:
         github.pull_request_states[7] = state
@@ -958,6 +959,42 @@ def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
     (notice,) = notices(github)
     assert "Only a person can do this issue" in notice
     assert "- Run `uv add httpx`." in notice
+
+
+ALREADY_DONE_PLAN = "## Already done\n- `merge.py` dedupes predictions.\n"
+
+
+def test_work_closes_an_issue_its_plan_finds_already_done(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: ALREADY_DONE_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.closed_issue_numbers == [42]
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Already done" in status
+    assert "- `merge.py` dedupes predictions." in status
+    assert notices(github) == []
+
+
+def test_an_already_done_issue_a_person_reopens_stays_open(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: ALREADY_DONE_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    github.labelled.extend(github.closed_labelled)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.closed_issue_numbers == [42]
+    assert len(agent_runs.requests) == 1
 
 
 def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
