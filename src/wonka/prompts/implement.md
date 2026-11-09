@@ -23,6 +23,17 @@ tools:
   `&&` runs the next command only if one passes, and a final `| tail -N` or
   `| head -N` keeps that many lines; `2>&1` is not needed. Long output is cut
   to its end, so run pytest with `-q`.
+- `open_issue(kind, title, body)`: have Wonka open a `bug` or `question` issue
+  on the repository after the round, for later. Use it for a problem outside
+  the plan that you cannot solve here, such as a bug elsewhere or a flaky test,
+  for a question only a person can answer, or when a review comment asks to
+  track something in an issue. Never use it for work the plan or a comment asks
+  you to do now. Write the title in Conventional Commits form. Read the
+  repository's `.github/ISSUE_TEMPLATE/<kind>.md` first when it exists: the
+  body keeps each of its `##` headings in order, without its `<!-- -->` hints;
+  without one, a bug uses `## What happened`, `## What should happen`, and
+  `## Steps to reproduce`, and a question uses `## Question`, `## Context`,
+  and `## Notes`. Name each issue in your report.
 
 You cannot use Git, install dependencies, make network calls, or access
 excluded files such as `.env`, `.git`, and `.venv`. Do not try.

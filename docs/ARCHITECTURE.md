@@ -600,7 +600,8 @@ answer.
 
 **Which tools.** Planning and review only read, and the review also records
 verdicts. The rebase agent also edits files, and the implementation and refactor
-agents also edit files and run commands. The small tasks, such as triage, plan amendments, commit messages, and replies,
+agents also edit files and run commands. The implementation agent may also ask
+for a `bug` or `question` issue to be opened for later. The small tasks, such as triage, plan amendments, commit messages, and replies,
 are single model calls with no tools.
 
 **One call at a time.** The tool calls a model asks for in one turn run one
@@ -661,6 +662,12 @@ enforce them, which is why the limits below exist.
   `gh`. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies
   stay as they are.
+- The implementation agent's `open_issue` tool only records an issue in the
+  run's log. Wonka opens it after the rounds, on the clone's own repository,
+  with the credentials redacted from its body. A run opens a limited number,
+  links an open issue of the same title instead of opening another, and never
+  adds the label that makes Wonka work an issue, so text in a plan or comment
+  cannot start more work.
 - Commands never start a shell. Wonka carries out the shell syntax agents write
   most, joining with `&&` and keeping the last or first lines of the output,
   itself. Every joined command must be permitted on its own, and all are

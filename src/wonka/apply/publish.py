@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.commit import commit_message, unfenced, usable_subject
+from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
@@ -29,6 +30,8 @@ UNFINISHED_NOTE = (
     "rounds would most likely fail the same way. This pull request stays a "
     "draft until the work is finished; what is still unmet follows."
 )
+
+OPENED_NOTE = "Issues opened for later while doing this work:"
 
 
 def _closes(mention: str, body: str) -> bool:
@@ -177,6 +180,7 @@ def publish(
     slug = work.log.code_slug
     work.check_cancelled()
     repository.push()
+    opened = opened_issues(work.log.data["runs"][-1:])
     if isinstance(target, PullRequestText):
         draft = unfinished is not None or draft_mode() != "never"
         notes = [target.body]
@@ -184,6 +188,8 @@ def publish(
             notes.append(REFACTOR_NOTE)
         if unfinished:
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
+        if opened:
+            notes.append(f"{OPENED_NOTE}\n\n{issue_list(opened)}")
         # Last, so no note reads as something left for a person.
         if section := for_a_person(work.plan):
             notes.append(section)
@@ -209,6 +215,7 @@ def publish(
                 model=ModelFactory.create(work.models["reply"]),
                 comments=work.comments,
                 report=work.report(),
+                issues=opened,
             )
         answer(github, slug, target, replies)
     return target

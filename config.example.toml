@@ -81,6 +81,7 @@ max_open_pull_requests = 5       # open pull requests at which `wonka work` star
 max_rounds = 5                   # implement, test, and review rounds per call
 command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
 agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
+max_opened_issues = 3            # bug or question issues the agent may open per run
 
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front

@@ -1,0 +1,164 @@
+"""Issues the implementation agent has Wonka open for later: a bug or a question.
+
+The agent cannot reach GitHub, so its `open_issue` tool only records the
+request in the run's log. Wonka opens the recorded issues after the rounds,
+labelled with their kind and never with the label that makes Wonka work an
+issue, so a person decides whether Wonka takes one on.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterable, Sequence
+from functools import partial
+from pathlib import Path
+
+from langchain.tools import BaseTool
+
+from wonka import bot
+from wonka.apply.work import Work
+from wonka.git import GitHub, PullRequest
+from wonka.redact import redact
+from wonka.settings import max_opened_issues
+from wonka.tools import agent_tool
+from wonka.workspace import RequestedIssue, Run
+
+logger = logging.getLogger(__name__)
+KINDS = ("bug", "question")
+TEMPLATES = Path(".github", "ISSUE_TEMPLATE")
+# The headings a body needs when the repository has no template of its kind.
+DEFAULT_HEADINGS = {
+    "bug": ("What happened", "What should happen", "Steps to reproduce"),
+    "question": ("Question", "Context", "Notes"),
+}
+_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+
+
+def required_headings(repository: Path, kind: str) -> list[str]:
+    """Return the `##` headings an issue of a kind keeps, in order.
+
+    They come from the repository's `.github/ISSUE_TEMPLATE/<kind>.md`, or
+    from `DEFAULT_HEADINGS` without one.
+    """
+    template = repository / TEMPLATES / f"{kind}.md"
+    if template.is_file():
+        headings = _HEADING.findall(template.read_text(encoding="utf-8"))
+        if headings:
+            return headings
+    return list(DEFAULT_HEADINGS[kind])
+
+
+def _same_title(first: str, second: str) -> bool:
+    return first.strip().casefold() == second.strip().casefold()
+
+
+def issue_tool(work: Work) -> BaseTool:
+    """Return the tool that records an issue for Wonka to open after the run."""
+    run: Run = work.log.data["runs"][-1]
+    limit = max_opened_issues()
+
+    @agent_tool
+    def open_issue(kind: str, title: str, body: str) -> str:
+        """Have Wonka open a `bug` or `question` issue for later, after the round.
+
+        Use it for a problem outside the plan you cannot solve here, for a
+        question a person must answer, or when a review comment asks to track
+        something in an issue. `title` follows Conventional Commits; `body`
+        keeps every `##` heading of the repository's issue template of that
+        kind, in order.
+        """
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(KINDS)}.")
+        if not title.strip():
+            raise ValueError("The issue needs a title.")
+        found = _HEADING.findall(body)
+        missing = [
+            heading
+            for heading in required_headings(work.repository.path, kind)
+            if heading not in found
+        ]
+        if missing:
+            raise ValueError(
+                "The body lacks these `##` headings of the issue template: "
+                + ", ".join(missing)
+                + "."
+            )
+        requested = run.setdefault("issues", [])
+        if any(_same_title(title, issue["title"]) for issue in requested):
+            raise ValueError("An issue with this title was already asked for.")
+        if len(requested) >= limit:
+            raise ValueError(
+                f"Wonka opens at most {limit} issues per run; put the rest in "
+                "your report."
+            )
+        requested.append({"kind": kind, "title": title.strip(), "body": body})
+        work.log.save()
+        return f"Wonka opens the {kind} issue after this round; name it in your report."
+
+    return open_issue
+
+
+def _body(request: RequestedIssue, origin: str) -> str:
+    """The agent's body, without credentials, and where the issue came from."""
+    body = redact(request["body"]).rstrip()
+    return f"{body}\n\n---\n\nOpened while working on {origin}."
+
+
+def open_requested(
+    github: GitHub, work: Work, pull_request: PullRequest | None
+) -> None:
+    """Open the issues this run's agents asked for that are not open yet.
+
+    One whose title matches an open issue of its kind is that issue instead. A
+    failed write is printed, and the issue stays unopened.
+    """
+    slug = work.log.code_slug
+    origin = work.log.mention
+    if pull_request is not None:
+        origin = f"{origin}, in {pull_request.url}"
+    for request in work.log.data["runs"][-1].get("issues", []):
+        if "url" in request:
+            continue
+        existing = bot.post(
+            f"list the open {request['kind']} issues",
+            partial(github.labelled_issues, slug, request["kind"]),
+        )
+        if existing is None:
+            continue
+        duplicate = next(
+            (issue for issue in existing if _same_title(issue.title, request["title"])),
+            None,
+        )
+        if duplicate is not None:
+            logger.debug("issues: %r is open already", request["title"])
+            request["url"] = duplicate.reference.url
+            work.log.save()
+            continue
+        body = bot.sign(_body(request, origin), github.account.name())
+        reference = bot.post(
+            f"open the issue {request['title']!r}",
+            partial(github.create_issue, slug, request["title"], body),
+        )
+        if reference is None:
+            continue
+        request["url"] = reference.url
+        work.log.save()
+        logger.info("issues: opened %s", reference.url)
+        bot.post(
+            f"label {reference.url} {request['kind']}",
+            partial(github.add_label, slug, reference.number, request["kind"]),
+        )
+
+
+def opened_issues(runs: Iterable[Run]) -> list[RequestedIssue]:
+    """Return the issues the runs opened, in the order they were asked for."""
+    return [issue for run in runs for issue in run.get("issues", []) if "url" in issue]
+
+
+def issue_list(issues: Sequence[RequestedIssue]) -> str:
+    """List issues as Markdown, one per line with its kind and link."""
+    return "\n".join(
+        f"- {issue['title']} ({issue['kind']}): {issue.get('url', '')}"
+        for issue in issues
+    )

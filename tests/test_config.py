@@ -394,7 +394,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         'auto_merge = "S"\n'
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
-        "agent_timeout_seconds = 900\n"
+        "agent_timeout_seconds = 900\nmax_opened_issues = 1\n"
         '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
         encoding="utf-8",
     )
@@ -409,7 +409,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
-    assert loaded.apply == ApplySettings(2, 60, 900)
+    assert loaded.apply == ApplySettings(2, 60, 900, 1)
     assert loaded.paths == Paths(
         Path("~/issues").expanduser(), tmp_path / "settings" / "prompts"
     )
@@ -676,6 +676,7 @@ def test_profiles_are_read_without_a_config_file(tmp_path: Path) -> None:
         ("max_agent_steps", "implement", "0"),
         ("apply", "command_timeout_seconds", "0"),
         ("apply", "agent_timeout_seconds", "0"),
+        ("apply", "max_opened_issues", "0"),
         ("serve", "workers", "0"),
     ],
 )

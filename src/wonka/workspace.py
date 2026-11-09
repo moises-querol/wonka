@@ -219,6 +219,15 @@ class MeasuredSize(TypedDict):
     size: str
 
 
+class RequestedIssue(TypedDict):
+    """An issue an agent asked Wonka to open; `url` once it is open."""
+
+    kind: str
+    title: str
+    body: str
+    url: NotRequired[str]
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -237,6 +246,7 @@ class Run(TypedDict):
     tests: NotRequired[Tests]
     error: NotRequired[str]
     failure: NotRequired[str]
+    issues: NotRequired[list[RequestedIssue]]
 
 
 class IssueDetails(TypedDict):

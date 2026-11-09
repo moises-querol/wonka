@@ -277,7 +277,7 @@ def _tail(text: str) -> str:
     )
 
 
-def _agent_tool(function: Callable[..., str]) -> BaseTool:
+def agent_tool(function: Callable[..., str]) -> BaseTool:
     """Make a tool that tells the agent about a refused or failed call.
 
     Without this, one wrong path from the model would end the whole run.
@@ -300,7 +300,7 @@ def _agent_tool(function: Callable[..., str]) -> BaseTool:
 def reading_tools(repository: Path) -> list[BaseTool]:
     """Return the tools that inspect a repository without changing it."""
 
-    @_agent_tool
+    @agent_tool
     def list_files(path: str = ".") -> str:
         """List the files below a repository path, leaving out ignored ones."""
         target = _inside_repository(repository, path)
@@ -315,7 +315,7 @@ def reading_tools(repository: Path) -> list[BaseTool]:
             "shown. List a folder below this one to see its files.]"
         )
 
-    @_agent_tool
+    @agent_tool
     def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
         """Read a UTF-8 text file within the repository, from a line on.
 
@@ -328,7 +328,7 @@ def reading_tools(repository: Path) -> list[BaseTool]:
             raise ValueError("Path is not a file.")
         return _lines_from(target.read_text(encoding="utf-8"), start_line, end_line)
 
-    @_agent_tool
+    @agent_tool
     def search_files(pattern: str, path: str = ".") -> str:
         """Find the lines that match a regular expression below a repository path.
 
@@ -361,7 +361,7 @@ def reading_tools(repository: Path) -> list[BaseTool]:
 def writing_tools(repository: Path) -> list[BaseTool]:
     """Return the tools that inspect and change a repository."""
 
-    @_agent_tool
+    @agent_tool
     def write_file(path: str, content: str) -> str:
         """Create a UTF-8 text file, or replace all of an existing one."""
         target = _writable(repository, path)
@@ -369,7 +369,7 @@ def writing_tools(repository: Path) -> list[BaseTool]:
         target.write_text(content, encoding="utf-8")
         return f"Wrote {target.relative_to(repository)}{_unparsable(target, content)}"
 
-    @_agent_tool
+    @agent_tool
     def edit_file(path: str, old_text: str, new_text: str) -> str:
         """Replace one piece of text in a file; `old_text` must occur exactly once."""
         target = _writable(repository, path)
@@ -386,7 +386,7 @@ def writing_tools(repository: Path) -> list[BaseTool]:
         target.write_text(edited, encoding="utf-8")
         return f"Edited {target.relative_to(repository)}{_unparsable(target, edited)}"
 
-    @_agent_tool
+    @agent_tool
     def move_file(source: str, destination: str) -> str:
         """Move or rename a file; the destination must not exist yet."""
         origin = _writable(repository, source)
@@ -402,7 +402,7 @@ def writing_tools(repository: Path) -> list[BaseTool]:
             f"{target.relative_to(repository)}"
         )
 
-    @_agent_tool
+    @agent_tool
     def delete_file(path: str) -> str:
         """Delete a file from the repository."""
         target = _writable(repository, path)
@@ -436,7 +436,7 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
             return functools.partial(run_module, repository, module, command_timeout)
         return functools.partial(run_program, repository, arguments, command_timeout)
 
-    @_agent_tool
+    @agent_tool
     def run_command(command: str) -> str:
         """Run pytest, ruff, or a command the repository's guidelines name.
 

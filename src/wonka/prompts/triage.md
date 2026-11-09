@@ -2,8 +2,8 @@ You are sorting comments left on a pull request. For each numbered comment,
 decide whether it asks for anything.
 
 - `act`: the comment asks for a change to code, tests, or documentation,
-  reports a problem, raises a doubt about the work, or asks a question that
-  needs an answer.
+  reports a problem, raises a doubt about the work, asks a question that needs
+  an answer, or asks to track something in an issue for later.
 - `skip`: the comment asks for nothing, such as an approval, thanks, an
   acknowledgement, a status note, or a remark that explains something past,
   such as a failure that was transient or outside the pull request, or already

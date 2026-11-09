@@ -142,6 +142,7 @@ class LabelledIssue:
     reference: IssueReference
     total_blocked_by: int = 0
     created_at: str = ""
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,7 @@ def _labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
         IssueReference.parse(str(payload["html_url"]), host),
         int(summary.get("total_blocked_by", 0)),
         str(payload.get("created_at") or ""),
+        str(payload.get("title") or ""),
     )
 
 
