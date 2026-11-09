@@ -94,7 +94,7 @@ _APPLY_FIELDS = {"max_rounds", "command_timeout_seconds", "agent_timeout_seconds
 _PATH_FIELDS = {"workspace", "prompts"}
 _SANDBOX_FIELDS = {"image"}
 DraftMode = Literal["until-green", "always", "never"]
-# The largest plan size whose pull request Wonka squash-merges, or `never`.
+# The largest measured size of pull request Wonka squash-merges, or `never`.
 AutoMerge = Literal["never", "S", "M"]
 ResolveThreads = Literal["bots", "always", "never"]
 _CHOICES = {
@@ -154,8 +154,9 @@ class GitHubSettings:
     `draft` is `until-green` to keep a pull request a draft until its checks
     pass, `always` to leave it to people to mark ready, or `never`.
     `squash` folds Wonka's commits into one when it marks a draft ready.
-    `auto_merge` is the largest plan size, `S` or `M`, whose ready pull
-    request Wonka squash-merges once every check passed; `never` merges none.
+    `auto_merge` is the largest size, `S` or `M`, that a ready pull request's
+    change may measure for Wonka to squash-merge it once every check passed;
+    `never` merges none.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.

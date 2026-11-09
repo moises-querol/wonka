@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
-from wonka.plan.sections import SIZES, amended, category, for_a_person
-from wonka.profiles import fits_size, merged_profile
+from wonka.plan.sections import SIZES, amended, for_a_person
+from wonka.profiles import measured_size, merged_profile
 from wonka.settings import auto_merge, draft_mode, is_skipped_check, squash_on_ready
 from wonka.workspace import IssueLog, last_review, last_tests
 
@@ -170,6 +170,30 @@ def _left_to_a_person(
     return None
 
 
+def measure(
+    github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
+) -> str | None:
+    """Return the size the pull request's change measures, tests left out.
+
+    GitHub's file list is read once per head commit, and the size is kept in
+    the log, where the issue's size label reads it. A list GitHub does not
+    give yields None, so a later call reads it again.
+    """
+    if pull_request is None or not pull_request.head_commit:
+        return None
+    recorded = log.data.get("measured")
+    if recorded and recorded["commit"] == pull_request.head_commit:
+        return recorded["size"]
+    try:
+        files = github.pull_request_files(slug, pull_request.number)
+    except GitError as error:
+        logger.debug("measure: the pull request's files cannot be read: %s", error)
+        return None
+    size = measured_size(files)
+    log.set(measured={"commit": pull_request.head_commit, "size": size})
+    return size
+
+
 def merge(
     github: GitHub,
     repository: Repository,
@@ -182,10 +206,10 @@ def merge(
     """Squash-merge Wonka's own small, green pull request, when the policy allows.
 
     Only a ready pull request whose draft state Wonka still manages is merged,
-    and only when its plan's size is within `[github]` `auto_merge`, its
-    measured change fits that size, and nothing leaves it to a person. The
-    merge is of the head whose checks passed. A refusal is recorded, ends the
-    command successfully, and is not retried. Returns whether it merged.
+    and only when the size its change measures is within `[github]`
+    `auto_merge` and nothing leaves it to a person. The merge is of the head
+    whose checks passed. A refusal is recorded, ends the command
+    successfully, and is not retried. Returns whether it merged.
     """
     policy = auto_merge()
     if (
@@ -198,18 +222,15 @@ def merge(
         or not _managed(log, pull_request)
     ):
         return False
-    size = category(plan).get("size")
+    size = measure(github, slug, pull_request, log)
     if size is None or SIZES.index(size) > SIZES.index(policy):
-        logger.debug("merge: the plan's size is not one Wonka merges")
+        logger.debug("merge: the change measures %s, larger than auto_merge", size)
         return False
     reason = _left_to_a_person(github, repository, slug, pull_request, plan)
     if reason:
         logger.debug("merge: %s", reason)
         return False
     profile = merged_profile(github.pull_request_files(slug, pull_request.number))
-    if not fits_size(profile, size):
-        logger.debug("merge: the change is larger than its plan size")
-        return False
     try:
         github.merge_pull_request(
             slug, pull_request.number, pull_request.title, pull_request.head_commit

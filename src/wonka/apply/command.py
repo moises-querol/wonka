@@ -16,7 +16,14 @@ from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
-from wonka.apply.draft import awaits_green, hold, merge, no_checks_passed, release
+from wonka.apply.draft import (
+    awaits_green,
+    hold,
+    measure,
+    merge,
+    no_checks_passed,
+    release,
+)
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
@@ -264,6 +271,9 @@ def _report_idle(
 ) -> None:
     """Say why a call has nothing to do, marking a green draft ready and merging.
 
+    The pull request's change is measured first, so the issue's size label
+    follows the work as it changes.
+
     A commit GitHub reports no checks for is judged by the log of the run that
     made it, and the condition that blocks it is printed. A pull request the
     policy merges is reported instead of the idle message.
@@ -277,6 +287,7 @@ def _report_idle(
     if ci.pending:
         names = ", ".join(check.name for check in ci.pending)
         print(f"{len(ci.pending)} CI check(s) are still running: {names}")
+    measure(github, slug, pull_request, log)
     passed, blocked = _green(repository, pull_request, log, ci)
     if release(github, repository, slug, pull_request, log, passed):
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"

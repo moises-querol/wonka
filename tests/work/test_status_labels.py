@@ -83,6 +83,19 @@ def test_the_plan_s_size_is_labelled_and_follows_a_new_plan(
     assert (42, "wk-size-S") in github.removed_labels
 
 
+def test_the_size_the_pull_request_measures_replaces_the_plan_s(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    plan = f"{PLAN}\n## Category\nfeat, S\n"
+    _show(github, log, "working", plan=plan)
+    log.set(measured={"commit": "abc", "size": "L"})
+
+    _show(github, log, "working", plan=plan)
+
+    assert github.added_labels[-1] == (42, "wk-size-L")
+    assert github.removed_labels == [(42, "wk-size-S")]
+
+
 def test_a_too_large_plan_is_stuck_and_not_planned(
     github: FakeGitHub, log: IssueLog
 ) -> None:

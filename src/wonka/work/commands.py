@@ -51,6 +51,7 @@ _WORK_FIELDS = (
     "pull_request",
     "draft_state",
     "squashed",
+    "measured",
     "ci_reviewed_commit",
     "criteria",
     "bot_runs",

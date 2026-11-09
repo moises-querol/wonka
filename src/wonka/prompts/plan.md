@@ -131,7 +131,8 @@ Assumptions, ambiguities, and anything the implementer must verify.
 The change's kind and size, as one line, `type, size`. The type is one of
 `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`; the size one of
 `S`, `M`, `L`, `XL`. A plan takes the largest size any of its measures reaches.
-Changed lines count code, tests, and documentation, but not generated files.
+Changed lines and files count code and documentation, but not tests or
+generated files.
 
 | Size | Changed lines | Files and modules | Finish |
 | --- | --- | --- | --- |

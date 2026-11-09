@@ -244,7 +244,7 @@ review stay separate on top, so reviewers see what changed since they looked.
 ### Merging small pull requests
 
 `[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
-instead of leaving every one to a person. It names the largest plan size Wonka
+instead of leaving every one to a person. It names the largest size Wonka
 merges: `never` (the default), `S`, or `M`. It needs `[github]` `draft` to be
 `until-green`, the default; with `always` or `never`, Wonka merges nothing and
 does not warn you.
@@ -255,17 +255,22 @@ matches check names.
 
 Wonka merges on the call after it marks the pull request ready, when every
 check and commit status on its latest commit passed apart from `skip_checks`,
-and the plan's `## Category` line names a size no larger than `auto_merge`:
+and the change the pull request makes measures a size no larger than
+`auto_merge`. The plan's `## Category` size does not count: Wonka measures the
+pull request's files on each new commit, as the smallest size whose limits it
+fits:
 
-| `## Category` size | Changed lines | Files | Modules |
+| Size | Changed lines | Files | Modules |
 | --- | --- | --- | --- |
 | `S` | At most 99 | At most 3 | At most 1 |
 | `M` | At most 300 | At most 8 | At most 2 |
+| `L` | At most 800 | Any | Any |
+| `XL` | More than 800 | Any | Any |
 
 Changed lines count both the lines the pull request added and those it
-deleted, as GitHub lists its files. `L` and `XL` have no limit to fit, so Wonka
-never merges a plan of those sizes, nor one whose category line states no legible
-size.
+deleted, as GitHub lists its files. Tests count toward no limit: a file under a
+`test`, `tests`, `spec`, `specs`, or `__tests__` folder, or one named as a test,
+such as `test_app.py`, `app_test.go`, `AppTest.java`, or `app.spec.ts`.
 
 A commit GitHub reports no checks for is not taken as green on that alone,
 since either CI has not started or the repository has none. Where the clone
@@ -288,7 +293,7 @@ repairs the branch waits for a person to merge it.
 Wonka leaves the pull request open, for a person, when:
 
 - the plan has a `## For a person` section, since something is left to do;
-- the measured change is larger than its size allows;
+- the change measures larger than `auto_merge`;
 - a person changed the draft state;
 - a reviewer's latest review asks for changes;
 - the branch holds a commit Wonka did not write.
@@ -474,7 +479,7 @@ one stands:
 | Label | On the issue while |
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
-| `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its plan's `## Category` gives that size; a new plan of another size swaps it |
+| `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its pull request's change measures that size, as Merging small pull requests explains; before there is one, its plan's `## Category` gives it. Each new commit or plan may swap it |
 | `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, is too large, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
@@ -1138,7 +1143,7 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
-| `[github]` `auto_merge` | `never` | Largest plan size whose green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
+| `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, or `M`; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |

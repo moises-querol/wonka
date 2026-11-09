@@ -212,6 +212,13 @@ class MergedProfile(TypedDict):
     deletions: int
 
 
+class MeasuredSize(TypedDict):
+    """The size a pull request's change measures, at the head commit read."""
+
+    commit: str
+    size: str
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -278,6 +285,7 @@ class LogFields(TypedDict, total=False):
     draft_state: Literal["draft", "ready", "manual"]
     squashed: bool
     merge_refused: bool
+    measured: MeasuredSize
     addressed_comments: list[AddressedComment]
     planning: list[Planning]
     bot_runs: int

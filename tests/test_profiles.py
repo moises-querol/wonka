@@ -4,8 +4,9 @@ import pytest
 
 from wonka.git import PullRequestFile
 from wonka.profiles import (
-    fits_size,
     is_documentation,
+    is_test,
+    measured_size,
     merged_profile,
     modules,
     planned_profile,
@@ -219,50 +220,74 @@ def test_planned_and_merged_profiles_classify_the_same_paths_alike() -> None:
     assert planned.get("documentation") is merged["documentation"] is True
 
 
-@pytest.mark.parametrize(("size", "lines"), [("S", 99), ("M", 300)])
-def test_a_size_covers_up_to_its_changed_lines(size: str, lines: int) -> None:
-    at_limit = PullRequestFile("app.py", "modified", lines, 0)
-    over_limit = PullRequestFile("app.py", "modified", lines + 1, 0)
-
-    assert fits_size(merged_profile([at_limit]), size)
-    assert not fits_size(merged_profile([over_limit]), size)
-
-
-def test_a_change_within_a_sizes_limits_fits_it() -> None:
-    profile = merged_profile(
-        [
-            PullRequestFile("src/wonka/work/feature.py", "added", 40, 0),
-            PullRequestFile("src/wonka/feature.py", "modified", 5, 4),
-        ]
-    )
-
-    assert fits_size(profile, "S")
-    assert fits_size(profile, "M")
+@pytest.mark.parametrize(
+    ("lines", "size"), [(99, "S"), (100, "M"), (300, "M"), (301, "L"), (801, "XL")]
+)
+def test_a_change_measures_the_smallest_size_its_lines_fit(
+    lines: int, size: str
+) -> None:
+    assert measured_size([PullRequestFile("app.py", "modified", lines, 0)]) == size
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("files", "size"),
     [
-        [PullRequestFile("src/wonka/work/feature.py", "added", 60, 40)],
-        [
-            PullRequestFile("src/wonka/work/one.py", "added", 1, 0),
-            PullRequestFile("src/wonka/work/two.py", "added", 1, 0),
-            PullRequestFile("src/wonka/work/three.py", "added", 1, 0),
-            PullRequestFile("src/wonka/work/four.py", "added", 1, 0),
-        ],
-        [
-            PullRequestFile("src/wonka/work/one.py", "added", 1, 0),
-            PullRequestFile("src/wonka/apply/two.py", "added", 1, 0),
-        ],
+        (
+            [PullRequestFile(f"src/wonka/work/{n}.py", "added", 1, 0) for n in "abcd"],
+            "M",
+        ),
+        (
+            [
+                PullRequestFile("src/wonka/work/one.py", "added", 1, 0),
+                PullRequestFile("src/wonka/apply/two.py", "added", 1, 0),
+            ],
+            "M",
+        ),
+        (
+            [
+                PullRequestFile(f"src/wonka/{folder}/a.py", "added", 1, 0)
+                for folder in ("work", "apply", "plan")
+            ],
+            "L",
+        ),
     ],
-    ids=["over the changed lines", "over the files", "over the modules"],
+    ids=["four files", "two modules", "three modules"],
 )
-def test_a_change_over_any_of_a_sizes_limits_does_not_fit(
-    files: list[PullRequestFile],
+def test_a_change_over_a_sizes_files_or_modules_measures_larger(
+    files: list[PullRequestFile], size: str
 ) -> None:
-    assert not fits_size(merged_profile(files), "S")
+    assert measured_size(files) == size
 
 
-@pytest.mark.parametrize("size", ["L", "XL", ""])
-def test_a_size_without_limits_fits_no_change(size: str) -> None:
-    assert not fits_size(merged_profile([]), size)
+def test_tests_are_left_out_of_a_changes_size() -> None:
+    files = [
+        PullRequestFile("src/app/extract/schema.py", "added", 60, 0),
+        PullRequestFile("tests/test_extract.py", "added", 200, 0),
+        PullRequestFile("tests/conftest.py", "modified", 10, 2),
+        PullRequestFile("web/app.test.ts", "added", 50, 0),
+    ]
+
+    assert measured_size(files) == "S"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_app.py",
+        "tests/conftest.py",
+        "src/app/__tests__/view.tsx",
+        "pkg/server_test.go",
+        "web/app.spec.ts",
+        "src/test/java/AppTest.java",
+        "test_app.py",
+    ],
+)
+def test_a_test_is_under_a_test_folder_or_named_as_one(path: str) -> None:
+    assert is_test(path)
+
+
+@pytest.mark.parametrize(
+    "path", ["src/app/testing.py", "src/app/contest.py", "docs/tests.md", "latest.py"]
+)
+def test_other_files_are_not_tests(path: str) -> None:
+    assert not is_test(path)

@@ -604,56 +604,62 @@ def test_a_plan_a_comment_amended_is_left_to_a_person(
     assert github.merges == []
 
 
-def test_a_plan_over_the_policy_is_left_open(
-    plan: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize(
+    "text",
+    [PLAN.replace("feat, S", "feat, L"), "# Generated plan\n\n## Summary\nAdd one.\n"],
+    ids=["a larger plan size", "no plan size"],
+)
+def test_the_measured_change_not_the_plan_size_decides_the_merge(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, text: str
 ) -> None:
     configure('[github]\nauto_merge = "S"\n')
-    publish(plan, agent_runs, github, PLAN.replace("feat, S", "feat, M"))
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    publish(plan, agent_runs, github, text)
     mark_ready(plan)
-    capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert_not_merged(plan, github, capsys.readouterr().out)
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
 
 
-def test_a_change_over_its_size_limits_is_left_open(
+def test_a_change_over_the_policy_is_left_open(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nauto_merge = "S"\n')
-    publish(plan, agent_runs, github)
-    mark_ready(plan)
     github.pull_request_file_list = tuple(
         PullRequestFile(f"src/wonka/work/part{number}.py", "added", 1, 0)
         for number in range(4)
     )
-    capsys.readouterr()
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert_not_merged(plan, github, capsys.readouterr().out)
-
-
-def test_a_plan_without_a_size_is_left_open(
-    plan: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure('[github]\nauto_merge = "M"\n')
-    publish(plan, agent_runs, github, "# Generated plan\n\n## Summary\nAdd one.\n")
+    publish(plan, agent_runs, github)
     mark_ready(plan)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
 
     assert_not_merged(plan, github, capsys.readouterr().out)
+    assert read_log(plan)["measured"] == {
+        "commit": read_log(plan)["head_commit"],
+        "size": "M",
+    }
+
+
+def test_tests_do_not_count_toward_the_size_merged(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "S"\n')
+    github.pull_request_file_list = (
+        PullRequestFile("feature.py", "added", 60, 0),
+        PullRequestFile("tests/test_feature.py", "added", 120, 0),
+    )
+    publish(plan, agent_runs, github)
+    mark_ready(plan)
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert len(github.merges) == 1
 
 
 def test_a_plan_with_a_for_a_person_section_is_left_open(

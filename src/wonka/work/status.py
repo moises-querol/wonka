@@ -47,8 +47,9 @@ class _Shown:
     pull request once there is one, worded as `pr_notice` when that is set, and
     ends with what failed.
     `label`, after `[github]` `status_label_prefix`, marks an issue that waits
-    for a person, beside `planned` and the plan's `size-` on an issue with a
-    plan; Wonka at work, or a pull request, shows for itself.
+    for a person, beside `planned` and `size-` on an issue with a plan, the
+    size its pull request measures once there is one, else the plan's; Wonka
+    at work, or a pull request, shows for itself.
     """
 
     phase: str
@@ -218,7 +219,8 @@ def publish(
     tasks = person_only(plan) if plan else None
     carried_out = plan and refusal(plan) is None and split is None and tasks is None
     planned = "planned" if carried_out else None
-    size = category(plan).get("size") if planned and plan else None
+    measured = log.data.get("measured", {}).get("size")
+    size = (measured or category(plan).get("size")) if planned and plan else None
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)

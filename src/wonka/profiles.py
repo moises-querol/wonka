@@ -72,7 +72,7 @@ _RUNTIME = frozenset({LOCK_FILE, LOG_FILE, PLAN_FILE, REPORT_FILE})
 
 @dataclass(frozen=True)
 class SizeLimits:
-    """The largest change a plan size covers, as the merged profile measures it.
+    """The largest change a size covers, tests left out.
 
     `max_changed_lines` counts the lines a pull request added and deleted,
     `max_files` the files it changed, and `max_modules` the source modules
@@ -84,26 +84,52 @@ class SizeLimits:
     max_modules: int
 
 
-# The limits a merge is checked against for each size; `L` and `XL` have none.
+# The limits each size covers, smallest first. A change over `M`'s limits is
+# `L` up to `MAX_L_CHANGED_LINES` changed lines, and `XL` beyond.
 SIZE_LIMITS = {
     "S": SizeLimits(max_changed_lines=99, max_files=3, max_modules=1),
     "M": SizeLimits(max_changed_lines=300, max_files=8, max_modules=2),
 }
+MAX_L_CHANGED_LINES = 800
+# The folders that hold only tests.
+_TEST_FOLDERS = frozenset({"test", "tests", "spec", "specs", "__tests__"})
 
 
-def fits_size(profile: MergedProfile, size: str) -> bool:
-    """Whether a merged profile is a change of at most the size's limits.
+def is_test(path: str) -> bool:
+    """Whether a path is a test: one under a test folder or named as a test.
 
-    A size without limits, such as `L` or `XL`, or an unknown one, fits nothing.
+    A test folder is `test`, `tests`, `spec`, `specs`, or `__tests__`; a test's
+    name starts with `test_` or ends its stem in `_test`, `_spec`, `Test`, or
+    `Tests`, or holds `.test.` or `.spec.`, as in `app.test.ts`.
     """
-    limits = SIZE_LIMITS.get(size)
-    if limits is None:
-        return False
+    *folders, name = path.split("/")
+    stem = name.split(".")[0]
     return (
-        profile["additions"] + profile["deletions"] <= limits.max_changed_lines
-        and len(profile["changed"]) <= limits.max_files
-        and len(profile["modules"]) <= limits.max_modules
+        any(folder in _TEST_FOLDERS for folder in folders)
+        or stem.startswith("test_")
+        or stem.endswith(("_test", "_spec", "Test", "Tests"))
+        or ".test." in name
+        or ".spec." in name
     )
+
+
+def measured_size(files: Sequence[PullRequestFile]) -> str:
+    """The smallest size whose limits a pull request's change fits.
+
+    Tests are left out of every measure, so a change is sized by the code,
+    documentation, and other files it changes.
+    """
+    counted = [file for file in files if not is_test(file.path)]
+    lines = sum(file.additions + file.deletions for file in counted)
+    paths = [file.path for file in counted]
+    for size, limits in SIZE_LIMITS.items():
+        if (
+            lines <= limits.max_changed_lines
+            and len(paths) <= limits.max_files
+            and len(modules(paths)) <= limits.max_modules
+        ):
+            return size
+    return "L" if lines <= MAX_L_CHANGED_LINES else "XL"
 
 
 def modules(paths: Sequence[str]) -> list[str]:
