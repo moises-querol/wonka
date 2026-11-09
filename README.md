@@ -151,6 +151,19 @@ see which version is installed.
   request, by model, so you can work out what an issue cost and compare
   combinations to find the most economical one that still does the job.
 
+## Use Wonka's skills in your own agent
+
+Wonka's skills, such as filing a bug for later, work in Claude Code, Codex,
+Gemini CLI, Kimi Code CLI, and other agents that read the open Agent Skills
+format. Install them with any POSIX shell:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/skills/install.sh | sh
+```
+
+The user guide says where they go, how to update them, and which skills there
+are.
+
 ## Learn more
 
 - [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md):
