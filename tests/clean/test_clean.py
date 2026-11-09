@@ -7,7 +7,7 @@ import pytest
 from helpers import FakeGitHub, FakePodman, configure, container, printed
 
 from wonka import cli
-from wonka.git import GitError, PullRequestFile
+from wonka.git import AppError, GitError, PullRequestFile
 from wonka.workspace import LOG_VERSION, IssueWorkspace
 
 
@@ -158,6 +158,32 @@ def test_a_failed_files_read_after_a_merge_keeps_the_clone_for_the_next_clean(
     assert data["status"] == "merged"
     assert data["merged"]["changed"] == ["feature.py"]
     assert github.file_lookups == [("acme/widgets", 7)] * 2
+
+
+@pytest.mark.parametrize(
+    "error", [AppError("The GitHub App is not installed"), GitError("HTTP 502")]
+)
+def test_a_failed_state_lookup_keeps_that_clone_and_cleans_the_others(
+    tmp_path: Path,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    unreadable = _folder(tmp_path, 1)
+    _log(unreadable)
+    finished = _folder(tmp_path, 2)
+    _log(finished, 8)
+    github.state_errors[7] = error
+    github.pull_request_states[8] = "closed"
+
+    assert cli.main(["clean"]) == 0
+
+    assert (unreadable / "repo").exists()
+    assert _status(unreadable) == "pr_open"
+    assert not (finished / "repo").exists()
+    output = capsys.readouterr()
+    assert f"{unreadable}: could not read the pull request: {error}" in output.err
+    assert output.out == f"{finished / 'repo'}\n"
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])

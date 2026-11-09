@@ -287,6 +287,7 @@ class FakeGitHub:
         self.merge_error: GitError | None = None
         self.review_summaries: list[Comment] = []
         self.pull_request_states: dict[int, str] = {}
+        self.state_errors: dict[int, Exception] = {}
         self.state_lookups: list[tuple[str, int]] = []
         self.current_login = "octocat"
         self.diagnostic_issue = Issue(
@@ -425,7 +426,7 @@ class FakeGitHub:
             {"slug": slug, "title": title, "body": body, "reference": reference}
         )
         self.issues[number] = Issue(reference, title, body, (), ())
-        self.labelled.append(LabelledIssue(reference))
+        self.labelled.append(LabelledIssue(reference, title=title))
         return reference
 
     def close_issue(self, slug: str, number: int) -> None:
@@ -485,6 +486,8 @@ class FakeGitHub:
 
     def pull_request_state(self, slug: str, number: int) -> str:
         self.state_lookups.append((slug, number))
+        if number in self.state_errors:
+            raise self.state_errors[number]
         return self.pull_request_states.get(number, "open")
 
     def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:

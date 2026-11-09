@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 
 from wonka import sandbox
 from wonka.apply.learn import learn_merged
-from wonka.git import GitHub
+from wonka.git import AppError, GitError, GitHub
 from wonka.profiles import read_merged_profile
 from wonka.settings import github_account, sandbox_image, workspace_root
 from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
@@ -33,8 +34,16 @@ def _record_ending(
     """Record how the issue's pull request ended; return whether it has.
 
     A merge is recorded with its merged profile, once its lessons are learned.
+    A state lookup that fails is printed, so the other issues are still cleaned.
     """
-    state = github.pull_request_state(log["repository"], number)
+    try:
+        state = github.pull_request_state(log["repository"], number)
+    except (AppError, GitError) as error:
+        print(
+            f"{workspace.root}: could not read the pull request: {error}",
+            file=sys.stderr,
+        )
+        return False
     if state not in FINISHED:
         return False
     if state == "merged":
