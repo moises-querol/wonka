@@ -21,7 +21,7 @@ jobs:
       - name: Build, failing on a missing page or heading
         run: make docs
       - if: github.event_name == 'push' && !github.event.repository.private
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
