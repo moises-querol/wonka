@@ -109,6 +109,11 @@ def max_rounds() -> int:
     return config().apply.max_rounds
 
 
+def max_opened_issues() -> int:
+    """Return how many issues the agents may have Wonka open in one run."""
+    return config().apply.max_opened_issues
+
+
 def draft_mode() -> DraftMode:
     """Return when Wonka's pull requests are drafts."""
     return config().github.draft

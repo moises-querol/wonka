@@ -398,6 +398,30 @@ A thread whose comment Wonka declined stays open. Resolving needs Pull
 requests read and write access; without it Wonka prints the failure and goes
 on.
 
+### Issues for later
+
+While it implements a plan or addresses comments, Wonka may open an issue on
+the repository instead of working around something:
+
+- a **bug** it found outside the plan and cannot fix within it, such as a
+  flaky test or a fault in other code;
+- a **question** only a person can answer.
+
+To have it track something for later, ask in an ordinary review comment, such
+as "open an issue for the cache expiry, we'll look at it later". Wonka opens
+the issue and links it in its reply.
+
+- The issue is labelled `bug` or `question`; GitHub creates the label when the
+  repository lacks it. It never gets the `wonka` label, so Wonka works on it
+  only once you label it.
+- Its body follows the repository's `.github/ISSUE_TEMPLATE/bug.md` or
+  `question.md`, keeping every `##` heading, or a few fixed headings without
+  one. It ends with a link to the issue and pull request it came from.
+- An open issue of the same kind and title is linked instead of opened again.
+- One run opens at most `[apply]` `max_opened_issues` (3) issues.
+- The pull request's description and the issue's status comment list the
+  issues opened for later.
+
 ## Run Wonka for your team
 
 `wonka work` takes the next action on every labelled issue, so nobody has to
@@ -470,6 +494,7 @@ place:
 - the smaller issues a plan too large for one pull request proposes;
 - what to do by hand, when the plan leaves everything to a person;
 - the pull request, once one is open;
+- the issues opened for later while working on it;
 - why the last run stopped, when it did not finish, collapsed when the output
   is long;
 - the command to run next.
@@ -1137,6 +1162,7 @@ Relative paths are relative to the config file.
 | `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
 | `[apply]` `agent_timeout_seconds` | `3600` | Time limit of one agent: a planning, or one round's implementation, review, refactor, or conflict resolution. Unlike `timeout_seconds`, it also stops a model that keeps answering |
+| `[apply]` `max_opened_issues` | `3` | Bug or question issues one run may open for later |
 
 **GitHub**
 

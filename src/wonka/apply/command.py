@@ -24,6 +24,7 @@ from wonka.apply.draft import (
     no_checks_passed,
     release,
 )
+from wonka.apply.issues import open_requested
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
@@ -542,6 +543,7 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
             unfinished = None
         else:
             unfinished = run_rounds(work, trigger)
+        open_requested(github, work, pull_request)
         work.check_cancelled()
         # Work that stalled, or did not finish again on resuming, is published
         # as a draft for a person to finish, unless there is nothing to show.

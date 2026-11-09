@@ -16,6 +16,8 @@ without the others.
 - For a comment that asks a question, start instead with the answer in bold,
   then give the reasoning in one short sentence. If anything changed for it, list
   that after the answer in short `-` bullets.
+- When an issue in the list of issues opened in this run is the one a comment
+  asked for, link it in that comment's reply.
 - No greeting, sign-off, headings, numbered lists, or praise.
 - Do not claim anything the summary of changes does not support.
 - Describe changes in your own words. Never quote test output, logs,

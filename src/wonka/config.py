@@ -90,7 +90,12 @@ _OWNER = re.compile(r"[\w.-]+")
 _DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*")
 _SERVE_FIELDS = {"address", "workers"}
 _ADDRESS = re.compile(r"(?P<host>[^\s:]+|\[[0-9A-Fa-f:]+\]):(?P<port>\d{1,5})")
-_APPLY_FIELDS = {"max_rounds", "command_timeout_seconds", "agent_timeout_seconds"}
+_APPLY_FIELDS = {
+    "max_rounds",
+    "command_timeout_seconds",
+    "agent_timeout_seconds",
+    "max_opened_issues",
+}
 _PATH_FIELDS = {"workspace", "prompts"}
 _SANDBOX_FIELDS = {"image"}
 DraftMode = Literal["until-green", "always", "never"]
@@ -212,6 +217,7 @@ class ApplySettings:
     max_rounds: int = 5
     command_timeout_seconds: int = 300
     agent_timeout_seconds: int = 3600
+    max_opened_issues: int = 3
 
 
 @dataclass(frozen=True)
@@ -622,6 +628,8 @@ class _Parser:
                 "[apply]", "agent_timeout_seconds", table
             )
             or defaults.agent_timeout_seconds,
+            max_opened_issues=self.positive("[apply]", "max_opened_issues", table)
+            or defaults.max_opened_issues,
         )
 
     def serve(self, table: dict[str, object]) -> ServeSettings:

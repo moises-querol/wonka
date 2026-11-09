@@ -13,8 +13,10 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import bot, prompts
 from wonka.agent import complete
+from wonka.apply.issues import issue_list
 from wonka.git import Comment, GitError, GitHub, PullRequest
 from wonka.settings import resolve_threads
+from wonka.workspace import RequestedIssue
 
 logger = logging.getLogger(__name__)
 _HEADER = re.compile(
@@ -51,24 +53,32 @@ def _sections(text: str) -> dict[int, tuple[bool, str]]:
 
 
 def reply_texts(
-    *, model: BaseChatModel, comments: Sequence[Comment], report: str
+    *,
+    model: BaseChatModel,
+    comments: Sequence[Comment],
+    report: str,
+    issues: Sequence[RequestedIssue] = (),
 ) -> tuple[list[Reply], dict[str, object]]:
     """Write a reply per comment just addressed, and say whether code changed.
 
-    A comment the answer leaves out counts as declined, so its thread stays
-    open.
+    `issues` are the ones the run opened, so a reply can link the issue its
+    comment asked for. A comment the answer leaves out counts as declined, so
+    its thread stays open.
     """
     numbered = "\n\n".join(
         prompts.fence("comment", comment.body, number=number, author=comment.author)
         for number, comment in enumerate(comments, start=1)
     )
+    pieces = [
+        f"Review comments:\n{numbered}",
+        "Summary of the changes made for them:\n" + prompts.fence("report", report),
+    ]
+    if issues:
+        pieces.append(f"Issues opened in this run:\n{issue_list(issues)}")
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("reply.md"),
-        request=(
-            f"Review comments:\n{numbered}\n\n"
-            "Summary of the changes made for them:\n" + prompts.fence("report", report)
-        ),
+        request="\n\n".join(pieces),
     )
     sections = _sections(text)
     replies: list[Reply] = []

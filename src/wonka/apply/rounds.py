@@ -20,6 +20,7 @@ from wonka.agent import (
 )
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
+from wonka.apply.issues import issue_tool
 from wonka.apply.rebase import reviewed_update
 from wonka.apply.review import MAX_DIFF_CHARS, judged, review, tree_section, words
 from wonka.apply.work import Work
@@ -28,7 +29,7 @@ from wonka.git import GitError
 from wonka.models import ModelFactory
 from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
-from wonka.tools import refused_writes
+from wonka.tools import refused_writes, repository_tools
 from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
 
 STEP_LIMIT = "The round ended at its step or time limit."
@@ -124,7 +125,11 @@ def _implement(work: Work, reason: str) -> tuple[Round, bool]:
     entry["model"] = work.models["implement"].label
     cut_short = False
     try:
-        report = work.run_agent("implement", "implementation", request, entry)
+        tools = [
+            *repository_tools(work.repository.path, command_timeout()),
+            issue_tool(work),
+        ]
+        report = work.run_agent("implement", "implementation", request, entry, tools)
     except StepLimitError as error:
         # The round's changes are kept; the tests decide what happens next.
         report = _step_limit_report(work, error.messages, entry)

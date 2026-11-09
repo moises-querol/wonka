@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from wonka import bot
+from wonka.apply.issues import issue_list, opened_issues
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.plan.sections import (
     already_done,
@@ -208,6 +209,9 @@ def render(
     evidence = already_done(plan) if plan else None
     if evidence is not None:
         pieces.append("**Already done:**\n\n" + _fenced(evidence))
+    opened = opened_issues(log.data["runs"])
+    if opened:
+        pieces.append("**Issues opened for later:**\n\n" + issue_list(opened))
     if failure:
         pieces.append("**Why it stopped:**\n\n" + _failure_block(failure))
     return "\n\n".join(pieces)

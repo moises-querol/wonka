@@ -494,3 +494,26 @@ def test_cancel_during_refactor_does_not_commit_or_push_the_refactor(
         git(labelled.parent / "repo", "rev-list", "--count", "origin/main..HEAD") == "1"
     )
     assert (labelled.parent / "repo" / "cleanup.py").exists()
+
+
+def test_the_status_comment_lists_the_issues_opened_for_later(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    body = "## Question\n\nShould it expire?\n\n## Context\n\nIt grows.\n\n## Notes\n"
+
+    def asks(tools: dict[str, BaseTool]) -> str:
+        tools["open_issue"].invoke(
+            {"kind": "question", "title": "question: expire it?", "body": body}
+        )
+        writes("feature.py")(tools)
+        return "Changed files."
+
+    agent_runs.script = [lambda tools: PLAN, asks, verdict(), lambda tools: "Clean."]
+
+    assert work() == 0
+
+    (opened,) = github.created_issues
+    assert (
+        "**Issues opened for later:**\n\n"
+        f"- question: expire it? (question): {opened['reference'].url}"
+    ) in github.status()
