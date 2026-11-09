@@ -108,7 +108,7 @@ DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, `never`, or
 # `yolo` for any size.
 AutoMerge = Literal["never", "S", "M", "yolo"]
-# The `auto_merge` value that merges a pull request of any plan size.
+# The `auto_merge` value that merges a pull request of any size.
 YOLO: Final = "yolo"
 ResolveThreads = Literal["bots", "always", "never"]
 _CHOICES = {

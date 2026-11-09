@@ -141,7 +141,7 @@ def squash_on_ready() -> bool:
 
 
 def auto_merge() -> AutoMerge:
-    """Return the largest plan size Wonka squash-merges, or `never`."""
+    """Return the largest measured size Wonka squash-merges, `yolo`, or `never`."""
     if _yolo.get():
         return YOLO
     return config().github.auto_merge
