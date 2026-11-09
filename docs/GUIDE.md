@@ -961,6 +961,36 @@ can still talk a model into breaking them. So:
   every repository it is installed on. If the key may have leaked, delete it
   under **Private keys**.
 
+## Skills for your own agents
+
+Wonka ships agent skills in the open Agent Skills format
+(<https://agentskills.io>), so the coding agent you use beside it, such as
+Claude Code, Codex, Gemini CLI, or Kimi Code CLI, can do the same jobs. They
+need neither Wonka nor Python.
+
+| Skill | What it does |
+| --- | --- |
+| `open-issue` | Opens a GitHub issue labelled `bug` or `question` for a problem to look at later, following the repository's issue template, after checking for an open duplicate |
+
+Install them with the command in the README, which downloads them with `curl`
+and `tar`, or from a clone of Wonka with `sh skills/install.sh`.
+
+- **Where.** By default into `~/.agents/skills`, the folder Codex, Gemini CLI,
+  and other agents share, and `~/.claude/skills` for Claude Code. Give
+  `--target <folder>` once per folder to choose others, such as a project's
+  `.claude/skills`; when piped, pass options after `sh -s --`.
+- **Which version.** A download takes the `main` branch; `--ref <tag>` takes
+  a release instead.
+- **Updates.** Run the same command again. It replaces only the skills it
+  installed, which carry a `.installed-by-wonka` file, leaves any other folder
+  of the same name alone, and removes the skills Wonka no longer ships.
+- **Agents without a skills folder,** such as a chat app, take a skill as an
+  upload: zip its folder under `skills/` and upload that.
+- **Remove one** by deleting its folder.
+
+The skills run `gh` for GitHub, with your own login. An agent that cannot run
+commands gives you the finished issue and a link to open it yourself.
+
 ## Configuration
 
 Settings live in `~/.wonka/config.toml`, or the file `WONKA_CONFIG` names,

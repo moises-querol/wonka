@@ -75,6 +75,7 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
   git/              # git and gh: clones, GitHub API, identity
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   prompts/          # packaged prompts and the fencing of untrusted text
+skills/             # agent skills in the Agent Skills format, and the POSIX script that installs them
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates

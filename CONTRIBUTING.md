@@ -68,6 +68,18 @@ Only a maintainer can do this, in the PyPI, TestPyPI, and GitHub settings:
 The first upload turns each pending publisher into the project's trusted
 publisher. No PyPI token is stored anywhere.
 
+## Agent skills
+
+Each folder under [`skills/`](skills/) is one skill in the Agent Skills
+format: a `SKILL.md` whose front matter has only the format's fields, with
+`name` matching the folder. `tests/test_skills.py` checks that. Write skills
+any agent can follow:
+
+- Name commands, such as `gh issue create`, never one agent's tool names.
+- Say what to do when the agent cannot run commands, such as giving the user
+  the text and a link.
+- Keep them standalone: no Wonka, Python, or uv.
+
 ## Issues, commits, and pull requests
 
 Issues and pull requests use the templates in [`.github/`](.github/). Code
