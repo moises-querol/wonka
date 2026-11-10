@@ -739,8 +739,8 @@ def _base_file(
         checklist.add(
             State.FAIL,
             _present_check(name),
-            f"{error}. Commit {name} to the base branch and grant contents "
-            "read access.",
+            f"{str(error).rstrip('.')}. Commit {name} to the base branch and "
+            "grant contents read access.",
         )
         return _BaseFile(unreadable=True)
     checklist.add(

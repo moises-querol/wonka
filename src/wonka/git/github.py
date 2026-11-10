@@ -506,7 +506,11 @@ class GitHub:
         return tuple(_pull_request(payload) for payload in payloads)
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
-        """Read and base64-decode one file from a branch."""
+        """Read and base64-decode one file from a branch.
+
+        GitHub breaks the base64 into lines, which are joined before the strict
+        decode that still refuses any other character.
+        """
         payload = json.loads(
             self._api(
                 slug,
@@ -518,7 +522,8 @@ class GitHub:
         ):
             raise GitError(f"GitHub returned no base64 contents for {path}.")
         try:
-            return base64.b64decode(payload["content"], validate=True)
+            encoded = "".join(payload["content"].split())
+            return base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError) as error:
             raise GitError(
                 f"GitHub returned invalid base64 contents for {path}."
