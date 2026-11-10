@@ -921,13 +921,13 @@ def test_a_new_plan_with_nothing_to_code_goes_on_with_the_open_pull_request(
     assert len(github.created) == 1
 
 
-@pytest.mark.parametrize("plan", ["refused", "too_large"])
-def test_a_refused_or_too_large_new_plan_keeps_the_open_pull_request(
+@pytest.mark.parametrize("plan", ["refused", "split"])
+def test_a_refused_or_split_new_plan_keeps_the_open_pull_request(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
 ) -> None:
     _publishes(agent_runs)
     cli.main(["work", "acme/widgets"])
-    new_plan = "## Refused\nOut of scope.\n" if plan == "refused" else TOO_LARGE_PLAN
+    new_plan = "## Refused\nOut of scope.\n" if plan == "refused" else SPLIT_PLAN
     _plans_again(github, agent_runs, 101, new_plan)
 
     assert cli.main(["work", "acme/widgets"]) == 0

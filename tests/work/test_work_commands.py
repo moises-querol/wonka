@@ -452,10 +452,11 @@ def breaks(tools: dict[str, BaseTool]) -> str:
     "plan",
     [
         "## Refused\nIt asks for secrets.\n",
-        "## Too large\n- Add the parser.\n- Add the command.\n",
+        "## Split\n### Add the parser\nRepository: acme/widgets\n"
+        "Acceptance criteria:\n- It parses.\n",
     ],
 )
-def test_a_refused_or_too_large_plan_keeps_the_pull_request_and_says_so_there(
+def test_a_refused_or_split_plan_keeps_the_pull_request_and_says_so_there(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
 ) -> None:
     supersede_with(agent_runs, github, plan)

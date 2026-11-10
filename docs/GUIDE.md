@@ -522,7 +522,7 @@ within each repository, and takes the next action on each:
   to code keeps the open pull request instead: under one that leaves everything
   to a person or finds the issue done, Wonka goes on with it, resolving
   conflicts, fixing CI, and answering comments, and does not close the issue
-  while it is open; under one that is refused or too large, Wonka does no
+  while it is open; under one that is refused or split, Wonka does no
   more work on it but still reads its commands and links it in the status
   comment, and a person closes it or comments `/wonka plan <guidance>`.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
