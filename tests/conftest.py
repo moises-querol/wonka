@@ -224,7 +224,7 @@ def planned_issue(
 
     class FakeGitHub:
         def __init__(self, account: object) -> None:
-            pass
+            self.account = account
 
         def issue(self, reference: IssueReference) -> Issue:
             return configured_issue

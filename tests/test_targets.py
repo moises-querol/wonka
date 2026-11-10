@@ -164,7 +164,7 @@ def tracker_issue(
 
     class PlanGitHub:
         def __init__(self, account: object) -> None:
-            pass
+            self.account = account
 
         def issue(self, reference: IssueReference) -> Issue:
             return github.diagnostic_issue

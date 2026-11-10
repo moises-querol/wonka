@@ -176,9 +176,10 @@ def plan_issue(reference: IssueReference) -> Path:
     The issue is read first, so a wrong URL leaves no folder behind.
     """
     account = github_account()
-    issue = GitHub(account).issue(reference)
+    github = GitHub(account)
+    issue = github.issue(reference)
     with IssueWorkspace.for_issue(workspace_root(), reference).lock():
-        return _write_plan(reference, issue, account, None)
+        return _write_plan(reference, issue, github, None)
 
 
 def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Path:
@@ -186,8 +187,8 @@ def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Pat
 
     `guidance` is a person's `/wonka plan` comment for the planning agent.
     """
-    account = github_account()
-    return _write_plan(reference, GitHub(account).issue(reference), account, guidance)
+    github = GitHub(github_account())
+    return _write_plan(reference, github.issue(reference), github, guidance)
 
 
 def _warn_uncovered(
@@ -211,9 +212,10 @@ def _warn_uncovered(
 def _write_plan(
     reference: IssueReference,
     issue: Issue,
-    account: Account,
+    github: GitHub,
     guidance: Comment | None,
 ) -> Path:
+    account = github.account
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.info(
         "issue #%d %r with %d comments; workspace %s",
@@ -229,7 +231,7 @@ def _write_plan(
     # An unrecognized repository, or a Go one with no sandbox, stops here,
     # before the planning model is called.
     toolchains = toolchain.resolve(repository.path, slug)
-    _warn_uncovered(GitHub(account), slug, toolchains)
+    _warn_uncovered(github, slug, toolchains)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, slug, model)
 
