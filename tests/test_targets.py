@@ -33,7 +33,7 @@ from wonka.targets import (
     branch_stem,
     candidate_repositories,
     changes,
-    code_repository,
+    new_issue_log,
 )
 from wonka.work import command as work_command
 from wonka.workspace import IssueWorkspace, new_log
@@ -47,7 +47,9 @@ def _issue(*labels: str, reference: IssueReference = TRACKER_ISSUE) -> Issue:
 
 def test_without_code_repositories_an_issue_changes_its_own_repository() -> None:
     assert candidate_repositories(_issue("wonka:acme/widgets")) == ("acme/tracker",)
-    assert code_repository(_issue("wonka:acme/widgets")) == "acme/tracker"
+    log = new_issue_log(_issue("wonka:acme/widgets"))
+    assert log["repository"] == "acme/tracker"
+    assert "candidates" not in log
 
 
 @pytest.mark.parametrize(
@@ -81,7 +83,9 @@ def test_the_repositories_to_change_come_from_the_labels_or_the_list(
     configure(f"[github]\ncode_repositories = {listed!r}\n".replace("'", '"'))
 
     assert candidate_repositories(_issue(*labels)) == candidates
-    assert code_repository(_issue(*labels)) == candidates[0]
+    log = new_issue_log(_issue(*labels))
+    assert log["repository"] == candidates[0]
+    assert log.get("candidates", list(candidates)) == list(candidates)
 
 
 def test_an_issue_that_names_an_unlisted_repository_is_refused() -> None:
@@ -226,7 +230,7 @@ def test_work_implements_a_tracker_issue_in_the_repository_it_names(
     assert "<!-- wonka:status -->" in github.status()
 
 
-def test_the_repository_is_kept_once_work_started(
+def test_a_later_label_does_not_move_the_repository(
     tracker_issue: Issue,
     cloned: list[str],
     agent_runs: FakeAgentRuns,

@@ -50,7 +50,7 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
-from wonka.targets import branch_issue, candidate_repositories, changes, code_repository
+from wonka.targets import branch_issue, candidate_repositories, changes, new_issue_log
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
@@ -62,7 +62,6 @@ from wonka.workspace import (
     Log,
     daily_tokens_spent,
     deciding_runs,
-    new_log,
 )
 
 # Failures that concern one issue, so the next issue may still succeed. Others,
@@ -138,19 +137,7 @@ def _open_log(
     with several, its plan names the one it changes.
     """
     if workspace.read_log() is None:
-        issue = github.issue_details(reference)
-        slugs = candidate_repositories(issue)
-        workspace.write_log(
-            new_log(
-                slugs[0],
-                {
-                    "url": reference.url,
-                    "number": reference.number,
-                    "title": issue.title,
-                },
-                slugs,
-            )
-        )
+        workspace.write_log(new_issue_log(github.issue_details(reference)))
     return IssueLog.load(workspace)
 
 
@@ -404,7 +391,7 @@ class _InReview:
         if log:
             return log["repository"]
         if code_repositories():
-            return code_repository(self.github.issue_details(reference))
+            return candidate_repositories(self.github.issue_details(reference))[0]
         return reference.slug
 
     def _in_review(self, slug: str) -> set[IssueReference]:

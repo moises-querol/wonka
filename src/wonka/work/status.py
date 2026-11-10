@@ -19,6 +19,7 @@ from wonka.apply.issues import issue_list, opened_issues
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.plan.sections import (
     already_done,
+    carried_out,
     category,
     person_only,
     refusal,
@@ -255,14 +256,7 @@ def publish(
     _comment(github, reference, log, render(log, plan, situation, failure))
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
-    carried_out = (
-        plan
-        and refusal(plan) is None
-        and split_into is None
-        and tasks is None
-        and already_done(plan) is None
-    )
-    planned = "planned" if carried_out else None
+    planned = "planned" if plan and carried_out(plan) else None
     measured = log.data.get("measured", {}).get("size")
     size = (measured or category(plan).get("size")) if planned and plan else None
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])

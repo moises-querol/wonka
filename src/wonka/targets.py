@@ -12,7 +12,7 @@ import re
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.settings import code_repositories, label, workspace_root
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import IssueDetails, IssueWorkspace, Log, new_log
 
 # What follows Wonka's prefix in a branch name: the issue's repository when
 # the branch is in another one, then the issue's number.
@@ -50,12 +50,19 @@ def candidate_repositories(issue: Issue) -> tuple[str, ...]:
     return tuple(named) or allowed
 
 
-def code_repository(issue: Issue) -> str:
-    """Return the `<owner>/<repository>` the issue's changes go to first.
+def new_issue_log(issue: Issue) -> Log:
+    """Start the log of an issue Wonka takes for the first time.
 
-    With several candidates, it stands until the plan names the one it changes.
+    It records the issue's candidate repositories; the first stands as the one
+    it changes until a plan names another.
     """
-    return candidate_repositories(issue)[0]
+    slugs = candidate_repositories(issue)
+    details: IssueDetails = {
+        "url": issue.reference.url,
+        "number": issue.reference.number,
+        "title": issue.title,
+    }
+    return new_log(slugs[0], details, slugs)
 
 
 def branch_stem(prefix: str, issue: IssueReference, slug: str) -> str:

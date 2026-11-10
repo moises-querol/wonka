@@ -26,12 +26,10 @@ from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.sections import (
-    already_done,
+    carried_out,
     missing_sections,
-    person_only,
     plan_repository,
     refusal,
-    split,
     split_problems,
 )
 from wonka.settings import (
@@ -45,15 +43,13 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
-from wonka.targets import candidate_repositories
+from wonka.targets import candidate_repositories, new_issue_log
 from wonka.tools import reading_tools
 from wonka.workspace import (
-    IssueDetails,
     IssueWorkspace,
     Log,
     Planning,
     deciding_runs,
-    new_log,
     record_times,
 )
 
@@ -158,23 +154,19 @@ def _prepare_repository(path: Path, slug: str, account: Account) -> Repository:
 
 
 def _save_log(
-    workspace: IssueWorkspace,
-    issue: Issue,
-    slugs: Sequence[str],
-    model: ModelSettings,
+    workspace: IssueWorkspace, issue: Issue, model: ModelSettings
 ) -> tuple[Log, Planning, bool]:
     """Start one planning entry and say whether the issue had no run yet."""
-    details: IssueDetails = {
-        "url": issue.reference.url,
-        "number": issue.reference.number,
-        "title": issue.title,
-    }
-    log = workspace.read_log() or new_log(slugs[0], details, slugs)
+    log = workspace.read_log() or new_issue_log(issue)
     unplanned = not log["runs"]
     if log.get("status") == "new":
         # Until the plan is written, a failed planning is what the log shows.
         log["status"] = "failed"
-    log["issue"] = details
+    log["issue"] = {
+        "url": issue.reference.url,
+        "number": issue.reference.number,
+        "title": issue.title,
+    }
     entry: Planning = {
         "model": model.label,
         "settings": model.logged,
@@ -284,10 +276,7 @@ def _check(plan: str, slugs: Sequence[str], own: str) -> str | None:
         raise ValueError(
             f"The model returned a split that was not kept: {'; '.join(problems)}."
         )
-    if len(slugs) == 1:
-        return None
-    kinds = (refusal, split, person_only, already_done)
-    if any(read(plan) is not None for read in kinds):
+    if len(slugs) == 1 or not carried_out(plan):
         return None
     named = plan_repository(plan)
     if named not in slugs:
@@ -333,7 +322,7 @@ def _write_plan(
         readable, clones = workspace.candidates, True
     guidelines, lessons = _read_guidance(workspace, repositories)
     model = model_settings(["plan"])["plan"]
-    log, entry, unplanned = _save_log(workspace, issue, slugs, model)
+    log, entry, unplanned = _save_log(workspace, issue, model)
 
     def save_progress(progress: AgentProgress) -> None:
         entry["tool_calls"] = progress.tool_calls

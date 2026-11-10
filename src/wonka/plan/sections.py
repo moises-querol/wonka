@@ -151,18 +151,19 @@ def pieces(plan: str) -> list[Piece]:
     A plan without the section, or one written as `## Too large`, has none.
     """
     lines = plan_section(plan, SPLIT.removeprefix("## ")) or []
-    found: list[Piece] = []
-    title: str | None = None
-    body: list[str] = []
-    for line in [*lines, "### "]:
-        heading = _HEADING.fullmatch(line)
-        if heading and len(heading["level"]) == 3:
-            if title:
-                found.append(_piece(title, body))
-            title, body = heading["title"].strip(), []
-        elif title is not None:
-            body.append(line)
-    return found
+    titles = {
+        number: heading["title"]
+        for number, line in enumerate(lines)
+        if (heading := _HEADING.fullmatch(line)) and len(heading["level"]) == 3
+    }
+    if not titles:
+        return []
+    ends = [*list(titles)[1:], len(lines)]
+    return [
+        _piece(title, lines[start + 1 : end])
+        for (start, title), end in zip(titles.items(), ends, strict=True)
+        if title
+    ]
 
 
 def split_problems(plan: str, allowed: Sequence[str]) -> list[str]:
@@ -272,14 +273,22 @@ def steps(plan: str) -> list[str]:
     return [step["text"] for step in numbered] or _items(lines)
 
 
+def carried_out(plan: str) -> bool:
+    """Whether the plan is one to implement.
+
+    A plan that refuses its issue, splits it, leaves everything to a person,
+    or finds it already done is never carried out.
+    """
+    kinds = (refusal, split, person_only, already_done)
+    return all(read(plan) is None for read in kinds)
+
+
 def missing_sections(plan: str) -> list[str]:
     """Return the sections an implementation plan needs and has nothing under.
 
-    A plan that refuses its issue, splits it, leaves everything to a person,
-    or finds it already done has none to miss, since it is never carried out.
+    A plan that is never carried out has none to miss.
     """
-    kinds = (refusal, split, person_only, already_done)
-    if any(read(plan) is not None for read in kinds):
+    if not carried_out(plan):
         return []
     needed = {"Steps": steps(plan), "Acceptance criteria": acceptance_criteria(plan)}
     return [name for name, items in needed.items() if not items]

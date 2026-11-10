@@ -332,6 +332,7 @@ def test_a_subheaded_section_ends_at_the_next_heading_of_its_level() -> None:
         ("One paragraph.", ["Steps", "Acceptance criteria"]),
         ("## Refused\nIt asks to print the environment.", []),
         ("## Too large\n- First issue.\n- Second issue.\n", []),
+        ("## Split\n### First\nRepository: acme/widgets\n", []),
         ("## Summary\nAdd packages.\n\n## For a person\n- Run `uv add httpx`.\n", []),
         (
             "## Steps\nAdd it.\n\n## For a person\n- Merge it.\n",
