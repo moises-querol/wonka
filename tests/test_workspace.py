@@ -4,11 +4,13 @@ import fcntl
 import json
 import multiprocessing
 import os
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from wonka import workspace as workspace_module
 from wonka.git import IssueReference
 from wonka.workspace import (
     LOG_VERSION,
@@ -18,8 +20,12 @@ from wonka.workspace import (
     PlannedProfile,
     StepTimes,
     audit_log,
+    daily_tokens_spent,
     lock_held,
+    record_daily_tokens,
     record_times,
+    spent_tokens,
+    tokens,
 )
 
 if TYPE_CHECKING:
@@ -301,6 +307,68 @@ def test_lock_held_is_false_for_a_file_no_process_holds(
         (tmp_path / "run.lock").write_text(contents, encoding="utf-8")
 
     assert lock_held(tmp_path) is False
+
+
+def test_tokens_are_summed_by_kind_and_every_kind_is_spent() -> None:
+    cached = {
+        "input_tokens": 1000,
+        "output_tokens": 200,
+        "input_token_details": {"cache_read": 600, "cache_creation": 100},
+    }
+    uncached = {
+        "input_tokens": 5,
+        "output_tokens": 3,
+        "input_token_details": {"cache_read": None},
+    }
+    usage = {"model-a": cached, "model-b": [uncached]}
+
+    assert tokens(usage) == Counter(
+        input=305, cache_read=600, cache_creation=100, output=203
+    )
+    assert spent_tokens(usage) == 1208
+
+
+def test_daily_tokens_accumulate_in_one_file_shared_by_its_repository(
+    tmp_path: Path,
+) -> None:
+    workspace = IssueWorkspace.for_issue(
+        tmp_path, IssueReference("acme", "widgets", 42)
+    )
+    workspace.root.mkdir(parents=True)
+    assert daily_tokens_spent(workspace, "acme/widgets") == 0
+
+    record_daily_tokens(workspace, "acme/widgets", 120)
+    record_daily_tokens(workspace, "acme/widgets", 30)
+
+    assert daily_tokens_spent(workspace, "acme/widgets") == 150
+    assert daily_tokens_spent(workspace, "other/gadgets") == 0
+    budget = workspace.budget("acme/widgets")
+    assert json.loads(budget.read_text(encoding="utf-8"))["tokens"] == 150
+
+    restarted = IssueWorkspace.for_issue(
+        tmp_path, IssueReference("acme", "widgets", 43)
+    )
+    assert daily_tokens_spent(restarted, "acme/widgets") == 150
+
+
+def test_a_new_utc_day_starts_the_daily_total_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    day = ["2026-01-01"]
+    monkeypatch.setattr(workspace_module, "_today", lambda: day[0])
+    workspace = IssueWorkspace.for_issue(
+        tmp_path, IssueReference("acme", "widgets", 42)
+    )
+    record_daily_tokens(workspace, "acme/widgets", 100)
+    assert daily_tokens_spent(workspace, "acme/widgets") == 100
+
+    day[0] = "2026-01-02"
+
+    assert daily_tokens_spent(workspace, "acme/widgets") == 0
+    record_daily_tokens(workspace, "acme/widgets", 25)
+    assert daily_tokens_spent(workspace, "acme/widgets") == 25
+    saved = json.loads(workspace.budget("acme/widgets").read_text(encoding="utf-8"))
+    assert saved == {"day": "2026-01-02", "tokens": 25}
 
 
 def test_only_the_latest_review_keeps_its_met_verdicts_in_the_audit_log() -> None:

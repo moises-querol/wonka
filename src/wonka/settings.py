@@ -115,6 +115,11 @@ def max_opened_issues() -> int:
     return config().apply.max_opened_issues
 
 
+def max_tokens_per_repository_per_day() -> int | None:
+    """Return the tokens issues changing one repository may spend a UTC day."""
+    return config().budget.max_tokens_per_repository_per_day
+
+
 def draft_mode() -> DraftMode:
     """Return when Wonka's pull requests are drafts."""
     return config().github.draft

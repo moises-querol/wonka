@@ -83,6 +83,13 @@ command_timeout_seconds = 300    # time limit of one test, git, or install comma
 agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
 max_opened_issues = 3            # bug or question issues the agent may open per run
 
+[budget]
+# Tokens issues changing one repository may spend in a UTC day, off by default.
+# It counts every billed token: input, output, and cache reads and writes.
+# At the limit no new step starts, and running steps
+# stop at their next round boundary:
+# max_tokens_per_repository_per_day = 5000000
+
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
 workers = 2                      # issues `wonka serve` takes steps for at once

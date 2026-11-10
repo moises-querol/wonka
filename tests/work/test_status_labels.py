@@ -3,13 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import FakeGitHub, config_file, configure
+from helpers import FakeGitHub, config_file, configure, notices
 
 from wonka.config import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError
 from wonka.settings import status_label_prefix
 from wonka.work.status import Situation, publish
-from wonka.workspace import IssueLog, IssueWorkspace, new_log
+from wonka.workspace import BUDGET, IssueLog, IssueWorkspace, new_log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -94,6 +94,28 @@ def test_the_size_the_pull_request_measures_replaces_the_plan_s(
 
     assert github.added_labels[-1] == (42, "wk-size-L")
     assert github.removed_labels == [(42, "wk-size-S")]
+
+
+def test_a_budget_stop_shows_the_tokens_counted(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    log.begin_run("plan")
+    entry = log.begin_round("plan")
+    entry["usage"] = {
+        "input_tokens": 1000,
+        "output_tokens": 200,
+        "input_token_details": {"cache_read": 600, "cache_creation": 100},
+    }
+    log.save()
+    log.finish_run(BUDGET)
+
+    _show(github, log, "budget")
+
+    status = github.status()
+    assert "### Wonka: Stopped: the repository reached its daily token budget" in status
+    assert "**Tokens counted:** 1200 for this issue" in status
+    assert (42, "wk-stuck") not in github.added_labels
+    assert notices(github) == []
 
 
 def test_a_too_large_plan_is_stuck_and_not_planned(

@@ -30,7 +30,7 @@ from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
-from wonka.apply.work import Work
+from wonka.apply.work import DailyBudgetError, Work, settle_daily_spend
 from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
     Account,
@@ -73,6 +73,7 @@ from wonka.targets import branch_stem
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.workspace import (
+    BUDGET,
     INTERRUPTED,
     OUT_OF_CREDIT,
     UNAVAILABLE,
@@ -85,6 +86,10 @@ from wonka.workspace import (
 )
 
 _MAX_BRANCH_SLUG_CHARS = 50
+_DAILY_BUDGET_STOPPED = (
+    "The repository reached its daily token budget, so the run stopped at a "
+    "round boundary."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -224,6 +229,7 @@ def _trigger(
         log.data.get("status") != "pr_open"
         or has_changes
         or log.data.get("retry_after_run") == len(runs)
+        or runs[-1]["outcome"] == BUDGET
     ):
         return "resume"
     if comments:
@@ -442,6 +448,16 @@ def _amend_plan(
 
 
 def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
+    """Carry the issue as far as one call can, settling today's spend as it ends."""
+    try:
+        return _apply_run(workspace, log, plan, waiting)
+    finally:
+        settle_daily_spend(workspace, log.data)
+
+
+def _apply_run(
+    workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool
+) -> int:
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
@@ -581,6 +597,14 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
             refactored,
             unfinished.failure if unfinished else None,
         )
+    except DailyBudgetError:
+        run["failure"] = _DAILY_BUDGET_STOPPED
+        log.finish_run(BUDGET, status="pr_open" if pull_request else "planned")
+        print(
+            f"{_DAILY_BUDGET_STOPPED} The work goes on tomorrow, in UTC, "
+            "without a command."
+        )
+        return 0
     except CancelledError:
         log.finish_run("cancelled", status="pr_open" if pull_request else "planned")
         print(

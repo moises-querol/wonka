@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from datetime import UTC, datetime
 
 from wonka.settings import workspace_root
-from wonka.workspace import FINISHED, IssueWorkspace
+from wonka.workspace import FINISHED, IssueWorkspace, tokens
 
 HEADER = (
     "ISSUE",
@@ -35,38 +34,6 @@ def _ago(updated_at: object, now: datetime) -> str:
     return "just now"
 
 
-def _number(mapping: dict[str, object], key: str) -> int:
-    """The integer under `key`, or 0 when it is missing or not a number."""
-    value = mapping.get(key)
-    return value if isinstance(value, int) else 0
-
-
-def _tokens(value: object) -> Counter[str]:
-    """The tokens of every request, by kind: uncached input, cache reads and
-    writes, and output.
-
-    LangChain counts cache reads and writes in `input_tokens`, so they are
-    taken out of it.
-    """
-    if isinstance(value, list):
-        return sum((_tokens(item) for item in value), Counter())
-    if not isinstance(value, dict):
-        return Counter()
-    if "input_tokens" not in value:
-        return sum((_tokens(item) for item in value.values()), Counter())
-    details = value.get("input_token_details")
-    details = details if isinstance(details, dict) else {}
-    cache_read = _number(details, "cache_read")
-    cache_creation = _number(details, "cache_creation")
-    uncached = _number(value, "input_tokens") - cache_read - cache_creation
-    return Counter(
-        input=max(uncached, 0),
-        cache_read=cache_read,
-        cache_creation=cache_creation,
-        output=_number(value, "output_tokens"),
-    )
-
-
 def _count(tokens: int) -> str:
     """A token count in a few characters, such as 950, 12.3K, or 11.7M."""
     for suffix, size in (("M", 1_000_000), ("K", 1_000)):
@@ -90,9 +57,9 @@ def _row(workspace: IssueWorkspace, now: datetime) -> tuple[str | None, list[str
     except (OSError, ValueError, KeyError, TypeError):
         return None, [issue, "log.json unreadable", *[""] * (len(HEADER) - 2)]
     updated = _ago(log.get("updated_at"), now)
-    totals = _tokens(log)
-    tokens = [_count(totals[kind]) for kind in TOKEN_KINDS]
-    return status, [issue, status, url, updated, *tokens]
+    totals = tokens(log)
+    cells = [_count(totals[kind]) for kind in TOKEN_KINDS]
+    return status, [issue, status, url, updated, *cells]
 
 
 def run(args: argparse.Namespace) -> int:

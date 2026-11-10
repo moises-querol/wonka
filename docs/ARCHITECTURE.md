@@ -203,14 +203,19 @@ repository, stops the command before anything is cloned.
 
 Each issue has its own folder under its own repository, whose layout is in the
 user guide. Issues that change one repository share only that repository's
-lessons and test baseline. Walking the workspace skips anything that is not an
-issue folder, and never follows a link out of it.
+lessons, test baseline, and daily token budget. Walking the workspace skips
+anything that is not an issue folder, and never follows a link out of it.
 
 **The lock.** A command that changes an issue takes a kernel `flock` on
 `run.lock` in its folder, so two commands never change one issue at once. The
 kernel releases it when the holder dies, even by `SIGKILL`, so a lock a killed
 run left behind does not block the next command. The file records the holder's
 pid, for the refusal message only.
+
+**The daily budget.** `budget.json`, beside the lessons, holds the tokens
+issues changing one repository spent in the current UTC day. Each spend
+settles under `budget.lock`, which concurrent `serve` workers wait for, and
+the file is replaced atomically; a file from an earlier day counts nothing.
 
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
@@ -512,6 +517,14 @@ a cancelled issue, a plan that is not to be carried out, and work that stopped
 unfinished, which waits for a person. In that last case, only a person's new
 comment resumes it, so bots, CI, and conflicts spend nothing.
 
+**Budgets.** A run checks its repository's daily token budget at every round
+boundary, and settles this issue's newly spent tokens into the daily total
+there and when the call ends. A repository at its daily limit starts no new
+step that day, and a running step ends at its next round boundary with the
+`BUDGET` outcome. The first call after midnight UTC goes on without a command.
+A final round can overshoot the limit, since the check runs only at round
+boundaries.
+
 A `/wonka plan` after unfinished work gives the planner the old plan and what
 stopped it, so the new plan avoids it, and starts the work on a fresh branch.
 
@@ -566,7 +579,9 @@ may overshoot it.
 **`status`** reads only local logs, and never builds a GitHub client or a
 model, so it works offline. It starts no sandbox work and removes no container,
 leaving the leftover ones that the Code under test section describes to
-`clean`. An unreadable log is named on its line and does not stop the others.
+`clean`. An unreadable log is named on its line and does not stop the others. Its
+token columns come from the same counter the budget checks use, so both report
+one number for each issue.
 
 **`clean`** deletes clones only when GitHub says their pull request is merged
 or closed, holding the issue's lock throughout, so a lookup failure never

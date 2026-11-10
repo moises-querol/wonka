@@ -1131,3 +1131,22 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     assert log["runs"][0]["outcome"] == "interrupted"
     assert "error" not in log["runs"][0]
     assert not (plan.parent / "run.lock").exists()
+
+
+def test_a_run_the_budget_stopped_resumes_on_an_open_pull_request(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+    assert cli.main(["apply", str(plan)]) == 0
+    workspace = IssueWorkspace(plan.parent)
+    log = read_log(plan)
+    log["runs"][-1]["outcome"] = "budget"
+    workspace.write_log(log)
+    agent_runs.forget()
+    agent_runs.script = [writes("more.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["runs"][-1]["trigger"] == "resume"

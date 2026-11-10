@@ -33,8 +33,10 @@ file.
 
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands. An issue labelled `wk-stuck` needs a person: its status comment
-says why. A `wk-base-broken` issue marks a failed check on the base branch,
-not on one of your issues.
+says why. A repository that reaches its daily token limit starts no more work
+until the next UTC day, and carries on by itself then, as the user guide's
+`[budget]` setting says. A `wk-base-broken` issue marks a failed check on the
+base branch, not on one of your issues.
 
 ## Set up Wonka for your team
 
@@ -157,6 +159,9 @@ see which version is installed.
 - **Shows what each issue cost.** Wonka records the tokens of every model
   request, by model, so you can work out what an issue cost and compare
   combinations to find the most economical one that still does the job.
+- **Keeps a budget.** An optional daily limit caps the tokens issues changing
+  one repository may spend in a UTC day. Work stops at the next round
+  boundary, and the first call of the next UTC day goes on by itself.
 
 ## Use Wonka's skills in your own agent
 

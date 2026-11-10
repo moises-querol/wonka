@@ -374,6 +374,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     """
     if trigger == "conflicts":
         work.check_cancelled()
+        work.check_budget()
         checked = work.log.begin_round(CONFLICTS_CHECK)
         reviewed, update = reviewed_update(work) or (None, None)
         tests, unmet = test_and_review(work, checked, reviewed, update)
@@ -387,6 +388,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     started = work.repository.working_tree()
     for _ in range(max_rounds()):
         work.check_cancelled()
+        work.check_budget()
         before = work.repository.working_tree()
         entry, cut_short = _implement(work, reason)
         after = work.repository.working_tree()
