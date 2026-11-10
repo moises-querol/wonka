@@ -381,7 +381,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
     real_run = repository.run
 
     def recording_run(arguments: list[str], **options: Any) -> str:
-        if "credential.helper=!gh auth git-credential" in arguments:
+        if arguments[1] in {"clone", "fetch", "push"}:
             network.append(dict(options["environment"]))
         return real_run(arguments, **options)
 
