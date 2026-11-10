@@ -566,9 +566,10 @@ issue or in its pull request's conversation:
   not acted on; Wonka replies once in the conversation that commands go there.
 - **After `/wonka plan` on a pull request.** Until the new plan opens its
   own pull request, which closes the earlier one, Wonka keeps reading
-  commands on the earlier pull request while it is open. A new plan that is
-  refused, too large, or left to a person opens none: Wonka says so once on
-  the earlier pull request, which stays open for a person to close.
+  commands on the earlier pull request while it is open, and posts there
+  the notices that ask a person to act, such as a new plan that is refused,
+  too large, or left to a person. That pull request stays open for a person
+  to close.
 - **Order.** A `/wonka cancel` refuses the `/wonka plan` and `/wonka apply`
   comments written before it that Wonka has not acted on yet.
 

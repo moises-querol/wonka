@@ -424,7 +424,7 @@ def supersede_with(
         "## Too large\n- Add the parser.\n- Add the command.\n",
     ],
 )
-def test_a_plan_that_publishes_nothing_says_so_once_on_the_superseded_pull_request(
+def test_a_plan_that_opens_no_pull_request_says_so_once_on_the_superseded_one(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
 ) -> None:
     supersede_with(agent_runs, github, plan)
@@ -438,7 +438,7 @@ def test_a_plan_that_publishes_nothing_says_so_once_on_the_superseded_pull_reque
     (notice,) = [
         body
         for number, body in github.posted.values()
-        if number == 7 and "publishes nothing" in body
+        if number == 7 and "opened no pull request" in body
     ]
     assert ISSUE.url in notice
     assert "`/wonka plan <guidance>`" in notice

@@ -187,9 +187,8 @@ class _Commander:
         """Carry out a command; return why it was refused, if it was."""
         if command.name == "apply":
             refused = self.apply()
-            if refused and self.on_superseded(command):
-                return f"{refused}\n\n{self.status_pointer()}"
-            return refused
+            pointer = self.superseded_pointer(command)
+            return f"{refused}\n\n{pointer}" if refused and pointer else refused
         if command.name == "plan":
             self.replan(command.guidance)
             self.log.reload()
@@ -205,22 +204,22 @@ class _Commander:
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
 
-    def on_superseded(self, command: Command) -> bool:
+    def superseded_pointer(self, command: Command) -> str | None:
+        """Point from the superseded pull request, if the command is on it, to
+        the issue's status comment."""
         superseded = self.log.data.get("superseded_pull_request")
-        return bool(superseded) and (command.slug, command.number) == (
+        if not superseded or (command.slug, command.number) != (
             self.log.code_slug,
             superseded["number"],
-        )
-
-    def status_pointer(self) -> str:
-        """Point from a superseded pull request to the issue's status comment."""
+        ):
+            return None
         url = self.reference.url
         comment_id = self.log.data.get("status_comment_id")
         if comment_id:
             url = f"{url}#issuecomment-{comment_id}"
         return (
-            "This pull request was superseded by a new plan of the issue, which "
-            f"publishes nothing; the issue's status comment says more: {url}"
+            "A new plan superseded this pull request and opened no other; the "
+            f"issue's status comment says more: {url}"
         )
 
     def start_afresh(self) -> None:
