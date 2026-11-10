@@ -610,6 +610,7 @@ def test_a_missing_wonka_config_file_is_an_error(
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
+        ("[github]\nread_check = 1\n", "needs `read_check` as true or false"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         (
             '[github]\ntrusted_associations = ["CONTRIBUTOR"]\n',

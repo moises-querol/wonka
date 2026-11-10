@@ -451,6 +451,13 @@ the user guide lists. In `yolo` mode, size limits and `## For a person` restrict
 GitHub refuses it once the branch has moved. A refusal is remembered, and no
 later call tries again.
 
+With the read check on, a green pull request also waits, as a draft, for a
+trusted reply holding a word Wonka hid in its review comments. The word
+belongs to the pull request's changes, identified by their stable `git
+patch-id`, so a rebase onto the base branch keeps it and any other change of
+the diff retires it. The word is drawn with `secrets`, and the comment holding
+it carries the same signature and hidden marker as the others.
+
 The merge also waits while the base branch's latest commit has a failed check,
 or while its checks cannot be read. That is judged from the base branch's own
 commit, never from the marker issue, which only spares its issue the baseline.

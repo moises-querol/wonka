@@ -149,6 +149,9 @@ see which version is installed.
   squash-merges its own small pull requests, or any size with `--yolo`,
   once their checks and commit statuses pass; without CI, once its last run
   finished cleanly on the latest commit.
+- **Asks for proof of a read.** With `[github] read_check` on, it hides a word
+  in its review comments and keeps the pull request a draft until a reviewer
+  replies with it.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.
