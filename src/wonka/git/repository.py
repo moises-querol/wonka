@@ -540,10 +540,10 @@ class Repository:
     def _follow_remote(self, branch: str) -> None:
         """Switch to a branch and move it to its fetched remote, if it has one.
 
-        A branch with no remote keeps its uncommitted changes, the unfinished
-        work a later run resumes. Otherwise uncommitted changes are dropped, and
-        so are commits only the clone holds, which are logged. Files git
-        ignores are kept.
+        A branch with no remote, or already at it, keeps its uncommitted
+        changes, the unfinished work a later run resumes. Otherwise uncommitted
+        changes are dropped, and so are commits only the clone holds, which are
+        logged. Files git ignores are kept.
         """
         if branch != self.current_branch():
             self.discard_changes()
@@ -551,6 +551,8 @@ class Repository:
         if not self._has_reference(f"{_REMOTE_REFS}{branch}"):
             return
         remote = f"origin/{branch}"
+        if self.head_commit() == self._git("rev-parse", remote).strip():
+            return
         dropped = self._git("log", "--format=%h %s", f"{remote}..HEAD").strip()
         if dropped:
             logger.info(

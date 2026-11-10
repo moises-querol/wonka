@@ -518,6 +518,20 @@ def _push_feature(repository: Repository) -> str:
     return repository.head_commit()
 
 
+def test_switch_to_branch_at_its_remote_keeps_its_unfinished_work(
+    repository: Repository,
+) -> None:
+    pushed = _push_feature(repository)
+    (repository.path / "feature.py").write_text("FEATURE = 2\n", encoding="utf-8")
+
+    repository.switch_to_branch("42-add-a-feature")
+
+    assert repository.head_commit() == pushed
+    assert (repository.path / "feature.py").read_text(encoding="utf-8") == (
+        "FEATURE = 2\n"
+    )
+
+
 def test_switch_to_branch_pulls_what_others_pushed_after_wonka(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
