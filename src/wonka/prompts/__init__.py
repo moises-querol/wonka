@@ -8,6 +8,7 @@ from importlib.resources import files
 from typing import Literal, get_args
 
 from wonka.settings import prompts_root
+from wonka.toolchain import Toolchain
 
 SECURITY = "security.md"
 Tag = Literal[
@@ -40,14 +41,33 @@ def _read(name: str) -> str:
     return files(__name__).joinpath(name).read_text(encoding="utf-8")
 
 
-def load(name: str) -> str:
+_TEST_PLACEHOLDER = "{test}"
+_LINT_PLACEHOLDER = "{lint}"
+# Where a toolchain has no lint command, the prompt says so instead.
+_NO_LINT = "no lint command"
+
+
+def load(name: str, toolchain: Toolchain | None = None) -> str:
     """Return a prompt by file name, after the security rules every agent follows.
 
     The prompt is read from the user's prompts folder when it has one, never
-    from a clone. The security rules are always the packaged ones.
+    from a clone. The security rules are always the packaged ones. A
+    `toolchain` fills the prompt's `{test}` and `{lint}` tokens with its
+    commands, leaving every other brace as it is.
     """
     security = files(__name__).joinpath(SECURITY).read_text(encoding="utf-8")
-    return f"{security}\n\n{_read(name)}"
+    prompt = _read(name)
+    if toolchain is not None:
+        prompt = _with_toolchain(prompt, toolchain)
+    return f"{security}\n\n{prompt}"
+
+
+def _with_toolchain(prompt: str, toolchain: Toolchain) -> str:
+    """Put the toolchain's test and lint commands where the prompt names them."""
+    lint = " and ".join(f"`{command}`" for command in toolchain.lint) or _NO_LINT
+    return prompt.replace(_TEST_PLACEHOLDER, f"`{toolchain.test}`").replace(
+        _LINT_PLACEHOLDER, lint
+    )
 
 
 def fence(tag: Tag, text: str, **attributes: str | int) -> str:

@@ -23,7 +23,7 @@ from helpers import (
 from wonka import agent, cli, environment, workspace
 from wonka import settings as settings_module
 from wonka.apply import command as apply_command
-from wonka.apply import rounds
+from wonka.apply import rebase, rounds
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
 from wonka.git import (
@@ -37,6 +37,7 @@ from wonka.git import (
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.sandbox import podman
+from wonka.toolchain import Toolchain
 from wonka.work import command as work_command
 
 
@@ -146,14 +147,26 @@ def agent_runs(monkeypatch: pytest.MonkeyPatch) -> FakeAgentRuns:
 
 
 @pytest.fixture
-def origin(tmp_path: Path) -> Path:
-    """A bare remote whose default branch `main` holds one committed file."""
+def origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A bare remote whose default branch `main` holds a Python repository."""
     seed = tmp_path / "seed"
     seed.mkdir()
     git(seed, "init", "--initial-branch", "main")
     commit_file(seed, "app.py", "answer = 42\n")
+    commit_file(seed, "uv.lock", "version = 1\n")
     remote = tmp_path / "origin.git"
     git(tmp_path, "clone", "--bare", str(seed), str(remote))
+    # Installing dependencies needs the network, which tests never reach.
+    monkeypatch.setattr(
+        apply_command,
+        "install_dependencies",
+        lambda repository, toolchain, timeout: None,
+    )
+    monkeypatch.setattr(
+        rebase,
+        "install_dependencies",
+        lambda repository, toolchain, timeout: None,
+    )
     return remote
 
 
@@ -250,13 +263,15 @@ def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]
     monkeypatch.setattr(
         environment,
         "run_pytest",
-        lambda repository, timeout: CompletedProcess([], 0, "", ""),
+        lambda repository, toolchain, timeout: CompletedProcess([], 0, "", ""),
     )
 
-    def fake_run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
+    def fake_run_tests(
+        repository: Path, toolchain: Toolchain, timeout: int
+    ) -> CompletedProcess[str]:
         return results.pop(0) if results else CompletedProcess([], 0, "", "")
 
-    monkeypatch.setattr(rounds, "run_pytest", fake_run_pytest)
+    monkeypatch.setattr(rounds, "run_test_suite", fake_run_tests)
     return results
 
 

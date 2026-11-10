@@ -28,6 +28,7 @@ from wonka.git import (
     Issue,
     IssueReference,
     LabelledIssue,
+    NotFoundError,
     PullRequest,
     PullRequestFile,
     ReviewThread,
@@ -381,7 +382,7 @@ class FakeGitHub:
         try:
             return self.repository_contents[(slug, path, branch)]
         except KeyError:
-            raise GitError(f"gh failed: HTTP 404: {path} not found") from None
+            raise NotFoundError(f"gh failed: HTTP 404: {path} not found") from None
 
     def labelled_issues(
         self, slug: str, label: str, state: str = "open"

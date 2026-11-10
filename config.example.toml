@@ -79,7 +79,7 @@ max_open_pull_requests = 5       # open pull requests at which `wonka work` star
 
 [apply]
 max_rounds = 5                   # implement, test, and review rounds per call
-command_timeout_seconds = 300    # time limit of one pytest, git, or uv command
+command_timeout_seconds = 300    # time limit of one test, git, or install command
 agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
 max_opened_issues = 3            # bug or question issues the agent may open per run
 
@@ -88,10 +88,24 @@ address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or t
 workers = 2                      # issues `wonka serve` takes steps for at once
 
 [sandbox]
-# Runs the repository's tests, its commands, and `uv sync` in a disposable
-# Podman container instead of on this machine with your permissions. Unset,
-# they run here:
+# Runs the repository's tests, its commands, and its install (`uv sync` for
+# Python, `go mod download` for Go) in a disposable Podman container instead
+# of on this machine with your permissions. Unset, Python code runs here and a
+# Go repository stops before any model call:
 # image = "ghcr.io/moises-querol/wonka-python:0.1.0"
+
+[repositories]
+# What one repository's detected toolchain runs instead of its defaults, keyed
+# by `<owner>/<repository>`. Wonka detects it from the files: `uv.lock` means
+# Python, `go.mod` without a `uv.lock` means Go, and a repository with neither
+# needs `install` and `test` here. Everything but Python runs only in the
+# sandbox, so it needs `[sandbox] image` set, which stays Python's image; Go
+# runs in `golang:1.24` unless `image` here says otherwise:
+# [repositories."acme/widgets"]
+# image = "golang:1.24"
+# install = "go mod download"
+# test = "go test ./..."
+# lint = ["golangci-lint run"]
 
 [paths]
 workspace = "~/.wonka/workspace"

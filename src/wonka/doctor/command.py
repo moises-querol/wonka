@@ -22,7 +22,7 @@ from langchain_core.exceptions import (
 from langchain_core.tools import tool
 
 from wonka import sandbox, settings
-from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
+from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RepositorySettings
 from wonka.git import (
     GITHUB_COM,
     Account,
@@ -32,6 +32,7 @@ from wonka.git import (
     GitHubApp,
     GitHubHost,
     IssueReference,
+    NotFoundError,
     RepositoryReference,
     default_branch,
     process,
@@ -40,6 +41,7 @@ from wonka.git import (
 from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
 from wonka.redact import redact
+from wonka.toolchain import names_commands
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +525,7 @@ def _repository_reads(
         "Grant pull requests read access on this repository.",
     )
     if branch is None:
-        for name in ("check runs read", "uv.lock present", "uv.lock includes pytest"):
+        for name in ("check runs read", *_LOCK_CHECK_NAMES):
             checklist.add(
                 State.NOT_VERIFIED, name, "the base branch could not be found"
             )
@@ -538,30 +540,94 @@ def _repository_reads(
     _lock_checks(checklist, github, slug, branch)
 
 
+# The lock files that name a repository's toolchain, and the checks of theirs.
+_PYTHON_LOCK = "uv.lock"
+_GO_LOCK = "go.sum"
+_GO_MODULE = "go.mod"
+_TOOLCHAIN_CHECK = "toolchain detected"
+
+
+def _present_check(name: str) -> str:
+    """Return the name of the check that says a base-branch file is there."""
+    return f"{name} present"
+
+
+_PYTHON_LOCK_PRESENT = _present_check(_PYTHON_LOCK)
+_PYTEST_CHECK = f"{_PYTHON_LOCK} includes pytest"
+_GO_LOCK_PRESENT = _present_check(_GO_LOCK)
+_LOCK_CHECK_NAMES = (_PYTHON_LOCK_PRESENT, _PYTEST_CHECK, _GO_LOCK_PRESENT)
+
+
+@dataclass(frozen=True)
+class _BaseFile:
+    """A base-branch file: its contents, or that it could not be read."""
+
+    content: bytes | None = None
+    unreadable: bool = False
+
+    @property
+    def found(self) -> bool:
+        """Whether the file is there, or failed to read: either ends the search."""
+        return self.unreadable or self.content is not None
+
+
 def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -> None:
-    """Check that the base branch commits a uv.lock that includes pytest."""
-    lock: bytes | None = None
+    """Check the lock file of the toolchain that the base branch's files name.
 
-    def read_lock() -> str:
-        nonlocal lock
-        lock = github.contents(slug, "uv.lock", branch)
-        return f"read and decoded uv.lock from {branch}"
-
-    checklist.run(
-        "uv.lock present",
-        read_lock,
-        "Commit uv.lock to the base branch and grant contents read access.",
-    )
-    if lock is None:
-        checklist.add(
-            State.NOT_VERIFIED, "uv.lock includes pytest", "uv.lock could not be read"
-        )
+    `uv.lock` means Python and must include pytest; `go.sum` means Go and must
+    be readable, though a Go module without dependencies has only its `go.mod`.
+    With none of them, the repository's section must name its commands.
+    """
+    uv_lock = _base_file(checklist, github, slug, _PYTHON_LOCK, branch)
+    if uv_lock.found:
+        if uv_lock.content is not None:
+            lock = uv_lock.content
+            checklist.run(
+                _PYTEST_CHECK,
+                lambda: _pytest_locked(lock),
+                "Add pytest to the uv environment and commit the regenerated uv.lock.",
+            )
         return
-    checklist.run(
-        "uv.lock includes pytest",
-        lambda: _pytest_locked(lock or b""),
-        "Add pytest to the uv environment and commit the regenerated uv.lock.",
+    for name in (_GO_LOCK, _GO_MODULE):
+        if _base_file(checklist, github, slug, name, branch).found:
+            return
+    section = settings.repositories().get(slug, RepositorySettings())
+    if names_commands(section):
+        checklist.add(State.PASS, _TOOLCHAIN_CHECK, f'named in [repositories."{slug}"]')
+        return
+    checklist.add(
+        State.FAIL,
+        _TOOLCHAIN_CHECK,
+        f"{slug} commits neither {_PYTHON_LOCK} nor {_GO_MODULE}, so Wonka "
+        f"cannot detect its toolchain. Commit one of them, or set install and "
+        f'test in [repositories."{slug}"].',
     )
+
+
+def _base_file(
+    checklist: Checklist, github: GitHub, slug: str, name: str, branch: str
+) -> _BaseFile:
+    """Read one file of the base branch, reporting it when it is there or fails.
+
+    An absent file is reported nowhere, so a Go repository's missing `uv.lock`
+    is not a failure.
+    """
+    try:
+        content = github.contents(slug, name, branch)
+    except NotFoundError:
+        return _BaseFile()
+    except GitError as error:
+        checklist.add(
+            State.FAIL,
+            _present_check(name),
+            f"{error}. Commit {name} to the base branch and grant contents "
+            "read access.",
+        )
+        return _BaseFile(unreadable=True)
+    checklist.add(
+        State.PASS, _present_check(name), f"read and decoded {name} from {branch}"
+    )
+    return _BaseFile(content=content)
 
 
 def _repository_check_names(
@@ -579,8 +645,7 @@ def _repository_check_names(
         *base,
         "pull requests read",
         "check runs read",
-        "uv.lock present",
-        "uv.lock includes pytest",
+        *_LOCK_CHECK_NAMES,
     )
 
 

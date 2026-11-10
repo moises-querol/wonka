@@ -6,15 +6,20 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, configure, podman_exits, sandbox
+from helpers import SANDBOX_IMAGE, configure, podman_exits
 
 from wonka import environment
 from wonka.environment import install_dependencies
 from wonka.sandbox import SandboxError, podman
+from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS
+
+PYTHON = replace(PYTHON_DEFAULTS, image=SANDBOX_IMAGE)
+GO = replace(GO_DEFAULTS, image=SANDBOX_IMAGE)
 
 
 @pytest.fixture
@@ -33,6 +38,7 @@ def podman_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 SANDBOX_HOME = "/tmp"  # noqa: S108
 # What a container starts with: the image's own folders, never the host's PATH.
 SANDBOX_PATH = "/usr/local/bin:/usr/bin:/bin"
+GO_PATH = "/usr/local/go/bin:/go/bin:/usr/local/bin:/usr/bin:/bin"
 
 
 @pytest.fixture(autouse=True)
@@ -113,12 +119,10 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
 ) -> None:
     clone = tmp_path / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
-    (clone / "uv.lock").write_text("", encoding="utf-8")
-    sandbox()
     monkeypatch.setenv("GH_TOKEN", "secret")
     cache = tmp_path / "acme" / "widgets" / ".uv-cache"
 
-    install_dependencies(clone, 60)
+    install_dependencies(clone, PYTHON, 60)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -143,13 +147,43 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
     assert all("secret" not in argument for argument in call["arguments"])
 
 
+def test_go_install_mounts_its_caches_and_sets_their_variables(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    cache = tmp_path / "acme" / "widgets" / ".go-cache"
+
+    install_dependencies(clone, GO, 60)
+
+    (call,) = podman_calls
+    assert call["arguments"] == sandbox_arguments(
+        clone,
+        "go",
+        "mod",
+        "download",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", GO_PATH),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("GOMODCACHE", str(cache / "mod")),
+            ("GOCACHE", str(cache / "build")),
+        ],
+        timeout=60,
+        network=True,
+        cache=cache,
+    )
+    assert (cache / "mod").is_dir()
+    assert (cache / "build").is_dir()
+
+
 def test_modules_run_in_the_sandbox_with_the_clones_own_python(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
-    sandbox()
     (tmp_path / ".venv" / "bin").mkdir(parents=True)
 
-    environment.run_module(tmp_path, ["ruff", "check"], 30)
+    environment.run_module(tmp_path, PYTHON, ["ruff", "check"], 30)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -172,9 +206,7 @@ def test_modules_run_in_the_sandbox_with_the_clones_own_python(
 def test_modules_without_a_clone_environment_use_the_images_python(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
-    sandbox()
-
-    environment.run_module(tmp_path, ["pytest"], 30)
+    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -196,10 +228,9 @@ def test_modules_without_a_clone_environment_use_the_images_python(
 def test_programs_run_in_the_sandbox_with_the_clones_tools_first(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
-    sandbox()
     (tmp_path / ".venv" / "bin").mkdir(parents=True)
 
-    environment.run_program(tmp_path, ["make", "lint"], 30)
+    environment.run_program(tmp_path, PYTHON, ["make", "lint"], 30)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -217,6 +248,43 @@ def test_programs_run_in_the_sandbox_with_the_clones_tools_first(
     )
 
 
+def test_go_tests_run_offline_with_the_go_variables(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    cache = tmp_path / "acme" / "widgets" / ".go-cache"
+
+    environment.run_tests(clone, GO, 30)
+
+    (call,) = podman_calls
+    assert call["arguments"] == sandbox_arguments(
+        clone,
+        "go",
+        "test",
+        "./...",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", GO_PATH),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("UV_FROZEN", "1"),
+            ("GOMODCACHE", str(cache / "mod")),
+            ("GOCACHE", str(cache / "build")),
+            ("GOFLAGS", "-mod=mod"),
+            ("GOPROXY", "off"),
+            ("GOTOOLCHAIN", "local"),
+        ],
+        timeout=30,
+        cache=cache,
+    )
+
+
+def test_the_sandbox_paths_include_the_go_toolchain_only_for_go() -> None:
+    assert podman._sandbox_variables(None, GO)["PATH"] == GO_PATH
+    assert podman._sandbox_variables(None, PYTHON)["PATH"] == SANDBOX_PATH
+
+
 @pytest.mark.parametrize(
     ("returncode", "stderr"),
     [
@@ -227,21 +295,19 @@ def test_programs_run_in_the_sandbox_with_the_clones_tools_first(
 def test_podmans_own_failure_is_an_error_not_a_test_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str
 ) -> None:
-    sandbox("missing:1")
     podman_exits(monkeypatch, returncode, stderr)
 
     with pytest.raises(SandboxError, match=re.escape(stderr)):
-        environment.run_pytest(tmp_path, 60)
+        environment.run_pytest(tmp_path, PYTHON, 60)
 
 
 @pytest.mark.parametrize("returncode", [1, 126, 127, 255])
 def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
-    sandbox()
     podman_exits(monkeypatch, returncode, "sh: tool: not found")
 
-    result = environment.run_program(tmp_path, ["./check.sh"], 30)
+    result = environment.run_program(tmp_path, PYTHON, ["./check.sh"], 30)
 
     assert result.returncode == returncode
 
@@ -250,25 +316,23 @@ def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
 def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
-    sandbox()
     podman_exits(monkeypatch, returncode)
     clock = iter([100.0, 130.0])
     monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
 
     with pytest.raises(subprocess.TimeoutExpired):
-        environment.run_pytest(tmp_path, 30)
+        environment.run_pytest(tmp_path, PYTHON, 30)
 
 
 def test_debug_logging_shows_a_container_start_and_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    sandbox()
     podman_exits(monkeypatch, 3)
     clock = iter([100.0, 102.5])
     monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
 
     with caplog.at_level(logging.DEBUG, logger="wonka.sandbox.podman"):
-        environment.run_module(tmp_path, ["pytest"], 30)
+        environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
 
     started, ended = [
         record.getMessage()
@@ -283,9 +347,7 @@ def test_debug_logging_shows_a_container_start_and_end(
 def test_podman_gets_longer_than_the_container_it_stops(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
-    sandbox()
-
-    environment.run_module(tmp_path, ["pytest"], 30)
+    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
 
     (call,) = podman_calls
     assert "--timeout=30" in call["arguments"]
@@ -307,10 +369,9 @@ def venv_linked_to_the_image(clone: Path, xdist: bool) -> None:
 def test_the_sandboxed_tests_use_xdist_only_when_the_clone_has_it(
     tmp_path: Path, podman_calls: list[dict[str, Any]], xdist: bool
 ) -> None:
-    sandbox()
     venv_linked_to_the_image(tmp_path, xdist)
 
-    environment.run_pytest(tmp_path, 30)
+    environment.run_pytest(tmp_path, PYTHON, 30)
 
     (call,) = podman_calls
     assert ("-n" in call["arguments"]) is xdist
@@ -319,26 +380,24 @@ def test_the_sandboxed_tests_use_xdist_only_when_the_clone_has_it(
 def test_the_sandbox_never_asks_wonkas_interpreter_about_xdist(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sandbox()
     monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
 
-    assert environment.has_xdist(tmp_path) is False
+    assert environment.has_xdist(tmp_path, PYTHON) is False
 
 
 @pytest.mark.parametrize(
     "run",
     [
-        lambda repository: install_dependencies(repository, 60),
-        lambda repository: environment.run_module(repository, ["pytest"], 30),
-        lambda repository: environment.run_program(repository, ["make", "lint"], 30),
+        lambda repository: install_dependencies(repository, PYTHON, 60),
+        lambda repository: environment.run_module(repository, PYTHON, ["pytest"], 30),
+        lambda repository: environment.run_program(
+            repository, PYTHON, ["make", "lint"], 30
+        ),
     ],
 )
 def test_a_missing_podman_is_an_error_not_a_test_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: Callable[[Path], object]
 ) -> None:
-    (tmp_path / "uv.lock").write_text("", encoding="utf-8")
-    sandbox()
-
     def missing(arguments: list[str], **kwargs: object) -> None:
         raise FileNotFoundError(arguments[0])
 

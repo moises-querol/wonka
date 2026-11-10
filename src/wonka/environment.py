@@ -1,9 +1,9 @@
-"""Running a cloned repository's own code: its tests, linter, and install.
+"""Running a cloned repository's own code: its install, tests, linter, and tools.
 
 Every process that executes code from a clone goes through here, with an
-environment that carries no credentials: on the host, or with `[sandbox]`
-`image` set, in a container of `wonka.sandbox`. Each one is reported to the
-recorder that `recording` sets, so a run's log shows them all.
+environment that carries no credentials: on the host, or in a container of
+`wonka.sandbox` when the repository's toolchain names an image. Each one is
+reported to the recorder that `recording` sets, so a run's log shows them all.
 """
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
@@ -22,6 +23,7 @@ from pathlib import Path
 from wonka import sandbox
 from wonka.redact import SECRET_SUFFIXES, log_tail
 from wonka.settings import sandbox_image
+from wonka.toolchain import Toolchain
 from wonka.workspace import CodeStep
 
 logger = logging.getLogger(__name__)
@@ -30,7 +32,6 @@ _SECRET_NAMES = {"SSH_AUTH_SOCK"}
 _ERROR_TAIL_CHARS = 2000
 # pytest's exit code for a suite that has no tests yet.
 _NO_TESTS_COLLECTED = 5
-_SYNC_COMMAND = ["uv", "sync", "--frozen"]
 
 
 StepRecorder = Callable[[CodeStep], AbstractContextManager[None]]
@@ -112,35 +113,35 @@ def _on_host(
     )
 
 
-def install_dependencies(repository: Path, timeout: int) -> None:
-    """Run `uv sync --frozen` in a clone that has a lock file.
+def install_dependencies(repository: Path, toolchain: Toolchain, timeout: int) -> None:
+    """Run the toolchain's install command in a clone.
 
     It runs on every call, because a rebase may have brought new dependencies;
     an environment that is already up to date costs next to nothing. The lock
     file is installed as committed and never rewritten, so installing leaves
     no change in the clone.
     """
-    if not (repository / "uv.lock").is_file():
-        logger.debug("dependencies: nothing to install")
-        return
-    logger.info("dependencies: running uv sync in %s", repository)
-    image = sandbox_image()
+    command = shlex.split(toolchain.install)
+    image = toolchain.image
+    logger.info("dependencies: running %s in %s", toolchain.install, repository)
     if image is None:
-        run = partial(
-            _on_host, repository, _SYNC_COMMAND, subprocess_environment(), timeout
-        )
+        run = partial(_on_host, repository, command, subprocess_environment(), timeout)
     else:
-        run = partial(sandbox.sync, repository, image, _SYNC_COMMAND, timeout)
+        run = partial(sandbox.install, repository, image, command, toolchain, timeout)
     try:
-        result = _recorded("install", _SYNC_COMMAND, image, run)
+        result = _recorded("install", command, image, run)
     except FileNotFoundError as error:
         raise ValueError(
-            "uv is required to install the repository's dependencies."
+            f"{command[0]} is required to install the repository's dependencies."
         ) from error
     except subprocess.TimeoutExpired as error:
-        raise ValueError(f"uv sync did not finish within {timeout} seconds.") from error
+        raise ValueError(
+            f"{toolchain.install} did not finish within {timeout} seconds."
+        ) from error
     if result.returncode:
-        raise ValueError(f"uv sync failed: {result.stderr[-_ERROR_TAIL_CHARS:]}")
+        raise ValueError(
+            f"{toolchain.install} failed: {result.stderr[-_ERROR_TAIL_CHARS:]}"
+        )
 
 
 def _clone_environment(repository: Path) -> Path | None:
@@ -150,15 +151,16 @@ def _clone_environment(repository: Path) -> Path | None:
 
 
 def run_module(
-    repository: Path, arguments: list[str], timeout: int
+    repository: Path, toolchain: Toolchain, arguments: list[str], timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run a Python module, such as pytest or Ruff, inside a clone.
+    """Run a Python module the toolchain names, such as pytest or Ruff, in a clone.
 
     The clone's own virtual environment is used when it has one, otherwise the
     interpreter Wonka runs on, or the image's python in a sandbox.
     """
-    image = sandbox_image()
-    # The arguments come from `tools._command`, which allows pytest and Ruff only.
+    image = toolchain.image
+    # The arguments come from `tools._command`, which allows the toolchain's
+    # test and lint commands only.
     if image is None:
         environment = _clone_environment(repository)
         python = environment / "bin" / "python" if environment else sys.executable
@@ -175,26 +177,41 @@ def run_module(
 
 
 def run_program(
-    repository: Path, arguments: list[str], timeout: int
+    repository: Path,
+    toolchain: Toolchain,
+    arguments: list[str],
+    timeout: int,
+    variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command the clone's guidelines name, such as `make lint`, inside it.
+    """Run a command the toolchain or the clone's guidelines name, inside it.
 
     The clone's virtual environment comes first on PATH, so its tools are
     found, and uv installs its lock file as committed without rewriting it.
+    `variables` reach this command only, such as a Go test's offline settings.
     """
-    image = sandbox_image()
-    # The arguments come from `tools._guideline_command`, a guideline's own command.
+    image = toolchain.image
+    # The arguments come from `tools._command` or `tools._guideline_command`.
     if image is None:
-        variables = subprocess_environment()
-        environment = _clone_environment(repository)
-        if environment:
-            variables["PATH"] = os.pathsep.join(
-                [str(environment / "bin"), variables.get("PATH", "")]
+        environment = subprocess_environment()
+        clone = _clone_environment(repository)
+        if clone:
+            environment["PATH"] = os.pathsep.join(
+                [str(clone / "bin"), environment.get("PATH", "")]
             )
-        variables["UV_FROZEN"] = "1"
-        run = partial(_on_host, repository, arguments, variables, timeout)
+        environment["UV_FROZEN"] = "1"
+        if variables:
+            environment |= dict(variables)
+        run = partial(_on_host, repository, arguments, environment, timeout)
     else:
-        run = partial(sandbox.run_program, repository, image, arguments, timeout)
+        run = partial(
+            sandbox.run_program,
+            repository,
+            image,
+            arguments,
+            timeout,
+            toolchain=toolchain,
+            variables=variables,
+        )
     return _recorded("program", arguments, image, run)
 
 
@@ -214,9 +231,9 @@ def open_sandbox(
     )
 
 
-def has_xdist(repository: Path) -> bool:
+def has_xdist(repository: Path, toolchain: Toolchain) -> bool:
     """Whether the environment that runs the clone's tests has pytest-xdist."""
-    if sandbox_image() is not None:
+    if toolchain.image is not None:
         return sandbox.has_xdist(repository)
     environment = _clone_environment(repository)
     if environment is None:
@@ -224,31 +241,58 @@ def has_xdist(repository: Path) -> bool:
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
 
 
-def run_pytest(repository: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+def run_pytest(
+    repository: Path, toolchain: Toolchain, timeout: int
+) -> subprocess.CompletedProcess[str]:
     """Run the clone's full pytest suite, on every CPU when pytest-xdist is there."""
-    arguments = ["pytest", "-n", "auto"] if has_xdist(repository) else ["pytest"]
+    arguments = shlex.split(toolchain.test)
+    if has_xdist(repository, toolchain):
+        arguments += ["-n", "auto"]
     logger.debug("tests: running %s in %s", " ".join(arguments), repository)
-    return run_module(repository, arguments, timeout)
+    return run_module(repository, toolchain, arguments, timeout)
 
 
-def check_baseline(repository: Path, timeout: int) -> None:
+def run_tests(
+    repository: Path, toolchain: Toolchain, timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run the toolchain's full test command.
+
+    pytest keeps its pytest-xdist handling. Any other test command, such as Go's,
+    runs as a program under the toolchain's test variables; in a container it
+    has no network.
+    """
+    if toolchain.runs_pytest:
+        return run_pytest(repository, toolchain, timeout)
+    logger.debug("tests: running %s in %s", toolchain.test, repository)
+    return run_program(
+        repository,
+        toolchain,
+        shlex.split(toolchain.test),
+        timeout,
+        toolchain.test_variables,
+    )
+
+
+def check_baseline(repository: Path, toolchain: Toolchain, timeout: int) -> None:
     """Fail when the clone's tests do not pass before anything was changed.
 
     Otherwise every round would be spent on failures the work did not cause.
-    A suite that has no tests yet is accepted.
+    A pytest suite that has no tests yet is accepted.
     """
     try:
-        result = run_pytest(repository, timeout)
+        result = run_tests(repository, toolchain, timeout)
     except subprocess.TimeoutExpired as error:
         raise ValueError(
-            f"The repository's tests did not finish within {timeout} seconds "
-            "before any change. Raise command_timeout_seconds in [apply] of "
-            "the config file."
+            f"The repository's tests ({toolchain.test}) did not finish within "
+            f"{timeout} seconds before any change. Raise "
+            "command_timeout_seconds in [apply] of the config file."
         ) from error
-    if result.returncode in (0, _NO_TESTS_COLLECTED):
+    if result.returncode == 0 or (
+        toolchain.runs_pytest and result.returncode == _NO_TESTS_COLLECTED
+    ):
         return
     output = f"{result.stdout}{result.stderr}"
-    if "No module named pytest" in output:
+    if toolchain.runs_pytest and "No module named pytest" in output:
         raise ValueError(
             "pytest is not installed for the repository. Wonka needs a uv "
             "project: a uv.lock whose environment includes pytest."

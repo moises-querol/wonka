@@ -7,7 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
-from wonka import prompts
+from wonka import prompts, toolchain
 from wonka.agent import AgentProgress, run_agent
 from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import (
@@ -206,6 +206,9 @@ def _write_plan(
     recorded = workspace.read_log()
     slug = recorded["repository"] if recorded else code_repository(issue)
     repository = _prepare_repository(workspace, slug, account)
+    # An unrecognized repository, or a Go one with no sandbox, stops here,
+    # before the planning model is called.
+    toolchain.resolve(repository.path, slug)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, slug, model)
 

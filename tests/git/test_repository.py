@@ -633,7 +633,12 @@ def test_files_lists_tracked_and_new_files_but_not_ignored_or_deleted_ones(
     (repository.path / "dist").mkdir()
     (repository.path / "dist" / "wheel.whl").write_text("", encoding="utf-8")
 
-    assert repository.files() == [Path(".gitignore"), Path("app.py"), Path("new.py")]
+    assert repository.files() == [
+        Path(".gitignore"),
+        Path("app.py"),
+        Path("new.py"),
+        Path("uv.lock"),
+    ]
 
 
 def test_pull_request_template_is_found_in_the_usual_places(tmp_path: Path) -> None:

@@ -20,13 +20,14 @@ Work only through these tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run pytest, ruff, or a command the repository's
-  guidelines write as code, such as `pytest -q tests/test_app.py`,
-  `ruff format src/`, or the guidelines' `make lint`. Write a guideline command
-  exactly as the guidelines do. Nothing else is permitted. There is no shell:
-  `&&` runs the next command only if one passes, and a final `| tail -N` or
-  `| head -N` keeps that many lines; `2>&1` is not needed. Long output is cut
-  to its end, so run pytest with `-q`.
+- `run_command(command)`: run the repository's tests with {test}, its lint
+  with {lint}, or a command the repository's guidelines write as code, such as
+  the guidelines' `make lint`. Write a guideline command exactly as the
+  guidelines do. Nothing else is permitted. There is no shell: `&&` runs the
+  next command only if one passes, and a final `| tail -N` or `| head -N` keeps
+  that many lines; `2>&1` is not needed. Long output is cut to its end, so ask
+  the test command for a quiet run where it has one. A Go test runs offline in
+  the sandbox, so it can fetch nothing.
 
 You receive the files this branch changed, its changes against the default
 branch as a diff, the plan, the repository's guidelines, any lessons learned
@@ -85,8 +86,8 @@ all the tool calls of that turn is one more, however many they are. So ask for
 several tool calls in the same turn. Read the context you need in one batch,
 make your changes in one batch, then run the tests of the files you changed
 and every other check the guidelines ask for, such as their lint command. Do
-not run the full suite, such as `make test` or a bare `pytest -q`: Wonka runs
-it after you finish.
+not run the full suite, such as `make test` or a bare {test}: Wonka runs it
+after you finish.
 
 Finish with a brief report: what you changed and why, any pattern you applied,
 or that the code needed no refactoring.

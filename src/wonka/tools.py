@@ -18,6 +18,7 @@ from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
+from wonka.toolchain import PYTHON, Toolchain
 
 EXCLUDED_PARTS = {
     ".git",
@@ -139,22 +140,52 @@ def _ruff_arguments(arguments: list[str], repository: Path) -> list[str]:
     return arguments
 
 
-def _command(command: str, repository: Path) -> list[str]:
-    """Turn an agent's command into the pytest or Ruff module call to run.
+# What runs as a module of the clone's interpreter; other commands run as programs.
+_PYTHON_MODULES = ("pytest", "ruff")
 
-    The program always runs as a module of the repository's own interpreter, so
-    `uv` and `python` prefixes are dropped rather than executed.
+
+def _permitted(toolchain: Toolchain) -> str:
+    """Name the commands the toolchain lets an agent run."""
+    commands = [toolchain.test, *toolchain.lint]
+    return ", ".join(f"`{command}`" for command in commands)
+
+
+def _extra_arguments(arguments: list[str], command: list[str]) -> list[str] | None:
+    """Return what follows `command` in `arguments`, or None for another command."""
+    if arguments[: len(command)] != command:
+        return None
+    return arguments[len(command) :]
+
+
+def _command(command: str, toolchain: Toolchain, repository: Path) -> list[str]:
+    """Turn an agent's command into the toolchain command to run.
+
+    `uv` and `python` prefixes are dropped rather than executed. A Python lint
+    command keeps Ruff's limited flags and paths; every other command runs as
+    written.
     """
     arguments = shlex.split(command)
     if arguments[:2] in (["uv", "run"], ["python", "-m"]):
         arguments = arguments[2:]
-    if arguments[:1] == ["pytest"]:
-        return arguments
-    if arguments[:1] == ["ruff"]:
+    test = shlex.split(toolchain.test)
+    extra = _extra_arguments(arguments, test)
+    if extra is not None:
+        return [*test, *extra]
+    for lint in toolchain.lint:
+        lint_arguments = shlex.split(lint)
+        extra = _extra_arguments(arguments, lint_arguments)
+        if extra is None:
+            continue
+        if toolchain.name == PYTHON and lint_arguments[0] == "ruff":
+            ruff = _ruff_arguments([*lint_arguments[1:], *extra], repository)
+            return ["ruff", *ruff]
+        return [*lint_arguments, *extra]
+    if toolchain.name == PYTHON and arguments[:1] == ["ruff"]:
+        # Ruff is the only lint command whose flags and paths are limited.
         return ["ruff", *_ruff_arguments(arguments[1:], repository)]
     raise ValueError(
-        "Only pytest, ruff, and commands written in the repository's guidelines "
-        "are permitted."
+        f"Only {_permitted(toolchain)}, and commands written in the "
+        "repository's guidelines are permitted."
     )
 
 
@@ -420,7 +451,9 @@ def writing_tools(repository: Path) -> list[BaseTool]:
     ]
 
 
-def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
+def repository_tools(
+    repository: Path, toolchain: Toolchain, command_timeout: int
+) -> list[BaseTool]:
     """Return the tools that inspect, change, and check a repository.
 
     The guidelines' commands are read now, so an edit to the guidelines cannot
@@ -431,14 +464,27 @@ def repository_tools(repository: Path, command_timeout: int) -> list[BaseTool]:
     def _runner(command: str) -> Callable[[], subprocess.CompletedProcess[str]]:
         """Return the call that runs one permitted command, or refuse it."""
         arguments = _guideline_command(command, commands)
-        if arguments is None:
-            module = _command(command, repository)
-            return functools.partial(run_module, repository, module, command_timeout)
-        return functools.partial(run_program, repository, arguments, command_timeout)
+        if arguments is not None:
+            return functools.partial(
+                run_program, repository, toolchain, arguments, command_timeout
+            )
+        arguments = _command(command, toolchain, repository)
+        if arguments[0] in _PYTHON_MODULES:
+            return functools.partial(
+                run_module, repository, toolchain, arguments, command_timeout
+            )
+        return functools.partial(
+            run_program,
+            repository,
+            toolchain,
+            arguments,
+            command_timeout,
+            variables=toolchain.test_variables,
+        )
 
     @agent_tool
     def run_command(command: str) -> str:
-        """Run pytest, ruff, or a command the repository's guidelines name.
+        """Run a toolchain test or lint command, or one the guidelines name.
 
         A guideline command must be written as the guidelines write it.
         Commands joined by `&&` run in order until one fails, and a final

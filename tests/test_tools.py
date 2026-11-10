@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +11,14 @@ from helpers import git
 from wonka import environment, tools
 from wonka.git import Repository
 from wonka.guidelines import guideline_commands
+from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS, Toolchain
 from wonka.tools import _command, reading_tools, repository_tools
 
+GO = GO_DEFAULTS
 
-def _tools(repository: Path) -> dict[str, Any]:
-    return {item.name: item for item in repository_tools(repository, 30)}
+
+def _tools(repository: Path, toolchain: Toolchain = PYTHON_DEFAULTS) -> dict[str, Any]:
+    return {item.name: item for item in repository_tools(repository, toolchain, 30)}
 
 
 @pytest.fixture
@@ -433,7 +437,7 @@ def test_run_command_checks_every_joined_command_before_running_one(
         {"command": "ruff format app.py && git status"}
     )
 
-    assert result.startswith("Error: Only pytest, ruff")
+    assert result.startswith("Error: Only `pytest`, `ruff check`")
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "x=1\n"
 
 
@@ -445,8 +449,8 @@ def test_run_command_refuses_everything_but_pytest_ruff_and_guideline_commands(
     tmp_path: Path, command: str
 ) -> None:
     assert _tools(tmp_path)["run_command"].invoke({"command": command}) == (
-        "Error: Only pytest, ruff, and commands written in the repository's "
-        "guidelines are permitted."
+        "Error: Only `pytest`, `ruff check`, `ruff format`, and commands "
+        "written in the repository's guidelines are permitted."
     )
 
 
@@ -491,7 +495,7 @@ def test_a_guideline_added_during_a_round_permits_nothing(tmp_path: Path) -> Non
     (tmp_path / "AGENTS.md").write_text("Run `sh check.sh`.\n", encoding="utf-8")
 
     assert run_command.invoke({"command": "sh check.sh"}).startswith(
-        "Error: Only pytest, ruff, and commands written"
+        "Error: Only `pytest`, `ruff check`"
     )
 
 
@@ -531,7 +535,56 @@ def test_ruff_is_limited_to_checking_and_formatting_inside_the_repository(
 def test_uv_and_python_prefixes_are_dropped_not_executed(
     tmp_path: Path, command: str
 ) -> None:
-    assert _command(command, tmp_path) == ["pytest", "tests", "-q"]
+    assert _command(command, PYTHON_DEFAULTS, tmp_path) == ["pytest", "tests", "-q"]
+
+
+def test_a_go_toolchain_accepts_its_test_and_lint_commands(tmp_path: Path) -> None:
+    go = Toolchain(
+        name=GO.name,
+        image=GO.image,
+        install=GO.install,
+        test=GO.test,
+        lint=("golangci-lint run",),
+        test_variables=GO.test_variables,
+    )
+
+    assert _command("go test ./...", go, tmp_path) == ["go", "test", "./..."]
+    assert _command("go test ./... -run TestAdd", go, tmp_path) == [
+        "go",
+        "test",
+        "./...",
+        "-run",
+        "TestAdd",
+    ]
+    assert _command("golangci-lint run", go, tmp_path) == ["golangci-lint", "run"]
+
+
+def test_a_python_toolchains_overridden_test_runs_as_a_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[list[str]] = []
+
+    def fake_run(arguments: list[str], **kwargs: object) -> object:
+        ran.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(environment.subprocess, "run", fake_run)
+    tools = _tools(tmp_path, replace(PYTHON_DEFAULTS, test="make test"))
+
+    tools["run_command"].invoke({"command": "make test"})
+
+    assert ran == [["make", "test"]]
+
+
+def test_a_go_toolchain_refuses_pytest_and_ruff(tmp_path: Path) -> None:
+    for command in ("pytest", "ruff check"):
+        with pytest.raises(ValueError, match=r"`go test \./\.\.\.`"):
+            _command(command, GO, tmp_path)
+
+
+def test_a_python_toolchain_refuses_a_go_test(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="`pytest`"):
+        _command("go test ./...", PYTHON_DEFAULTS, tmp_path)
 
 
 def test_tests_run_without_credentials(

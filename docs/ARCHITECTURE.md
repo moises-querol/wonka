@@ -74,6 +74,7 @@ src/wonka/          # the package: the CLI, settings, models, agents, and worksp
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/              # git and gh: clones, GitHub API, identity
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
+  toolchain.py      # the image and commands that install, test, and lint a clone
   prompts/          # packaged prompts and the fencing of untrusted text
 skills/             # agent skills in the Agent Skills format, and the POSIX script that installs them
 tests/              # the tests, in the same folders as the package they cover
@@ -277,9 +278,9 @@ own branch prefix, so a branch someone else made is never taken over. A branch
 replays on its remote only when each holds commits the other lacks, matched by
 author, time, and subject since a rebase changes hashes: otherwise the side
 with nothing new gives way, so an unpushed rebase never conflicts with itself.
-It updates the branch with its base and installs the locked dependencies without
-changing the lock file, since the update may bring new ones and installing must
-not look like work.
+It updates the branch with its base and runs its toolchain's install command
+without changing the lock file, since the update may bring new dependencies and
+installing must not look like work.
 
 ### Choose what to do
 
@@ -656,9 +657,12 @@ enforce them, which is why the limits below exist.
   refused. Templates such as `.env.example` hold names, not values, so agents
   may use them.
 - The editing tools refuse CI workflow files.
-- Agents may run pytest and Ruff. Ruff is limited to checking and formatting
-  paths inside the clone, since several of its other options read or write a
-  path of the caller's choosing.
+- Agents may run the repository's toolchain commands: its test command and
+  each of its lint commands, which for Python are pytest and Ruff, and for Go
+  are `go test ./...` and whatever the repository's section adds. Ruff is
+  limited to checking and formatting paths inside the clone, since several of
+  its other options read or write a path of the caller's choosing. A Go
+  command runs as written, with the toolchain's offline variables.
 - Agents may also run a command the guidelines write as code, except `git` and
   `gh`. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies
@@ -678,16 +682,22 @@ enforce them, which is why the limits below exist.
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. All such processes start in
-`environment.py`, which reads `[sandbox]` `image` itself and hands them to the
-`sandbox` package, so no call site can fall back to the host. When the image is
-set, each process runs in its own disposable `podman run` container: no network,
-except for the dependency install, which reaches the internet through pasta
-with neither the gateway nor Podman's guest address mapped to the host, so
-neither reaches the host's services, though another address of a host with
-several interfaces still does; the clone mounted writable at its host path,
-or as an overlay whose writes are lost for a person's `wonka sandbox` session
-without `--write` or `--install`, with `.git` read-only, and only a short allowlist of environment variables, so
+permissions, network and filesystem included. `toolchain.py` reads the clone
+for `uv.lock` or `go.mod` and returns the image and the install, test, and
+lint commands that run it, with `[repositories."<owner>/<repository>"]`
+overriding them; a clone with neither file and no section naming its commands,
+or anything but Python with no `[sandbox]` `image`, stops the command before any
+model call. Every such process then
+starts in `environment.py`, which hands the toolchain's image to the `sandbox`
+package, so no call site can fall back to the host. When the image is set, each
+process runs in its own disposable `podman run` container: no network, except
+for the dependency install, which reaches the internet through pasta with
+neither the gateway nor Podman's guest address mapped to the host, so neither
+reaches the host's services, though another address of a host with several
+interfaces still does; the clone mounted writable at its host path, or as an
+overlay whose writes are lost for a person's `wonka sandbox` session without
+`--write` or `--install`, with `.git` read-only, and only a short allowlist of
+environment variables, so
 no proxy setting either. Every container that runs a clone's code carries the
 label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container
 is removed once no process holds its issue's `run.lock`, so a killed
@@ -696,12 +706,15 @@ and to the host's CPUs divided by `--workers` for `work` and by `[serve]`
 `workers` for `serve`, at least 2, so a runaway test cannot take the whole
 machine, and pytest-xdist starts one worker per CPU it may use. Podman stops the
 container at the command's timeout, even if Wonka has died. The install also
-mounts a uv cache that the repository's issues share, so a hostile install can
-reach later installs of that repository.
+mounts caches that the repository's issues share, uv's or Go's module and build
+caches, so a hostile install can reach later installs of that repository. A Go
+test reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`, and
+`GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its own.
 
-On the host, their environment leaves out credential variables, by the endings
-of their names, and the SSH agent socket, so that code cannot use a forwarded
-agent. Credentials stored in files are not protected.
+On the host, where only Python code without a sandbox runs, its environment
+leaves out credential variables, by the endings of their names, and the SSH
+agent socket, so that code cannot use a forwarded agent. Credentials stored in
+files are not protected.
 
 ### Webhook deliveries
 

@@ -34,11 +34,11 @@ from wonka.sandbox import podman
 from wonka.settings import (
     code_repositories,
     github_account,
+    github_repositories,
     label,
     max_open_pull_requests,
     organisation,
     prefix,
-    repositories,
     sandbox_image,
     trust,
     workspace_root,
@@ -500,7 +500,7 @@ def _labelled_issues(
     which win over `[github]` `org`. Returns each repository with its issues,
     and how many listings failed; a failed listing is reported and skipped.
     """
-    owner = None if argument or repositories() else organisation()
+    owner = None if argument or github_repositories() else organisation()
     if owner is not None:
         try:
             found = github.organisation_issues(owner, label())
@@ -520,7 +520,7 @@ def _labelled_issues(
     slugs = (
         [RepositoryReference.from_slug(argument.strip()).slug]
         if argument
-        else list(repositories())
+        else list(github_repositories())
     )
     listed: list[tuple[str, list[LabelledIssue]]] = []
     failures = 0
@@ -717,7 +717,7 @@ def _take_each_issue(
 
 
 def run(args: argparse.Namespace) -> int:
-    if not (args.repository or repositories() or organisation()):
+    if not (args.repository or github_repositories() or organisation()):
         print(
             "Name a repository: `wonka work <owner>/<repository>`, or set "
             "[github] repositories or [github] org in the config file.",

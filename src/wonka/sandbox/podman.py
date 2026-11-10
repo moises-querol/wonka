@@ -15,11 +15,12 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.settings import serve_workers, workspace_root
+from wonka.toolchain import GO, Toolchain
 from wonka.workspace import lock_held
 
 logger = logging.getLogger(__name__)
@@ -40,10 +41,16 @@ _workers: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 )
 # The image's own folders; the host's PATH never reaches the container.
 _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
+# The official Go image keeps its toolchain and installed tools here.
+_GO_PATHS = ("/usr/local/go/bin", "/go/bin")
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
 _SANDBOX_HOME = "/tmp"  # noqa: S108
 # The uv cache of a repository, shared by its issues inside the workspace.
 _UV_CACHE_DIRECTORY = ".uv-cache"
+# The Go module and build caches, shared the same way and writable after install.
+_GO_CACHE_DIRECTORY = ".go-cache"
+_GO_MODULE_CACHE = "mod"
+_GO_BUILD_CACHE = "build"
 # Podman's exit code when it cannot run a container at all, such as a missing
 # image, which would otherwise read as the exit code of the code under test.
 _PODMAN_ERROR_EXIT_CODE = 125
@@ -89,13 +96,21 @@ def _cpu_limit() -> int:
     return max(_MIN_CPUS, (os.cpu_count() or _MIN_CPUS) // workers)
 
 
-def _sandbox_variables(repository: Path | None) -> dict[str, str]:
+def _is_go(toolchain: Toolchain | None) -> bool:
+    """Whether the toolchain runs Go, whose image keeps `go` in its own folders."""
+    return toolchain is not None and toolchain.name == GO
+
+
+def _sandbox_variables(
+    repository: Path | None, toolchain: Toolchain | None = None
+) -> dict[str, str]:
     """Return every variable a container starts with, and nothing else.
 
     The host's PATH and credentials stay out; the clone's own tools, when it
-    has an environment, come before the image's.
+    has an environment, come before the image's, and a Go image's own folders
+    are added so `go` is found.
     """
-    paths = [*_SANDBOX_PATHS]
+    paths = [*(_GO_PATHS if _is_go(toolchain) else ()), *_SANDBOX_PATHS]
     if repository is not None and (repository / ".venv" / "bin").is_dir():
         paths.insert(0, str(repository / ".venv" / "bin"))
     return {
@@ -122,7 +137,7 @@ def _sandbox_command(
     timeout: int,
     repository: Path | None = None,
     network: bool = False,
-    cache: Path | None = None,
+    caches: Sequence[Path] = (),
     overlay: bool = False,
 ) -> list[str]:
     """Return the whole podman command that runs one disposable container.
@@ -160,7 +175,7 @@ def _sandbox_command(
             "--workdir",
             str(repository),
         ]
-    if cache is not None:
+    for cache in caches:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
@@ -275,37 +290,73 @@ def pull(image: str) -> str:
     return f"{image} can be pulled"
 
 
+def _shared_cache(repository: Path, directory: str) -> Path:
+    """Create and return a repository's cache, next to its issues' folders."""
+    cache = repository.parent.parent / directory
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache
+
+
+def _go_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the Go caches a repository's issues share."""
+    cache = _shared_cache(repository, _GO_CACHE_DIRECTORY)
+    module = cache / _GO_MODULE_CACHE
+    build = cache / _GO_BUILD_CACHE
+    module.mkdir(parents=True, exist_ok=True)
+    build.mkdir(parents=True, exist_ok=True)
+    return cache, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
+
+
+def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the uv cache a repository's issues share."""
+    cache = _shared_cache(repository, _UV_CACHE_DIRECTORY)
+    return cache, {"UV_CACHE_DIR": str(cache), "UV_PYTHON_DOWNLOADS": "never"}
+
+
+def _install_cache(
+    repository: Path, toolchain: Toolchain | None
+) -> tuple[Path, dict[str, str]]:
+    """Return the cache folder to mount for an install, and its variables."""
+    if _is_go(toolchain):
+        return _go_cache(repository)
+    return _uv_cache(repository)
+
+
 def _install_command(
-    repository: Path, image: str, command: list[str], timeout: int
+    repository: Path,
+    image: str,
+    command: list[str],
+    timeout: int,
+    toolchain: Toolchain | None = None,
 ) -> list[str]:
     """Return the podman command of an install: the only one with a network.
 
     The cache is the repository's, next to its issues' folders, so their runs
-    reuse it and it needs no folder of the host's home. The image's own Python
-    is never downloaded.
+    reuse it and it needs no folder of the host's home. A Go install fills the
+    module and build caches its offline tests then read; Python's own
+    interpreter is never downloaded.
     """
-    cache = repository.parent.parent / _UV_CACHE_DIRECTORY
-    cache.mkdir(parents=True, exist_ok=True)
-    variables = _sandbox_variables(repository) | {
-        "UV_CACHE_DIR": str(cache),
-        "UV_PYTHON_DOWNLOADS": "never",
-    }
+    cache, variables = _install_cache(repository, toolchain)
     return _sandbox_command(
         image,
         command,
-        variables,
+        _sandbox_variables(repository, toolchain) | variables,
         timeout=timeout,
         repository=repository,
         network=True,
-        cache=cache,
+        caches=(cache,),
     )
 
 
-def sync(
-    repository: Path, image: str, command: list[str], timeout: int
+def install(
+    repository: Path,
+    image: str,
+    command: list[str],
+    toolchain: Toolchain,
+    timeout: int,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the install command in the image."""
-    arguments = _install_command(repository, image, command, timeout)
+    """Run the toolchain's install command: the only command with a network."""
+    arguments = _install_command(repository, image, command, timeout, toolchain)
     return _podman_run(arguments, image, timeout)
 
 
@@ -335,25 +386,56 @@ def _program_command(
     arguments: list[str],
     timeout: int,
     *,
+    toolchain: Toolchain | None = None,
+    variables: Mapping[str, str] | None = None,
     overlay: bool = False,
 ) -> list[str]:
-    """Return the podman command of a guideline command, the clone's tools first."""
-    variables = _sandbox_variables(repository) | {"UV_FROZEN": "1"}
+    """Return the podman command of a program, the clone's tools first.
+
+    A Go toolchain also gets its shared module and build caches, since the
+    container is read-only and its tests run without a network.
+    """
+    environment = _sandbox_variables(repository, toolchain) | {"UV_FROZEN": "1"}
+    caches: tuple[Path, ...] = ()
+    if _is_go(toolchain):
+        cache, cache_variables = _go_cache(repository)
+        environment |= cache_variables
+        caches = (cache,)
+    if variables:
+        environment |= dict(variables)
     return _sandbox_command(
         image,
         arguments,
-        variables,
+        environment,
         timeout=timeout,
         repository=repository,
+        caches=caches,
         overlay=overlay,
     )
 
 
 def run_program(
-    repository: Path, image: str, arguments: list[str], timeout: int
+    repository: Path,
+    image: str,
+    arguments: list[str],
+    timeout: int,
+    *,
+    toolchain: Toolchain | None = None,
+    variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a guideline command in the image."""
-    command = _program_command(repository, image, arguments, timeout)
+    """Run a program in the image, with the clone's tools first.
+
+    A Go toolchain also gets its shared module and build caches, since the
+    container is read-only and its tests run without a network.
+    """
+    command = _program_command(
+        repository,
+        image,
+        arguments,
+        timeout,
+        toolchain=toolchain,
+        variables=variables,
+    )
     return _podman_run(command, image, timeout)
 
 
