@@ -8,8 +8,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
 
-import httpx2
-import openai
 import pytest
 from helpers import (
     PLAN,
@@ -27,6 +25,8 @@ from helpers import (
     printed,
     publish_first,
     read_log,
+    spent,
+    spent_error,
     steps,
     verdict,
     writes,
@@ -46,6 +46,7 @@ from wonka.git import (
     PullRequest,
 )
 from wonka.work import command as work_command
+from wonka.work import credit as work_credit
 from wonka.workspace import IssueWorkspace, Log, daily_tokens_spent
 
 ISSUE = IssueReference("acme", "widgets", 42)
@@ -614,40 +615,97 @@ def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
     assert github.created
 
 
-def _spent(tools: object) -> str:
-    request = httpx2.Request("POST", "https://api.deepseek.com/chat/completions")
-    raise openai.APIStatusError(
-        "Insufficient Balance",
-        response=httpx2.Response(402, request=request),
-        body=None,
-    )
-
-
 def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    agent_runs.script = [
-        lambda tools: PLAN,
-        *[_spent] * 10,
-        writes("feature.py"),
-        verdict(),
-    ]
+    agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+    capsys.readouterr()
+    agent_runs.model.probe_outcome = spent_error()
+    listed = len(github.listed)
 
-    for _ in range(10):
-        with pytest.raises(SystemExit):
-            cli.main(["work", "acme/widgets"])
+    for _ in range(3):
+        assert cli.main(["work", "acme/widgets"]) == 0
+        assert "Paused: the provider account of" in capsys.readouterr().out
+
     log = read_log(labelled)
-    assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"] * 10
+    assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"]
+    assert len(github.listed) == listed
+    assert agent_runs.model.probe_requests == [work_credit._CHECK_REQUEST] * 3
     assert "Paused: the model provider is out of credit" in github.status()
     assert "wk-stuck" not in log["status_labels"]
     assert len(notices(github)) == 1
     assert "nothing here needs a comment" in notices(github)[0]
 
+    agent_runs.model.probe_outcome = "tool_call"
     assert cli.main(["work", "acme/widgets"]) == 0
 
-    assert read_log(labelled)["runs"][-1]["outcome"] == "published"
+    assert [run["outcome"] for run in read_log(labelled)["runs"]] == [
+        "out_of_credit",
+        "published",
+    ]
     assert github.created
     assert "Paused" not in github.status()
+    assert not (tmp_path / "workspace" / work_credit.OUTAGE_FILE).exists()
+
+
+def test_a_new_refusal_after_an_outage_starts_another(
+    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
+) -> None:
+    agent_runs.script = [lambda tools: PLAN, spent, spent]
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+
+    # The check finds credit, then the run is refused again.
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+    agent_runs.model.probe_outcome = spent_error()
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    runs = read_log(labelled)["runs"]
+    assert [run["outcome"] for run in runs] == ["out_of_credit"] * 2
+    assert (tmp_path / "workspace" / work_credit.OUTAGE_FILE).is_file()
+
+
+def test_an_unreadable_outage_record_is_replaced_by_the_next_refusal(
+    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
+) -> None:
+    record = tmp_path / "workspace" / work_credit.OUTAGE_FILE
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("not json", encoding="utf-8")
+    agent_runs.script = [lambda tools: PLAN, spent]
+
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+
+    assert json.loads(record.read_text(encoding="utf-8"))["model"] == (
+        settings.model_settings()["implement"].label
+    )
+
+
+def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+    agent_runs.model.probe_outcome = spent_error()
+
+    monkeypatch.setenv("WONKA_MODEL", "deepseek-v4-pro")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.model.probe_requests == []
+    assert read_log(labelled)["runs"][-1]["outcome"] == "published"
+    assert github.created
 
 
 def test_a_spent_balance_stops_the_pass_before_the_next_issue(
@@ -658,7 +716,7 @@ def test_a_spent_balance_stops_the_pass_before_the_next_issue(
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [*github.labelled, LabelledIssue(later)]
-    agent_runs.script = [lambda tools: PLAN, _spent]
+    agent_runs.script = [lambda tools: PLAN, spent]
 
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])

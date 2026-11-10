@@ -75,6 +75,8 @@ _SPENT = ("quota", "insufficient_balance")
 # Z.ai's GLM answers a spent balance with a 429 whose body names error 1113,
 # "Insufficient balance or no resource package", so it looks like a rate limit.
 _SPENT_CODES = {"1113"}
+# The attribute an out-of-credit error carries the refused model's label in.
+_SPENT_MODEL = "wonka_spent_model"
 FIRST_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 60
 logger = logging.getLogger(__name__)
@@ -351,19 +353,30 @@ def _timed(response: httpx2.Response | httpx.Response) -> None:
 
 
 def _with_retries(
-    stream: Callable[[], Iterator[ChatGenerationChunk]], retries: int
+    stream: Callable[[], Iterator[ChatGenerationChunk]], retries: int, label: str
 ) -> Iterator[ChatGenerationChunk]:
     """Stream an answer, retrying a busy provider until its first chunk.
 
     A failure after the first chunk is raised, since a retry would repeat what
     was already streamed. A read that times out while the answer streams is
     raised as `ModelTimeoutError`, as one before it is: the Anthropic and Gemini
-    clients leave it as it comes from the network.
+    clients leave it as it comes from the network. A refusal for lack of credit
+    carries `label`, the model refused, for `spent_model`.
     """
     try:
         yield from _retried(stream, retries)
     except _TIMEOUTS as error:
         raise ModelTimeoutError(str(error)) from error
+    except Exception as error:
+        if is_out_of_credit(error):
+            setattr(error, _SPENT_MODEL, label)
+        raise
+
+
+def spent_model(error: BaseException) -> str | None:
+    """The label of the model whose provider refused `error` for lack of credit,
+    or None when no model call raised it."""
+    return getattr(error, _SPENT_MODEL, None)
 
 
 def _retried(
@@ -394,6 +407,7 @@ def _retried(
 
 class _RetryingChatOpenAI(ChatOpenAI):
     retries: int = 0
+    wonka_label: str = ""
 
     def _convert_chunk_to_generation_chunk(
         self,
@@ -440,11 +454,12 @@ class _RetryingChatOpenAI(ChatOpenAI):
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Iterator[ChatGenerationChunk]:
         stream = functools.partial(super()._stream, messages, *args, **kwargs)
-        return _with_retries(stream, self.retries)
+        return _with_retries(stream, self.retries, self.wonka_label)
 
 
 class _RetryingChatAnthropic(ChatAnthropic):
     retries: int = 0
+    wonka_label: str = ""
 
     @cached_property
     def _client(self) -> anthropic.Client:
@@ -457,18 +472,19 @@ class _RetryingChatAnthropic(ChatAnthropic):
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Iterator[ChatGenerationChunk]:
         stream = functools.partial(super()._stream, messages, *args, **kwargs)
-        return _with_retries(stream, self.retries)
+        return _with_retries(stream, self.retries, self.wonka_label)
 
 
 class _RetryingChatGoogleGenerativeAI(ChatGoogleGenerativeAI):
     # Not `retries`, which the client takes as another name for `max_retries`.
     wonka_retries: int = 0
+    wonka_label: str = ""
 
     def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Iterator[ChatGenerationChunk]:
         stream = functools.partial(super()._stream, messages, *args, **kwargs)
-        return _with_retries(stream, self.wonka_retries)
+        return _with_retries(stream, self.wonka_retries, self.wonka_label)
 
 
 class ModelFactory:
@@ -483,6 +499,7 @@ class ModelFactory:
             case "anthropic":
                 model = _RetryingChatAnthropic(
                     retries=settings.max_retries,
+                    wonka_label=settings.label,
                     model_name=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
@@ -504,6 +521,7 @@ class ModelFactory:
             case "openai-responses" | "openai-chat":
                 return _RetryingChatOpenAI(
                     retries=settings.max_retries,
+                    wonka_label=settings.label,
                     model=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
@@ -522,6 +540,7 @@ class ModelFactory:
             case "gemini":
                 return _RetryingChatGoogleGenerativeAI(
                     wonka_retries=settings.max_retries,
+                    wonka_label=settings.label,
                     model=settings.model,
                     api_key=SecretStr(api_key),
                     # The client's fields go by these other names here.

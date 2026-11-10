@@ -460,8 +460,13 @@ within each repository, and takes the next action on each:
 - **A run the model provider refused because the account is out of credit** is
   logged as `out_of_credit` and ends the `work` call with an error, so the next
   issues do not start. The status comment says the work is paused, and a notice
-  says so once per outage. However long it lasts, the run does not count as
-  unfinished, and the next call goes on by itself once the account has credit.
+  says so once per outage. Each later `work` call, and each action of `serve`,
+  first sends the model that ran out one short request; while the provider
+  still refuses it, it prints that the work is paused and stops without
+  touching GitHub or any issue, so an outage adds one `out_of_credit` run
+  however long it lasts. The first call or action the provider answers goes on
+  by itself, as does one whose config no longer runs any role on that
+  provider. The run does not count as unfinished.
 - **An issue whose work stopped unfinished**, because a second run in a row
   did not finish or a run published unfinished work, has what it did pushed
   as a draft pull request that lists what is still unmet, and gets
@@ -667,6 +672,9 @@ How deliveries are handled:
   commit and reports what it finds in the `wk-base-broken` marker issue.
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
+- While the model account is out of credit, as described for `work`, an
+  action is skipped rather than kept, so the cron entry below or the next
+  delivery takes it once the account has credit.
 
 `work` keeps working unchanged, so keep a cron entry, less often, to catch
 what arrived while `serve` was down. Both take the issue's lock, so they never
@@ -865,6 +873,8 @@ a run, the issue's status comment shows the tokens counted for it.
 - Deleting an issue's folder starts that issue from scratch.
 - Deleting `baseline` makes the next `apply` run the tests before any change
   again.
+- Deleting `~/.wonka/workspace/out_of_credit.json` makes the next `work` call
+  or `serve` action go on without checking the model that ran out of credit.
 
 **`status`** reads only the local logs, so it works offline. It knows a pull
 request was merged or closed only once `clean` has looked it up, so until then
