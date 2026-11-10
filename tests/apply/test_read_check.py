@@ -18,7 +18,14 @@ from helpers import (
 from wonka import cli
 from wonka.apply.read_check import STILL_OPEN, changed_parts, hide, words
 from wonka.bot import IDENTITY
-from wonka.git import Check, Comment, GitHub, PullRequestFile, UserAccount
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    GitHub,
+    PullRequestFile,
+    UserAccount,
+)
 from wonka.git import github as github_module
 
 PASSED = Check(1, "tests", "completed", "success", actions=True)
@@ -208,6 +215,31 @@ def test_a_push_that_only_updates_the_base_keeps_the_word(
     assert state["head"] == rebased
     assert state["confirmed"]["head"] == rebased != head
     assert len(github.reviews_posted) == 1
+
+
+def test_comments_github_refuses_leave_no_word_and_are_posted_later(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[github]\nread_check = true\n")
+    publish_first(plan, agent_runs)
+    github.check_runs = [PASSED]
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.write_failures["review"] = GitError("gh failed: HTTP 422")
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Could not post the read check's comments" in capsys.readouterr().out
+    assert "read_check" not in read_log(plan)
+    assert github.drafts == []
+
+    del github.write_failures["review"]
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert len(github.reviews_posted) == 1
+    assert "read_check" in read_log(plan)
 
 
 def test_changed_parts_take_the_first_added_line_of_each_hunk() -> None:

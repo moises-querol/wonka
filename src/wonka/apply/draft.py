@@ -212,9 +212,9 @@ def merge(
     Only a ready pull request whose draft state Wonka still manages is merged,
     and only when the size its change measures is within `[github]`
     `auto_merge`, its read check, if on, passed, and nothing leaves it to a
-    person. The merge is of the head
-    whose checks passed. A refusal is recorded, ends the command
-    successfully, and is not retried. Returns whether it merged.
+    person. The merge is of the head whose checks passed. A refusal is
+    recorded, ends the command successfully, and is not retried. Returns
+    whether it merged.
     """
     policy = auto_merge()
     if (

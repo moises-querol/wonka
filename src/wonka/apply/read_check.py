@@ -177,21 +177,16 @@ def is_open(log: IssueLog) -> bool:
     return read_check() and "confirmed" not in log.data.get("read_check", {})
 
 
-def _current_patch(repository: Repository, pull_request: PullRequest) -> str | None:
-    """The patch id of the pull request's changes, or None when it cannot be read."""
+def _changes(
+    repository: Repository, pull_request: PullRequest
+) -> tuple[str, str] | None:
+    """The pull request's diff and its patch id, or None when they cannot be read."""
     try:
-        return repository.patch_id(repository.branch_diff(pull_request.head_commit))
+        diff = repository.branch_diff(pull_request.head_commit)
+        return diff, repository.patch_id(diff)
     except GitError as error:
         logger.debug("read check: the changes cannot be read: %s", error)
         return None
-
-
-def _retire(github: GitHub, slug: str, state: ReadCheck) -> None:
-    """Take the word out of its comment, leaving the comment's sentence."""
-    bot.post(
-        "remove the read check's word",
-        partial(github.edit_review_comment, slug, state["comment"], state["text"]),
-    )
 
 
 def follow(
@@ -212,20 +207,34 @@ def follow(
     state = log.data.get("read_check")
     if not read_check() or pull_request is None or state is None:
         return
-    patch = _current_patch(repository, pull_request)
-    if patch is None:
+    changes = _changes(repository, pull_request)
+    if changes is None:
         return
-    if patch != state["patch_id"]:
-        logger.debug("read check: the changes changed, so the word is retired")
-        _retire(github, slug, state)
+    if changes[1] != state["patch_id"]:
+        # Only the word goes: the comment's sentence still explains the change.
+        bot.post(
+            "remove the read check's word",
+            partial(github.edit_review_comment, slug, state["comment"], state["text"]),
+        )
         log.data.pop("read_check")
         log.save()
         print("The pull request's changes changed, so its read check starts again.")
         return
     state["head"] = pull_request.head_commit
-    if "confirmed" in state:
-        log.set(read_check=state)
-        return
+    if "confirmed" not in state:
+        _read_replies(github, slug, pull_request, log, trust, state)
+    log.set(read_check=state)
+
+
+def _read_replies(
+    github: GitHub,
+    slug: str,
+    pull_request: PullRequest,
+    log: IssueLog,
+    trust: Trust,
+    state: ReadCheck,
+) -> None:
+    """Confirm the read from a trusted reply holding the word, or answer the rest."""
     for comment in github.pull_request_comments(slug, pull_request.number):
         if comment.bot or bot.REPLY_MARKER in comment.body:
             continue
@@ -241,7 +250,6 @@ def follow(
         if _unanswered_reply(comment, state):
             _say_still_open(github, slug, pull_request, comment)
             state["answered"].append(comment.id)
-    log.set(read_check=state)
 
 
 def _unanswered_reply(comment: Comment, state: ReadCheck) -> bool:
@@ -283,12 +291,10 @@ def plant(
     """
     if not read_check() or "read_check" in log.data:
         return
-    try:
-        diff = repository.branch_diff(pull_request.head_commit)
-        patch = repository.patch_id(diff)
-    except GitError as error:
-        logger.debug("read check: the changes cannot be read: %s", error)
+    changes = _changes(repository, pull_request)
+    if changes is None:
         return
+    diff, patch = changes
     parts = changed_parts(diff)[:_MAX_PARTS]
     if not parts:
         return
