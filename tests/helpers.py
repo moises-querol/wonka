@@ -64,7 +64,7 @@ def write_profiles(text: str, name: str = "models") -> None:
 
 def sandbox(image: str = SANDBOX_IMAGE) -> None:
     """Run this test's clones in a sandbox of the given image."""
-    configure(f'[sandbox]\nimage = "{image}"\n')
+    configure(f'[toolchains.python]\nimage = "{image}"\n')
 
 
 def podman_exits(

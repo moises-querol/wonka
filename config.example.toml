@@ -87,20 +87,24 @@ max_opened_issues = 3            # bug or question issues the agent may open per
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
 workers = 2                      # issues `wonka serve` takes steps for at once
 
-[sandbox]
-# Runs the repository's tests, its commands, and its install (`uv sync` for
-# Python, `go mod download` for Go) in a disposable Podman container instead
-# of on this machine with your permissions. Unset, Python code runs here and a
-# Go repository stops before any model call:
+[toolchains]
+# The Podman image each toolchain runs the repository's tests, its commands,
+# and its install (`uv sync`, `go mod download`, `npm ci`) in, for every
+# repository of it. Python has none built in, so its code runs on this machine
+# with your permissions until its image is set; Go and Node always run in one:
+# [toolchains.python]
 # image = "ghcr.io/moises-querol/wonka-python:0.1.0"
+# [toolchains.go]
+# image = "golang:1.24"
+# [toolchains.node]
+# image = "node:26"
 
 [repositories]
 # What one repository's detected toolchain runs instead of its defaults, keyed
 # by `<owner>/<repository>`. Wonka detects it from the files: `uv.lock` means
-# Python, `go.mod` without a `uv.lock` means Go, and a repository with neither
-# needs `install` and `test` here. Everything but Python runs only in the
-# sandbox, so it needs `[sandbox] image` set, which stays Python's image; Go
-# runs in `golang:1.24` unless `image` here says otherwise:
+# Python, `go.mod` without a `uv.lock` means Go, `package-lock.json` without
+# either means Node, and a repository with none needs `install`, `test`, and
+# `image` here. `image` here wins over the toolchain's:
 # [repositories."acme/widgets"]
 # image = "golang:1.24"
 # install = "go mod download"

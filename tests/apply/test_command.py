@@ -548,20 +548,19 @@ def test_a_repository_with_no_lock_file_stops_before_any_model_call(
     assert read_log(plan)["runs"] == []
 
 
-def test_a_go_repository_without_a_sandbox_image_stops_before_any_model_call(
+def test_commands_without_an_image_stop_before_any_model_call(
     plan: Path,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    clone = plan.parent / "repo"
-    (clone / "uv.lock").unlink()
-    (clone / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
+    (plan.parent / "repo" / "uv.lock").unlink()
+    configure('[repositories."acme/widgets"]\ninstall = "make"\ntest = "make test"\n')
     agent_runs.model.calls.clear()
 
     with pytest.raises(SystemExit):
         cli.main(["apply", str(plan)])
 
-    assert "[sandbox] image" in capsys.readouterr().err
+    assert "set image there too" in capsys.readouterr().err
     assert agent_runs.requests == []
     assert agent_runs.model.calls == []
     assert read_log(plan)["runs"] == []

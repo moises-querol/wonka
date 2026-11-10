@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.settings import serve_workers, workspace_root
-from wonka.toolchain import GO, Toolchain
+from wonka.toolchain import GO, NODE, Toolchain
 from wonka.workspace import lock_held
 
 logger = logging.getLogger(__name__)
@@ -51,6 +51,15 @@ _UV_CACHE_DIRECTORY = ".uv-cache"
 _GO_CACHE_DIRECTORY = ".go-cache"
 _GO_MODULE_CACHE = "mod"
 _GO_BUILD_CACHE = "build"
+# The npm cache of a repository, shared the same way.
+_NPM_CACHE_DIRECTORY = ".npm-cache"
+# npm stays quiet about its own updates and the registry's audit, which an
+# offline command could not reach anyway.
+_NPM_VARIABLES = {
+    "npm_config_update_notifier": "false",
+    "npm_config_audit": "false",
+    "npm_config_fund": "false",
+}
 # Podman's exit code when it cannot run a container at all, such as a missing
 # image, which would otherwise read as the exit code of the code under test.
 _PODMAN_ERROR_EXIT_CODE = 125
@@ -70,6 +79,13 @@ _PROBE_SCRIPT = (
     "except OSError:\n"
     "    raise SystemExit(0)\n"
     "raise SystemExit(1)\n"
+)
+# The same probe for images, such as the official Node one, that have no python.
+_NODE_PROBE_SCRIPT = (
+    "const socket = require('net').connect(443, '1.1.1.1', () => process.exit(1));\n"
+    "console.log('ran');\n"
+    "socket.on('error', () => process.exit(0));\n"
+    "socket.setTimeout(5000, () => process.exit(0));\n"
 )
 
 
@@ -101,18 +117,28 @@ def _is_go(toolchain: Toolchain | None) -> bool:
     return toolchain is not None and toolchain.name == GO
 
 
+def _is_node(toolchain: Toolchain | None) -> bool:
+    """Whether the toolchain runs Node, whose npm needs its cache and quiet."""
+    return toolchain is not None and toolchain.name == NODE
+
+
 def _sandbox_variables(
     repository: Path | None, toolchain: Toolchain | None = None
 ) -> dict[str, str]:
     """Return every variable a container starts with, and nothing else.
 
     The host's PATH and credentials stay out; the clone's own tools, when it
-    has an environment, come before the image's, and a Go image's own folders
-    are added so `go` is found.
+    has an environment or installed Node packages, come before the image's, and
+    a Go image's own folders are added so `go` is found.
     """
     paths = [*(_GO_PATHS if _is_go(toolchain) else ()), *_SANDBOX_PATHS]
-    if repository is not None and (repository / ".venv" / "bin").is_dir():
-        paths.insert(0, str(repository / ".venv" / "bin"))
+    if repository is not None:
+        for tools in (
+            repository / "node_modules" / ".bin",
+            repository / ".venv" / "bin",
+        ):
+            if tools.is_dir():
+                paths.insert(0, str(tools))
     return {
         "HOME": _SANDBOX_HOME,
         "PATH": os.pathsep.join(paths),
@@ -207,8 +233,9 @@ def _podman_run(
         raise
     except FileNotFoundError as error:
         raise SandboxError(
-            "podman is required to run the repository's code in the [sandbox] "
-            "image: install podman, or remove `image` from [sandbox]."
+            "podman is required to run the repository's code in its toolchain's "
+            "image: install podman, or remove [toolchains.python] image for "
+            "Python code to run on this machine."
         ) from error
     elapsed = time.monotonic() - started
     logger.debug(
@@ -247,18 +274,19 @@ def probe(image: str) -> str:
     """Check that a container of the image runs and cannot reach the network.
 
     Returns what `wonka doctor` reports; raises ValueError when the image
-    cannot be started or, worse, still reaches the network.
+    cannot be started or, worse, still reaches the network. An image without
+    python, such as the official Node one, is probed with node.
     """
-    arguments = _sandbox_command(
-        image,
-        ["python", "-c", _PROBE_SCRIPT],
-        _sandbox_variables(None),
-        timeout=_PROBE_TIMEOUT_SECONDS,
-    )
-    result = _podman_run(arguments, image, _PROBE_TIMEOUT_SECONDS)
+    try:
+        result = _run_probe(image, ["python", "-c", _PROBE_SCRIPT])
+    except SandboxError:
+        # Podman reports a command the image lacks as its own failure.
+        result = None
+    if result is None or _PROBE_RAN not in result.stdout:
+        result = _run_probe(image, ["node", "-e", _NODE_PROBE_SCRIPT])
     if _PROBE_RAN not in result.stdout:
         raise ValueError(
-            "the image could not run python to test its network: "
+            "the image could run neither python nor node to test its network: "
             f"{result.stderr[-_ERROR_TAIL_CHARS:]}"
         )
     if result.returncode:
@@ -267,6 +295,14 @@ def probe(image: str) -> str:
             "--network=none, so it does not keep the repository's code offline"
         )
     return "runs with --network=none and cannot reach the network"
+
+
+def _run_probe(image: str, command: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run one probe command offline in the image."""
+    arguments = _sandbox_command(
+        image, command, _sandbox_variables(None), timeout=_PROBE_TIMEOUT_SECONDS
+    )
+    return _podman_run(arguments, image, _PROBE_TIMEOUT_SECONDS)
 
 
 def pull(image: str) -> str:
@@ -313,12 +349,20 @@ def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
     return cache, {"UV_CACHE_DIR": str(cache), "UV_PYTHON_DOWNLOADS": "never"}
 
 
+def _npm_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the npm cache a repository's issues share."""
+    cache = _shared_cache(repository, _NPM_CACHE_DIRECTORY)
+    return cache, {"npm_config_cache": str(cache), **_NPM_VARIABLES}
+
+
 def _install_cache(
     repository: Path, toolchain: Toolchain | None
 ) -> tuple[Path, dict[str, str]]:
     """Return the cache folder to mount for an install, and its variables."""
     if _is_go(toolchain):
         return _go_cache(repository)
+    if _is_node(toolchain):
+        return _npm_cache(repository)
     return _uv_cache(repository)
 
 
@@ -401,6 +445,8 @@ def _program_command(
         cache, cache_variables = _go_cache(repository)
         environment |= cache_variables
         caches = (cache,)
+    if _is_node(toolchain):
+        environment |= _NPM_VARIABLES
     if variables:
         environment |= dict(variables)
     return _sandbox_command(
@@ -447,18 +493,25 @@ def attach(
     install: bool,
     write: bool,
     timeout: int,
+    toolchain: Toolchain | None = None,
 ) -> int:
     """Run a command in the image on this terminal; return its exit code.
 
-    The container is the one an install or a guideline command gets, except that
-    only an install or `write` changes the clone. Its output goes straight to the
-    terminal, so podman's own errors need no repeating.
+    The container is the one an install or a guideline command gets, with the
+    toolchain's caches and paths, except that only an install or `write`
+    changes the clone. Its output goes straight to the terminal, so podman's
+    own errors need no repeating.
     """
     if install:
-        arguments = _install_command(repository, image, command, timeout)
+        arguments = _install_command(repository, image, command, timeout, toolchain)
     else:
         arguments = _program_command(
-            repository, image, command, timeout, overlay=not write
+            repository,
+            image,
+            command,
+            timeout,
+            toolchain=toolchain,
+            overlay=not write,
         )
     # Podman passes its input on only with `-i`, so a piped script reaches the shell.
     terminal = sys.stdin.isatty() and sys.stdout.isatty()

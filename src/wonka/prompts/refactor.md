@@ -26,8 +26,8 @@ Work only through these tools:
   guidelines do. Nothing else is permitted. There is no shell: `&&` runs the
   next command only if one passes, and a final `| tail -N` or `| head -N` keeps
   that many lines; `2>&1` is not needed. Long output is cut to its end, so ask
-  the test command for a quiet run where it has one. A Go test runs offline in
-  the sandbox, so it can fetch nothing.
+  the test command for a quiet run where it has one. A Go or Node test runs
+  offline in the sandbox, so it can fetch nothing.
 
 You receive the files this branch changed, its changes against the default
 branch as a diff, the plan, the repository's guidelines, any lessons learned

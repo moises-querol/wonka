@@ -232,9 +232,12 @@ def serve_workers() -> int:
     return config().serve.workers
 
 
-def sandbox_image() -> str | None:
-    """Return the Podman image that runs a clone's code, or None for the host."""
-    return config().sandbox.image
+def toolchain_image(name: str) -> str | None:
+    """Return the image `[toolchains.<name>]` sets, or None for the built-in one.
+
+    Python has no built-in image: without one, its code runs on this machine.
+    """
+    return config().toolchain_images.get(name)
 
 
 def workspace_root() -> Path:

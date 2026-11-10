@@ -21,7 +21,6 @@ from wonka.settings import (
     github_account,
     label,
     prefix,
-    sandbox_image,
     serve_address,
     serve_workers,
     status_label_prefix,
@@ -209,8 +208,7 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    if sandbox_image() is not None:
-        sandbox.remove_leftover_containers()
+    sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     router = Router(
         github,

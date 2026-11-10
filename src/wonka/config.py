@@ -41,8 +41,8 @@ _SECTIONS = {
     "apply",
     "paths",
     "serve",
-    "sandbox",
     "repositories",
+    "toolchains",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -98,7 +98,9 @@ _APPLY_FIELDS = {
     "max_opened_issues",
 }
 _PATH_FIELDS = {"workspace", "prompts"}
-_SANDBOX_FIELDS = {"image"}
+# The detected toolchains, each with an image `[toolchains.<name>]` may set.
+TOOLCHAINS = ("python", "go", "node")
+_TOOLCHAIN_FIELDS = {"image"}
 _REPOSITORY_FIELDS = {"image", "install", "test", "lint"}
 DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, or `never`.
@@ -223,13 +225,6 @@ class ApplySettings:
 
 
 @dataclass(frozen=True)
-class SandboxSettings:
-    """The Podman image that runs a clone's code, or None to run it on the host."""
-
-    image: str | None = None
-
-
-@dataclass(frozen=True)
 class RepositorySettings:
     """What one repository's toolchain overrides; None keeps the detected value.
 
@@ -272,8 +267,8 @@ class Config:
     apply: ApplySettings = ApplySettings()
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
-    sandbox: SandboxSettings = SandboxSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
+    toolchain_images: Mapping[str, str] = field(default_factory=dict)
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
@@ -392,8 +387,8 @@ class _Parser:
             apply=self.apply(self.section("apply", data)),
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
-            sandbox=self.sandbox(self.section("sandbox", data)),
             repositories=self.repositories(data),
+            toolchain_images=self.toolchain_images(data),
         )
 
     def provider(
@@ -674,17 +669,25 @@ class _Parser:
             prompts=self.local_path("[paths]", "prompts", table) or defaults.prompts,
         )
 
-    def sandbox(self, table: dict[str, object]) -> SandboxSettings:
-        """Read the image that runs a clone's code; unset, it runs on the host."""
-        self.fields("[sandbox]", table, _SANDBOX_FIELDS)
-        return SandboxSettings(image=self.string("[sandbox]", "image", table))
-
     def repositories(self, data: dict[str, object]) -> dict[str, RepositorySettings]:
         """Read each repository's toolchain overrides, keyed by its slug."""
         return {
             slug: self.repository(slug, table)
             for slug, table in self.tables("repositories", data).items()
         }
+
+    def toolchain_images(self, data: dict[str, object]) -> dict[str, str]:
+        """Read the image each toolchain runs in instead of its built-in one."""
+        images: dict[str, str] = {}
+        for name, table in self.tables("toolchains", data).items():
+            where = f"[toolchains.{name}]"
+            if name not in TOOLCHAINS:
+                raise self.fail(f"{where}: use one of {', '.join(TOOLCHAINS)}.")
+            self.fields(where, table, _TOOLCHAIN_FIELDS)
+            image = self.string(where, "image", table)
+            if image is not None:
+                images[name] = image
+        return images
 
     def repository(self, slug: str, table: dict[str, object]) -> RepositorySettings:
         where = f'[repositories."{slug}"]'

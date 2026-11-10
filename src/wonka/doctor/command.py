@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import shutil
 import tempfile
 import tomllib
 from collections import Counter
@@ -41,7 +42,14 @@ from wonka.git import (
 from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
 from wonka.redact import redact
-from wonka.toolchain import names_commands
+from wonka.toolchain import (
+    NODE_LOCK,
+    NODE_PACKAGE,
+    PYTHON,
+    names_commands,
+    package_scripts,
+    undetected,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -250,29 +258,35 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
 
 
 def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
-    """Report where the repository's own code runs: the host, or the image."""
+    """Report where the repository's own code runs, and check each set image.
+
+    Python runs on this machine without `[toolchains.python] image`; Go and
+    Node run in their built-in images, which a run pulls when it needs them.
+    """
     if loaded is None:
         checklist.add(
             State.NOT_VERIFIED,
             "sandbox",
-            "the config file is invalid, so its [sandbox] image cannot be checked",
+            "the config file is invalid, so its [toolchains] images cannot be checked",
         )
         return
-    image = loaded.sandbox.image
-    if image is None:
-        checklist.add(State.PASS, "sandbox", "disabled; commands run on the host")
-        return
-    checklist.run(
-        "sandbox image",
-        lambda: sandbox.pull(image),
-        "Install podman, check the image's name, and make its package public or "
-        "run `podman login` for its registry.",
-    )
-    checklist.run(
-        "sandbox",
-        lambda: sandbox.probe(image),
-        "Install podman, pull [sandbox] image, and confirm it stays offline.",
-    )
+    if PYTHON not in loaded.toolchain_images:
+        checklist.add(
+            State.PASS, "sandbox", "Python code runs on the host; Go and Node in podman"
+        )
+    for name, image in loaded.toolchain_images.items():
+        checklist.run(
+            f"{name} sandbox image",
+            lambda image=image: sandbox.pull(image),
+            f"Install podman, check [toolchains.{name}] image, and make its "
+            "package public or run `podman login` for its registry.",
+        )
+        checklist.run(
+            f"{name} sandbox",
+            lambda image=image: sandbox.probe(image),
+            f"Install podman, pull [toolchains.{name}] image, and confirm it "
+            "stays offline.",
+        )
 
 
 LEFTOVER_CONTAINERS = "leftover sandbox containers"
@@ -288,11 +302,12 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
         checklist.add(
             State.NOT_VERIFIED,
             LEFTOVER_CONTAINERS,
-            "the config file is invalid, so its [sandbox] containers cannot be listed",
+            "the config file is invalid, so its sandbox containers cannot be listed",
         )
         return
-    image = loaded.sandbox.image
-    if image is None:
+    images = tuple(loaded.toolchain_images.values())
+    # Without podman and an image of its own, only Python runs, on the host.
+    if not images and shutil.which("podman") is None:
         return
     try:
         listed = sandbox.list_containers()
@@ -317,10 +332,14 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
         unlabelled = [
             f"{found.identifier} ({found.state})"
             for found in listed
-            if not found.issue and sandbox.runs_image(found, image)
+            if not found.issue
+            and any(sandbox.runs_image(found, image) for image in images)
         ]
         if unlabelled:
-            return f"none; of {image} without Wonka's label: {', '.join(unlabelled)}"
+            return (
+                f"none; of {', '.join(images)} without Wonka's label: "
+                f"{', '.join(unlabelled)}"
+            )
         return "none"
 
     checklist.run(
@@ -545,6 +564,7 @@ _PYTHON_LOCK = "uv.lock"
 _GO_LOCK = "go.sum"
 _GO_MODULE = "go.mod"
 _TOOLCHAIN_CHECK = "toolchain detected"
+_TEST_SCRIPT_CHECK = f"{NODE_PACKAGE} has a test script"
 
 
 def _present_check(name: str) -> str:
@@ -555,7 +575,14 @@ def _present_check(name: str) -> str:
 _PYTHON_LOCK_PRESENT = _present_check(_PYTHON_LOCK)
 _PYTEST_CHECK = f"{_PYTHON_LOCK} includes pytest"
 _GO_LOCK_PRESENT = _present_check(_GO_LOCK)
-_LOCK_CHECK_NAMES = (_PYTHON_LOCK_PRESENT, _PYTEST_CHECK, _GO_LOCK_PRESENT)
+_NODE_LOCK_PRESENT = _present_check(NODE_LOCK)
+_LOCK_CHECK_NAMES = (
+    _PYTHON_LOCK_PRESENT,
+    _PYTEST_CHECK,
+    _GO_LOCK_PRESENT,
+    _NODE_LOCK_PRESENT,
+    _TEST_SCRIPT_CHECK,
+)
 
 
 @dataclass(frozen=True)
@@ -575,8 +602,10 @@ def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -
     """Check the lock file of the toolchain that the base branch's files name.
 
     `uv.lock` means Python and must include pytest; `go.sum` means Go and must
-    be readable, though a Go module without dependencies has only its `go.mod`.
-    With none of them, the repository's section must name its commands.
+    be readable, though a Go module without dependencies has only its `go.mod`;
+    `package-lock.json` means Node, whose package.json must define the test
+    script `npm test` runs. With none of them, the repository's section must
+    name its commands.
     """
     uv_lock = _base_file(checklist, github, slug, _PYTHON_LOCK, branch)
     if uv_lock.found:
@@ -592,16 +621,31 @@ def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -
         if _base_file(checklist, github, slug, name, branch).found:
             return
     section = settings.repositories().get(slug, RepositorySettings())
+    node_lock = _base_file(checklist, github, slug, NODE_LOCK, branch)
+    if node_lock.found:
+        if node_lock.content is not None and section.test is None:
+            checklist.run(
+                _TEST_SCRIPT_CHECK,
+                lambda: _test_script(github, slug, branch),
+                f"Add scripts.test to {NODE_PACKAGE} for npm test to run, or set "
+                f'test in [repositories."{slug}"].',
+            )
+        return
     if names_commands(section):
         checklist.add(State.PASS, _TOOLCHAIN_CHECK, f'named in [repositories."{slug}"]')
         return
+    has_package = _base_file(checklist, github, slug, NODE_PACKAGE, branch).found
     checklist.add(
-        State.FAIL,
-        _TOOLCHAIN_CHECK,
-        f"{slug} commits neither {_PYTHON_LOCK} nor {_GO_MODULE}, so Wonka "
-        f"cannot detect its toolchain. Commit one of them, or set install and "
-        f'test in [repositories."{slug}"].',
+        State.FAIL, _TOOLCHAIN_CHECK, undetected(slug, has_package=has_package)
     )
+
+
+def _test_script(github: GitHub, slug: str, branch: str) -> str:
+    """Report the test script of the base branch's package.json, or raise."""
+    scripts = package_scripts(github.contents(slug, NODE_PACKAGE, branch).decode())
+    if not scripts.get("test"):
+        raise ValueError(f"{NODE_PACKAGE} defines no scripts.test")
+    return f"{NODE_PACKAGE} defines scripts.test: {scripts['test']}"
 
 
 def _base_file(
