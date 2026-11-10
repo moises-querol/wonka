@@ -17,6 +17,7 @@ import pytest
 from google.genai import errors as genai_errors
 from helpers import configure, write_profiles
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic.chat_models import AnthropicRateLimitError
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelConnectionError,
@@ -448,6 +449,19 @@ def _gemini_error(code: int, message: str) -> ChatGoogleGenerativeAIError:
     return error
 
 
+def _glm_rate_limit(code: str, message: str) -> AnthropicRateLimitError:
+    """The 429 the Anthropic client raises for GLM, whose body names an error code."""
+    body = {
+        "type": "error",
+        "error": {"type": "rate_limit_error", "code": code, "message": message},
+    }
+    return AnthropicRateLimitError(
+        f"Error code: 429 - {body}",
+        response=httpx2.Response(429, request=httpx2.Request("POST", "https://a")),
+        body=body,
+    )
+
+
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record the waits between retries instead of waiting."""
@@ -594,8 +608,9 @@ def test_only_a_failure_that_may_pass_makes_a_provider_unavailable(
             body=None,
         ),
         _gemini_error(402, "Your prepayment credits are depleted."),
+        _glm_rate_limit("1113", "[1113][Insufficient balance or no resource package.]"),
     ],
-    ids=["deepseek", "moonshot", "openai", "anthropic", "gemini"],
+    ids=["deepseek", "moonshot", "openai", "anthropic", "gemini", "glm"],
 )
 def test_each_provider_s_spent_account_is_out_of_credit(error: Exception) -> None:
     assert models.is_out_of_credit(error)
@@ -604,6 +619,9 @@ def test_each_provider_s_spent_account_is_out_of_credit(error: Exception) -> Non
 
 def test_a_rate_limit_or_other_bad_request_is_not_out_of_credit() -> None:
     assert not models.is_out_of_credit(ModelRateLimitError("engine overloaded"))
+    concurrency = _glm_rate_limit("1302", "[1302][Rate limit reached for requests]")
+    assert not models.is_out_of_credit(concurrency)
+    assert models.is_unavailable(concurrency)
     assert not models.is_out_of_credit(_gemini_error(400, "bad request"))
     assert not models.is_out_of_credit(
         anthropic.BadRequestError(

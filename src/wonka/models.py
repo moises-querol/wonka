@@ -72,6 +72,9 @@ _RETRYABLE = (
 # insufficient_quota, or DeepSeek's insufficient_balance_error, so a retry would
 # fail the same way.
 _SPENT = ("quota", "insufficient_balance")
+# Z.ai's GLM answers a spent balance with a 429 whose body names error 1113,
+# "Insufficient balance or no resource package", so it looks like a rate limit.
+_SPENT_CODES = {"1113"}
 FIRST_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 60
 logger = logging.getLogger(__name__)
@@ -247,8 +250,9 @@ def is_unavailable(error: BaseException) -> bool:
 def is_out_of_credit(error: BaseException) -> bool:
     """Whether the provider refused the request because the account ran out.
 
-    DeepSeek and Gemini say so with a 402, and Anthropic with a 400 naming the
-    balance. The Gemini client keeps the status only on the error it raised from.
+    DeepSeek and Gemini say so with a 402, Anthropic with a 400 naming the
+    balance, and GLM with a 429 whose body names error 1113. The Gemini client
+    keeps the status only on the error it raised from.
     """
     if 402 in (
         getattr(error, "status_code", None),
@@ -258,6 +262,10 @@ def is_out_of_credit(error: BaseException) -> bool:
     if isinstance(
         error, (AnthropicInvalidRequestError, anthropic.BadRequestError)
     ) and "credit balance" in str(error):
+        return True
+    body = getattr(error, "body", None)
+    detail = body.get("error") if isinstance(body, dict) else None
+    if isinstance(detail, dict) and detail.get("code") in _SPENT_CODES:
         return True
     kinds = (getattr(error, "type", None), getattr(error, "code", None))
     return any(
