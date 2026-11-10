@@ -166,7 +166,10 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     work.add_argument(
         "--yolo",
         action="store_true",
-        help="auto-merge ready pull requests regardless of size",
+        help=(
+            "merge green pull requests of any size, ignore "
+            "max_open_pull_requests, and run one issue per CPU unless --workers"
+        ),
     )
     work.add_argument(
         "repository",

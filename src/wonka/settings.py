@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -130,9 +130,14 @@ def draft_mode() -> DraftMode:
 _yolo: ContextVar[bool] = ContextVar("yolo", default=False)
 
 
-def set_yolo(enabled: bool) -> None:
-    """Set whether yolo execution mode is enabled for auto-merging."""
-    _yolo.set(enabled)
+def set_yolo(enabled: bool) -> Token[bool]:
+    """Have `auto_merge` return `yolo` while `enabled`, as `work --yolo` asks."""
+    return _yolo.set(enabled)
+
+
+def reset_yolo(token: Token[bool]) -> None:
+    """Go back to the `auto_merge` of the config file, as before `set_yolo`."""
+    _yolo.reset(token)
 
 
 def squash_on_ready() -> bool:

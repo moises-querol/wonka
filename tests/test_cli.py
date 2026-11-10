@@ -93,6 +93,7 @@ def test_work_help_lists_workers(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "--workers N" in out
     assert "issues `work` takes the next action on at once" in out
+    assert "--yolo" in out
 
 
 @pytest.mark.parametrize("command", ["status", "clean"])

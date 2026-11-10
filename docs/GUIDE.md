@@ -253,10 +253,14 @@ review stay separate on top, so reviewers see what changed since they looked.
 
 `[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
 instead of leaving every one to a person. It names the largest size Wonka
-merges: `never` (the default), `S`, or `M`, or `yolo` to merge pull requests of
-any size without requiring manual approval for `## For a person` steps. It
-needs `[github]` `draft` to be `until-green`, the default; with `always` or
-`never`, Wonka merges nothing and does not warn you.
+merges: `never` (the default), `S`, or `M`. It needs `[github]` `draft` to be
+`until-green`, the default; with `always` or `never`, Wonka merges nothing and
+does not warn you.
+
+`yolo` merges pull requests of any size, even when the plan leaves steps
+`## For a person`. For `work` it is the same as `wonka work --yolo`; `serve`
+changes only what it merges. With `draft` other than `until-green`, `work`
+exits 1 instead of merging nothing.
 
 A commit status counts as a check under its context, so a failed one holds the
 merge like a failed check, and `skip_checks` matches status contexts as it
@@ -430,6 +434,11 @@ run a command. People only label issues, review pull requests, and comment.
 
 By default it takes the issues one at a time. `wonka work --workers N` takes
 up to `N` of them in the same pass, so a backlog clears faster.
+
+`wonka work --yolo` finishes issues without a person in the loop. It merges
+every green pull request whatever its size, ignores
+`max_open_pull_requests`, and, without `--workers`, takes one issue per CPU.
+Each issue at once runs its own agent, so it spends tokens faster.
 
 ### What `work` does with each issue
 

@@ -45,6 +45,7 @@ from wonka.settings import (
     max_tokens_per_repository_per_day,
     organisation,
     prefix,
+    reset_yolo,
     set_yolo,
     trust,
     workspace_root,
@@ -743,15 +744,21 @@ def _take_each_issue(
 
 
 def run(args: argparse.Namespace) -> int:
-    yolo = getattr(args, "yolo", False) or auto_merge() == YOLO
-    if yolo:
-        set_yolo(True)
+    yolo = args.yolo or auto_merge() == YOLO
     if yolo and draft_mode() != "until-green":
         print(
-            "work --yolo requires [github] draft = 'until-green' in configuration.",
+            'Yolo mode needs [github] draft = "until-green" in the config file.',
             file=sys.stderr,
         )
         return 1
+    token = set_yolo(yolo)
+    try:
+        return _run(args, yolo)
+    finally:
+        reset_yolo(token)
+
+
+def _run(args: argparse.Namespace, yolo: bool) -> int:
     if not (args.repository or github_repositories() or organisation()):
         print(
             "Name a repository: `wonka work <owner>/<repository>`, or set "
