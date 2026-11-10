@@ -218,9 +218,10 @@ settles under `budget.lock`, which concurrent `serve` workers wait for, and
 the file is replaced atomically; a file from an earlier day counts nothing.
 
 **An outage.** `out_of_credit.json`, at the root of the workspace, names the
-model whose provider refused a `work` call for lack of credit, and since when.
-The next `work` calls check that model before anything else, and remove the
-file once its provider answers or no role runs on it.
+model whose provider refused a `work` call or `serve` action for lack of
+credit, and since when. The next calls and actions check that model before
+anything else, and remove the file once its provider answers or no role runs
+on it.
 
 **The log.** `log.json` is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the

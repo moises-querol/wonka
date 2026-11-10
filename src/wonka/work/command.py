@@ -52,7 +52,7 @@ from wonka.settings import (
 )
 from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
-from wonka.work.credit import paused, record_outage
+from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
     BUDGET,
@@ -241,8 +241,23 @@ def _plan_text(workspace: IssueWorkspace) -> str | None:
 
 
 def commands_step(github: GitHub, reference: IssueReference) -> int:
-    """Acknowledge queued commands and update status without starting a step."""
-    return _work_on(github, reference, commands_only=True)
+    """Acknowledge queued commands and update status without starting a step.
+
+    A model account out of credit holds it back, as it does `step`: a
+    `/wonka plan` command plans with the model.
+    """
+    if _paused(reference):
+        return 0
+    with recording_outage():
+        return _work_on(github, reference, commands_only=True)
+
+
+def _paused(reference: IssueReference) -> bool:
+    """Whether an outage holds back the step of `serve` on the issue; print why."""
+    reason = pause_reason()
+    if reason is not None:
+        print(f"Issue {reference.url}\n{reason}", flush=True)
+    return reason is not None
 
 
 def _work_on(
@@ -493,13 +508,17 @@ def _work_with_place(
 def step(github: GitHub, reference: IssueReference) -> bool:
     """Take one issue's next step as `work` does; return whether it failed.
 
-    Its blockers are always looked up, since no listing counted them.
+    Its blockers are always looked up, since no listing counted them. A
+    model account out of credit holds it back, as it does a `work` pass.
     """
-    return _take(
-        github,
-        LabelledIssue(reference, total_blocked_by=1),
-        _InReview(github, max_open_pull_requests()),
-    )
+    if _paused(reference):
+        return False
+    with recording_outage():
+        return _take(
+            github,
+            LabelledIssue(reference, total_blocked_by=1),
+            _InReview(github, max_open_pull_requests()),
+        )
 
 
 def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
@@ -767,7 +786,9 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
             file=sys.stderr,
         )
         return 1
-    if paused():
+    reason = pause_reason()
+    if reason is not None:
+        print(reason)
         return 0
     sandbox.remove_leftover_containers()
     github = GitHub(github_account())
@@ -783,12 +804,8 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     workers = args.workers or ((os.cpu_count() or 1) if yolo else 1)
     token = podman.set_workers(workers)
     try:
-        with _prefixed_by_issue(workers):
+        with _prefixed_by_issue(workers), recording_outage():
             failures += _take_each_issue(github, issues, in_review, workers)
-    except Exception as error:
-        if is_out_of_credit(error):
-            record_outage(error)
-        raise
     finally:
         podman.reset_workers(token)
     return 1 if failures else 0

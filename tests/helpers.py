@@ -13,11 +13,13 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
 
+import httpx2
+import openai
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
-from wonka import cli, prompts
+from wonka import cli, models, prompts, settings
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.bot import IDENTITY
 from wonka.git import (
@@ -735,3 +737,20 @@ def container(
     """A `podman ps --format json` entry, labelled for `issue` when given one."""
     labels = {ISSUE_LABEL: issue} if issue else None
     return {"Id": identifier, "Image": image, "State": "exited", "Labels": labels}
+
+
+def spent_error() -> openai.APIStatusError:
+    """DeepSeek's refusal of a request for a spent balance."""
+    request = httpx2.Request("POST", "https://api.deepseek.com/chat/completions")
+    return openai.APIStatusError(
+        "Insufficient Balance",
+        response=httpx2.Response(402, request=request),
+        body=None,
+    )
+
+
+def spent(tools: object) -> str:
+    """Refuse as a model call does, naming the configured model that ran out."""
+    error = spent_error()
+    setattr(error, models._SPENT_MODEL, settings.model_settings()["implement"].label)
+    raise error

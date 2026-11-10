@@ -20,6 +20,8 @@ from helpers import (
     printed,
     publish_first,
     read_log,
+    spent,
+    spent_error,
     verdict,
     writes,
 )
@@ -29,6 +31,7 @@ from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRe
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
+from wonka.work import credit as work_credit
 from wonka.work.command import commands_step, step
 from wonka.workspace import IssueWorkspace
 
@@ -595,6 +598,48 @@ def test_a_queued_step_is_the_step_work_takes(
 
     assert len(github.created) == 1
     assert "<!-- wonka:status -->" in github.status()
+
+
+def test_a_spent_balance_pauses_serve_steps_until_it_is_topped_up(
+    planned_issue: str,
+    github: FakeGitHub,
+    agent_runs: Any,
+    suite_results: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("[github]\n")
+    github.issue_labels[42] = {"wonka"}
+    agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
+    queue = StepQueue(
+        lambda reference: step(github, reference),  # type: ignore[arg-type]
+        lambda reference: commands_step(github, reference),  # type: ignore[arg-type]
+    )
+    queue.add(ISSUE)
+    queue.run_next()
+    assert "the step failed" in capsys.readouterr().err
+    agent_runs.model.probe_outcome = spent_error()
+    lookups = len(github.blocking_lookups)
+
+    queue.add(ISSUE)
+    queue.run_next()
+    queue.cancel(ISSUE)
+    queue.run_next()
+
+    assert capsys.readouterr().out.count("Paused: the provider account of") == 2
+    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE)
+    log = workspace.read_log()
+    assert log is not None
+    assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"]
+    assert len(github.blocking_lookups) == lookups
+    assert (tmp_path / "workspace" / work_credit.OUTAGE_FILE).is_file()
+
+    agent_runs.model.probe_outcome = "tool_call"
+    queue.add(ISSUE)
+    queue.run_next()
+
+    assert len(github.created) == 1
+    assert not (tmp_path / "workspace" / work_credit.OUTAGE_FILE).exists()
 
 
 def test_step_skips_an_issue_without_the_label(

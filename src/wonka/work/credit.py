@@ -1,13 +1,16 @@
-"""Pause `work` while a model provider's account is out of credit.
+"""Pause `work` and `serve` while a model provider's account is out of credit.
 
-A pass that ends out of credit records the refused model in the workspace.
-Each later pass first asks that model for a short answer, and stops before it
-touches any issue while the provider still refuses for lack of credit.
+A pass or step that ends out of credit records the refused model in the
+workspace. Each later one first asks that model for a short answer, and stops
+before it touches any issue while the provider still refuses for lack of
+credit.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +26,17 @@ def _outage_path() -> Path:
     return workspace_root() / OUTAGE_FILE
 
 
-def record_outage(error: BaseException) -> None:
+@contextmanager
+def recording_outage() -> Iterator[None]:
+    """Record an outage when the block fails because a model ran out of credit."""
+    try:
+        yield
+    except Exception as error:
+        _record_outage(error)
+        raise
+
+
+def _record_outage(error: BaseException) -> None:
     """Record the model `error` says ran out, unless an outage is under way."""
     label = spent_model(error)
     path = _outage_path()
@@ -58,27 +71,27 @@ def _checked_model(label: str) -> ModelSettings | None:
     )
 
 
-def paused() -> bool:
-    """Whether an outage holds back this pass; print so when it does.
+def pause_reason() -> str | None:
+    """Why an outage holds back this pass or step, or None once it does not.
 
     The outage ends once its provider answers, fails for another reason, or no
     longer runs any role.
     """
     outage = _read_outage()
     if outage is None:
-        return False
+        return None
     model = _checked_model(outage["model"])
     if model is not None:
         try:
             ModelFactory.create(replace(model, max_retries=0)).invoke(_CHECK_REQUEST)
         except Exception as error:
             if is_out_of_credit(error):
-                print(
+                return (
                     f"Paused: the provider account of {model.label} is out of "
                     f"credit since {outage['since']}, so no issue was touched. "
                     "Top up its balance or switch to another model in the config "
-                    "file; the next `wonka work` goes on by itself."
+                    "file; the next `wonka work` or webhook delivery goes on by "
+                    "itself."
                 )
-                return True
     _outage_path().unlink(missing_ok=True)
-    return False
+    return None

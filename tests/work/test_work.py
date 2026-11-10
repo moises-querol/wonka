@@ -8,8 +8,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
 
-import httpx2
-import openai
 import pytest
 from helpers import (
     PLAN,
@@ -27,6 +25,8 @@ from helpers import (
     printed,
     publish_first,
     read_log,
+    spent,
+    spent_error,
     steps,
     verdict,
     writes,
@@ -34,7 +34,7 @@ from helpers import (
 from langchain_core.exceptions import ModelAuthenticationError
 from langchain_core.tools import BaseTool
 
-from wonka import cli, models, settings
+from wonka import cli, settings
 from wonka.apply import work as apply_work
 from wonka.git import (
     Check,
@@ -620,33 +620,17 @@ def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
     assert github.created
 
 
-def _spent_error() -> openai.APIStatusError:
-    request = httpx2.Request("POST", "https://api.deepseek.com/chat/completions")
-    return openai.APIStatusError(
-        "Insufficient Balance",
-        response=httpx2.Response(402, request=request),
-        body=None,
-    )
-
-
-def _spent(tools: object) -> str:
-    """Refuse as a model call does, naming the configured model that ran out."""
-    error = _spent_error()
-    setattr(error, models._SPENT_MODEL, settings.model_settings()["implement"].label)
-    raise error
-
-
 def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    agent_runs.script = [lambda tools: PLAN, _spent, writes("feature.py"), verdict()]
+    agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
     capsys.readouterr()
-    agent_runs.model.probe_outcome = _spent_error()
+    agent_runs.model.probe_outcome = spent_error()
     listed = len(github.listed)
 
     for _ in range(3):
@@ -677,14 +661,14 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
 def test_a_new_refusal_after_an_outage_starts_another(
     labelled: Path, agent_runs: FakeAgentRuns
 ) -> None:
-    agent_runs.script = [lambda tools: PLAN, _spent, _spent]
+    agent_runs.script = [lambda tools: PLAN, spent, spent]
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
 
     # The check finds credit, then the run is refused again.
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
-    agent_runs.model.probe_outcome = _spent_error()
+    agent_runs.model.probe_outcome = spent_error()
     assert cli.main(["work", "acme/widgets"]) == 0
 
     runs = read_log(labelled)["runs"]
@@ -698,10 +682,10 @@ def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent_runs.script = [lambda tools: PLAN, _spent, writes("feature.py"), verdict()]
+    agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
-    agent_runs.model.probe_outcome = _spent_error()
+    agent_runs.model.probe_outcome = spent_error()
 
     monkeypatch.setenv("WONKA_MODEL", "deepseek-v4-pro")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
@@ -720,7 +704,7 @@ def test_a_spent_balance_stops_the_pass_before_the_next_issue(
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [*github.labelled, LabelledIssue(later)]
-    agent_runs.script = [lambda tools: PLAN, _spent]
+    agent_runs.script = [lambda tools: PLAN, spent]
 
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
