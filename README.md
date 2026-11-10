@@ -17,9 +17,9 @@ request** for you to review.
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
-works on **any repository whose tests run from the command line**: Python, Go,
-and Node without setup, and any other language once the config file names its
-commands.
+works on **Python, Go, and Node** repositories without setup. Other languages
+can work by naming their install and test commands and an image in the config
+file.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
    small enough to review in one sitting.
@@ -46,8 +46,8 @@ on. The rest of the team only uses it from GitHub.
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
   tests pass. Wonka detects Python from a committed `uv.lock` that includes
   pytest, Go from `go.mod`, and Node from `package-lock.json` with a `test`
-  script; for any other language, the user guide shows how to name its
-  install and test commands and its image. You need push access to it; forks
+  script; another language can work once you name its install and test
+  commands and its image, as the user guide shows. You need push access to it; forks
   are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
   Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), or Xiaomi MiMo. A local
