@@ -663,9 +663,13 @@ def test_pull_request_template_ignores_a_link(tmp_path: Path) -> None:
     assert Repository(clone).pull_request_template() is None
 
 
-def test_network_commands_authenticate_through_gh_without_prompting(
-    repository: Repository, monkeypatch: pytest.MonkeyPatch
-) -> None:
+HELPER = "!gh auth git-credential"
+
+
+def _record_commands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[list[str], dict[str, str]]]:
+    """Record the arguments and environment of each command, then run it."""
     calls: list[tuple[list[str], dict[str, str]]] = []
     real_run = process.subprocess.run
 
@@ -674,14 +678,78 @@ def test_network_commands_authenticate_through_gh_without_prompting(
         return real_run(arguments, **kwargs)
 
     monkeypatch.setattr(process.subprocess, "run", recording_run)
+    return calls
+
+
+def _authenticated(environment: dict[str, str]) -> bool:
+    """Whether git in this environment asks only gh for credentials."""
+    count = int(environment["GIT_CONFIG_COUNT"])
+    helpers = [
+        environment[f"GIT_CONFIG_VALUE_{index}"]
+        for index in range(count)
+        if environment[f"GIT_CONFIG_KEY_{index}"] == "credential.helper"
+    ]
+    return helpers == ["", HELPER]
+
+
+def test_every_git_command_authenticates_through_gh_without_prompting(
+    repository: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_commands(monkeypatch)
 
     repository.fetch()
     repository.current_branch()
 
-    fetch, local = calls
-    assert "credential.helper=!gh auth git-credential" in fetch[0]
-    assert fetch[1]["GIT_TERMINAL_PROMPT"] == "0"
-    assert not any("credential" in argument for argument in local[0])
+    assert len(calls) == 2
+    for arguments, environment in calls:
+        assert _authenticated(environment)
+        assert environment["GIT_TERMINAL_PROMPT"] == "0"
+        assert not any("credential" in argument for argument in arguments)
+
+
+def test_a_rebase_and_a_merge_can_download_missing_objects_with_the_token(
+    repository: Repository,
+    push_to_origin: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository.credentials = lambda: {"GH_TOKEN": "app-secret"}
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    repository.fetch()
+    calls = _record_commands(monkeypatch)
+
+    assert repository.start_update("rebase") is None
+    assert repository.start_update("merge") is None
+    repository.has_foreign_commit()
+
+    commands = {arguments[1] for arguments, _ in calls}
+    assert {"rebase", "merge", "cat-file"} <= commands
+    for arguments, environment in calls:
+        assert _authenticated(environment)
+        assert environment["GH_TOKEN"] == "app-secret"
+        assert not any("credential" in argument for argument in arguments)
+        assert not any("app-secret" in argument for argument in arguments)
+    config = (repository.path / ".git" / "config").read_text(encoding="utf-8")
+    assert "credential" not in config
+    assert "app-secret" not in config
+
+
+def test_a_partial_clone_reads_a_file_it_had_not_downloaded(
+    origin: Path, tmp_path: Path, push_to_origin: Callable[..., None]
+) -> None:
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    repository = Repository.clone(origin.as_uri(), tmp_path / "repo")
+    push_to_origin("app.py", "answer = 43\n")
+    repository.fetch()
+    missing = git(
+        repository.path, "rev-list", "--objects", "--missing=print", "origin/main"
+    )
+    assert any(line.startswith("?") for line in missing.splitlines())
+
+    assert repository.update_onto_base("merge")
+
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == ("answer = 43\n")
 
 
 def test_the_hosts_git_configuration_cannot_reroute_the_remote(
@@ -726,12 +794,10 @@ def test_network_commands_receive_the_enterprise_account_environment(
     repository.fetch()
     repository.push()
 
-    network = [
-        call for call in calls if "credential.helper=!gh auth git-credential" in call[0]
-    ]
+    network = [call for call in calls if call[0][1] in {"fetch", "push"}]
     assert len(network) == 2
     for arguments, environment in network:
-        assert "credential.helper=!gh auth git-credential" in arguments
+        assert _authenticated(environment)
         assert environment["GH_HOST"] == "ghe.example.com"
         assert environment["GH_ENTERPRISE_TOKEN"] == "enterprise-secret"
         assert all("enterprise-secret" not in argument for argument in arguments)
@@ -903,7 +969,7 @@ def _failing_first(
     real_run = process.run
 
     def flaky(arguments: list[str], **kwargs: Any) -> str:
-        if "credential.helper=!gh auth git-credential" in arguments:
+        if arguments[1] in {"clone", "fetch", "push"}:
             calls.append(arguments)
             if len(calls) == 1:
                 if leaves:

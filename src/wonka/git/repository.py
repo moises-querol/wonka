@@ -105,9 +105,11 @@ class Repository:
         it, and commits replayed by a rebase are committed under it, instead of
         under the user's own git configuration.
 
-        `credentials` returns the variables that network commands add to their
-        environment, such as a token of the account Wonka acts as. It is called
-        for each command, so a token can be renewed in between.
+        `credentials` returns the variables that git commands add to their
+        environment, such as a token of the account Wonka acts as. Every git
+        command gets them, since a local one may download objects the partial
+        clone lacks. It is called for each command, so a token can be renewed
+        in between.
         """
         self.path = path
         self.timeout = timeout
@@ -139,14 +141,13 @@ class Repository:
                 return run(
                     [
                         "git",
-                        *CREDENTIALS,
                         "clone",
                         "--filter=blob:none",
                         url,
                         str(path),
                     ],
                     timeout=timeout,
-                    environment=repository.credentials(),
+                    environment={**CREDENTIALS, **repository.credentials()},
                 )
             except GitError:
                 if fresh:
@@ -595,47 +596,44 @@ class Repository:
             self._rebase(remote)
 
     def _environment(self, author: bool = False) -> dict[str, str]:
-        """Name the identity as committer, and as author of a new commit.
+        """Authenticate the command, and name the identity as committer.
 
-        The author of existing commits must survive a rebase, so it is only
-        set when a commit is created.
+        Any command may download objects the partial clone lacks, so each one
+        carries the credentials. The identity is also the author of a new
+        commit; the author of existing commits must survive a rebase, so it is
+        only set when a commit is created.
         """
+        # Asked for each command: a token may expire during a run.
+        environment = {**CREDENTIALS, **self.credentials()}
         if self.identity is None:
-            return {}
+            return environment
         roles = ("COMMITTER", "AUTHOR") if author else ("COMMITTER",)
-        environment: dict[str, str] = {}
         for role in roles:
             environment[f"GIT_{role}_NAME"] = self.identity.name
             environment[f"GIT_{role}_EMAIL"] = self.identity.email
         return environment
 
     def _git(self, *arguments: str, network: bool = False, author: bool = False) -> str:
-        if network:
-            # A repeated push is safe: git finds the remote already up to date
-            # before it checks a lease.
-            return retried(
-                lambda: self._git_once(*arguments, network=True, author=author)
+        def attempt() -> str:
+            return run(
+                ["git", *arguments],
+                cwd=self.path,
+                timeout=self.timeout,
+                environment=self._environment(author),
             )
-        return self._git_once(*arguments, author=author)
 
-    def _git_once(
-        self, *arguments: str, network: bool = False, author: bool = False
-    ) -> str:
-        options = CREDENTIALS if network else []
-        environment = self._environment(author)
-        if network:
-            # Asked for each attempt: a token may expire during the waits.
-            environment.update(self.credentials())
-        return run(
-            ["git", *options, *arguments],
-            cwd=self.path,
-            timeout=self.timeout,
-            environment=environment,
-        )
+        # A repeated push is safe: git finds the remote already up to date
+        # before it checks a lease.
+        return retried(attempt) if network else attempt()
 
     def _succeeds(self, *arguments: str) -> bool:
         """Run a git command that answers yes or no through its exit code."""
-        result = execute(["git", *arguments], cwd=self.path, timeout=self.timeout)
+        result = execute(
+            ["git", *arguments],
+            cwd=self.path,
+            timeout=self.timeout,
+            environment=self._environment(),
+        )
         return result.returncode == 0
 
     def _has_reference(self, reference: str) -> bool:

@@ -242,8 +242,8 @@ def test_ls_remote_uses_gh_credentials_and_forwards_the_account_environment(
     arguments, environment = calls[0]
     assert "ls-remote" in arguments
     assert "--symref" in arguments
-    assert "credential.helper=!gh auth git-credential" in arguments
-    assert environment == {"GH_TOKEN": "account"}
+    assert not any("credential" in argument for argument in arguments)
+    assert environment == {**process.CREDENTIALS, "GH_TOKEN": "account"}
     assert all("account" not in argument for argument in arguments)
 
 

@@ -16,14 +16,16 @@ from wonka.retry import RETRIES, backoff, rate_limit_backoff
 logger = logging.getLogger(__name__)
 _MAX_LOGGED_ARGUMENT_CHARS = 80
 _REMOTE_TIMEOUT = 60
-# Authenticate network operations through gh for one process only. Credentials
-# stay in its environment and are never written to a clone or command argument.
-CREDENTIALS = [
-    "-c",
-    "credential.helper=",
-    "-c",
-    "credential.helper=!gh auth git-credential",
-]
+# Authenticate git through gh for one process only, including the downloads a
+# partial clone makes on demand during local commands. The helper is set in the
+# environment, so neither it nor a token is written to a clone or an argument.
+CREDENTIALS = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "credential.helper",
+    "GIT_CONFIG_VALUE_0": "",
+    "GIT_CONFIG_KEY_1": "credential.helper",
+    "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+}
 # Leave out the host's own git configuration. A `url.<base>.insteadOf` there
 # would send pushes over the user's SSH key instead of the account's token, and
 # settings such as `commit.gpgsign` would sign Wonka's commits as the user.
@@ -166,9 +168,9 @@ def remote_has_branch(
     """Return whether a reachable remote has a branch, without cloning it."""
     output = retried(
         lambda: run(
-            ["git", *CREDENTIALS, "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+            ["git", "ls-remote", "--heads", url, f"refs/heads/{branch}"],
             timeout=_REMOTE_TIMEOUT,
-            environment=environment,
+            environment={**CREDENTIALS, **(environment or {})},
         )
     )
     return bool(output.strip())
@@ -178,9 +180,9 @@ def default_branch(url: str, *, environment: dict[str, str] | None = None) -> st
     """Return a reachable remote's default branch without cloning it."""
     output = retried(
         lambda: run(
-            ["git", *CREDENTIALS, "ls-remote", "--symref", url, "HEAD"],
+            ["git", "ls-remote", "--symref", url, "HEAD"],
             timeout=_REMOTE_TIMEOUT,
-            environment=environment,
+            environment={**CREDENTIALS, **(environment or {})},
         )
     )
     for line in output.splitlines():

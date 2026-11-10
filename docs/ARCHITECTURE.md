@@ -187,7 +187,10 @@ author and are committed under Wonka's identity.
 
 Credentials also travel only through the environment of the command that needs
 them, so no token is stored in a clone or passed as an argument, and a missing
-credential fails fast instead of prompting.
+credential fails fast instead of prompting. Every git command in a clone gets
+the `gh` credential helper and the account's token, not only fetches and
+pushes: a clone is partial and downloads file contents on demand, so a local
+rebase, merge, or diff may need to authenticate too.
 
 **GitHub App tokens.** An App signs a short-lived request with its private key
 and exchanges it for an installation token limited to one repository. The token
