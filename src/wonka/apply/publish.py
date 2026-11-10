@@ -144,7 +144,7 @@ def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> N
 
     It stays recorded until it is closed, so a later call tries again.
     """
-    old = work.log.data.get("superseded_pull_request")
+    old = work.log.data.get("superseded_work", {}).get("pull_request")
     if not old:
         return
     note = bot.signed_reply(
@@ -160,7 +160,7 @@ def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> N
         "close the superseded pull request",
         lambda: github.close_pull_request(slug, old["number"]),
     ):
-        work.log.data.pop("superseded_pull_request", None)
+        work.log.data.pop("superseded_work", None)
         work.log.save()
 
 

@@ -859,11 +859,158 @@ def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(
         number == 7 and "Superseded by https://github.com/acme/widgets/pull/8" in body
         for number, body in github.posted.values()
     )
-    assert "superseded_pull_request" not in log
+    assert "superseded_work" not in log
     # The new branch starts from the base branch, without the old work.
     files = git(origin, "ls-tree", "--name-only", f"{old_branch}-2").splitlines()
     assert "small.py" in files
     assert "feature.py" not in files
+
+
+def _publishes(agent_runs: FakeAgentRuns) -> None:
+    """Plan once, and implement the plan in one clean round."""
+    agent_runs.script = [
+        lambda tools: PLAN,
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+
+def _plans_again(
+    github: FakeGitHub, agent_runs: FakeAgentRuns, identifier: int, plan: str
+) -> None:
+    """Have a person comment `/wonka plan` on the issue, which plans `plan`."""
+    github.on_issue.append(_person(identifier, "/wonka plan Drop what is live."))
+    agent_runs.forget()
+    agent_runs.script = [lambda tools: plan]
+
+
+@pytest.mark.parametrize("plan", ["person_only", "already_done"])
+def test_a_new_plan_with_nothing_to_code_goes_on_with_the_open_pull_request(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+) -> None:
+    _publishes(agent_runs)
+    cli.main(["work", "acme/widgets"])
+    new_plan = PERSON_ONLY_PLAN if plan == "person_only" else ALREADY_DONE_PLAN
+    _plans_again(github, agent_runs, 101, new_plan)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert log["pull_request"]["number"] == 7
+    assert log["status"] == "pr_open"
+    assert "superseded_work" not in log
+    assert [run["outcome"] for run in log["runs"]] == ["published"]
+    assert github.closed == []
+    assert github.closed_issue_numbers == []
+    assert len(github.created) == 1
+
+    github.on_pull_request = [_person(201, "Rename it to `answer`.")]
+    agent_runs.script = [
+        writes("feature.py", "answer = 1\n"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert log["runs"][-1]["trigger"] == "pr_comments"
+    assert log["runs"][-1]["outcome"] == "published"
+    assert github.closed_issue_numbers == []
+    assert len(github.created) == 1
+
+
+@pytest.mark.parametrize("plan", ["refused", "too_large"])
+def test_a_refused_or_too_large_new_plan_keeps_the_open_pull_request(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+) -> None:
+    _publishes(agent_runs)
+    cli.main(["work", "acme/widgets"])
+    new_plan = "## Refused\nOut of scope.\n" if plan == "refused" else TOO_LARGE_PLAN
+    _plans_again(github, agent_runs, 101, new_plan)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert log["pull_request"]["number"] == 7
+    assert log["status"] == "pr_open"
+    assert github.closed == []
+    assert f"**Pull request:** {PULL_REQUEST_URL}" in github.status()
+    github.on_pull_request = [_person(201, "/wonka help")]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert [entry["id"] for entry in log["commands"]] == [101, 201]
+    assert len(log["runs"]) == 1
+    assert any(
+        number == 7 and "| `/wonka help` |" in body
+        for number, body in github.posted.values()
+    )
+    assert github.closed == []
+
+
+def _replaced_by_unfinished_work(
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+) -> None:
+    """Publish a pull request, then plan it afresh with work that fails once,
+    so the new plan has no pull request of its own yet."""
+    _publishes(agent_runs)
+    cli.main(["work", "acme/widgets"])
+    configure("[apply]\nmax_rounds = 1\n")
+    suite_results.append(failed("FAILED test_feature - still broken"))
+    _plans_again(github, agent_runs, 101, SMALLER_PLAN)
+    agent_runs.script.append(writes("small.py"))
+    cli.main(["work", "acme/widgets"])
+
+
+def test_a_command_on_a_superseded_pull_request_is_run_and_answered(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+) -> None:
+    _replaced_by_unfinished_work(agent_runs, suite_results, github)
+    log = read_log(labelled)
+    assert "pull_request" not in log
+    assert log["superseded_work"]["pull_request"]["number"] == 7
+    github.on_pull_request = [_person(201, "/wonka cancel")]
+
+    cli.main(["work", "acme/widgets"])
+
+    log = read_log(labelled)
+    assert log["commands"][-1] == {
+        "kind": "conversation",
+        "id": 201,
+        "command": "cancel",
+        "outcome": "done",
+    }
+    assert log["cancelled"] is True
+    assert github.closed == []
+
+
+def test_a_new_plan_with_nothing_to_code_takes_back_the_superseded_pull_request(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    github: FakeGitHub,
+) -> None:
+    _replaced_by_unfinished_work(agent_runs, suite_results, github)
+    branch = read_log(labelled)["superseded_work"]["branch"]
+    _plans_again(github, agent_runs, 102, ALREADY_DONE_PLAN)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    log = read_log(labelled)
+    assert log["pull_request"]["number"] == 7
+    assert log["branch"] == branch
+    assert log["status"] == "pr_open"
+    assert "superseded_work" not in log
+    assert github.closed == []
+    assert github.closed_issue_numbers == []
 
 
 def test_work_moves_on_when_one_issue_fails(

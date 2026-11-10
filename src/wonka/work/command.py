@@ -63,6 +63,7 @@ from wonka.workspace import (
     Log,
     daily_tokens_spent,
     deciding_runs,
+    has_open_pull_request,
 )
 
 # Failures that concern one issue, so the next issue may still succeed. Others,
@@ -151,7 +152,9 @@ def _next_step(
     does not finish either, its work is published as a draft and waits for a
     person: their comment on the draft resumes it, as does `/wonka apply`,
     and `/wonka plan` starts over on a new branch. `/wonka cancel` holds the
-    issue until `/wonka apply` or `/wonka plan`.
+    issue until `/wonka apply` or `/wonka plan`. An open pull request goes on
+    under a plan that leaves everything to a person or finds the issue done,
+    and the issue is not closed while it is open.
     """
     if log.data.get("cancelled"):
         print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
@@ -176,15 +179,16 @@ def _next_step(
             f"<guidance>` to plan it as one pull request:\n{pieces}"
         )
         return "split", 0
+    kept = has_open_pull_request(log.data)
     tasks = person_only(plan)
-    if tasks is not None:
+    if tasks is not None and not kept:
         print(
             "Only a person can do this issue. Do these by hand and close it, or "
             f"comment `/wonka plan <guidance>` to plan it again:\n{tasks}"
         )
         return "person_only", 0
     evidence = already_done(plan)
-    if evidence is not None:
+    if evidence is not None and not kept:
         print(
             "The issue is already done, so Wonka closes it. Comment `/wonka plan "
             f"<guidance>` to plan it again:\n{evidence}"
@@ -424,7 +428,7 @@ class _InReview:
 def _has_open_pull_request(reference: IssueReference) -> bool:
     """Whether the issue's last call left it with an open pull request."""
     log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
-    return bool(log and log.get("pull_request") and log.get("status") == "pr_open")
+    return bool(log and has_open_pull_request(log))
 
 
 def _display_blocker(blocker: IssueReference, slug: str) -> str:

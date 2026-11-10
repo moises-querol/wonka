@@ -11,17 +11,26 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, cast
 
 from wonka import bot
+from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.sections import already_done, person_only, refusal, split
+from wonka.plan.sections import (
+    already_done,
+    carried_out,
+    person_only,
+    refusal,
+    split,
+)
 from wonka.workspace import (
     FINISHED,
     HandledCommand,
     IssueLog,
     IssueWorkspace,
+    LogFields,
     handled_commands,
+    has_open_pull_request,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,7 +45,8 @@ HELP = "\n".join(
         "unfinished, addressing new review comments too, or go on after "
         "`/wonka cancel` |",
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
-        "the comment as guidance, and implements the new plan |",
+        "the comment as guidance, and implements the new plan; a plan with "
+        "nothing to code keeps the open pull request |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
         "boundary, and holds "
         "the issue until a later `/wonka apply` or `/wonka plan` |",
@@ -44,7 +54,7 @@ HELP = "\n".join(
     ]
 )
 # What the log holds of the work on one branch and pull request, which a
-# fresh plan starts without.
+# fresh plan with code to change starts without.
 _WORK_FIELDS = (
     "branch",
     "head_commit",
@@ -116,15 +126,14 @@ def _read(
     ]
     slug = log.code_slug
     numbers = []
-    recorded = log.data.get("pull_request")
-    if recorded and log.data.get("status") == "pr_open":
-        numbers.append(recorded["number"])
-    superseded = log.data.get("superseded_pull_request")
+    if has_open_pull_request(log.data):
+        numbers.append(log.data.get("pull_request", {})["number"])
+    superseded = log.data.get("superseded_work", {}).get("pull_request")
     if superseded:
         if github.pull_request_state(slug, superseded["number"]) == "open":
             numbers.append(superseded["number"])
         else:
-            log.data.pop("superseded_pull_request")
+            log.data.pop("superseded_work")
             log.save()
     found += [
         Command(comment, slug, number)
@@ -149,13 +158,11 @@ class _Commander:
     def __init__(
         self,
         github: GitHub,
-        reference: IssueReference,
         workspace: IssueWorkspace,
         log: IssueLog,
         replan: Callable[[Comment | None], object],
     ) -> None:
         self.github = github
-        self.reference = reference
         self.workspace = workspace
         self.log = log
         self.replan = replan
@@ -186,9 +193,7 @@ class _Commander:
     def act(self, command: Command) -> str | None:
         """Carry out a command; return why it was refused, if it was."""
         if command.name == "apply":
-            refused = self.apply()
-            pointer = self.superseded_pointer(command)
-            return f"{refused}\n\n{pointer}" if refused and pointer else refused
+            return self.apply()
         if command.name == "plan":
             self.replan(command.guidance)
             self.log.reload()
@@ -204,39 +209,46 @@ class _Commander:
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
 
-    def superseded_pointer(self, command: Command) -> str | None:
-        """Point from the superseded pull request, if the command is on it, to
-        the issue's status comment."""
-        superseded = self.log.data.get("superseded_pull_request")
-        if not superseded or (command.slug, command.number) != (
-            self.log.code_slug,
-            superseded["number"],
-        ):
-            return None
-        url = self.reference.url
-        comment_id = self.log.data.get("status_comment_id")
-        if comment_id:
-            url = f"{url}#issuecomment-{comment_id}"
-        return (
-            "A new plan superseded this pull request and opened no other; the "
-            f"issue's status comment says more: {url}"
-        )
-
     def start_afresh(self) -> None:
-        """Set the new plan to start on a new branch and pull request.
+        """Set the issue up for the new plan.
 
-        An open pull request of the earlier work is closed once the new one
-        opens; the runs stay in the log.
+        A plan with code to change starts on a new branch and pull request. An
+        open pull request of the earlier work is closed once the new one
+        opens; until then its commands are still read. A plan with nothing to
+        code keeps the open pull request instead. The runs stay in the log.
         """
         data = self.log.data
+        plan = self.workspace.plan.read_text(encoding="utf-8")
+        if not carried_out(plan) and self.keep_pull_request(plan):
+            return
         if not data.get("branch") and not data.get("pull_request"):
             return
-        recorded = data.get("pull_request")
-        if recorded and data.get("status") not in FINISHED:
-            data["superseded_pull_request"] = recorded
+        if data.get("pull_request") and data.get("status") not in FINISHED:
+            data["superseded_work"] = _work(data)
         for name in _WORK_FIELDS:
             data.pop(name, None)
         self.log.set(fresh_branch=True, status="planned")
+
+    def keep_pull_request(self, plan: str) -> bool:
+        """Go on with the issue's open pull request under a plan with nothing
+        to code; return whether it has one.
+
+        The work an earlier new plan was to replace comes back when no other
+        pull request is open, and what the clone holds of the plan between is
+        dropped. The new plan counts as applied, so no run carries it out;
+        conflicts, CI failures, and comments still start one.
+        """
+        data = self.log.data
+        if not data.get("pull_request") or data.get("status") in FINISHED:
+            earlier = data.pop("superseded_work", None)
+            if earlier is None:
+                return False
+            for name in _WORK_FIELDS:
+                data.pop(name, None)
+            earlier["fresh_branch"] = True
+            self.log.set(**earlier)
+        self.log.set(status="pr_open", plan_sha256=plan_hash(plan))
+        return True
 
     def apply(self) -> str | None:
         self.log.set(cancelled=False)
@@ -257,20 +269,39 @@ class _Commander:
                 f"`/wonka plan <guidance>` to plan it as one pull request:\n\n"
                 f"{pieces}"
             )
-        tasks = person_only(plan)
-        if tasks is not None:
-            return (
-                "The plan leaves everything to a person, so there is nothing to "
-                "implement. Do these by hand and close the issue, or comment "
-                f"`/wonka plan <guidance>` to plan it again:\n\n{tasks}"
-            )
-        if already_done(plan) is not None:
-            return (
-                "The plan finds the issue already done, so there is nothing to "
-                "implement. Comment `/wonka plan <guidance>` to plan it again."
-            )
+        # An open pull request goes on even under a plan with nothing to code.
+        if not has_open_pull_request(self.log.data):
+            refused = _nothing_to_code(plan)
+            if refused:
+                return refused
         self.log.set(retry_after_run=len(self.log.data["runs"]))
         return None
+
+
+def _nothing_to_code(plan: str) -> str | None:
+    """Why `/wonka apply` has nothing to implement under a plan that leaves
+    everything to a person or finds the issue already done, if it does."""
+    tasks = person_only(plan)
+    if tasks is not None:
+        return (
+            "The plan leaves everything to a person, so there is nothing to "
+            "implement. Do these by hand and close the issue, or comment "
+            f"`/wonka plan <guidance>` to plan it again:\n\n{tasks}"
+        )
+    if already_done(plan) is not None:
+        return (
+            "The plan finds the issue already done, so there is nothing to "
+            "implement. Comment `/wonka plan <guidance>` to plan it again."
+        )
+    return None
+
+
+def _work(data: LogFields) -> LogFields:
+    """The log's fields of the work on its branch and pull request."""
+    fields: dict[str, object] = dict(data)
+    return cast(
+        LogFields, {name: fields[name] for name in _WORK_FIELDS if name in fields}
+    )
 
 
 def take_commands(
@@ -285,7 +316,7 @@ def take_commands(
 
     `replan` plans the issue again with a `/wonka plan` comment's guidance.
     """
-    commander = _Commander(github, reference, workspace, log, replan)
+    commander = _Commander(github, workspace, log, replan)
     commands = _read(github, reference, log, trust)
     last_cancel = max(
         (

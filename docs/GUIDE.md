@@ -516,7 +516,14 @@ within each repository, and takes the next action on each:
   no command. The first call after midnight UTC goes on by itself.
 - **`/wonka plan <guidance>` starts afresh**: the new plan, told why the old
   one stopped, is carried out on a new branch, and the new pull request
-  closes the earlier one, saying it was superseded.
+  closes the earlier one, saying it was superseded. Until then, commands on
+  the earlier pull request are still acted on. A new plan with nothing to
+  code keeps the open pull request instead: under one that leaves everything
+  to a person or finds the issue done, Wonka goes on with it, resolving
+  conflicts, fixing CI, and answering comments, and does not close the issue
+  while it is open; under one that is refused or too large, Wonka does no
+  more work on it but still reads its commands and links it in the status
+  comment, and a person closes it or comments `/wonka plan <guidance>`.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
 - **A too-large plan** gets `wk-stuck` and a notice on the issue, and `work`
   spends nothing on it until a person acts on it, as Plan says. `/wonka apply`
@@ -592,7 +599,7 @@ issue or in its pull request's conversation:
 | Command | Effect |
 | --- | --- |
 | `/wonka apply` | Has Wonka try the plan again after its work stopped unfinished, addressing new review comments too, or go on after `/wonka cancel` |
-| `/wonka plan [guidance]` | Plans the issue afresh, taking the rest of the comment as guidance, and implements the new plan on a new branch; its pull request closes the earlier one |
+| `/wonka plan [guidance]` | Plans the issue afresh, taking the rest of the comment as guidance, and implements the new plan on a new branch; its pull request closes the earlier one. A new plan with nothing to code keeps the open pull request |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
