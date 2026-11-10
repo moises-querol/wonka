@@ -1041,11 +1041,12 @@ can still talk a model into breaking them. So:
 Wonka ships agent skills in the open Agent Skills format
 (<https://agentskills.io>), so the coding agent you use beside it, such as
 Claude Code, Codex, Gemini CLI, or Kimi Code CLI, can do the same jobs. They
-need neither Wonka nor Python.
+need neither Wonka nor its Python packages.
 
 | Skill | What it does |
 | --- | --- |
 | `open-issue` | Opens a GitHub issue labelled `bug` or `question` for a problem to look at later, following the repository's issue template, after checking for an open duplicate |
+| `plan-to-issues` | Turns a project idea into `docs/architecture.md` and GitHub issues grouped into milestones, each an MVP that works end to end, with "blocked by" links so Wonka can work independent issues in parallel; it shows the plan and creates nothing until you approve |
 
 Install them with the command in the README, which downloads them with `curl`
 and `tar`, or from a clone of Wonka with `sh skills/install.sh`.
@@ -1063,8 +1064,9 @@ and `tar`, or from a clone of Wonka with `sh skills/install.sh`.
   upload: zip its folder under `skills/` and upload that.
 - **Remove one** by deleting its folder.
 
-The skills run `gh` for GitHub, with your own login. An agent that cannot run
-commands gives you the finished issue and a link to open it yourself.
+The skills run `gh` for GitHub, with your own login; `plan-to-issues` also
+runs `python3`, standard library only. An agent that cannot run commands gives
+you the finished text, and for `open-issue` a link to open it yourself.
 
 ## Configuration
 

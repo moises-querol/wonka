@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 INSTALL = SKILLS / "install.sh"
+CREATE_ISSUES = SKILLS / "plan-to-issues" / "scripts" / "create_issues.py"
 MARKER = ".installed-by-wonka"
 # The Agent Skills format (https://agentskills.io/specification).
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -53,7 +55,7 @@ def _install(*targets: Path) -> list[str]:
 
 
 def test_wonka_ships_skills() -> None:
-    assert [skill.name for skill in _skills()] == ["open-issue"]
+    assert [skill.name for skill in _skills()] == ["open-issue", "plan-to-issues"]
 
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
@@ -73,8 +75,9 @@ def test_skills_are_installed_into_every_target_with_a_marker(tmp_path: Path) ->
     lines = _install(first, second)
 
     assert lines == [
-        f"installed: {first}/open-issue",
-        f"installed: {second}/open-issue",
+        f"installed: {target}/{skill.name}"
+        for target in (first, second)
+        for skill in _skills()
     ]
     for target in (first, second):
         installed = target / "open-issue"
@@ -88,7 +91,7 @@ def test_installing_again_updates_the_skills_it_installed(tmp_path: Path) -> Non
     _install(tmp_path)
     (tmp_path / "open-issue" / "SKILL.md").write_text("old", encoding="utf-8")
 
-    assert _install(tmp_path) == [f"updated: {tmp_path}/open-issue"]
+    assert f"updated: {tmp_path}/open-issue" in _install(tmp_path)
     assert (tmp_path / "open-issue" / "SKILL.md").read_text(encoding="utf-8") != "old"
 
 
@@ -97,7 +100,7 @@ def test_a_folder_wonka_did_not_install_is_left_alone(tmp_path: Path) -> None:
     own.mkdir()
     (own / "SKILL.md").write_text("mine", encoding="utf-8")
 
-    assert _install(tmp_path) == [f"left alone: {own}, which Wonka did not install"]
+    assert f"left alone: {own}, which Wonka did not install" in _install(tmp_path)
     assert (own / "SKILL.md").read_text(encoding="utf-8") == "mine"
     assert not (own / MARKER).exists()
 
@@ -134,6 +137,66 @@ def test_without_a_target_the_skills_go_to_the_shared_and_claude_folders() -> No
     home = Path.home()
 
     assert _install() == [
-        f"installed: {home}/.agents/skills/open-issue",
-        f"installed: {home}/.claude/skills/open-issue",
+        f"installed: {home}/{folder}/{skill.name}"
+        for folder in (".agents/skills", ".claude/skills")
+        for skill in _skills()
     ]
+
+
+def _check_plan(tmp_path: Path, issues: list[dict]) -> subprocess.CompletedProcess:
+    plan = tmp_path / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "repo": "owner/name",
+                "milestones": [{"title": "MVP 1", "description": "Done when..."}],
+                "issues": issues,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return subprocess.run(
+        ["python3", "-I", str(CREATE_ISSUES), str(plan)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _issue(key: str, *deps: str, title: str = "feat: add it") -> dict:
+    return {
+        "key": key,
+        "milestone": "MVP 1",
+        "title": title,
+        "deps": list(deps),
+        "body": "## Goal",
+    }
+
+
+def test_a_valid_plan_is_only_checked_without_create(tmp_path: Path) -> None:
+    result = _check_plan(tmp_path, [_issue("db"), _issue("api", "db")])
+
+    assert result.returncode == 0
+    assert result.stdout == "OK: 2 issues, 1 links, no cycles\n"
+    assert not (tmp_path / "plan.state.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("issues", "error"),
+    [
+        (
+            [_issue("api", "db"), _issue("db")],
+            "api: dependency db must be defined earlier",
+        ),
+        ([_issue("db"), _issue("db")], "duplicate key db"),
+        ([_issue("db", title="x" * 101)], "db: title over 100 characters"),
+        ([{**_issue("db"), "milestone": "MVP 9"}], "db: unknown milestone"),
+    ],
+)
+def test_an_invalid_plan_is_refused(
+    tmp_path: Path, issues: list[dict], error: str
+) -> None:
+    result = _check_plan(tmp_path, issues)
+
+    assert result.returncode == 1
+    assert result.stderr == f"Invalid plan: {error}\n"
