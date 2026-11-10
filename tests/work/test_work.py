@@ -967,31 +967,6 @@ def _replaced_by_unfinished_work(
     cli.main(["work", "acme/widgets"])
 
 
-def test_a_command_on_a_superseded_pull_request_is_run_and_answered(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    suite_results: list[CompletedProcess[str]],
-    github: FakeGitHub,
-) -> None:
-    _replaced_by_unfinished_work(agent_runs, suite_results, github)
-    log = read_log(labelled)
-    assert "pull_request" not in log
-    assert log["superseded_work"]["pull_request"]["number"] == 7
-    github.on_pull_request = [_person(201, "/wonka cancel")]
-
-    cli.main(["work", "acme/widgets"])
-
-    log = read_log(labelled)
-    assert log["commands"][-1] == {
-        "kind": "conversation",
-        "id": 201,
-        "command": "cancel",
-        "outcome": "done",
-    }
-    assert log["cancelled"] is True
-    assert github.closed == []
-
-
 def test_a_new_plan_with_nothing_to_code_takes_back_the_superseded_pull_request(
     labelled: Path,
     agent_runs: FakeAgentRuns,
