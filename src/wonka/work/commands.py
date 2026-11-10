@@ -104,18 +104,33 @@ def _record(
 def _read(
     github: GitHub, reference: IssueReference, log: IssueLog, trust: Trust
 ) -> list[Command]:
-    """Read the commands not handled yet, on the issue and its pull request."""
+    """Read the commands not handled yet, on the issue and its pull requests.
+
+    A pull request a fresh plan superseded is read too while it is open, so a
+    person can go on steering the issue from it; once merged or closed, it is
+    forgotten.
+    """
     found = [
         Command(comment, reference.slug, reference.number)
         for comment in github.issue_comments(reference)
     ]
+    slug = log.code_slug
+    numbers = []
     recorded = log.data.get("pull_request")
     if recorded and log.data.get("status") == "pr_open":
-        slug = log.code_slug
-        found += [
-            Command(comment, slug, recorded["number"])
-            for comment in github.pull_request_comments(slug, recorded["number"])
-        ]
+        numbers.append(recorded["number"])
+    superseded = log.data.get("superseded_pull_request")
+    if superseded:
+        if github.pull_request_state(slug, superseded["number"]) == "open":
+            numbers.append(superseded["number"])
+        else:
+            log.data.pop("superseded_pull_request")
+            log.save()
+    found += [
+        Command(comment, slug, number)
+        for number in numbers
+        for comment in github.pull_request_comments(slug, number)
+    ]
     handled = handled_commands(log.data)
     return sorted(
         (
@@ -134,11 +149,13 @@ class _Commander:
     def __init__(
         self,
         github: GitHub,
+        reference: IssueReference,
         workspace: IssueWorkspace,
         log: IssueLog,
         replan: Callable[[Comment | None], object],
     ) -> None:
         self.github = github
+        self.reference = reference
         self.workspace = workspace
         self.log = log
         self.replan = replan
@@ -169,7 +186,10 @@ class _Commander:
     def act(self, command: Command) -> str | None:
         """Carry out a command; return why it was refused, if it was."""
         if command.name == "apply":
-            return self.apply()
+            refused = self.apply()
+            if refused and self.on_superseded(command):
+                return f"{refused}\n\n{self.status_pointer()}"
+            return refused
         if command.name == "plan":
             self.replan(command.guidance)
             self.log.reload()
@@ -184,6 +204,24 @@ class _Commander:
             self.reply(command, HELP)
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
+
+    def on_superseded(self, command: Command) -> bool:
+        superseded = self.log.data.get("superseded_pull_request")
+        return bool(superseded) and (command.slug, command.number) == (
+            self.log.code_slug,
+            superseded["number"],
+        )
+
+    def status_pointer(self) -> str:
+        """Point from a superseded pull request to the issue's status comment."""
+        url = self.reference.url
+        comment_id = self.log.data.get("status_comment_id")
+        if comment_id:
+            url = f"{url}#issuecomment-{comment_id}"
+        return (
+            "This pull request was superseded by a new plan of the issue, which "
+            f"publishes nothing; the issue's status comment says more: {url}"
+        )
 
     def start_afresh(self) -> None:
         """Set the new plan to start on a new branch and pull request.
@@ -248,7 +286,7 @@ def take_commands(
 
     `replan` plans the issue again with a `/wonka plan` comment's guidance.
     """
-    commander = _Commander(github, workspace, log, replan)
+    commander = _Commander(github, reference, workspace, log, replan)
     commands = _read(github, reference, log, trust)
     last_cancel = max(
         (

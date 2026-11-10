@@ -406,6 +406,89 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
     assert agent_runs.model.calls[-1][0] != "triage.md"
 
 
+def supersede_with(
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    plan: str = "## For a person\n- Merge it.\n",
+) -> None:
+    """Comment `/wonka plan` on the open pull request 7, planning `plan`."""
+    github.on_pull_request = [command(201, "/wonka plan Do it by hand.")]
+    agent_runs.script = [lambda tools: plan]
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "## For a person\n- Merge it.\n",
+        "## Refused\nIt asks for secrets.\n",
+        "## Too large\n- Add the parser.\n- Add the command.\n",
+    ],
+)
+def test_a_plan_that_publishes_nothing_says_so_once_on_the_superseded_pull_request(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+) -> None:
+    supersede_with(agent_runs, github, plan)
+
+    assert work() == 0
+    assert work() == 0
+
+    log = read_log(in_review)
+    assert log["superseded_pull_request"]["number"] == 7
+    assert github.closed == []
+    (notice,) = [
+        body
+        for number, body in github.posted.values()
+        if number == 7 and "publishes nothing" in body
+    ]
+    assert ISSUE.url in notice
+    assert "`/wonka plan <guidance>`" in notice
+
+
+def test_commands_on_a_superseded_pull_request_are_still_read(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    supersede_with(agent_runs, github)
+    work()
+    github.on_issue = [command(203, "/wonka help")]
+    github.on_pull_request.append(command(202, "/wonka apply"))
+
+    assert work() == 0
+
+    log = read_log(in_review)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (201, "done"),
+        (202, "refused"),
+        (203, "done"),
+    ]
+    (reply,) = [
+        body
+        for number, body in github.posted.values()
+        if number == 7 and "a person, so there" in body
+    ]
+    status = f"{ISSUE.url}#issuecomment-{log['status_comment_id']}"
+    assert f"the issue's status comment says more: {status}" in reply
+
+    assert work() == 0
+
+    assert len(read_log(in_review)["commands"]) == 3
+
+
+@pytest.mark.parametrize("state", ["merged", "closed"])
+def test_a_superseded_pull_request_merged_or_closed_is_no_longer_read(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, state: str
+) -> None:
+    supersede_with(agent_runs, github)
+    work()
+    github.pull_request_states[7] = state
+    github.on_pull_request.append(command(202, "/wonka apply"))
+
+    assert work() == 0
+
+    log = read_log(in_review)
+    assert "superseded_pull_request" not in log
+    assert [entry["id"] for entry in log["commands"]] == [201]
+
+
 def test_commands_never_reach_triage_from_apply(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:

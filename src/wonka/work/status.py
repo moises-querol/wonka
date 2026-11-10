@@ -76,6 +76,10 @@ class _Shown:
     pr_notice: str | None = None
 
 
+# Plans that leave Wonka nothing to implement, so no pull request opens.
+_PUBLISHES_NOTHING: frozenset[Situation] = frozenset(
+    ("refused", "too_large", "person_only")
+)
 _SHOWN: dict[Situation, _Shown] = {
     "working": _Shown(
         "",
@@ -269,7 +273,7 @@ def publish(
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
         listed = split if split is not None else tasks
-        _notice(github, reference, log, shown, key, failure, listed)
+        _notice(github, reference, log, situation, key, failure, listed)
 
 
 def _notice_key(
@@ -356,7 +360,7 @@ def _notice(
     github: GitHub,
     reference: IssueReference,
     log: IssueLog,
-    shown: _Shown,
+    situation: Situation,
     key: str,
     failure: str | None,
     listed: str | None,
@@ -364,15 +368,25 @@ def _notice(
     """Post a notice, unless the log shows the person was asked about `key`.
 
     Once the work has a pull request, the conversation is there, so the
-    notice is too. A too-large plan's proposed split, or what a plan leaves to
-    a person, ends it.
+    notice is too. A fresh plan that publishes nothing posts it on the pull
+    request that plan superseded, where the person who asked for it is. A
+    too-large plan's proposed split, or what a plan leaves to a person, ends
+    it.
     """
     if log.data.get("notice") == key:
         return
+    shown = _SHOWN[situation]
     recorded = log.data.get("pull_request")
+    superseded = log.data.get("superseded_pull_request")
     if recorded:
         slug, number = log.code_slug, recorded["number"]
         text = shown.pr_notice or shown.notice or ""
+    elif superseded and situation in _PUBLISHES_NOTHING:
+        slug, number = log.code_slug, superseded["number"]
+        text = (
+            f"The new plan of {reference.url} publishes nothing, so this pull "
+            f"request stays open without a replacement. {shown.notice}"
+        )
     else:
         slug, number = reference.slug, reference.number
         text = shown.notice or ""
