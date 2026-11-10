@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
-# The plan's heading for an issue too large for one pull request: it lists the
-# smaller issues to file instead of an implementation plan.
-TOO_LARGE = "## Too large"
+# The plan's heading for an issue that needs several pull requests: it lists
+# the pieces to file instead of an implementation plan.
+SPLIT = "## Split"
+# The heading plans written before `## Split` used for the same outcome.
+_TOO_LARGE = "Too large"
+# The plan's heading naming the one repository an implementation plan
+# changes, when the issue may change several.
+REPOSITORY = "## Repository"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
@@ -29,6 +35,12 @@ _HEADING = re.compile(r"(?P<level>#{1,6})\s+(?P<title>.*?)\s*#*\s*")
 _NUMBERED = re.compile(r"\d+[.)]\s+(?P<text>.*)")
 # A list item, with an optional task-list checkbox before its text.
 _ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?P<text>.*)")
+# A field line of a piece of a split, as in `Repository: acme/widgets`.
+_FIELD = re.compile(
+    r"\s*\**(?P<name>repository|scope|acceptance criteria|agreements|after)"
+    r"\**\s*:\s*\**\s*(?P<text>.*)",
+    re.IGNORECASE,
+)
 
 
 def refusal(plan: str) -> str | None:
@@ -66,13 +78,124 @@ def plan_section(plan: str, title: str) -> list[str] | None:
     return None if section is None else lines[section.start + 1 : section.stop]
 
 
-def too_large(plan: str) -> str | None:
-    """Return the smaller issues a too-large plan proposes, or None.
+def split(plan: str) -> str | None:
+    """Return the pieces a plan splits its issue into, as written, or None.
 
-    A plan whose issue fits one pull request has no `## Too large` section.
+    A plan whose issue fits one pull request has no `## Split` section. A
+    plan's `## Too large` section, written before `## Split`, counts as one.
     """
-    lines = plan_section(plan, TOO_LARGE.removeprefix("## "))
-    return None if lines is None else "\n".join(lines).strip()
+    for title in (SPLIT.removeprefix("## "), _TOO_LARGE):
+        lines = plan_section(plan, title)
+        if lines is not None:
+            return "\n".join(lines).strip()
+    return None
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One pull request of a split: where it goes, what it does, and its order.
+
+    `agreements` are what it must agree on with the other pieces, and `after`
+    the titles of the pieces that must merge first.
+    """
+
+    title: str
+    repository: str
+    scope: str
+    criteria: tuple[str, ...]
+    agreements: tuple[str, ...]
+    after: tuple[str, ...]
+
+
+def _plain_value(text: str) -> str:
+    """Return a field's value without Markdown decoration around it."""
+    return text.strip().strip("`*_ \t")
+
+
+def _piece(title: str, lines: list[str]) -> Piece:
+    """Read one `### <title>` subsection of a split into a piece."""
+    fields: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in lines:
+        found = _FIELD.fullmatch(line)
+        if found:
+            current = fields.setdefault(found["name"].lower(), [])
+            if found["text"].strip():
+                current.append(found["text"])
+        elif current is not None:
+            current.append(line)
+
+    def listed(name: str) -> tuple[str, ...]:
+        items = _items(fields.get(name, []))
+        if not items:
+            items = [" ".join(line.strip() for line in fields.get(name, []))]
+        kept = [_plain_value(item) for item in items]
+        return tuple(item for item in kept if item and item.lower() != "none")
+
+    after = [
+        part for entry in listed("after") for part in re.split(r"\s*[,;]\s*", entry)
+    ]
+    return Piece(
+        title=title,
+        repository=_plain_value(" ".join(fields.get("repository", []))),
+        scope=" ".join(line.strip() for line in fields.get("scope", [])).strip(),
+        criteria=listed("acceptance criteria"),
+        agreements=listed("agreements"),
+        after=tuple(_plain_value(part) for part in after if _plain_value(part)),
+    )
+
+
+def pieces(plan: str) -> list[Piece]:
+    """Return the pieces of the plan's `## Split`, one per `###` subsection.
+
+    A plan without the section, or one written as `## Too large`, has none.
+    """
+    lines = plan_section(plan, SPLIT.removeprefix("## ")) or []
+    titles = {
+        number: heading["title"]
+        for number, line in enumerate(lines)
+        if (heading := _HEADING.fullmatch(line)) and len(heading["level"]) == 3
+    }
+    if not titles:
+        return []
+    ends = [*list(titles)[1:], len(lines)]
+    return [
+        _piece(title, lines[start + 1 : end])
+        for (start, title), end in zip(titles.items(), ends, strict=True)
+        if title
+    ]
+
+
+def split_problems(plan: str, allowed: Sequence[str]) -> list[str]:
+    """Return why the plan's `## Split` cannot be kept, or nothing.
+
+    Each piece must name one of the `allowed` repositories and list its
+    acceptance criteria. A plan without the section has no problems.
+    """
+    if plan_section(plan, SPLIT.removeprefix("## ")) is None:
+        return []
+    found = pieces(plan)
+    if not found:
+        return ["it has no `### <title>` piece"]
+    problems: list[str] = []
+    for piece in found:
+        if piece.repository not in allowed:
+            named = piece.repository or "no repository"
+            problems.append(
+                f"the piece {piece.title!r} names {named}, not one of "
+                f"{', '.join(allowed)}"
+            )
+        if not piece.criteria:
+            problems.append(f"the piece {piece.title!r} has no acceptance criteria")
+    return problems
+
+
+def plan_repository(plan: str) -> str | None:
+    """Return the repository the plan's `## Repository` section names, or None."""
+    for line in plan_section(plan, REPOSITORY.removeprefix("## ")) or []:
+        if line.strip():
+            return _plain_value(line)
+    return None
 
 
 def person_only(plan: str) -> str | None:
@@ -150,15 +273,22 @@ def steps(plan: str) -> list[str]:
     return [step["text"] for step in numbered] or _items(lines)
 
 
+def carried_out(plan: str) -> bool:
+    """Whether the plan is one to implement.
+
+    A plan that refuses its issue, splits it, leaves everything to a person,
+    or finds it already done is never carried out.
+    """
+    kinds = (refusal, split, person_only, already_done)
+    return all(read(plan) is None for read in kinds)
+
+
 def missing_sections(plan: str) -> list[str]:
     """Return the sections an implementation plan needs and has nothing under.
 
-    A plan that refuses its issue, says it is too large, leaves everything to
-    a person, or finds it already done has none to miss, since it is never
-    carried out.
+    A plan that is never carried out has none to miss.
     """
-    kinds = (refusal, too_large, person_only, already_done)
-    if any(read(plan) is not None for read in kinds):
+    if not carried_out(plan):
         return []
     needed = {"Steps": steps(plan), "Acceptance criteria": acceptance_criteria(plan)}
     return [name for name, items in needed.items() if not items]

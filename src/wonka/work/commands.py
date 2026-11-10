@@ -15,7 +15,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, Trust
-from wonka.plan.sections import already_done, person_only, refusal, too_large
+from wonka.plan.sections import already_done, person_only, refusal, split
 from wonka.workspace import (
     FINISHED,
     HandledCommand,
@@ -249,13 +249,13 @@ class _Commander:
                 "The plan refuses the issue, so there is nothing to implement. "
                 "Comment `/wonka plan <guidance>` to plan it again."
             )
-        split = too_large(plan)
-        if split is not None:
+        pieces = split(plan)
+        if pieces is not None:
             return (
-                "The plan says the issue is too large for one pull request, so "
-                "there is nothing to implement. Split the issue into these "
-                f"smaller ones, or comment `/wonka plan <guidance>` to plan it "
-                f"as one pull request:\n\n{split}"
+                "The plan splits the issue into these pull requests, so there "
+                "is nothing to implement. File them as issues, or comment "
+                f"`/wonka plan <guidance>` to plan it as one pull request:\n\n"
+                f"{pieces}"
             )
         tasks = person_only(plan)
         if tasks is not None:

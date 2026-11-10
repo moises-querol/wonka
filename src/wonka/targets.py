@@ -1,8 +1,9 @@
 """Which repository an issue changes, and the branches that tie the two together.
 
 An issue changes its own repository unless `[github]` `code_repositories`
-lists others. Its log records the repository it changes, chosen the first
-time Wonka takes it, so a later label does not move work already started.
+lists others. Its log records the repositories it may change the first time
+Wonka takes it, so a later label does not move work already started; with
+several, the plan names the one it changes.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import re
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.settings import code_repositories, label, workspace_root
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import IssueDetails, IssueWorkspace, Log, new_log
 
 # What follows Wonka's prefix in a branch name: the issue's repository when
 # the branch is in another one, then the issue's number.
@@ -25,44 +26,43 @@ def target_label(slug: str) -> str:
     return f"{label()}:{slug}"
 
 
-def code_repository(issue: Issue) -> str:
-    """Return the `<owner>/<repository>` the issue's changes go to.
+def candidate_repositories(issue: Issue) -> tuple[str, ...]:
+    """Return the `<owner>/<repository>`s the issue's changes may go to.
 
     Without `[github]` `code_repositories`, that is the issue's own
-    repository. With them, a label `<label>:<owner>/<repository>` names one
-    of them; an issue without one goes to the only repository listed, or to
-    its own when that is listed.
+    repository. With them, the labels `<label>:<owner>/<repository>` name
+    some of them; an issue without one may change any listed repository.
+    The plan names the one it changes when there are several.
     """
     allowed = code_repositories()
-    own = issue.reference.slug
     if not allowed:
-        return own
+        return (issue.reference.slug,)
     marker = target_label("")
     named = sorted(
         {name.removeprefix(marker) for name in issue.labels if name.startswith(marker)}
     )
-    url = issue.reference.url
-    if len(named) > 1:
+    unlisted = [slug for slug in named if slug not in allowed]
+    if unlisted:
         raise ValueError(
-            f"Issue {url} names several repositories to change: "
-            f"{', '.join(named)}. Keep one of its `{marker}` labels."
+            f"Issue {issue.reference.url} names {', '.join(unlisted)} to change, "
+            "which [github] code_repositories does not list."
         )
-    if named:
-        if named[0] not in allowed:
-            raise ValueError(
-                f"Issue {url} names {named[0]} to change, which [github] "
-                "code_repositories does not list."
-            )
-        return named[0]
-    if len(allowed) == 1:
-        return allowed[0]
-    if own in allowed:
-        return own
-    choices = ", ".join(f"`{target_label(slug)}`" for slug in allowed)
-    raise ValueError(
-        f"Issue {url} does not say which repository to change. Give it one "
-        f"of the labels {choices}."
-    )
+    return tuple(named) or allowed
+
+
+def new_issue_log(issue: Issue) -> Log:
+    """Start the log of an issue Wonka takes for the first time.
+
+    It records the issue's candidate repositories; the first stands as the one
+    it changes until a plan names another.
+    """
+    slugs = candidate_repositories(issue)
+    details: IssueDetails = {
+        "url": issue.reference.url,
+        "number": issue.reference.number,
+        "title": issue.title,
+    }
+    return new_log(slugs[0], details, slugs)
 
 
 def branch_stem(prefix: str, issue: IssueReference, slug: str) -> str:

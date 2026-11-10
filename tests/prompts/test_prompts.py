@@ -19,8 +19,9 @@ from wonka.plan.sections import (
     CATEGORY,
     FOR_A_PERSON,
     REFUSED,
+    REPOSITORY,
     SIZES,
-    TOO_LARGE,
+    SPLIT,
 )
 from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
 from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
@@ -157,9 +158,20 @@ def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
-    assert f"`{TOO_LARGE}`" in PACKAGED["plan.md"]
+    assert f"`{SPLIT}`" in PACKAGED["plan.md"]
+    assert f"`{REPOSITORY}`" in PACKAGED["plan.md"]
+    assert "Too large" not in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["pull_request.md"]
+
+
+def test_plan_prompt_names_each_field_of_a_piece_of_a_split() -> None:
+    plan = PACKAGED["plan.md"]
+
+    for field in ("Repository:", "Scope:", "Acceptance criteria:", "Agreements:"):
+        assert f"\n{field}" in plan
+    assert "\nAfter: " in plan
+    assert "at most eight acceptance criteria" in " ".join(plan.split())
 
 
 def test_plan_prompt_names_the_implementers_limits() -> None:

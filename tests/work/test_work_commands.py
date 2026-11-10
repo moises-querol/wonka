@@ -294,13 +294,17 @@ def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
     assert any("already done, so there" in body for body in notices(github))
 
 
-def test_apply_refuses_a_too_large_plan(
+def test_apply_refuses_a_split_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
-    split = "- Add the parser.\n- Add the command."
-    agent_runs.script = [lambda tools: f"## Too large\n{split}\n"]
+    agent_runs.script = [
+        lambda tools: (
+            "## Split\n### Add the parser\nRepository: acme/widgets\n"
+            "Acceptance criteria:\n- It parses.\n"
+        )
+    ]
 
     assert work() == 0
 
@@ -316,7 +320,7 @@ def test_apply_refuses_a_too_large_plan(
     assert "retry_after_run" not in log
     assert github.created == []
     (reply,) = [body for body in notices(github) if "nothing to implement" in body]
-    assert split in reply
+    assert "### Add the parser" in reply
     assert "`/wonka plan <guidance>`" in reply
 
 
