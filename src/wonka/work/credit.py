@@ -75,23 +75,25 @@ def pause_reason() -> str | None:
     """Why an outage holds back this pass or step, or None once it does not.
 
     The outage ends once its provider answers, fails for another reason, or no
-    longer runs any role.
+    longer runs any role; a record that cannot be read ends it too.
     """
     outage = _read_outage()
-    if outage is None:
-        return None
-    model = _checked_model(outage["model"])
-    if model is not None:
-        try:
-            ModelFactory.create(replace(model, max_retries=0)).invoke(_CHECK_REQUEST)
-        except Exception as error:
-            if is_out_of_credit(error):
-                return (
-                    f"Paused: the provider account of {model.label} is out of "
-                    f"credit since {outage['since']}, so no issue was touched. "
-                    "Top up its balance or switch to another model in the config "
-                    "file; the next `wonka work` or webhook delivery goes on by "
-                    "itself."
-                )
+    model = _checked_model(outage["model"]) if outage else None
+    if outage and model and _still_spent(model):
+        return (
+            f"Paused: the provider account of {model.label} is out of credit "
+            f"since {outage['since']}, so no issue was touched. Top up its "
+            "balance or switch to another model in the config file; the next "
+            "`wonka work` or webhook delivery goes on by itself."
+        )
     _outage_path().unlink(missing_ok=True)
     return None
+
+
+def _still_spent(model: ModelSettings) -> bool:
+    """Whether the provider still refuses a short request for lack of credit."""
+    try:
+        ModelFactory.create(replace(model, max_retries=0)).invoke(_CHECK_REQUEST)
+    except Exception as error:
+        return is_out_of_credit(error)
+    return False

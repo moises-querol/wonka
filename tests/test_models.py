@@ -602,9 +602,6 @@ def test_a_spent_account_s_refusal_names_the_model_that_ran_out(
         model.invoke("hi")
 
     assert models.spent_model(raised.value) == "moonshot:m"
-    wrapped = ValueError("wrapped")
-    wrapped.__cause__ = raised.value
-    assert models.spent_model(wrapped) == "moonshot:m"
     assert models.spent_model(OpenAIQuotaError("quota")) is None
 
 

@@ -52,11 +52,6 @@ from wonka.workspace import IssueWorkspace, Log, daily_tokens_spent
 ISSUE = IssueReference("acme", "widgets", 42)
 
 
-def tmp_workspace(plan: Path) -> Path:
-    """The workspace root that holds the issue whose plan is `plan`."""
-    return plan.parents[3]
-
-
 @pytest.fixture(autouse=True)
 def fake_github(github: FakeGitHub) -> FakeGitHub:
     """Keep every work CLI test independent of the developer's GitHub login."""
@@ -624,6 +619,7 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     agent_runs.script = [lambda tools: PLAN, spent, writes("feature.py"), verdict()]
@@ -655,11 +651,11 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     ]
     assert github.created
     assert "Paused" not in github.status()
-    assert not (tmp_workspace(labelled) / work_credit.OUTAGE_FILE).exists()
+    assert not (tmp_path / "workspace" / work_credit.OUTAGE_FILE).exists()
 
 
 def test_a_new_refusal_after_an_outage_starts_another(
-    labelled: Path, agent_runs: FakeAgentRuns
+    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
 ) -> None:
     agent_runs.script = [lambda tools: PLAN, spent, spent]
     with pytest.raises(SystemExit):
@@ -673,7 +669,23 @@ def test_a_new_refusal_after_an_outage_starts_another(
 
     runs = read_log(labelled)["runs"]
     assert [run["outcome"] for run in runs] == ["out_of_credit"] * 2
-    assert (tmp_workspace(labelled) / work_credit.OUTAGE_FILE).is_file()
+    assert (tmp_path / "workspace" / work_credit.OUTAGE_FILE).is_file()
+
+
+def test_an_unreadable_outage_record_is_replaced_by_the_next_refusal(
+    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
+) -> None:
+    record = tmp_path / "workspace" / work_credit.OUTAGE_FILE
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("not json", encoding="utf-8")
+    agent_runs.script = [lambda tools: PLAN, spent]
+
+    with pytest.raises(SystemExit):
+        cli.main(["work", "acme/widgets"])
+
+    assert json.loads(record.read_text(encoding="utf-8"))["model"] == (
+        settings.model_settings()["implement"].label
+    )
 
 
 def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(

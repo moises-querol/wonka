@@ -374,17 +374,9 @@ def _with_retries(
 
 
 def spent_model(error: BaseException) -> str | None:
-    """The label of the model whose provider refused `error` for lack of credit.
-
-    None when no model call raised it, or one that wrapped it did.
-    """
-    seen: BaseException | None = error
-    while seen is not None:
-        label = getattr(seen, _SPENT_MODEL, None)
-        if isinstance(label, str):
-            return label
-        seen = seen.__cause__ or seen.__context__
-    return None
+    """The label of the model whose provider refused `error` for lack of credit,
+    or None when no model call raised it."""
+    return getattr(error, _SPENT_MODEL, None)
 
 
 def _retried(
