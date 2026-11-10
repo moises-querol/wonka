@@ -34,7 +34,7 @@ from helpers import (
 from langchain_core.exceptions import ModelAuthenticationError
 from langchain_core.tools import BaseTool
 
-from wonka import cli
+from wonka import cli, settings
 from wonka.apply import work as apply_work
 from wonka.git import (
     Check,
@@ -889,6 +889,74 @@ def test_work_starts_no_issue_while_the_open_pull_requests_are_at_the_limit(
     assert agent_runs.requests == []
     assert not labelled.exists()
     assert printed(capsys.readouterr().out) == [f"Issue {ISSUE.url}", WAITING]
+
+
+def test_yolo_needs_drafts_until_green(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\ndraft = "always"\n')
+
+    def unexpected(*args: object) -> None:
+        raise AssertionError("work built a GitHub client")
+
+    monkeypatch.setattr(work_command, "GitHub", unexpected)
+
+    assert cli.main(["work", "acme/widgets", "--yolo"]) == 1
+
+    assert 'draft = "until-green"' in capsys.readouterr().err
+    assert github.listed == []
+
+
+def test_yolo_starts_issues_past_the_open_pull_request_limit(
+    labelled: Path,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure("max_open_pull_requests = 1\n")
+    github.open_pull_requests = [
+        PullRequest(6, "https://github.com/acme/widgets/pull/6", branch="wonka/9-x"),
+    ]
+    merging: list[str] = []
+
+    def work_on(github: object, reference: IssueReference) -> int:
+        merging.append(settings.auto_merge())
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert cli.main(["work", "acme/widgets", "--yolo"]) == 0
+
+    assert merging == ["yolo"]
+    assert WAITING not in capsys.readouterr().out
+    assert settings.auto_merge() == "never"
+
+
+@pytest.mark.parametrize(("arguments", "workers"), [([], 3), (["--workers", "2"], 2)])
+def test_yolo_takes_one_issue_per_cpu_unless_workers_is_given(
+    arguments: list[str],
+    workers: int,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github.labelled = [LabelledIssue(ISSUE)]
+    taken: list[int] = []
+    set_workers = work_command.podman.set_workers
+
+    def recording(count: int) -> object:
+        taken.append(count)
+        return set_workers(count)
+
+    monkeypatch.setattr(work_command.os, "cpu_count", lambda: 3)
+    monkeypatch.setattr(work_command.podman, "set_workers", recording)
+    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    monkeypatch.setattr(work_command.sandbox, "remove_leftover_containers", lambda: 0)
+
+    assert cli.main(["work", "acme/widgets", "--yolo", *arguments]) == 0
+
+    assert taken == [workers]
 
 
 def test_work_goes_on_with_an_issue_whose_pull_request_is_open_at_the_limit(

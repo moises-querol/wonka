@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal, TypeVar, cast, get_args
+from typing import Final, Literal, TypeVar, cast, get_args
 
 from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod, is_slug
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
@@ -105,8 +105,11 @@ TOOLCHAINS = ("python", "go", "node")
 _TOOLCHAIN_FIELDS = {"image"}
 _REPOSITORY_FIELDS = {"image", "install", "test", "lint"}
 DraftMode = Literal["until-green", "always", "never"]
-# The largest measured size of pull request Wonka squash-merges, or `never`.
-AutoMerge = Literal["never", "S", "M"]
+# The largest measured size of pull request Wonka squash-merges, `never`, or
+# `yolo` for any size.
+AutoMerge = Literal["never", "S", "M", "yolo"]
+# The `auto_merge` value that merges a pull request of any size.
+YOLO: Final = "yolo"
 ResolveThreads = Literal["bots", "always", "never"]
 _CHOICES = {
     "draft": DraftMode,
@@ -167,7 +170,7 @@ class GitHubSettings:
     `squash` folds Wonka's commits into one when it marks a draft ready.
     `auto_merge` is the largest size, `S` or `M`, that a ready pull request's
     change may measure for Wonka to squash-merge it once every check passed;
-    `never` merges none.
+    `yolo` merges any size and `never` merges none.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.

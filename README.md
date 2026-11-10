@@ -120,7 +120,7 @@ again to have Wonka address your comments.
 | `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [--workers N] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once |
+| `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
@@ -145,9 +145,9 @@ see which version is installed.
   only you can answer, or anything you ask in a comment to track for later
   becomes a `bug` or `question` issue, linked from the pull request.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it
-  squash-merges its own small pull requests once their checks and commit
-  statuses pass; without CI, once its last run finished cleanly on the latest
-  commit.
+  squash-merges its own small pull requests, or any size with `--yolo`,
+  once their checks and commit statuses pass; without CI, once its last run
+  finished cleanly on the latest commit.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.

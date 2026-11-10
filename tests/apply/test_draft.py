@@ -678,6 +678,46 @@ def test_a_plan_with_a_for_a_person_section_is_left_open(
     assert_not_merged(plan, github, capsys.readouterr().out)
 
 
+def test_auto_merge_yolo_merges_any_size(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "yolo"\n')
+    publish(plan, agent_runs, github, PLAN.replace("feat, S", "feat, XL"))
+    mark_ready(plan)
+    github.pull_request_file_list = tuple(
+        PullRequestFile(f"src/wonka/work/part{number}.py", "added", 100, 0)
+        for number in range(10)
+    )
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
+    log = read_log(plan)
+    assert log["status"] == "merged"
+
+
+def test_auto_merge_yolo_skips_for_a_person(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\nauto_merge = "yolo"\n')
+    publish(plan, agent_runs, github, f"{PLAN}\n## For a person\n\n- Change the CI.\n")
+    mark_ready(plan)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
+    log = read_log(plan)
+    assert log["status"] == "merged"
+
+
 def test_a_person_who_changed_the_draft_state_blocks_the_merge(
     plan: Path,
     agent_runs: FakeAgentRuns,

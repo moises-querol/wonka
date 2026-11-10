@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar, Token
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from dotenv import dotenv_values
 from wonka import bot
 from wonka.config import (
     ROLES,
+    YOLO,
     AutoMerge,
     Config,
     DraftMode,
@@ -125,13 +127,28 @@ def draft_mode() -> DraftMode:
     return config().github.draft
 
 
+_yolo: ContextVar[bool] = ContextVar("yolo", default=False)
+
+
+def set_yolo(enabled: bool) -> Token[bool]:
+    """Have `auto_merge` return `yolo` while `enabled`, as `work --yolo` asks."""
+    return _yolo.set(enabled)
+
+
+def reset_yolo(token: Token[bool]) -> None:
+    """Go back to the `auto_merge` of the config file, as before `set_yolo`."""
+    _yolo.reset(token)
+
+
 def squash_on_ready() -> bool:
     """Return whether Wonka's commits are squashed when a draft is marked ready."""
     return config().github.squash
 
 
 def auto_merge() -> AutoMerge:
-    """Return the largest plan size Wonka squash-merges, or `never`."""
+    """Return the largest measured size Wonka squash-merges, `yolo`, or `never`."""
+    if _yolo.get():
+        return YOLO
     return config().github.auto_merge
 
 

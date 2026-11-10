@@ -63,7 +63,7 @@ branch_update = "rebase"         # how a branch behind its base catches up: reba
 # base_branch = "develop"
 draft = "until-green"            # until-green, always, or never
 squash = true                    # fold the branch into one commit when first marked ready
-auto_merge = "never"             # merge Wonka's own pull requests whose change measures up to: never, S, or M
+auto_merge = "never"             # merge Wonka's own pull requests whose change measures up to: never, S, or M; yolo merges any size
 skip_checks = [".github/dependabot.yml"]  # CI checks to ignore; `*` is a wildcard
 # Whose comments Wonka reads: repository roles, and logins whatever their role.
 trusted_associations = ["OWNER", "MEMBER", "COLLABORATOR"]
