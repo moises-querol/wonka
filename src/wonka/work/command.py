@@ -52,6 +52,7 @@ from wonka.settings import (
 )
 from wonka.targets import branch_issue, changes, code_repository
 from wonka.work.commands import take_commands
+from wonka.work.credit import paused, record_outage
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
     BUDGET,
@@ -766,6 +767,8 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
             file=sys.stderr,
         )
         return 1
+    if paused():
+        return 0
     sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     # Issues with an open pull request go on at the limit, as they bring it down.
@@ -782,6 +785,10 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     try:
         with _prefixed_by_issue(workers):
             failures += _take_each_issue(github, issues, in_review, workers)
+    except Exception as error:
+        if is_out_of_credit(error):
+            record_outage(error)
+        raise
     finally:
         podman.reset_workers(token)
     return 1 if failures else 0

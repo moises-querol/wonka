@@ -592,6 +592,22 @@ def test_only_a_failure_that_may_pass_makes_a_provider_unavailable(
     assert models.is_unavailable(error) is unavailable
 
 
+def test_a_spent_account_s_refusal_names_the_model_that_ran_out(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fail_then_answer(monkeypatch, ChatOpenAI, [OpenAIQuotaError("quota")])
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 3))
+
+    with pytest.raises(OpenAIQuotaError) as raised:
+        model.invoke("hi")
+
+    assert models.spent_model(raised.value) == "moonshot:m"
+    wrapped = ValueError("wrapped")
+    wrapped.__cause__ = raised.value
+    assert models.spent_model(wrapped) == "moonshot:m"
+    assert models.spent_model(OpenAIQuotaError("quota")) is None
+
+
 @pytest.mark.parametrize(
     "error",
     [
