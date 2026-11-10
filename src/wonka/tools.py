@@ -462,10 +462,11 @@ def repository_tools(
 
     The guidelines' commands are read now, so an edit to the guidelines cannot
     permit a command for the agent that made it. They run at the root, in the
-    root toolchain's environment, or the first one's when the root has none.
+    environment of the folder's toolchain, so `make web-test` reaches the npm
+    of `web`'s; at the root, that is the root toolchain's, or the first one's
+    when the root has none.
     """
     commands = guideline_commands(Repository(repository))
-    guided = replace(toolchains[0], folder=ROOT)
 
     def _runner(
         command: str, folder: str
@@ -473,6 +474,8 @@ def repository_tools(
         """Return the call that runs one permitted command, or refuse it."""
         arguments = _guideline_command(command, commands)
         if arguments is not None:
+            source = toolchains[0] if folder == ROOT else in_folder(toolchains, folder)
+            guided = replace(source, folder=ROOT)
             return functools.partial(
                 run_program, repository, guided, arguments, command_timeout
             )
@@ -503,8 +506,10 @@ def repository_tools(
 
         A toolchain command runs in `folder`, the folder of the repository its
         toolchain belongs to, such as `web`; the root is `.`. A guideline
-        command runs at the root and must be written as the guidelines write
-        it. Commands joined by `&&` run in order until one fails, and a final
+        command must be written as the guidelines write it and runs at the
+        root, with the tools of `folder`'s toolchain: pass `web` to run a
+        root target such as `make web-test` that needs `web`'s tools.
+        Commands joined by `&&` run in order until one fails, and a final
         `| tail -N` or `| head -N` keeps that many lines of each output.
         Returns the output; long output is cut to its end.
         """

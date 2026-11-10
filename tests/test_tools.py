@@ -703,3 +703,28 @@ def test_a_guideline_command_runs_at_the_root_whatever_the_toolchains(
     )
 
     assert f"stdout:\n{tmp_path}\n" in result
+
+
+def test_a_guideline_command_runs_with_the_tools_of_the_folder_it_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "AGENTS.md").write_text("Run `make web-test`.\n", encoding="utf-8")
+    web = replace(NODE_DEFAULTS, image="node-image", folder="web")
+    calls: list[Toolchain] = []
+
+    def fake_run(
+        repository: Path, toolchain: Toolchain, arguments: list[str], timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(toolchain)
+        return subprocess.CompletedProcess(arguments, 0, "ok", "")
+
+    monkeypatch.setattr(tools, "run_program", fake_run)
+    run_command = _tools(tmp_path, PYTHON_DEFAULTS, web)["run_command"]
+
+    run_command.invoke({"command": "make web-test", "folder": "web"})
+    run_command.invoke({"command": "make web-test"})
+
+    assert [(call.image, call.folder) for call in calls] == [
+        ("node-image", "."),
+        (PYTHON_DEFAULTS.image, "."),
+    ]

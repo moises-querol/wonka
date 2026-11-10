@@ -1279,7 +1279,8 @@ A repository can have several: a Python API at the root with a Node app in
 `web/` gets both. Each installs and runs its tests in its own folder and its
 own image, and a round passes only when every toolchain's tests pass. Agents
 name the folder of each test or lint command they run, while a command the
-guidelines write runs at the root, in the root toolchain's image. A folder
+guidelines write runs at the root, in the image of the folder the agent
+names, so `make web-test` can reach the npm of `web/`'s image. A folder
 whose lock file a round adds is installed before that round's tests.
 
 A Node folder without a `test` script is installed and linted, but has no
