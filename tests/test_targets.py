@@ -169,6 +169,9 @@ def tracker_issue(
         def issue(self, reference: IssueReference) -> Issue:
             return github.diagnostic_issue
 
+        def languages(self, slug: str) -> dict[str, int]:
+            return {}
+
     monkeypatch.setattr(plan_command, "GitHub", PlanGitHub)
     return issue
 

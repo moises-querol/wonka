@@ -524,6 +524,26 @@ class GitHub:
                 f"GitHub returned invalid base64 contents for {path}."
             ) from error
 
+    def languages(self, slug: str) -> dict[str, int]:
+        """Return the bytes of code GitHub counts in each language of a repository."""
+        payload = json.loads(self._api(slug, f"repos/{slug}/languages"))
+        return {
+            str(language): size
+            for language, size in payload.items()
+            if isinstance(size, int)
+        }
+
+    def tree(self, slug: str, branch: str) -> tuple[str, ...]:
+        """Return the path of every file on a branch, as far as GitHub lists them."""
+        payload = json.loads(
+            self._api(slug, f"repos/{slug}/git/trees/{branch}?recursive=1")
+        )
+        return tuple(
+            str(entry["path"])
+            for entry in payload.get("tree", [])
+            if entry.get("type") == "blob"
+        )
+
     def latest_commit(self, slug: str, branch: str) -> str:
         """Return the commit at the head of a branch."""
         payload = json.loads(self._api(slug, f"repos/{slug}/branches/{branch}"))

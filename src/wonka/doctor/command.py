@@ -43,11 +43,17 @@ from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
 from wonka.redact import redact
 from wonka.toolchain import (
+    CUSTOM,
+    GO,
+    NODE,
     NODE_LOCK,
     NODE_PACKAGE,
     PYTHON,
     names_commands,
     package_scripts,
+    subfolders,
+    uncovered,
+    uncovered_warning,
     undetected,
 )
 
@@ -58,6 +64,8 @@ class State(Enum):
     PASS = "PASS"  # noqa: S105 - checklist status, not a credential
     FAIL = "FAIL"
     NOT_VERIFIED = "NOT VERIFIED"
+    # Worth a look, but Wonka can still work.
+    WARN = "WARN"
 
 
 @dataclass(frozen=True)
@@ -93,9 +101,10 @@ class Checklist:
 
     def summary(self) -> str:
         counts = Counter(result.state for result in self.results)
+        warned = f", {counts[State.WARN]} warned" if counts[State.WARN] else ""
         return (
             f"{counts[State.PASS]} passed, {counts[State.FAIL]} failed, "
-            f"{counts[State.NOT_VERIFIED]} not verified"
+            f"{counts[State.NOT_VERIFIED]} not verified{warned}"
         )
 
 
@@ -544,7 +553,7 @@ def _repository_reads(
         "Grant pull requests read access on this repository.",
     )
     if branch is None:
-        for name in ("check runs read", *_LOCK_CHECK_NAMES):
+        for name in ("check runs read", *_LOCK_CHECK_NAMES, *_FOLDER_CHECK_NAMES):
             checklist.add(
                 State.NOT_VERIFIED, name, "the base branch could not be found"
             )
@@ -556,7 +565,60 @@ def _repository_reads(
         ),
         "Grant checks read access on this repository.",
     )
-    _lock_checks(checklist, github, slug, branch)
+    folders = _folder_checks(checklist, github, slug, branch)
+    root = _lock_checks(checklist, github, slug, branch, folders or {})
+    if folders is not None:
+        kinds = {*folders.values(), *([root] if root else [])}
+        _languages_check(checklist, github, slug, kinds)
+
+
+_FOLDERS_CHECK = "toolchain folders"
+_LANGUAGES_CHECK = "languages have toolchains"
+_FOLDER_CHECK_NAMES = (_FOLDERS_CHECK, _LANGUAGES_CHECK)
+
+
+def _folder_checks(
+    checklist: Checklist, github: GitHub, slug: str, branch: str
+) -> dict[str, str] | None:
+    """Report the toolchain of each folder other than the root, from the branch.
+
+    Returns them by folder, or None when the branch's files cannot be listed.
+    """
+    try:
+        paths = github.tree(slug, branch)
+    except GitError as error:
+        checklist.add(
+            State.FAIL,
+            _FOLDERS_CHECK,
+            f"{error}. Grant contents read access on this repository.",
+        )
+        checklist.add(
+            State.NOT_VERIFIED, _LANGUAGES_CHECK, "the branch's files are unknown"
+        )
+        return None
+    section = settings.repositories().get(slug, RepositorySettings())
+    folders = subfolders(paths, section.folders)
+    detail = ", ".join(f"{folder}/ ({name})" for folder, name in folders.items())
+    checklist.add(State.PASS, _FOLDERS_CHECK, detail or "none outside the root")
+    return folders
+
+
+def _languages_check(
+    checklist: Checklist, github: GitHub, slug: str, kinds: set[str]
+) -> None:
+    """Warn about a language GitHub counts that none of the toolchains runs."""
+    try:
+        languages = github.languages(slug)
+    except GitError as error:
+        checklist.add(State.NOT_VERIFIED, _LANGUAGES_CHECK, str(error))
+        return
+    missing = uncovered(languages, kinds)
+    if missing:
+        checklist.add(State.WARN, _LANGUAGES_CHECK, uncovered_warning(slug, missing))
+        return
+    checklist.add(
+        State.PASS, _LANGUAGES_CHECK, f"{', '.join(languages) or 'none'} counted"
+    )
 
 
 # The lock files that name a repository's toolchain, and the checks of theirs.
@@ -598,14 +660,21 @@ class _BaseFile:
         return self.unreadable or self.content is not None
 
 
-def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -> None:
-    """Check the lock file of the toolchain that the base branch's files name.
+def _lock_checks(
+    checklist: Checklist,
+    github: GitHub,
+    slug: str,
+    branch: str,
+    folders: dict[str, str],
+) -> str | None:
+    """Check the lock file of the toolchain the base branch's root files name.
 
     `uv.lock` means Python and must include pytest; `go.sum` means Go and must
     be readable, though a Go module without dependencies has only its `go.mod`;
     `package-lock.json` means Node, whose package.json must define the test
-    script `npm test` runs. With none of them, the repository's section must
-    name its commands.
+    script `npm test` runs unless another folder's toolchain has tests. With
+    none of them, the repository's section must name its commands, or
+    `folders` hold a toolchain. Returns the root's toolchain kind, if any.
     """
     uv_lock = _base_file(checklist, github, slug, _PYTHON_LOCK, branch)
     if uv_lock.found:
@@ -616,28 +685,34 @@ def _lock_checks(checklist: Checklist, github: GitHub, slug: str, branch: str) -
                 lambda: _pytest_locked(lock),
                 "Add pytest to the uv environment and commit the regenerated uv.lock.",
             )
-        return
+        return PYTHON
     for name in (_GO_LOCK, _GO_MODULE):
         if _base_file(checklist, github, slug, name, branch).found:
-            return
+            return GO
     section = settings.repositories().get(slug, RepositorySettings())
     node_lock = _base_file(checklist, github, slug, NODE_LOCK, branch)
     if node_lock.found:
-        if node_lock.content is not None and section.test is None:
+        # Another folder's tests, such as a Python root's, spare it a test script.
+        if node_lock.content is not None and section.test is None and not folders:
             checklist.run(
                 _TEST_SCRIPT_CHECK,
                 lambda: _test_script(github, slug, branch),
                 f"Add scripts.test to {NODE_PACKAGE} for npm test to run, or set "
                 f'test in [repositories."{slug}"].',
             )
-        return
+        return NODE
     if names_commands(section):
         checklist.add(State.PASS, _TOOLCHAIN_CHECK, f'named in [repositories."{slug}"]')
-        return
+        return CUSTOM
+    if folders:
+        listed = ", ".join(f"{folder}/" for folder in folders)
+        checklist.add(State.PASS, _TOOLCHAIN_CHECK, f"none at the root; in {listed}")
+        return None
     has_package = _base_file(checklist, github, slug, NODE_PACKAGE, branch).found
     checklist.add(
         State.FAIL, _TOOLCHAIN_CHECK, undetected(slug, has_package=has_package)
     )
+    return None
 
 
 def _test_script(github: GitHub, slug: str, branch: str) -> str:
@@ -690,6 +765,7 @@ def _repository_check_names(
         "pull requests read",
         "check runs read",
         *_LOCK_CHECK_NAMES,
+        *_FOLDER_CHECK_NAMES,
     )
 
 

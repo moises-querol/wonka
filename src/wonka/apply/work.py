@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langchain.tools import BaseTool
 
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.apply.cancel import CancelledError
+from wonka.environment import install_dependencies
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
@@ -64,6 +65,7 @@ class Work:
     """What every round of one `apply` call works with.
 
     `cancelled` says whether a person asked, since the run started, to end it.
+    `installed` holds the folders whose toolchains this call has installed.
     """
 
     repository: Repository
@@ -74,6 +76,7 @@ class Work:
     checks: Sequence[Check]
     models: Mapping[str, ModelSettings]
     cancelled: Callable[[], bool]
+    installed: set[str] = field(default_factory=set)
 
     def check_cancelled(self) -> None:
         """Stop at a safe boundary before more work is started or published."""
@@ -104,9 +107,23 @@ class Work:
         return Lessons(self.workspace.lessons(self.log.code_slug))
 
     @property
-    def toolchain(self) -> Toolchain:
-        """The repository's toolchain, detected from the clone."""
+    def toolchains(self) -> tuple[Toolchain, ...]:
+        """The repository's toolchains, detected from the clone as it is now."""
         return resolve_toolchain(self.repository.path, self.log.code_slug)
+
+    def install(self, *, every: bool = False) -> None:
+        """Install the toolchains of folders not installed yet, or `every` one.
+
+        A round may add a folder's lock file, whose toolchain then needs its
+        install before its tests run.
+        """
+        toolchains = [
+            toolchain
+            for toolchain in self.toolchains
+            if every or toolchain.folder not in self.installed
+        ]
+        install_dependencies(self.repository.path, toolchains, command_timeout())
+        self.installed.update(toolchain.folder for toolchain in toolchains)
 
     def history(self) -> str:
         """Return the audit log as a section of an agent's request, if any."""
@@ -147,14 +164,16 @@ class Work:
         model = self.models[role]
         entry["settings"] = model.logged
         entry["max_steps"] = model.max_agent_steps
-        toolchain = self.toolchain
+        toolchains = self.toolchains
         with record_times(entry, self.log.save):
             return agent.run_agent(
                 name=name,
                 model=ModelFactory.create(model),
-                system_prompt=prompts.load(f"{role}.md", toolchain),
+                system_prompt=prompts.load(f"{role}.md", toolchains),
                 tools=tools
-                or repository_tools(self.repository.path, toolchain, command_timeout()),
+                or repository_tools(
+                    self.repository.path, toolchains, command_timeout()
+                ),
                 request=request,
                 max_steps=model.max_agent_steps,
                 max_seconds=agent_timeout(),

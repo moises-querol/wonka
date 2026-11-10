@@ -8,7 +8,8 @@ import platform
 import re
 import shlex
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from langchain.tools import BaseTool, tool
@@ -18,7 +19,7 @@ from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
-from wonka.toolchain import PYTHON, Toolchain
+from wonka.toolchain import PYTHON, ROOT, Toolchain, in_folder
 
 EXCLUDED_PARTS = {
     ".git",
@@ -145,9 +146,10 @@ _PYTHON_MODULES = ("pytest", "ruff")
 
 
 def _permitted(toolchain: Toolchain) -> str:
-    """Name the commands the toolchain lets an agent run."""
-    commands = [toolchain.test, *toolchain.lint]
-    return ", ".join(f"`{command}`" for command in commands)
+    """Name the commands the toolchain lets an agent run in its folder."""
+    commands = [*([toolchain.test] if toolchain.test else []), *toolchain.lint]
+    listed = ", ".join(f"`{command}`" for command in commands)
+    return f"{listed or 'no commands'}{toolchain.place}"
 
 
 def _extra_arguments(arguments: list[str], command: list[str]) -> list[str] | None:
@@ -161,28 +163,30 @@ def _command(command: str, toolchain: Toolchain, repository: Path) -> list[str]:
     """Turn an agent's command into the toolchain command to run.
 
     `uv` and `python` prefixes are dropped rather than executed. A Python lint
-    command keeps Ruff's limited flags and paths; every other command runs as
-    written.
+    command keeps Ruff's limited flags and paths inside the toolchain's folder;
+    every other command runs as written.
     """
     arguments = shlex.split(command)
     if arguments[:2] in (["uv", "run"], ["python", "-m"]):
         arguments = arguments[2:]
-    test = shlex.split(toolchain.test)
-    extra = _extra_arguments(arguments, test)
-    if extra is not None:
-        return [*test, *extra]
+    if toolchain.test is not None:
+        test = shlex.split(toolchain.test)
+        extra = _extra_arguments(arguments, test)
+        if extra is not None:
+            return [*test, *extra]
+    directory = toolchain.directory(repository)
     for lint in toolchain.lint:
         lint_arguments = shlex.split(lint)
         extra = _extra_arguments(arguments, lint_arguments)
         if extra is None:
             continue
         if toolchain.name == PYTHON and lint_arguments[0] == "ruff":
-            ruff = _ruff_arguments([*lint_arguments[1:], *extra], repository)
+            ruff = _ruff_arguments([*lint_arguments[1:], *extra], directory)
             return ["ruff", *ruff]
         return [*lint_arguments, *extra]
     if toolchain.name == PYTHON and arguments[:1] == ["ruff"]:
         # Ruff is the only lint command whose flags and paths are limited.
-        return ["ruff", *_ruff_arguments(arguments[1:], repository)]
+        return ["ruff", *_ruff_arguments(arguments[1:], directory)]
     raise ValueError(
         f"Only {_permitted(toolchain)}, and commands written in the "
         "repository's guidelines are permitted."
@@ -452,23 +456,34 @@ def writing_tools(repository: Path) -> list[BaseTool]:
 
 
 def repository_tools(
-    repository: Path, toolchain: Toolchain, command_timeout: int
+    repository: Path, toolchains: Sequence[Toolchain], command_timeout: int
 ) -> list[BaseTool]:
     """Return the tools that inspect, change, and check a repository.
 
     The guidelines' commands are read now, so an edit to the guidelines cannot
-    permit a command for the agent that made it.
+    permit a command for the agent that made it. They run at the root, in the
+    root toolchain's environment, or the first one's when the root has none.
     """
     commands = guideline_commands(Repository(repository))
+    guided = replace(toolchains[0], folder=ROOT)
 
-    def _runner(command: str) -> Callable[[], subprocess.CompletedProcess[str]]:
+    def _runner(
+        command: str, folder: str
+    ) -> Callable[[], subprocess.CompletedProcess[str]]:
         """Return the call that runs one permitted command, or refuse it."""
         arguments = _guideline_command(command, commands)
         if arguments is not None:
             return functools.partial(
-                run_program, repository, toolchain, arguments, command_timeout
+                run_program, repository, guided, arguments, command_timeout
             )
-        arguments = _command(command, toolchain, repository)
+        toolchain = in_folder(toolchains, folder)
+        try:
+            arguments = _command(command, toolchain, repository)
+        except ValueError as error:
+            if len(toolchains) == 1:
+                raise
+            folders = "; ".join(_permitted(other) for other in toolchains)
+            raise ValueError(f"{error} By folder: {folders}.") from error
         if arguments[0] in _PYTHON_MODULES:
             return functools.partial(
                 run_module, repository, toolchain, arguments, command_timeout
@@ -483,11 +498,13 @@ def repository_tools(
         )
 
     @agent_tool
-    def run_command(command: str) -> str:
+    def run_command(command: str, folder: str = ROOT) -> str:
         """Run a toolchain test or lint command, or one the guidelines name.
 
-        A guideline command must be written as the guidelines write it.
-        Commands joined by `&&` run in order until one fails, and a final
+        A toolchain command runs in `folder`, the folder of the repository its
+        toolchain belongs to, such as `web`; the root is `.`. A guideline
+        command runs at the root and must be written as the guidelines write
+        it. Commands joined by `&&` run in order until one fails, and a final
         `| tail -N` or `| head -N` keeps that many lines of each output.
         Returns the output; long output is cut to its end.
         """
@@ -496,7 +513,7 @@ def repository_tools(
         else:
             parts, keep = _without_shell(command)
         # Every command is checked before the first runs.
-        runs = [(part, _runner(part)) for part in parts]
+        runs = [(part, _runner(part, folder)) for part in parts]
         reports: list[str] = []
         for part, run in runs:
             heading = f"$ {part}\n" if len(runs) > 1 else ""

@@ -46,4 +46,5 @@ def run(args: argparse.Namespace) -> int:
             install=args.install,
             write=args.write,
             timeout=_TIMEOUT_SECONDS,
+            folder=args.folder,
         )

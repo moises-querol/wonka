@@ -53,7 +53,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     assert "+VALUE = 1" in fenced(request, "diff")
     refactorer = agent_runs.created[2]
     assert refactorer["system_prompt"].startswith(
-        prompts.load("refactor.md", PYTHON_DEFAULTS)
+        prompts.load("refactor.md", (PYTHON_DEFAULTS,))
     )
     assert [item.name for item in refactorer["tools"]] == [
         "list_files",

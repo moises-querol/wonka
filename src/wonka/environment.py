@@ -14,7 +14,7 @@ import os
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
@@ -22,7 +22,7 @@ from pathlib import Path
 
 from wonka import sandbox
 from wonka.redact import SECRET_SUFFIXES, log_tail
-from wonka.toolchain import Toolchain, resolve
+from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
 from wonka.workspace import CodeStep
 
 logger = logging.getLogger(__name__)
@@ -112,19 +112,28 @@ def _on_host(
     )
 
 
-def install_dependencies(repository: Path, toolchain: Toolchain, timeout: int) -> None:
-    """Run the toolchain's install command in a clone.
+def install_dependencies(
+    repository: Path, toolchains: Sequence[Toolchain], timeout: int
+) -> None:
+    """Run each toolchain's install command in its folder of a clone.
 
     It runs on every call, because a rebase may have brought new dependencies;
     an environment that is already up to date costs next to nothing. The lock
     file is installed as committed and never rewritten, so installing leaves
     no change in the clone.
     """
+    for toolchain in toolchains:
+        _install(repository, toolchain, timeout)
+
+
+def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
+    """Run one toolchain's install command in its folder of a clone."""
     command = shlex.split(toolchain.install)
     image = toolchain.image
-    logger.info("dependencies: running %s in %s", toolchain.install, repository)
+    directory = toolchain.directory(repository)
+    logger.info("dependencies: running %s in %s", toolchain.install, directory)
     if image is None:
-        run = partial(_on_host, repository, command, subprocess_environment(), timeout)
+        run = partial(_on_host, directory, command, subprocess_environment(), timeout)
     else:
         run = partial(sandbox.install, repository, image, command, toolchain, timeout)
     try:
@@ -135,17 +144,19 @@ def install_dependencies(repository: Path, toolchain: Toolchain, timeout: int) -
         ) from error
     except subprocess.TimeoutExpired as error:
         raise ValueError(
-            f"{toolchain.install} did not finish within {timeout} seconds."
+            f"{toolchain.install}{toolchain.place} did not finish within "
+            f"{timeout} seconds."
         ) from error
     if result.returncode:
         raise ValueError(
-            f"{toolchain.install} failed: {result.stderr[-_ERROR_TAIL_CHARS:]}"
+            f"{toolchain.install}{toolchain.place} failed: "
+            f"{result.stderr[-_ERROR_TAIL_CHARS:]}"
         )
 
 
-def _clone_environment(repository: Path) -> Path | None:
-    """Return the clone's own virtual environment, if it has one."""
-    environment = repository / ".venv"
+def _clone_environment(directory: Path) -> Path | None:
+    """Return a folder's own virtual environment, if it has one."""
+    environment = directory / ".venv"
     return environment if (environment / "bin" / "python").is_file() else None
 
 
@@ -154,24 +165,28 @@ def run_module(
 ) -> subprocess.CompletedProcess[str]:
     """Run a Python module the toolchain names, such as pytest or Ruff, in a clone.
 
-    The clone's own virtual environment is used when it has one, otherwise the
-    interpreter Wonka runs on, or the image's python in a sandbox.
+    It runs in the toolchain's folder, with that folder's own virtual
+    environment when it has one, otherwise the interpreter Wonka runs on, or
+    the image's python in a sandbox.
     """
     image = toolchain.image
+    directory = toolchain.directory(repository)
     # The arguments come from `tools._command`, which allows the toolchain's
     # test and lint commands only.
     if image is None:
-        environment = _clone_environment(repository)
+        environment = _clone_environment(directory)
         python = environment / "bin" / "python" if environment else sys.executable
         run = partial(
             _on_host,
-            repository,
+            directory,
             [str(python), "-m", *arguments],
             subprocess_environment(),
             timeout,
         )
     else:
-        run = partial(sandbox.run_module, repository, image, arguments, timeout)
+        run = partial(
+            sandbox.run_module, repository, image, arguments, timeout, toolchain
+        )
     return _recorded("module", arguments, image, run)
 
 
@@ -184,15 +199,17 @@ def run_program(
 ) -> subprocess.CompletedProcess[str]:
     """Run a command the toolchain or the clone's guidelines name, inside it.
 
-    The clone's virtual environment comes first on PATH, so its tools are
-    found, and uv installs its lock file as committed without rewriting it.
-    `variables` reach this command only, such as a Go test's offline settings.
+    It runs in the toolchain's folder, whose virtual environment comes first on
+    PATH, so its tools are found, and uv installs its lock file as committed
+    without rewriting it. `variables` reach this command only, such as a Go
+    test's offline settings.
     """
     image = toolchain.image
+    directory = toolchain.directory(repository)
     # The arguments come from `tools._command` or `tools._guideline_command`.
     if image is None:
         environment = subprocess_environment()
-        clone = _clone_environment(repository)
+        clone = _clone_environment(directory)
         if clone:
             environment["PATH"] = os.pathsep.join(
                 [str(clone / "bin"), environment.get("PATH", "")]
@@ -200,7 +217,7 @@ def run_program(
         environment["UV_FROZEN"] = "1"
         if variables:
             environment |= dict(variables)
-        run = partial(_on_host, repository, arguments, environment, timeout)
+        run = partial(_on_host, directory, arguments, environment, timeout)
     else:
         run = partial(
             sandbox.run_program,
@@ -222,14 +239,15 @@ def open_sandbox(
     install: bool,
     write: bool,
     timeout: int,
+    folder: str = ROOT,
 ) -> int:
-    """Run a person's command in the clone's container; return its exit code.
+    """Run a person's command in the container of a folder's toolchain.
 
-    The container is the toolchain's, in its image. Only the sandbox opens one,
-    never this machine, and nothing records it: it runs on the terminal, so
-    Wonka never sees its output.
+    Returns its exit code. The container is the toolchain's, in its image,
+    working in its folder. Only the sandbox opens one, never this machine, and
+    nothing records it: it runs on the terminal, so Wonka never sees its output.
     """
-    toolchain = resolve(repository, slug)
+    toolchain = in_folder(resolve(repository, slug), folder)
     image = toolchain.image
     if image is None:
         raise ValueError(
@@ -248,59 +266,72 @@ def open_sandbox(
 
 
 def has_xdist(repository: Path, toolchain: Toolchain) -> bool:
-    """Whether the environment that runs the clone's tests has pytest-xdist."""
+    """Whether the environment that runs a folder's tests has pytest-xdist."""
+    directory = toolchain.directory(repository)
     if toolchain.image is not None:
-        return sandbox.has_xdist(repository)
-    environment = _clone_environment(repository)
+        return sandbox.has_xdist(directory)
+    environment = _clone_environment(directory)
     if environment is None:
         return importlib.util.find_spec("xdist") is not None
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
 
 
 def run_pytest(
-    repository: Path, toolchain: Toolchain, timeout: int
+    repository: Path, toolchain: Toolchain, test: str, timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run the clone's full pytest suite, on every CPU when pytest-xdist is there."""
-    arguments = shlex.split(toolchain.test)
+    """Run a folder's full pytest suite, on every CPU when pytest-xdist is there."""
+    arguments = shlex.split(test)
     if has_xdist(repository, toolchain):
         arguments += ["-n", "auto"]
-    logger.debug("tests: running %s in %s", " ".join(arguments), repository)
+    logger.debug("tests: running %s%s", " ".join(arguments), toolchain.place)
     return run_module(repository, toolchain, arguments, timeout)
 
 
 def run_tests(
-    repository: Path, toolchain: Toolchain, timeout: int
+    repository: Path, toolchain: Toolchain, test: str, timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run the toolchain's full test command.
+    """Run `test`, the toolchain's full test command, in its folder.
 
     pytest keeps its pytest-xdist handling. Any other test command, such as Go's,
     runs as a program under the toolchain's test variables; in a container it
     has no network.
     """
     if toolchain.runs_pytest:
-        return run_pytest(repository, toolchain, timeout)
-    logger.debug("tests: running %s in %s", toolchain.test, repository)
+        return run_pytest(repository, toolchain, test, timeout)
+    logger.debug("tests: running %s%s", test, toolchain.place)
     return run_program(
         repository,
         toolchain,
-        shlex.split(toolchain.test),
+        shlex.split(test),
         timeout,
         toolchain.test_variables,
     )
 
 
-def check_baseline(repository: Path, toolchain: Toolchain, timeout: int) -> None:
-    """Fail when the clone's tests do not pass before anything was changed.
+def check_baseline(
+    repository: Path, toolchains: Sequence[Toolchain], timeout: int
+) -> None:
+    """Fail when a toolchain's tests do not pass before anything was changed.
 
     Otherwise every round would be spent on failures the work did not cause.
-    A pytest suite that has no tests yet is accepted.
+    A pytest suite that has no tests yet is accepted, and a toolchain with no
+    test command is skipped.
     """
+    for toolchain in toolchains:
+        if toolchain.test is not None:
+            _check_baseline(repository, toolchain, toolchain.test, timeout)
+
+
+def _check_baseline(
+    repository: Path, toolchain: Toolchain, test: str, timeout: int
+) -> None:
+    """Fail when one toolchain's tests do not pass before anything was changed."""
     try:
-        result = run_tests(repository, toolchain, timeout)
+        result = run_tests(repository, toolchain, test, timeout)
     except subprocess.TimeoutExpired as error:
         raise ValueError(
-            f"The repository's tests ({toolchain.test}) did not finish within "
-            f"{timeout} seconds before any change. Raise "
+            f"The repository's tests ({test}{toolchain.place}) did not finish "
+            f"within {timeout} seconds before any change. Raise "
             "command_timeout_seconds in [apply] of the config file."
         ) from error
     if result.returncode == 0 or (

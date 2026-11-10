@@ -17,7 +17,8 @@ request** for you to review.
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
-works on **Python, Go, and Node** repositories without setup. Other languages
+works on **Python, Go, and Node** repositories without setup, including one
+that mixes them, such as a Python API with a Node app in `web/`. Other languages
 can work by naming their install and test commands and an image in the config
 file.
 
@@ -47,8 +48,8 @@ on. The rest of the team only uses it from GitHub.
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
   tests pass. Wonka detects Python from a committed `uv.lock` that includes
-  pytest, Go from `go.mod`, and Node from `package-lock.json` with a `test`
-  script; another language can work once you name its install and test
+  pytest, Go from `go.mod`, and Node from `package-lock.json`, at the root or
+  in a top-level folder; another language can work once you name its install and test
   commands and its image, as the user guide shows. You need push access to it; forks
   are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
@@ -124,7 +125,7 @@ again to have Wonka address your comments.
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
-| `wonka sandbox <issue> [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; changes are lost on exit unless you add `--write` |
+| `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

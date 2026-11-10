@@ -10,7 +10,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, Literal, TypeVar, cast, get_args
 
 from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod, is_slug
@@ -103,7 +103,7 @@ _PATH_FIELDS = {"workspace", "prompts"}
 # The detected toolchains, each with an image `[toolchains.<name>]` may set.
 TOOLCHAINS = ("python", "go", "node")
 _TOOLCHAIN_FIELDS = {"image"}
-_REPOSITORY_FIELDS = {"image", "install", "test", "lint"}
+_REPOSITORY_FIELDS = {"image", "install", "test", "lint", "folders"}
 DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, `never`, or
 # `yolo` for any size.
@@ -231,16 +231,18 @@ class ApplySettings:
 
 @dataclass(frozen=True)
 class RepositorySettings:
-    """What one repository's toolchain overrides; None keeps the detected value.
+    """What one repository's root toolchain overrides; None keeps the detected value.
 
     `lint` None keeps the detected lint commands, while an empty list removes
-    them.
+    them. `folders` lists the folders, other than the root, that may hold a
+    toolchain; None looks in every top-level folder.
     """
 
     image: str | None = None
     install: str | None = None
     test: str | None = None
     lint: tuple[str, ...] | None = None
+    folders: tuple[str, ...] | None = None
 
 
 def _home_path(name: str) -> Path:
@@ -725,7 +727,21 @@ class _Parser:
             install=self.string(where, "install", table),
             test=self.string(where, "test", table),
             lint=self.strings(where, "lint", table) if "lint" in table else None,
+            folders=self.folders(where, table) if "folders" in table else None,
         )
+
+    def folders(self, where: str, table: dict[str, object]) -> tuple[str, ...]:
+        """Read folders inside the repository, written relative to its root."""
+        folders = []
+        for value in self.strings(where, "folders", table):
+            folder = PurePosixPath(value)
+            if folder.is_absolute() or ".." in folder.parts or not folder.parts:
+                raise self.fail(
+                    f"{where}: `folders` takes paths inside the repository, "
+                    f'relative to its root, such as "web", not {value!r}.'
+                )
+            folders.append(str(folder))
+        return tuple(folders)
 
     def local_path(
         self, where: str, name: str, table: dict[str, object]

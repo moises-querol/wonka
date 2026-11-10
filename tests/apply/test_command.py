@@ -368,8 +368,8 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchain, timeout: environment.run_program(
-            repository, toolchain, ["make", "install"], timeout
+        lambda repository, toolchains, timeout: environment.run_program(
+            repository, toolchains[0], ["make", "install"], timeout
         ),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -480,7 +480,7 @@ def test_a_published_run_ends_with_its_status_as_the_last_step(
 def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, toolchain: object, timeout: int) -> None:
+    def fails(repository: Path, toolchain: object, test: str, timeout: int) -> None:
         raise SandboxError("podman could not run the image")
 
     monkeypatch.setattr(rounds, "run_test_suite", fails)
@@ -522,7 +522,7 @@ def test_dependencies_are_installed_in_the_clone(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchain, timeout: installed.append(repository),
+        lambda repository, toolchains, timeout: installed.append(repository),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 
@@ -575,7 +575,7 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
     monkeypatch.setattr(
         environment,
         "run_pytest",
-        lambda repository, toolchain, timeout: failed("1 failed"),
+        lambda repository, toolchain, test, timeout: failed("1 failed"),
     )
 
     with pytest.raises(SystemExit, match="2"):
@@ -615,7 +615,7 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
     monkeypatch.setattr(
         environment,
         "run_pytest",
-        lambda repository, toolchain, timeout: failed("1 failed"),
+        lambda repository, toolchain, test, timeout: failed("1 failed"),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 

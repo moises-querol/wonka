@@ -130,6 +130,28 @@ def test_repository_toolchain_overrides_are_read_by_slug(config_file: Path) -> N
     }
 
 
+def test_repository_folders_are_read_relative_to_its_root(config_file: Path) -> None:
+    config_file.write_text(
+        '[repositories."acme/widgets"]\nfolders = ["apps/web/", "api"]\n',
+        encoding="utf-8",
+    )
+
+    assert settings.repositories()["acme/widgets"].folders == ("apps/web", "api")
+
+
+@pytest.mark.parametrize("folder", ["../other", "/srv/web", ".", "web/../.."])
+def test_a_repository_folder_outside_it_is_refused(
+    config_file: Path, folder: str
+) -> None:
+    config_file.write_text(
+        f'[repositories."acme/widgets"]\nfolders = ["{folder}"]\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="`folders` takes paths inside the repository"):
+        settings.repositories()
+
+
 def test_toolchain_images_are_read_by_toolchain(config_file: Path) -> None:
     config_file.write_text(
         '[toolchains.node]\nimage = "node:26"\n'

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from wonka import prompts, toolchain
@@ -13,6 +14,7 @@ from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import (
     Account,
     Comment,
+    GitError,
     GitHub,
     Issue,
     IssueReference,
@@ -188,6 +190,24 @@ def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Pat
     return _write_plan(reference, GitHub(account).issue(reference), account, guidance)
 
 
+def _warn_uncovered(
+    github: GitHub, slug: str, toolchains: Sequence[toolchain.Toolchain]
+) -> None:
+    """Warn about a language of the repository that none of its toolchains runs.
+
+    The warning never stops the plan: GitHub's count may name code, such as
+    scripts, that needs no toolchain.
+    """
+    try:
+        languages = github.languages(slug)
+    except GitError as error:
+        logger.debug("languages: GitHub's count is unreadable: %s", error)
+        return
+    missing = toolchain.uncovered(languages, {item.name for item in toolchains})
+    if missing:
+        logger.warning("%s", toolchain.uncovered_warning(slug, missing))
+
+
 def _write_plan(
     reference: IssueReference,
     issue: Issue,
@@ -208,7 +228,8 @@ def _write_plan(
     repository = _prepare_repository(workspace, slug, account)
     # An unrecognized repository, or a Go one with no sandbox, stops here,
     # before the planning model is called.
-    toolchain.resolve(repository.path, slug)
+    toolchains = toolchain.resolve(repository.path, slug)
+    _warn_uncovered(GitHub(account), slug, toolchains)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, slug, model)
 

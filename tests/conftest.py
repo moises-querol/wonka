@@ -23,7 +23,8 @@ from helpers import (
 from wonka import agent, cli, environment, workspace
 from wonka import settings as settings_module
 from wonka.apply import command as apply_command
-from wonka.apply import rebase, rounds
+from wonka.apply import rounds
+from wonka.apply import work as apply_work
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
 from wonka.git import (
@@ -160,12 +161,12 @@ def origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchain, timeout: None,
+        lambda repository, toolchains, timeout: None,
     )
     monkeypatch.setattr(
-        rebase,
+        apply_work,
         "install_dependencies",
-        lambda repository, toolchain, timeout: None,
+        lambda repository, toolchains, timeout: None,
     )
     return remote
 
@@ -228,6 +229,9 @@ def planned_issue(
         def issue(self, reference: IssueReference) -> Issue:
             return configured_issue
 
+        def languages(self, slug: str) -> dict[str, int]:
+            return {}
+
     monkeypatch.setattr(plan_command, "GitHub", FakeGitHub)
     monkeypatch.setattr(
         RepositoryReference, "clone_url", property(lambda self: str(origin))
@@ -263,11 +267,11 @@ def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]
     monkeypatch.setattr(
         environment,
         "run_pytest",
-        lambda repository, toolchain, timeout: CompletedProcess([], 0, "", ""),
+        lambda repository, toolchain, test, timeout: CompletedProcess([], 0, "", ""),
     )
 
     def fake_run_tests(
-        repository: Path, toolchain: Toolchain, timeout: int
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
     ) -> CompletedProcess[str]:
         return results.pop(0) if results else CompletedProcess([], 0, "", "")
 

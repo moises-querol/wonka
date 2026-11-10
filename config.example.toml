@@ -107,16 +107,19 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 # image = "docker.io/library/node:26"
 
 [repositories]
-# What one repository's detected toolchain runs instead of its defaults, keyed
-# by `<owner>/<repository>`. Wonka detects it from the files: `uv.lock` means
-# Python, `go.mod` without a `uv.lock` means Go, `package-lock.json` without
-# either means Node, and a repository with none needs `install`, `test`, and
-# `image` here. `image` here wins over the toolchain's:
+# What one repository's root toolchain runs instead of its defaults, keyed by
+# `<owner>/<repository>`. Wonka detects a toolchain in the root and in each
+# top-level folder from the files: `uv.lock` means Python, `go.mod` without a
+# `uv.lock` means Go, `package-lock.json` without either means Node, and a
+# repository with none needs `install`, `test`, and `image` here. `image` here
+# wins over the toolchain's, and `folders` replaces the top-level folders
+# Wonka looks in:
 # [repositories."acme/widgets"]
 # image = "docker.io/library/golang:1.24"
 # install = "go mod download"
 # test = "go test ./..."
 # lint = ["golangci-lint run"]
+# folders = ["apps/web"]
 
 [paths]
 workspace = "~/.wonka/workspace"

@@ -47,26 +47,38 @@ _LINT_PLACEHOLDER = "{lint}"
 _NO_LINT = "no lint command"
 
 
-def load(name: str, toolchain: Toolchain | None = None) -> str:
+def load(name: str, toolchains: Sequence[Toolchain] = ()) -> str:
     """Return a prompt by file name, after the security rules every agent follows.
 
     The prompt is read from the user's prompts folder when it has one, never
-    from a clone. The security rules are always the packaged ones. A
-    `toolchain` fills the prompt's `{test}` and `{lint}` tokens with its
+    from a clone. The security rules are always the packaged ones.
+    `toolchains` fill the prompt's `{test}` and `{lint}` tokens with their
     commands, leaving every other brace as it is.
     """
     security = files(__name__).joinpath(SECURITY).read_text(encoding="utf-8")
     prompt = _read(name)
-    if toolchain is not None:
-        prompt = _with_toolchain(prompt, toolchain)
+    if toolchains:
+        prompt = _with_toolchains(prompt, toolchains)
     return f"{security}\n\n{prompt}"
 
 
-def _with_toolchain(prompt: str, toolchain: Toolchain) -> str:
-    """Put the toolchain's test and lint commands where the prompt names them."""
-    lint = " and ".join(f"`{command}`" for command in toolchain.lint) or _NO_LINT
-    return prompt.replace(_TEST_PLACEHOLDER, f"`{toolchain.test}`").replace(
-        _LINT_PLACEHOLDER, lint
+def _with_toolchains(prompt: str, toolchains: Sequence[Toolchain]) -> str:
+    """Put each toolchain's test and lint commands where the prompt names them.
+
+    A command outside the root names its folder, such as `npm test` in web/.
+    """
+    tests = [
+        f"`{toolchain.test}`{toolchain.place}"
+        for toolchain in toolchains
+        if toolchain.test is not None
+    ]
+    lints = [
+        " and ".join(f"`{command}`" for command in toolchain.lint) + toolchain.place
+        for toolchain in toolchains
+        if toolchain.lint
+    ]
+    return prompt.replace(_TEST_PLACEHOLDER, ", ".join(tests)).replace(
+        _LINT_PLACEHOLDER, ", ".join(lints) or _NO_LINT
     )
 
 

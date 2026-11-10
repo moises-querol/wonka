@@ -74,7 +74,7 @@ def test_install_dependencies_syncs_a_locked_clone_without_credentials(
     (tmp_path / "uv.lock").write_text("", encoding="utf-8")
     monkeypatch.setenv("GH_TOKEN", "secret")
 
-    install_dependencies(tmp_path, PYTHON_DEFAULTS, 60)
+    install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
 
     (call,) = uv_calls
     assert call["arguments"] == ["uv", "sync", "--frozen"]
@@ -87,7 +87,7 @@ def test_install_dependencies_runs_the_go_install_command(
 ) -> None:
     (tmp_path / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
 
-    install_dependencies(tmp_path, replace(GO_DEFAULTS, image=None), 60)
+    install_dependencies(tmp_path, (replace(GO_DEFAULTS, image=None),), 60)
 
     (call,) = uv_calls
     assert call["arguments"] == ["go", "mod", "download"]
@@ -96,7 +96,9 @@ def test_install_dependencies_runs_the_go_install_command(
 def test_install_dependencies_runs_an_overridden_install_command(
     tmp_path: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    install_dependencies(tmp_path, replace(PYTHON_DEFAULTS, install="make install"), 60)
+    toolchain = replace(PYTHON_DEFAULTS, install="make install")
+
+    install_dependencies(tmp_path, (toolchain,), 60)
 
     (call,) = uv_calls
     assert call["arguments"] == ["make", "install"]
@@ -107,7 +109,7 @@ def test_an_overridden_test_command_runs_instead_of_pytest(
 ) -> None:
     toolchain = replace(PYTHON_DEFAULTS, test="make test")
 
-    environment.run_tests(tmp_path, toolchain, 60)
+    environment.run_tests(tmp_path, toolchain, "make test", 60)
 
     (call,) = uv_calls
     assert call["arguments"] == ["make", "test"]
@@ -118,7 +120,9 @@ def test_an_overridden_pytest_keeps_its_flags(
 ) -> None:
     python = _clone_python(tmp_path, "pytest")
 
-    environment.run_tests(tmp_path, replace(PYTHON_DEFAULTS, test="pytest -q"), 60)
+    environment.run_tests(
+        tmp_path, replace(PYTHON_DEFAULTS, test="pytest -q"), "pytest -q", 60
+    )
 
     (call,) = uv_calls
     assert call["arguments"] == [str(python), "-m", "pytest", "-q"]
@@ -137,7 +141,7 @@ def test_the_baseline_runs_an_overridden_test_command(
 
     with pytest.raises(ValueError, match="exit five"):
         environment.check_baseline(
-            tmp_path, replace(PYTHON_DEFAULTS, test="make test"), 60
+            tmp_path, (replace(PYTHON_DEFAULTS, test="make test"),), 60
         )
 
 
@@ -153,7 +157,7 @@ def test_install_dependencies_reports_a_failed_sync(
     )
 
     with pytest.raises(ValueError, match="uv sync --frozen failed: no solution found"):
-        install_dependencies(tmp_path, PYTHON_DEFAULTS, 60)
+        install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
 
 
 def test_modules_run_with_the_clone_environment_when_it_has_one(
@@ -225,7 +229,7 @@ def test_run_pytest_uses_every_cpu_when_the_clone_has_xdist(
 ) -> None:
     python = _clone_python(tmp_path, *packages)
 
-    environment.run_pytest(tmp_path, PYTHON_DEFAULTS, 60)
+    environment.run_pytest(tmp_path, PYTHON_DEFAULTS, "pytest", 60)
 
     (call,) = uv_calls
     assert call["arguments"] == [str(python), "-m", *arguments]
@@ -237,7 +241,7 @@ def _suite_result(
     monkeypatch.setattr(
         environment,
         "run_pytest",
-        lambda repository, toolchain, timeout: subprocess.CompletedProcess(
+        lambda repository, toolchain, test, timeout: subprocess.CompletedProcess(
             [], returncode, stdout, stderr
         ),
     )
@@ -249,7 +253,7 @@ def test_baseline_accepts_a_passing_or_empty_suite(
 ) -> None:
     _suite_result(monkeypatch, returncode)
 
-    environment.check_baseline(tmp_path, PYTHON_DEFAULTS, 60)
+    environment.check_baseline(tmp_path, (PYTHON_DEFAULTS,), 60)
 
 
 def test_baseline_reports_tests_that_already_fail(
@@ -258,7 +262,7 @@ def test_baseline_reports_tests_that_already_fail(
     _suite_result(monkeypatch, 1, stdout="1 failed in 0.1s")
 
     with pytest.raises(ValueError, match=r"before any change.*\n1 failed in 0\.1s"):
-        environment.check_baseline(tmp_path, PYTHON_DEFAULTS, 60)
+        environment.check_baseline(tmp_path, (PYTHON_DEFAULTS,), 60)
 
 
 def test_baseline_reports_a_repository_without_pytest(
@@ -267,7 +271,7 @@ def test_baseline_reports_a_repository_without_pytest(
     _suite_result(monkeypatch, 1, stderr="/usr/bin/python: No module named pytest")
 
     with pytest.raises(ValueError, match="Wonka needs a uv project"):
-        environment.check_baseline(tmp_path, PYTHON_DEFAULTS, 60)
+        environment.check_baseline(tmp_path, (PYTHON_DEFAULTS,), 60)
 
 
 def test_baseline_reports_a_go_failure_with_its_output(
@@ -276,25 +280,27 @@ def test_baseline_reports_a_go_failure_with_its_output(
     monkeypatch.setattr(
         environment,
         "run_tests",
-        lambda repository, toolchain, timeout: subprocess.CompletedProcess(
+        lambda repository, toolchain, test, timeout: subprocess.CompletedProcess(
             [], 1, "FAIL\texample.com/widgets\t0.2s\n", ""
         ),
     )
 
     with pytest.raises(ValueError, match=r"before any change.*\nFAIL"):
-        environment.check_baseline(tmp_path, GO_DEFAULTS, 60)
+        environment.check_baseline(tmp_path, (GO_DEFAULTS,), 60)
 
 
 def test_baseline_reports_a_suite_that_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def times_out(repository: Path, toolchain: Toolchain, timeout: int) -> None:
+    def times_out(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> None:
         raise subprocess.TimeoutExpired("pytest", timeout)
 
     monkeypatch.setattr(environment, "run_pytest", times_out)
 
     with pytest.raises(ValueError, match="did not finish within 60 seconds"):
-        environment.check_baseline(tmp_path, PYTHON_DEFAULTS, 60)
+        environment.check_baseline(tmp_path, (PYTHON_DEFAULTS,), 60)
 
 
 class Steps:
@@ -319,7 +325,7 @@ def test_every_kind_of_step_is_recorded_on_the_host(
     steps = Steps()
 
     with recording(steps.record):
-        install_dependencies(tmp_path, PYTHON_DEFAULTS, 60)
+        install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
         environment.run_module(tmp_path, PYTHON_DEFAULTS, ["pytest"], 30)
         environment.run_program(tmp_path, PYTHON_DEFAULTS, ["make", "lint"], 30)
 
@@ -344,7 +350,7 @@ def test_every_kind_of_step_is_recorded_in_the_sandbox(
     steps = Steps()
 
     with recording(steps.record):
-        install_dependencies(clone, toolchain, 60)
+        install_dependencies(clone, (toolchain,), 60)
         environment.run_module(clone, toolchain, ["pytest"], 30)
         environment.run_program(clone, toolchain, ["make", "lint"], 30)
 
@@ -385,7 +391,7 @@ def test_a_failed_install_is_recorded_before_it_stops_the_run(
         pytest.raises(ValueError, match="uv sync --frozen failed"),
         recording(steps.record),
     ):
-        install_dependencies(clone, sandboxed(), 60)
+        install_dependencies(clone, (sandboxed(),), 60)
 
     (step,) = steps.finished
     assert (step["step"], step["exit_code"]) == ("install", 1)
@@ -435,3 +441,52 @@ def test_nothing_is_recorded_outside_a_recording_block(tmp_path: Path) -> None:
     environment.run_module(tmp_path, PYTHON_DEFAULTS, ["pytest"], 30)
 
     assert steps.entries == []
+
+
+def test_each_toolchain_installs_in_its_own_folder(
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
+) -> None:
+    web = replace(PYTHON_DEFAULTS, install="make install", folder="web")
+
+    install_dependencies(tmp_path, (PYTHON_DEFAULTS, web), 60)
+
+    assert [(call["arguments"], call["cwd"]) for call in uv_calls] == [
+        (["uv", "sync", "--frozen"], tmp_path),
+        (["make", "install"], tmp_path / "web"),
+    ]
+
+
+def test_a_folders_commands_run_there_with_its_own_environment(
+    tmp_path: Path, uv_calls: list[dict[str, Any]]
+) -> None:
+    web = replace(PYTHON_DEFAULTS, folder="web")
+    python = _clone_python(tmp_path / "web", "pytest")
+
+    environment.run_module(tmp_path, web, ["pytest"], 30)
+    environment.run_program(tmp_path, web, ["make", "lint"], 30)
+
+    module, program = uv_calls
+    assert module["arguments"] == [str(python), "-m", "pytest"]
+    assert module["cwd"] == program["cwd"] == tmp_path / "web"
+    assert program["env"]["PATH"].startswith(str(python.parent))
+
+
+def test_the_baseline_runs_every_toolchain_with_tests_and_names_the_failing_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+
+    def run_tests(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        ran.append(f"{test}{toolchain.place}")
+        return subprocess.CompletedProcess([], 1 if toolchain.folder == "api" else 0)
+
+    monkeypatch.setattr(environment, "run_tests", run_tests)
+    untested = replace(GO_DEFAULTS, test=None, folder="web")
+    api = replace(GO_DEFAULTS, folder="api")
+
+    with pytest.raises(ValueError, match="before any change"):
+        environment.check_baseline(tmp_path, (PYTHON_DEFAULTS, untested, api), 60)
+
+    assert ran == ["pytest", "go test ./... in api/"]
