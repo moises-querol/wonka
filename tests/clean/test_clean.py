@@ -90,6 +90,25 @@ def test_clean_deletes_only_the_clone_of_finished_pull_requests(
     assert github.state_lookups == [("acme/widgets", 7)]
 
 
+def test_clean_deletes_the_clones_a_plan_read_across_repositories(
+    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = _folder(tmp_path, 42)
+    (folder / "candidates" / "acme" / "gadgets").mkdir(parents=True)
+    _log(folder)
+    github.pull_request_states[7] = "merged"
+
+    assert cli.main(["clean"]) == 0
+
+    assert not (folder / "repo").exists()
+    assert not (folder / "candidates").exists()
+    assert (folder / "plan.md").exists()
+    assert printed(capsys.readouterr().out) == [
+        str(folder / "repo"),
+        str(folder / "candidates"),
+    ]
+
+
 def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:

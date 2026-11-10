@@ -246,16 +246,24 @@ size limit the oldest rounds are dropped, and the latest is always kept.
 
 1. It reads the issue and its trusted comments, and prepares a clone. A clone
    on another branch than the base is left alone, because that branch holds
-   work in progress.
+   work in progress. When the issue may change several repositories, it
+   clones each into the issue folder's `candidates/<owner>/<repo>` instead.
 2. A read-only planning agent explores the clone, given the prompt, the issue,
    the guidelines, and the lessons. No other repository text is sent up front.
+   With several clones, its tools read each under its `<owner>/<repo>/` path,
+   and it gets each repository's guidelines and lessons.
 3. The agent's final message is saved as the plan. It follows fixed sections,
    including the acceptance criteria the review later judges, limited in number
    since the review judges each one. A plan with no steps or no criteria is
    not saved, unless it is one of the kinds below that are not carried out.
+   With several candidate repositories, a plan to carry out names one under
+   `## Repository`, and the log records it as the repository the issue
+   changes; the work then clones it into the issue's own clone folder.
 
 Four kinds of plan are not carried out: one that refuses its issue, one that
-says the issue is too large and lists the smaller ones to file, one with no
+splits it under `## Split` into pieces, one pull request each, every piece
+naming its repository and criteria, what it shares with the others, and the
+pieces that merge first; one with no
 steps that leaves everything to a person under `## For a person`, and one with
 no steps that finds the issue already done under `## Already done`. All are
 kept, so a person can read them and act; `work` closes the issue of the last

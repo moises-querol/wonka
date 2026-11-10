@@ -3,16 +3,20 @@ from __future__ import annotations
 import pytest
 
 from wonka.plan.sections import (
+    Piece,
     acceptance_criteria,
     already_done,
     category,
     for_a_person,
     missing_sections,
     person_only,
+    pieces,
+    plan_repository,
     refusal,
+    split,
     split_for_a_person,
+    split_problems,
     steps,
-    too_large,
 )
 
 PLAN = """\
@@ -107,29 +111,104 @@ def test_an_indented_list_is_read_at_its_own_indentation() -> None:
     assert acceptance_criteria(plan) == ["The feature works", "The docs are updated"]
 
 
-def test_too_large_reads_the_proposed_split_until_the_next_heading() -> None:
-    plan = """\
-## Summary
-Split it.
+SPLIT = """\
+## Split
 
-## TOO LARGE
-- **Add the parser**: parse one file.
-- **Add the command**: print it.
+### Add the parser
+**Repository:** `acme/widgets`
+Scope: Parse the file
+after the format is fixed.
+Acceptance criteria:
+- [ ] It parses a file.
+- It fails cleanly
+  on a bad one.
+Agreements:
+- The format is version 2.
+
+### Add the command
+Repository: acme/gadgets
+Scope: Print it.
+**Acceptance criteria:**
+- It prints.
+Agreements: None
+After: Add the parser, Add the docs
 
 ## Risks
-None.
+- None.
 """
 
-    assert too_large(plan) == (
-        "- **Add the parser**: parse one file.\n- **Add the command**: print it."
-    )
+
+def test_split_reads_each_piece_with_its_fields() -> None:
+    assert pieces(SPLIT) == [
+        Piece(
+            title="Add the parser",
+            repository="acme/widgets",
+            scope="Parse the file after the format is fixed.",
+            criteria=("It parses a file.", "It fails cleanly on a bad one."),
+            agreements=("The format is version 2.",),
+            after=(),
+        ),
+        Piece(
+            title="Add the command",
+            repository="acme/gadgets",
+            scope="Print it.",
+            criteria=("It prints.",),
+            agreements=(),
+            after=("Add the parser", "Add the docs"),
+        ),
+    ]
+    assert split(SPLIT) is not None
+    assert split(SPLIT).startswith("### Add the parser")  # type: ignore[union-attr]
+    assert missing_sections(SPLIT) == []
+
+
+def test_an_older_too_large_plan_is_still_a_split_without_pieces() -> None:
+    plan = "## Too large\n- **Add the parser**: parse one file.\n\n## Risks\n"
+
+    assert split(plan) == "- **Add the parser**: parse one file."
+    assert pieces(plan) == []
+    assert split_problems(plan, ["acme/widgets"]) == []
+    assert missing_sections(plan) == []
 
 
 @pytest.mark.parametrize(
     "plan", ["# Generated plan\n", "## Too small\n- Add it.\n", ""]
 )
-def test_a_plan_without_the_section_is_not_too_large(plan: str) -> None:
-    assert too_large(plan) is None
+def test_a_plan_without_the_section_is_not_split(plan: str) -> None:
+    assert split(plan) is None
+    assert pieces(plan) == []
+
+
+def test_a_split_to_listed_repositories_with_criteria_has_no_problems() -> None:
+    assert split_problems(SPLIT, ["acme/widgets", "acme/gadgets"]) == []
+
+
+@pytest.mark.parametrize(
+    ("plan", "problem"),
+    [
+        (SPLIT, "'Add the command' names acme/gadgets, not one of acme/widgets"),
+        (
+            "## Split\n### Add it\nRepository: acme/widgets\nScope: All.\n",
+            "'Add it' has no acceptance criteria",
+        ),
+        (
+            "## Split\n### Add it\nScope: All.\nAcceptance criteria:\n- Done.\n",
+            "'Add it' names no repository",
+        ),
+        ("## Split\n- Add it.\n", "no `### <title>` piece"),
+    ],
+)
+def test_a_split_names_a_listed_repository_and_criteria_for_each_piece(
+    plan: str, problem: str
+) -> None:
+    assert any(problem in found for found in split_problems(plan, ["acme/widgets"]))
+
+
+def test_plan_repository_reads_the_first_line_of_its_section() -> None:
+    assert plan_repository("## Repository\n\n`acme/gadgets`\n\n## Steps\n") == (
+        "acme/gadgets"
+    )
+    assert plan_repository(SPLIT) is None
 
 
 def test_category_reads_the_type_and_size_whatever_the_heading_case() -> None:
@@ -225,12 +304,6 @@ def test_subheadings_keep_every_acceptance_criterion() -> None:
 """
 
     assert acceptance_criteria(plan) == ["It works.", "It is documented."]
-
-
-def test_too_large_keeps_the_issues_under_its_subheadings() -> None:
-    plan = "## Too large\n\n### First\n- Parse.\n\n### Second\n- Print.\n\n## Risks\n"
-
-    assert too_large(plan) == "### First\n- Parse.\n\n### Second\n- Print."
 
 
 def test_for_a_person_keeps_its_subheadings_and_the_rest_keeps_the_next_section() -> (

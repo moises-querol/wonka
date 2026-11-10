@@ -350,7 +350,7 @@ def test_a_plan_that_no_apply_follows_counts_toward_the_daily_budget(
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 1000000\n")
     monkeypatch.setattr(apply_work, "spent_tokens", lambda log: 42)
-    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
 
     cli.main(["work", "acme/widgets"])
 
@@ -1097,16 +1097,21 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert github.created == []
 
 
-SPLIT = "## Too large\n- Add the parser.\n- Add the command.\n"
-TOO_LARGE_PLAN = f"# Plan\n\nOne change.\n\n{SPLIT}"
+SPLIT = (
+    "## Split\n\n### Add the parser\nRepository: acme/widgets\nScope: Parse it.\n"
+    "Acceptance criteria:\n- It parses.\nAgreements: None\n\n"
+    "### Add the command\nRepository: acme/widgets\nScope: Print it.\n"
+    "Acceptance criteria:\n- It prints.\nAgreements: None\nAfter: Add the parser\n"
+)
+SPLIT_PLAN = f"# Plan\n\nOne change.\n\n{SPLIT}"
 
 
-def test_work_does_not_implement_a_too_large_plan(
+def test_work_does_not_implement_a_split_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
-    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -1114,13 +1119,13 @@ def test_work_does_not_implement_a_too_large_plan(
     assert github.created == []
     assert read_log(labelled)["runs"] == []
     status = github.status()
-    assert "### Wonka: Too large for one pull request" in status
-    assert "- Add the parser." in status
-    assert "- Add the command." in status
+    assert "### Wonka: Split into several pull requests" in status
+    assert "### Add the parser" in status
+    assert "After: Add the parser" in status
     (notice,) = notices(github)
-    assert "too large for one pull request" in notice
-    assert "- Add the parser." in notice
-    assert "- Add the command." in notice
+    assert "splits this issue into several pull requests" in notice
+    assert "### Add the parser" in notice
+    assert "### Add the command" in notice
 
 
 PERSON_ONLY_PLAN = (
@@ -1186,14 +1191,14 @@ def test_an_already_done_issue_a_person_reopens_stays_open(
     assert len(agent_runs.requests) == 1
 
 
-def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
+def test_editing_the_section_out_of_a_split_plan_lets_work_go_on(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
-    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
     assert cli.main(["work", "acme/widgets"]) == 0
-    labelled.write_text(TOO_LARGE_PLAN.replace(SPLIT, ""), encoding="utf-8")
+    labelled.write_text(SPLIT_PLAN.replace(SPLIT, ""), encoding="utf-8")
     agent_runs.forget()
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
@@ -1203,12 +1208,12 @@ def test_editing_the_section_out_of_a_too_large_plan_lets_work_go_on(
     assert read_log(labelled)["status"] == "pr_open"
 
 
-def test_planning_again_replaces_a_too_large_plan(
+def test_planning_again_replaces_a_split_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
-    agent_runs.script = [lambda tools: TOO_LARGE_PLAN]
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
     assert cli.main(["work", "acme/widgets"]) == 0
     github.on_issue = [_person(101, "/wonka plan Keep it to one pull request.")]
     agent_runs.forget()
@@ -1222,7 +1227,7 @@ def test_planning_again_replaces_a_too_large_plan(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert len(github.created) == 1
-    assert "## Too large" not in labelled.read_text(encoding="utf-8")
+    assert "## Split" not in labelled.read_text(encoding="utf-8")
 
 
 def test_work_skips_an_issue_with_an_open_blocker(

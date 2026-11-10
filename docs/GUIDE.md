@@ -185,11 +185,17 @@ by hand.
 The plan then holds only a `## Refused` heading and the reason, and `plan`
 exits 1. `apply` will not carry it out unless you replace `plan.md`.
 
-**Issues that are too large.** When the issue is too large for one pull request,
-the plan holds only a `## Too large` section listing the smaller issues to file,
-each a title and a one-line scope. `apply` will not carry it out. To go on, split
-the issue into those smaller ones, replace `plan.md` with a plan that has no such
-section, or comment `/wonka plan <guidance>` to plan it as one pull request.
+**Issues that need several pull requests.** When the issue needs more than one
+pull request, the plan holds only a `## Split` section, with one `### <title>`
+piece per pull request. Each piece gives its `Repository:`, its `Scope:`, its
+`Acceptance criteria:`, the `Agreements:` it shares with the other pieces, such
+as names, versions, or settings, and, `After:`, the pieces that must merge
+first. A split whose piece names a repository Wonka may not change, or lists no
+criteria, is not saved. `apply` will not carry out a split, and Wonka does not
+file its pieces yet. To go on, file the pieces as issues, replace `plan.md`
+with a plan that has no such section, or comment `/wonka plan <guidance>` to
+plan it as one pull request. A plan written before `## Split`, which ends in
+`## Too large`, counts as a split.
 
 **Issues only a person can do.** When everything the issue asks for is out of
 the agents' reach, such as adding dependencies, the plan has no `## Steps` and
@@ -504,7 +510,7 @@ place:
 - the issue's status;
 - the reason the plan refuses the issue, if it does; nothing else of the
   plan is shown;
-- the smaller issues a plan too large for one pull request proposes;
+- the pieces a plan splits the issue into;
 - what to do by hand, when the plan leaves everything to a person;
 - the pull request, once one is open;
 - the issues opened for later while working on it;
@@ -526,7 +532,7 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its pull request's change measures that size, as Merging small pull requests explains; before there is one, its plan's `## Category` gives it. Each new commit or plan may swap it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, is too large, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
@@ -685,26 +691,24 @@ repositories = ["acme/tracker"]                       # where the issues are
 code_repositories = ["acme/widgets", "acme/gadgets"]  # what they change
 ```
 
-Each issue changes one repository, chosen the first time Wonka takes it:
+The repositories an issue may change are chosen the first time Wonka takes it:
 
-1. the one a label `wonka:<owner>/<repository>` names, such as
+1. the ones its labels `wonka:<owner>/<repository>` name, such as
    `wonka:acme/widgets` (the prefix is `[github]` `label`);
-2. without such a label, the only repository listed;
-3. else the issue's own repository, when it is listed.
+2. without such a label, every repository listed.
 
-An issue that names no listed repository, or several, is not started: `work`
-prints why and tries again at its next run. Create the labels on the
+An issue whose label names a repository the list leaves out is not started:
+`work` prints why and tries again at its next run. Create the labels on the
 repositories the issues are in, such as
 `gh label create wonka:acme/widgets --repo acme/tracker`.
 
-Once chosen, the repository stays, even if the labels change. To move an
-issue, delete its workspace folder and label it again.
-
-Wonka does not split work that needs changes in several repositories; split
-it by hand. File one issue per repository, each with its own
-`wonka:<owner>/<repository>` label and acceptance criteria, and write what the
-changes must agree on, such as names, versions, or settings, in each. When one
-must merge first, mark the other as blocked by it, so Wonka waits for it.
+With one candidate, the issue changes it. With several, the planning agent
+reads a clone of each and decides: a plan for one pull request names its
+repository under `## Repository`, and the issue changes that one; an issue
+that needs changes in several ends in a `## Split`, with one piece per pull
+request and repository. Once a run has started, the repository stays, even if
+the labels change. To move an issue, delete its workspace folder and label it
+again.
 
 What happens where:
 
@@ -1338,9 +1342,10 @@ Start from the file in `src/wonka/prompts/` and keep what the rest of Wonka
 relies on:
 
 - the tools it names;
-- its output format: `## Steps`, `## Acceptance criteria`, and `## Category`,
+- its output format: `## Repository` when the issue may change several
+  repositories, `## Steps`, `## Acceptance criteria`, and `## Category`,
   with an optional `## For a person` section, or only `## For a person`
-  without `## Steps`, or only `## Already done`, or only `## Too large`, or
+  without `## Steps`, or only `## Already done`, or only `## Split`, or
   `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
 

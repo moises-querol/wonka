@@ -25,10 +25,19 @@ from wonka.git import (
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
-from wonka.plan.sections import missing_sections, refusal
+from wonka.plan.sections import (
+    already_done,
+    missing_sections,
+    person_only,
+    plan_repository,
+    refusal,
+    split,
+    split_problems,
+)
 from wonka.settings import (
     agent_timeout,
     base_branch,
+    code_repositories,
     command_timeout,
     github_account,
     github_host,
@@ -36,7 +45,7 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
-from wonka.targets import code_repository
+from wonka.targets import candidate_repositories
 from wonka.tools import reading_tools
 from wonka.workspace import (
     IssueDetails,
@@ -56,24 +65,31 @@ MAX_PLAN_CHARS = 50_000
 
 def _issue_text(
     issue: Issue,
-    slug: str,
+    slugs: Sequence[str],
     guidelines: str,
-    lessons: Lessons,
+    lessons: str,
     trusted: Trust,
     guidance: Comment | None,
     earlier: str,
 ) -> str:
     """Render the issue, its trusted comments, the guidelines, and the lessons.
 
-    `slug` is the repository the issue changes. Wonka's own comments and
-    `/wonka` commands are left out, whoever posted them; the guidance of a
-    `/wonka plan` command follows them, and `earlier`, a plan that did not
+    `slugs` are the repositories the issue may change. Wonka's own comments
+    and `/wonka` commands are left out, whoever posted them; the guidance of
+    a `/wonka plan` command follows them, and `earlier`, a plan that did not
     finish, comes last.
     """
     pieces = [f"Issue: {issue.reference.url}"]
-    if slug != issue.reference.slug:
+    if len(slugs) > 1:
         pieces.append(
-            f"The issue is implemented in the repository {slug}, which your tools read."
+            "The issue may change any of the repositories "
+            f"{', '.join(slugs)}. Your tools read each one's clone under its "
+            "`<owner>/<repo>/` path."
+        )
+    elif slugs[0] != issue.reference.slug:
+        pieces.append(
+            f"The issue is implemented in the repository {slugs[0]}, which your "
+            "tools read."
         )
     pieces += [
         prompts.fence("issue_title", issue.title),
@@ -92,7 +108,7 @@ def _issue_text(
             + prompts.fence("comment", guidance.body, author=guidance.author)
         )
     pieces.append(guidelines)
-    pieces.append(lessons.section("implement", "review"))
+    pieces.append(lessons)
     pieces.append(earlier)
     return prompts.join(pieces)
 
@@ -120,17 +136,15 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
     )
 
 
-def _prepare_repository(
-    workspace: IssueWorkspace, slug: str, account: Account
-) -> Repository:
-    """Return the clone of the repository `slug` on the up-to-date base branch.
+def _prepare_repository(path: Path, slug: str, account: Account) -> Repository:
+    """Return the clone at `path` of the repository `slug` on its base branch.
 
     A clone already on the issue's branch holds work in progress, so it is used
     as it is.
     """
     repository = Repository.open_or_clone(
         RepositoryReference.from_slug(slug, account.host).clone_url,
-        workspace.repository,
+        path,
         command_timeout(),
         credentials=lambda: account.environment(slug),
         base=base_branch(),
@@ -144,7 +158,10 @@ def _prepare_repository(
 
 
 def _save_log(
-    workspace: IssueWorkspace, issue: Issue, slug: str, model: ModelSettings
+    workspace: IssueWorkspace,
+    issue: Issue,
+    slugs: Sequence[str],
+    model: ModelSettings,
 ) -> tuple[Log, Planning, bool]:
     """Start one planning entry and say whether the issue had no run yet."""
     details: IssueDetails = {
@@ -152,7 +169,7 @@ def _save_log(
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log = workspace.read_log() or new_log(slug, details)
+    log = workspace.read_log() or new_log(slugs[0], details, slugs)
     unplanned = not log["runs"]
     if log.get("status") == "new":
         # Until the plan is written, a failed planning is what the log shows.
@@ -209,6 +226,79 @@ def _warn_uncovered(
         logger.warning("%s", toolchain.uncovered_warning(slug, missing))
 
 
+def _candidates(issue: Issue, log: Log | None) -> tuple[str, ...]:
+    """Return the repositories the plan may change.
+
+    A log records them the first time Wonka takes the issue, so a later label
+    does not move it; once a run started, only the repository it changes is
+    left.
+    """
+    if log is None:
+        return candidate_repositories(issue)
+    candidates = log.get("candidates")
+    if log["runs"] or not candidates:
+        return (log["repository"],)
+    return tuple(candidates)
+
+
+def _read_guidance(
+    workspace: IssueWorkspace, repositories: dict[str, Repository]
+) -> tuple[str, str]:
+    """Return the guidelines and lessons of each repository the plan may change.
+
+    With several, each repository's part is introduced by its name.
+    """
+    guidelines: list[str] = []
+    lessons: list[str] = []
+    for slug, repository in repositories.items():
+        named = f"For the repository {slug}:\n" if len(repositories) > 1 else ""
+        if found := guidelines_section(repository):
+            guidelines.append(named + found)
+        if found := Lessons(workspace.lessons(slug)).section("implement", "review"):
+            lessons.append(named + found)
+    return prompts.join(guidelines), prompts.join(lessons)
+
+
+def _check(plan: str, slugs: Sequence[str], own: str) -> str | None:
+    """Return the repository among `slugs` the plan names, or None.
+
+    Raises `ValueError` for a plan that cannot be kept. A split's pieces may
+    go to any repository `[github]` `code_repositories` lists, or the issue's
+    own `own` without it. An implementation plan of an issue that may change
+    several repositories names one of them under `## Repository`.
+    """
+    if not plan.strip():
+        raise ValueError("The model returned an empty plan.")
+    if len(plan) > MAX_PLAN_CHARS:
+        raise ValueError(
+            f"The model returned {len(plan):,} characters, more than a plan "
+            f"has ({MAX_PLAN_CHARS:,} at most), so they were not kept. It "
+            f"begins: {plan[:200]!r}"
+        )
+    if missing := missing_sections(plan):
+        raise ValueError(
+            f"The model returned a plan with nothing under {' or '.join(missing)}, "
+            f"so it was not kept. It begins: {plan[:200]!r}"
+        )
+    if problems := split_problems(plan, code_repositories() or (own,)):
+        raise ValueError(
+            f"The model returned a split that was not kept: {'; '.join(problems)}."
+        )
+    if len(slugs) == 1:
+        return None
+    kinds = (refusal, split, person_only, already_done)
+    if any(read(plan) is not None for read in kinds):
+        return None
+    named = plan_repository(plan)
+    if named not in slugs:
+        raise ValueError(
+            f"The model returned a plan whose `## Repository` names "
+            f"{named or 'nothing'}, not one of {', '.join(slugs)}, so it was "
+            "not kept."
+        )
+    return named
+
+
 def _write_plan(
     reference: IssueReference,
     issue: Issue,
@@ -224,16 +314,26 @@ def _write_plan(
         len(issue.comments),
         workspace.root,
     )
-    # The repository is chosen once; a log already records it.
-    recorded = workspace.read_log()
-    slug = recorded["repository"] if recorded else code_repository(issue)
-    repository = _prepare_repository(workspace, slug, account)
-    # An unrecognized repository, or a Go one with no sandbox, stops here,
-    # before the planning model is called.
-    toolchains = toolchain.resolve(repository.path, slug)
-    _warn_uncovered(github, slug, toolchains)
+    slugs = _candidates(issue, workspace.read_log())
+    if len(slugs) == 1:
+        repository = _prepare_repository(workspace.repository, slugs[0], account)
+        # An unrecognized repository, or a Go one with no sandbox, stops here,
+        # before the planning model is called.
+        toolchains = toolchain.resolve(repository.path, slugs[0])
+        _warn_uncovered(github, slugs[0], toolchains)
+        repositories = {slugs[0]: repository}
+        readable, clones = repository.path, False
+    else:
+        # Each clone sits under its `<owner>/<repo>` path; the repository the
+        # plan names is cloned again for its work, so these stay as they are.
+        repositories = {
+            slug: _prepare_repository(workspace.candidates / slug, slug, account)
+            for slug in slugs
+        }
+        readable, clones = workspace.candidates, True
+    guidelines, lessons = _read_guidance(workspace, repositories)
     model = model_settings(["plan"])["plan"]
-    log, entry, unplanned = _save_log(workspace, issue, slug, model)
+    log, entry, unplanned = _save_log(workspace, issue, slugs, model)
 
     def save_progress(progress: AgentProgress) -> None:
         entry["tool_calls"] = progress.tool_calls
@@ -251,12 +351,12 @@ def _write_plan(
             name="planning",
             model=ModelFactory.create(model),
             system_prompt=prompts.load("plan.md"),
-            tools=reading_tools(repository.path),
+            tools=reading_tools(readable, clones=clones),
             request=_issue_text(
                 issue,
-                slug,
-                guidelines_section(repository),
-                Lessons(workspace.lessons(slug)),
+                slugs,
+                guidelines,
+                lessons,
                 trust(),
                 guidance,
                 _earlier_attempt(workspace, log),
@@ -265,19 +365,11 @@ def _write_plan(
             max_seconds=agent_timeout(),
             on_progress=save_progress,
         )
-    if not plan.strip():
-        raise ValueError("The model returned an empty plan.")
-    if len(plan) > MAX_PLAN_CHARS:
-        raise ValueError(
-            f"The model returned {len(plan):,} characters, more than a plan "
-            f"has ({MAX_PLAN_CHARS:,} at most), so they were not kept. It "
-            f"begins: {plan[:200]!r}"
-        )
-    if missing := missing_sections(plan):
-        raise ValueError(
-            f"The model returned a plan with nothing under {' or '.join(missing)}, "
-            f"so it was not kept. It begins: {plan[:200]!r}"
-        )
+    named = _check(plan, slugs, reference.slug)
+    if named is not None:
+        # The issue changes the repository its plan names.
+        log["repository"] = named
+        workspace.write_log(log)
     workspace.plan.write_text(plan, encoding="utf-8")
     logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
     if unplanned:

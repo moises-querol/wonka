@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -14,6 +15,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.git import (
@@ -26,7 +28,13 @@ from wonka.git import (
 )
 from wonka.plan import command as plan_command
 from wonka.serve.events import Router
-from wonka.targets import branch_issue, branch_stem, changes, code_repository
+from wonka.targets import (
+    branch_issue,
+    branch_stem,
+    candidate_repositories,
+    changes,
+    code_repository,
+)
 from wonka.work import command as work_command
 from wonka.workspace import IssueWorkspace, new_log
 
@@ -38,47 +46,49 @@ def _issue(*labels: str, reference: IssueReference = TRACKER_ISSUE) -> Issue:
 
 
 def test_without_code_repositories_an_issue_changes_its_own_repository() -> None:
+    assert candidate_repositories(_issue("wonka:acme/widgets")) == ("acme/tracker",)
     assert code_repository(_issue("wonka:acme/widgets")) == "acme/tracker"
 
 
 @pytest.mark.parametrize(
-    ("listed", "labels", "chosen"),
+    ("listed", "labels", "candidates"),
     [
         # The label names one of the listed repositories.
         (
             ["acme/widgets", "acme/gadgets"],
             ["wonka", "wonka:acme/gadgets"],
-            "acme/gadgets",
+            ("acme/gadgets",),
+        ),
+        # Several labels name several of them.
+        (
+            ["acme/widgets", "acme/gadgets", "acme/tracker"],
+            ["wonka:acme/widgets", "wonka:acme/gadgets"],
+            ("acme/gadgets", "acme/widgets"),
         ),
         # Without a label, the only repository listed.
-        (["acme/widgets"], ["wonka"], "acme/widgets"),
-        # Without a label, the issue's own repository when it is listed.
-        (["acme/widgets", "acme/tracker"], ["wonka"], "acme/tracker"),
+        (["acme/widgets"], ["wonka"], ("acme/widgets",)),
+        # Without a label, every repository listed.
+        (
+            ["acme/widgets", "acme/tracker"],
+            ["wonka"],
+            ("acme/widgets", "acme/tracker"),
+        ),
     ],
 )
-def test_the_repository_to_change_comes_from_the_label_or_the_list(
-    listed: list[str], labels: list[str], chosen: str
+def test_the_repositories_to_change_come_from_the_labels_or_the_list(
+    listed: list[str], labels: list[str], candidates: tuple[str, ...]
 ) -> None:
     configure(f"[github]\ncode_repositories = {listed!r}\n".replace("'", '"'))
 
-    assert code_repository(_issue(*labels)) == chosen
+    assert candidate_repositories(_issue(*labels)) == candidates
+    assert code_repository(_issue(*labels)) == candidates[0]
 
 
-@pytest.mark.parametrize(
-    ("labels", "problem"),
-    [
-        ([], "Give it one of the labels `wonka:acme/widgets`, `wonka:acme/gadgets`."),
-        (["wonka:other/repo"], "names other/repo to change, which [github]"),
-        (["wonka:acme/widgets", "wonka:acme/gadgets"], "names several repositories"),
-    ],
-)
-def test_an_issue_that_names_no_listed_repository_is_refused(
-    labels: list[str], problem: str
-) -> None:
+def test_an_issue_that_names_an_unlisted_repository_is_refused() -> None:
     configure('[github]\ncode_repositories = ["acme/widgets", "acme/gadgets"]\n')
 
-    with pytest.raises(ValueError, match=problem.replace("[", r"\[")):
-        code_repository(_issue(*labels))
+    with pytest.raises(ValueError, match=r"names other/repo to change, which \[github"):
+        candidate_repositories(_issue("wonka:acme/widgets", "wonka:other/repo"))
 
 
 def test_the_target_label_follows_the_configured_label() -> None:
@@ -87,9 +97,11 @@ def test_the_target_label_follows_the_configured_label() -> None:
         'code_repositories = ["acme/widgets", "acme/gadgets"]\n'
     )
 
-    assert code_repository(_issue("bot:acme/gadgets")) == "acme/gadgets"
-    with pytest.raises(ValueError, match="`bot:acme/widgets`"):
-        code_repository(_issue("wonka:acme/gadgets"))
+    assert candidate_repositories(_issue("bot:acme/gadgets")) == ("acme/gadgets",)
+    assert candidate_repositories(_issue("wonka:acme/gadgets")) == (
+        "acme/widgets",
+        "acme/gadgets",
+    )
 
 
 def test_a_branch_in_another_repository_names_the_issue_s_repository() -> None:
@@ -232,20 +244,129 @@ def test_the_repository_is_kept_once_work_started(
     assert set(cloned) == {"acme/widgets"}
 
 
-def test_an_issue_naming_no_repository_fails_without_a_log(
+def _read_every_clone(tools: dict[str, BaseTool]) -> str:
+    """Plan acme/gadgets after listing and reading through the planning tools."""
+    listing = tools["list_files"].invoke({"path": "."})
+    assert listing.splitlines() == [
+        "acme/gadgets/app.py",
+        "acme/gadgets/uv.lock",
+        "acme/widgets/app.py",
+        "acme/widgets/uv.lock",
+    ]
+    assert tools["read_file"].invoke({"path": "acme/gadgets/app.py"}) == "answer = 42\n"
+    assert "acme/widgets/app.py:1:" in tools["search_files"].invoke(
+        {"pattern": "answer"}
+    )
+    return "## Repository\n`acme/gadgets`\n\n" + PLAN
+
+
+def test_an_issue_with_several_labels_is_planned_and_changes_the_one_named(
     tracker_issue: Issue,
     cloned: list[str],
+    agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.diagnostic_issue = _issue(
+        "wonka", "wonka:acme/widgets", "wonka:acme/gadgets"
+    )
+    agent_runs.script = [
+        _read_every_clone,
+        writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["work"]) == 0
+
+    folder = tmp_path / "workspace" / "acme" / "tracker" / "5"
+    log = read_log(folder / "plan.md")
+    assert log["repository"] == "acme/gadgets"
+    assert log["candidates"] == ["acme/gadgets", "acme/widgets"]
+    assert "acme/gadgets, acme/widgets" in agent_runs.requests[0]
+    assert (folder / "candidates" / "acme" / "widgets" / "app.py").is_file()
+    (created,) = github.created
+    assert created["slug"] == "acme/gadgets"
+
+
+def test_an_issue_without_a_label_may_change_every_listed_repository(
+    tracker_issue: Issue,
+    cloned: list[str],
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
 ) -> None:
     github.diagnostic_issue = _issue("wonka")
+    agent_runs.script = [_read_every_clone]
 
-    assert cli.main(["work"]) == 1
+    assert cli.main(["plan", TRACKER_ISSUE.url]) == 0
 
-    assert "does not say which repository to change" in capsys.readouterr().err
-    assert not (tmp_path / "workspace" / "acme" / "tracker" / "5" / "log.json").exists()
-    assert cloned == []
+    folder = tmp_path / "workspace" / "acme" / "tracker" / "5"
+    assert read_log(folder / "plan.md")["repository"] == "acme/gadgets"
+    assert sorted(cloned) == ["acme/gadgets", "acme/widgets"]
+    # The clone the work uses is made once the plan named its repository.
+    assert not (folder / "repo").exists()
+
+
+@pytest.mark.parametrize(
+    ("reply", "problem"),
+    [
+        (PLAN, "`## Repository` names nothing"),
+        ("## Repository\nother/repo\n\n" + PLAN, "names other/repo"),
+        (
+            "## Split\n### Add it\nRepository: other/repo\n"
+            "Acceptance criteria:\n- Done.\n",
+            "'Add it' names other/repo",
+        ),
+    ],
+)
+def test_a_plan_naming_no_candidate_repository_is_not_kept(
+    tracker_issue: Issue,
+    cloned: list[str],
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+    reply: str,
+    problem: str,
+) -> None:
+    github.diagnostic_issue = _issue(
+        "wonka", "wonka:acme/widgets", "wonka:acme/gadgets"
+    )
+    agent_runs.script = [lambda tools: reply]
+
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        plan_command.plan_issue(TRACKER_ISSUE)
+
+    folder = tmp_path / "workspace" / "acme" / "tracker" / "5"
+    assert not (folder / "plan.md").exists()
+
+
+def test_a_split_across_listed_repositories_is_kept_and_not_carried_out(
+    tracker_issue: Issue,
+    cloned: list[str],
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.diagnostic_issue = _issue(
+        "wonka", "wonka:acme/widgets", "wonka:acme/gadgets"
+    )
+    agent_runs.script = [
+        lambda tools: (
+            "## Split\n\n### Add the parser\nRepository: acme/widgets\n"
+            "Scope: Parse it.\nAcceptance criteria:\n- It parses.\n"
+            "Agreements: None\n\n### Add the command\nRepository: acme/gadgets\n"
+            "Scope: Print it.\nAcceptance criteria:\n- It prints.\n"
+            "Agreements:\n- The format.\nAfter: Add the parser\n"
+        )
+    ]
+
+    assert cli.main(["work"]) == 0
+
+    assert "splits the issue into these pull requests" in capsys.readouterr().out
+    assert "### Wonka: Split into several pull requests" in github.status()
+    assert "### Add the command" in github.status()
+    assert github.created == []
 
 
 def test_the_limit_counts_the_pull_requests_of_the_repository_changed(

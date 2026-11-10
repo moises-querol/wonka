@@ -118,12 +118,23 @@ def test_a_budget_stop_shows_the_tokens_counted(
     assert notices(github) == []
 
 
-def test_a_too_large_plan_is_stuck_and_not_planned(
-    github: FakeGitHub, log: IssueLog
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "## Split\n### Add the parser\nRepository: acme/widgets\n",
+        # A plan written before `## Split`.
+        "## Too large\n- Add the parser.\n",
+    ],
+)
+def test_a_split_plan_is_stuck_and_not_planned(
+    github: FakeGitHub, log: IssueLog, plan: str
 ) -> None:
-    _show(github, log, "too_large", plan="## Too large\n- Add the parser.\n")
+    _show(github, log, "split", plan=plan)
 
     assert github.added_labels == [(42, "wk-stuck")]
+    status = github.status()
+    assert "### Wonka: Split into several pull requests" in status
+    assert "Add the parser" in status
 
 
 def test_a_person_only_plan_is_stuck_and_not_planned(

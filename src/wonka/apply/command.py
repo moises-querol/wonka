@@ -48,11 +48,11 @@ from wonka.git import (
 )
 from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
 from wonka.plan.sections import (
-    TOO_LARGE,
+    SPLIT,
     already_done,
     person_only,
     refusal,
-    too_large,
+    split,
 )
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
@@ -643,13 +643,12 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             f"The plan refuses its issue: {reason} Replace {plan_path} with a "
             "plan to implement it."
         )
-    split = too_large(plan)
-    if split is not None:
+    pieces = split(plan)
+    if pieces is not None:
         print(
-            "The plan says the issue is too large for one pull request. Split "
-            f"the issue into these smaller ones, or remove the `{TOO_LARGE}` "
-            f"section from {plan_path} to implement it as one pull request:\n"
-            f"{split}",
+            "The plan splits the issue into these pull requests. File them as "
+            f"issues, or replace the `{SPLIT}` section of {plan_path} with an "
+            f"implementation plan to implement it as one:\n{pieces}",
             file=sys.stderr,
         )
         return 1

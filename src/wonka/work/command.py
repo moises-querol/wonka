@@ -32,7 +32,7 @@ from wonka.git import (
 )
 from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
-from wonka.plan.sections import already_done, person_only, refusal, too_large
+from wonka.plan.sections import already_done, person_only, refusal, split
 from wonka.sandbox import podman
 from wonka.settings import (
     auto_merge,
@@ -50,7 +50,7 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
-from wonka.targets import branch_issue, changes, code_repository
+from wonka.targets import branch_issue, candidate_repositories, changes, code_repository
 from wonka.work.commands import take_commands
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace import (
@@ -134,18 +134,21 @@ def _open_log(
 ) -> IssueLog:
     """Return the issue's log, starting one the first time `work` takes it.
 
-    The repository its changes go to is chosen then, from its labels.
+    The repositories its changes may go to are chosen then, from its labels;
+    with several, its plan names the one it changes.
     """
     if workspace.read_log() is None:
         issue = github.issue_details(reference)
+        slugs = candidate_repositories(issue)
         workspace.write_log(
             new_log(
-                code_repository(issue),
+                slugs[0],
                 {
                     "url": reference.url,
                     "number": reference.number,
                     "title": issue.title,
                 },
+                slugs,
             )
         )
     return IssueLog.load(workspace)
@@ -177,14 +180,14 @@ def _next_step(
             "to plan it again."
         )
         return "refused", 0
-    split = too_large(plan)
-    if split is not None:
+    pieces = split(plan)
+    if pieces is not None:
         print(
-            "The issue is too large for one pull request. Split it into these "
-            f"smaller issues, or comment `/wonka plan <guidance>` to plan it "
-            f"as one pull request:\n{split}"
+            "The plan splits the issue into these pull requests, which Wonka "
+            "does not file yet. File them as issues, or comment `/wonka plan "
+            f"<guidance>` to plan it as one pull request:\n{pieces}"
         )
-        return "too_large", 0
+        return "split", 0
     tasks = person_only(plan)
     if tasks is not None:
         print(

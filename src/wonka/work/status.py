@@ -22,7 +22,7 @@ from wonka.plan.sections import (
     category,
     person_only,
     refusal,
-    too_large,
+    split,
 )
 from wonka.settings import status_label_prefix
 from wonka.workspace import (
@@ -44,7 +44,7 @@ Situation = Literal[
     "budget",
     "cancelled",
     "refused",
-    "too_large",
+    "split",
     "person_only",
     "already_done",
     "attention",
@@ -103,13 +103,13 @@ _SHOWN: dict[Situation, _Shown] = {
         asks_about="plan",
         label="stuck",
     ),
-    "too_large": _Shown(
-        "Too large for one pull request",
-        "Split the issue into the smaller issues above, or comment "
-        "`/wonka plan <guidance>` to plan it as one pull request.",
-        "Wonka judged this issue too large for one pull request; the smaller "
-        "issues it proposes follow. Split the issue into them, or comment "
-        "`/wonka plan <guidance>` to plan it as one pull request.",
+    "split": _Shown(
+        "Split into several pull requests",
+        "File the pieces above as issues, since Wonka does not file them yet, "
+        "or comment `/wonka plan <guidance>` to plan it as one pull request.",
+        "Wonka's plan splits this issue into several pull requests; its pieces "
+        "follow. File them as issues, or comment `/wonka plan <guidance>` to "
+        "plan it as one pull request.",
         asks_about="plan",
         label="stuck",
     ),
@@ -199,7 +199,7 @@ def render(
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
-    gives, the smaller issues a too-large plan proposes, what a plan that
+    gives, the pieces a plan splits the issue into, what a plan that
     leaves everything to a person asks of them, and what a plan finds already
     does the issue; what the last run failed on is shown in full.
     """
@@ -212,9 +212,9 @@ def render(
     reason = refusal(plan) if plan else None
     if reason:
         pieces.append(f"**Refused:** {reason}")
-    split = too_large(plan) if plan else None
-    if split is not None:
-        pieces.append("**Too large for one pull request:**\n\n" + _fenced(split))
+    split_into = split(plan) if plan else None
+    if split_into is not None:
+        pieces.append("**Split into these pull requests:**\n\n" + _fenced(split_into))
     tasks = person_only(plan) if plan else None
     if tasks is not None:
         pieces.append("**For a person:**\n\n" + _fenced(tasks))
@@ -253,12 +253,12 @@ def publish(
     """
     shown = _SHOWN[situation]
     _comment(github, reference, log, render(log, plan, situation, failure))
-    split = too_large(plan) if plan else None
+    split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
     carried_out = (
         plan
         and refusal(plan) is None
-        and split is None
+        and split_into is None
         and tasks is None
         and already_done(plan) is None
     )
@@ -268,7 +268,7 @@ def publish(
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
-        listed = split if split is not None else tasks
+        listed = split_into if split_into is not None else tasks
         _notice(github, reference, log, shown, key, failure, listed)
 
 

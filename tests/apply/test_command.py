@@ -1059,7 +1059,7 @@ def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
     assert github.created == []
 
 
-def test_apply_does_not_carry_out_a_too_large_plan(
+def test_apply_does_not_carry_out_a_split_written_as_too_large(
     plan: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,

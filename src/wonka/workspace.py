@@ -321,12 +321,15 @@ class LogFields(TypedDict, total=False):
     superseded_pull_request: PullRequestDetails
     code_steps: list[CodeStep]
     last_step: LastStep
+    candidates: list[str]
 
 
 class Log(LogFields):
     """The whole of `log.json`.
 
     `repository` is the `<owner>/<repository>` the issue's changes go to.
+    `candidates`, when the issue may change several repositories, lists them
+    until a run starts; the plan names the one in `repository`.
     """
 
     version: int
@@ -335,12 +338,13 @@ class Log(LogFields):
     runs: list[Run]
 
 
-def new_log(slug: str, issue: IssueDetails) -> Log:
+def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> Log:
     """Start the log of an issue no command has worked on yet.
 
-    `slug` is the repository its changes go to.
+    `slug` is the repository its changes go to, the first of `candidates`
+    when the issue may change several.
     """
-    return {
+    log: Log = {
         "version": LOG_VERSION,
         "repository": slug,
         "issue": issue,
@@ -348,6 +352,9 @@ def new_log(slug: str, issue: IssueDetails) -> Log:
         "status": "new",
         "runs": [],
     }
+    if len(candidates) > 1:
+        log["candidates"] = list(candidates)
+    return log
 
 
 def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
@@ -659,6 +666,11 @@ class IssueWorkspace:
     @property
     def repository(self) -> Path:
         return self.root / "repo"
+
+    @property
+    def candidates(self) -> Path:
+        """The folder of the clones a plan reads when it may change several."""
+        return self.root / "candidates"
 
     @property
     def plan(self) -> Path:

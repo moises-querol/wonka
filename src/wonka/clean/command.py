@@ -61,6 +61,9 @@ def _record_ending(
 def run(args: argparse.Namespace) -> int:
     """Delete the clones of idle issues whose pull request is merged or closed.
 
+    The clones are the issue's own and those its plan read when the issue may
+    change several repositories.
+
     The log, plan, and report stay, and the log records how the pull request
     ended, so a cleaned issue is not looked up again. With `--purge`, the
     issue's whole folder goes instead. A merged state is recorded with the
@@ -77,21 +80,24 @@ def run(args: argparse.Namespace) -> int:
             continue
         log, number = found
         cleaned = log.get("status") in FINISHED
-        if cleaned and not args.purge and not workspace.repository.exists():
+        clones = [workspace.repository, workspace.candidates]
+        targets = [workspace.root] if args.purge else clones
+        if cleaned and not any(target.exists() for target in targets):
             continue
-        target = workspace.root if args.purge else workspace.repository
         try:
             with workspace.lock():
                 if not cleaned:
                     github = github or GitHub(github_account())
                     if not _record_ending(workspace, log, number, github):
                         continue
-                if target.exists():
+                removed = [target for target in targets if target.exists()]
+                for target in removed:
                     shutil.rmtree(target)
         except ValueError as error:
             print(f"{workspace.root} is in use: {error}")
             continue
-        print(target)
+        for target in removed or targets[:1]:
+            print(target)
         deleted += 1
     if not deleted:
         print("Nothing to delete.")

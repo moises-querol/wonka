@@ -264,12 +264,28 @@ def _without_shell(command: str) -> tuple[list[str], Callable[[str], str]]:
     return [shlex.join(arguments) for arguments in commands], keep
 
 
-def _files(repository: Path, target: Path) -> list[Path]:
+def _tracked(root: Path, clones: bool) -> list[Path]:
+    """Return the files git sees in the clone at `root`.
+
+    With `clones`, `root` holds one clone in each `<owner>/<repo>` folder, and
+    their files are returned under those folders.
+    """
+    if not clones:
+        return Repository(root).files()
+    return [
+        clone.relative_to(root) / name
+        for clone in sorted(root.glob("*/*"))
+        if (clone / ".git").exists()
+        for name in Repository(clone).files()
+    ]
+
+
+def _files(repository: Path, target: Path, clones: bool) -> list[Path]:
     """Return the files at or below a path that an agent may see."""
     below = target.relative_to(repository)
     return [
         name
-        for name in Repository(repository).files()
+        for name in _tracked(repository, clones)
         if name.is_relative_to(below) and not _is_excluded(name)
     ]
 
@@ -332,8 +348,12 @@ def agent_tool(function: Callable[..., str]) -> BaseTool:
     return made
 
 
-def reading_tools(repository: Path) -> list[BaseTool]:
-    """Return the tools that inspect a repository without changing it."""
+def reading_tools(repository: Path, *, clones: bool = False) -> list[BaseTool]:
+    """Return the tools that inspect a repository without changing it.
+
+    With `clones`, `repository` is a folder holding one clone in each
+    `<owner>/<repo>` folder, and the tools read every clone under its path.
+    """
 
     @agent_tool
     def list_files(path: str = ".") -> str:
@@ -341,7 +361,7 @@ def reading_tools(repository: Path) -> list[BaseTool]:
         target = _inside_repository(repository, path)
         if not target.is_dir():
             raise ValueError("Path is not a directory.")
-        names = [name.as_posix() for name in _files(repository, target)]
+        names = [name.as_posix() for name in _files(repository, target, clones)]
         listing = "\n".join(names[:MAX_LISTED_FILES])
         if len(names) <= MAX_LISTED_FILES:
             return listing
@@ -374,7 +394,7 @@ def reading_tools(repository: Path) -> list[BaseTool]:
         except re.error as error:
             raise ValueError(f"Not a regular expression: {error}") from error
         matches: list[str] = []
-        for name in _files(repository, _inside_repository(repository, path)):
+        for name in _files(repository, _inside_repository(repository, path), clones):
             try:
                 text = _inside_repository(repository, str(name)).read_text("utf-8")
             except (ValueError, OSError):
