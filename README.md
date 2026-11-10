@@ -17,7 +17,9 @@ request** for you to review.
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
-works on repositories that use **Python and uv, Go, or Node and npm**.
+works on **Python, Go, and Node** repositories without setup. Other languages
+can work by naming their install and test commands and an image in the config
+file.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
    small enough to review in one sitting.
@@ -41,22 +43,24 @@ on. The rest of the team only uses it from GitHub.
 
 ### What you need
 
-- A **repository on GitHub**, github.com or a GitHub Enterprise host, that
-- A **repository on GitHub**, github.com or a GitHub Enterprise host, that
-  uses Python and uv, Go, or Node and npm: it has a committed `uv.lock` that
-  includes pytest, a committed `go.mod`, or a committed `package-lock.json`
-  with a `test` script, and its tests pass. You need push access to it; forks
+- A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
+  tests pass. Wonka detects Python from a committed `uv.lock` that includes
+  pytest, Go from `go.mod`, and Node from `package-lock.json` with a `test`
+  script; another language can work once you name its install and test
+  commands and its image, as the user guide shows. You need push access to it; forks
   are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
   Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), or Xiaomi MiMo. A local
   [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
-  [GitHub CLI](https://cli.github.com/) (`gh`), and
-  [uv](https://docs.astral.sh/uv/getting-started/installation/).
+  [GitHub CLI](https://cli.github.com/) (`gh`),
+  [uv](https://docs.astral.sh/uv/getting-started/installation/), and, for any
+  repository but a Python one run on the host,
+  [Podman](https://podman.io/docs/installation).
 
 Wonka runs the repository's own code in a disposable Podman container, in its
-toolchain's image. Go and Node always do; Python code runs on its machine with
-your permissions until `[toolchains.python]` `image` is set. Read the user
+toolchain's image. Every language but Python always does; Python code runs on
+its machine with your permissions until `[toolchains.python]` `image` is set. Read the user
 guide's safety rules before you set it.
 
 ### Install and set up
