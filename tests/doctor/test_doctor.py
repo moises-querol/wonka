@@ -349,20 +349,20 @@ def test_absent_prompt_directory_is_not_a_failure(
     assert "prompt overrides: none; directory" in capsys.readouterr().out
 
 
-def test_the_sandbox_is_disabled_without_an_image(
+def test_python_runs_on_the_host_without_an_image(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert cli.main(["doctor"]) == 0
 
     assert lines(capsys.readouterr().out, "sandbox") == [
-        "[PASS] sandbox: disabled; commands run on the host"
+        "[PASS] sandbox: Python code runs on the host; Go and Node in podman"
     ]
 
 
 def test_the_sandbox_image_runs_without_a_network(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -389,8 +389,8 @@ def test_the_sandbox_image_runs_without_a_network(
     assert probe[-3:-1] == ["python", "-c"]
     assert probe[-4] == "wonka-python"
     output = capsys.readouterr().out
-    assert lines(output, "sandbox") == [
-        "[PASS] sandbox: runs with --network=none and cannot reach the network"
+    assert lines(output, "python sandbox") == [
+        "[PASS] python sandbox: runs with --network=none and cannot reach the network"
     ]
     assert lines(output, doctor.LEFTOVER_CONTAINERS) == [
         "[PASS] leftover sandbox containers: none"
@@ -401,7 +401,7 @@ def test_a_sandbox_image_of_a_registry_is_pulled_even_with_a_copy_here(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     image = "ghcr.io/acme/wonka-python:0.1.0"
-    configure(f'[sandbox]\nimage = "{image}"\n')
+    configure(f'[toolchains.python]\nimage = "{image}"\n')
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -416,15 +416,15 @@ def test_a_sandbox_image_of_a_registry_is_pulled_even_with_a_copy_here(
     assert cli.main(["doctor"]) == 0
 
     assert ["podman", "pull", "--quiet", image] in calls
-    assert lines(capsys.readouterr().out, "sandbox image") == [
-        f"[PASS] sandbox image: {image} can be pulled"
+    assert lines(capsys.readouterr().out, "python sandbox image") == [
+        f"[PASS] python sandbox image: {image} can be pulled"
     ]
 
 
 def test_a_sandbox_image_its_registry_refuses_fails_though_a_copy_still_runs(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure('[sandbox]\nimage = "ghcr.io/acme/wonka-python:0.1.0"\n')
+    configure('[toolchains.python]\nimage = "ghcr.io/acme/wonka-python:0.1.0"\n')
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if arguments[1] == "pull":
@@ -439,20 +439,20 @@ def test_a_sandbox_image_its_registry_refuses_fails_though_a_copy_still_runs(
     assert cli.main(["doctor"]) == 1
 
     output = capsys.readouterr().out
-    assert lines(output, "sandbox image") == [
-        "[FAIL] sandbox image: podman could not pull "
-        "ghcr.io/acme/wonka-python:0.1.0: unauthorized. Install podman, check the "
-        "image's name, and make its package public or run `podman login` for its "
-        "registry."
+    assert lines(output, "python sandbox image") == [
+        "[FAIL] python sandbox image: podman could not pull "
+        "ghcr.io/acme/wonka-python:0.1.0: unauthorized. Install podman, check "
+        "[toolchains.python] image, and make its package public or run `podman "
+        "login` for its registry."
     ]
-    assert lines(output, "sandbox")[0].startswith("[PASS] sandbox:")
+    assert lines(output, "python sandbox")[0].startswith("[PASS] python sandbox:")
 
 
 @pytest.mark.parametrize("image", ["localhost/wonka-python", "wonka-python"])
 def test_a_sandbox_image_with_no_registry_is_not_pulled(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], image: str
 ) -> None:
-    configure(f'[sandbox]\nimage = "{image}"\n')
+    configure(f'[toolchains.python]\nimage = "{image}"\n')
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -467,8 +467,8 @@ def test_a_sandbox_image_with_no_registry_is_not_pulled(
     assert cli.main(["doctor"]) == 0
 
     assert not [arguments for arguments in calls if arguments[1] == "pull"]
-    assert lines(capsys.readouterr().out, "sandbox image") == [
-        f"[PASS] sandbox image: {image} names no registry, so only this machine "
+    assert lines(capsys.readouterr().out, "python sandbox image") == [
+        f"[PASS] python sandbox image: {image} names no registry, so only this machine "
         "can use it"
     ]
 
@@ -478,7 +478,7 @@ def test_a_leftover_container_fails_and_names_wonka_clean(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
     fake_podman.containers = [container("abc", "acme/widgets/42")]
 
@@ -496,7 +496,7 @@ def test_a_container_whose_issue_is_running_is_no_leftover(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
     monkeypatch.setattr(doctor.sandbox, "issue_in_use", lambda identity: True)
     fake_podman.containers = [container("abc", "acme/widgets/42")]
@@ -513,7 +513,7 @@ def test_a_failed_podman_listing_fails_instead_of_finding_none(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
     fake_podman.listing_fails = True
 
@@ -530,7 +530,7 @@ def test_an_unlabelled_container_of_the_image_is_named_but_passes(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setattr(doctor.sandbox, "probe", lambda image: "runs, offline")
     fake_podman.containers = [
         container("abc", image="localhost/wonka-python:latest"),
@@ -546,9 +546,11 @@ def test_an_unlabelled_container_of_the_image_is_named_but_passes(
     assert fake_podman.removed == []
 
 
-def test_doctor_without_a_sandbox_image_asks_podman_nothing(
-    fake_podman: FakePodman,
+def test_doctor_without_podman_or_an_image_asks_podman_nothing(
+    fake_podman: FakePodman, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+
     assert cli.main(["doctor"]) == 0
 
     assert fake_podman.calls == []
@@ -569,7 +571,7 @@ def test_a_broken_sandbox_image_is_actionable(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setattr(
         environment.subprocess,
         "run",
@@ -581,7 +583,7 @@ def test_a_broken_sandbox_image_is_actionable(
     assert cli.main(["doctor"]) == 1
 
     output = capsys.readouterr().out
-    assert lines(output, "sandbox")[0].startswith("[FAIL] sandbox: ")
+    assert lines(output, "python sandbox")[0].startswith("[FAIL] python sandbox: ")
     assert failure in output
     assert "confirm it stays offline" in output
 
@@ -589,7 +591,7 @@ def test_a_broken_sandbox_image_is_actionable(
 def test_a_missing_podman_fails_the_sandbox_check(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
 
     def missing(arguments: list[str], **kwargs: object) -> None:
         raise FileNotFoundError(arguments[0])
@@ -599,7 +601,9 @@ def test_a_missing_podman_fails_the_sandbox_check(
     assert cli.main(["doctor"]) == 1
 
     output = capsys.readouterr().out
-    assert lines(output, "sandbox")[0].startswith("[FAIL] sandbox: podman is required")
+    assert lines(output, "python sandbox")[0].startswith(
+        "[FAIL] python sandbox: podman is required"
+    )
     assert "Install podman" in output
 
 
@@ -936,7 +940,7 @@ def test_each_toolchains_image_is_pulled_and_probed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure(
-        '[sandbox]\nimage = "wonka-python"\n'
+        '[toolchains.python]\nimage = "wonka-python"\n'
         '[toolchains.node]\nimage = "registry.example.com/node:26"\n'
     )
     probed: list[str] = []

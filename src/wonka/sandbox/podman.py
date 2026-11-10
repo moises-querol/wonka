@@ -233,8 +233,9 @@ def _podman_run(
         raise
     except FileNotFoundError as error:
         raise SandboxError(
-            "podman is required to run the repository's code in the [sandbox] "
-            "image: install podman, or remove `image` from [sandbox]."
+            "podman is required to run the repository's code in its toolchain's "
+            "image: install podman, or remove [toolchains.python] image for "
+            "Python code to run on this machine."
         ) from error
     elapsed = time.monotonic() - started
     logger.debug(

@@ -688,9 +688,9 @@ permissions, network and filesystem included. `toolchain.py` reads the clone
 for `uv.lock`, `go.mod`, or `package-lock.json` and returns the image and the
 install, test, and lint commands that run it, with `[toolchains.<name>]`
 replacing a built-in image and `[repositories."<owner>/<repository>"]`
-overriding them all; a clone with none of these files and no section naming its commands,
-or anything but Python with no `[sandbox]` `image`, stops the command before any
-model call. Every such process then
+overriding them all; a clone with none of these files and no section naming its
+commands and image stops the command before any model call. Only Python may
+have no image, and then runs on the host. Every such process then
 starts in `environment.py`, which hands the toolchain's image to the `sandbox`
 package, so no call site can fall back to the host. When the image is set, each
 process runs in its own disposable `podman run` container: no network, except

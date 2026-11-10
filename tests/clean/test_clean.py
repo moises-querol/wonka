@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,7 @@ def test_clean_removes_a_leftover_container_before_it_cleans_issues(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     fake_podman.containers = [container("abc", "acme/widgets/42")]
     _log(_folder(tmp_path, 42))
 
@@ -52,12 +53,15 @@ def test_clean_removes_a_leftover_container_before_it_cleans_issues(
     )
 
 
-def test_clean_without_a_sandbox_image_asks_podman_nothing(
-    fake_podman: FakePodman,
+def test_clean_goes_on_when_podman_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert cli.main(["clean"]) == 0
+    def missing(arguments: list[str], **kwargs: object) -> object:
+        raise FileNotFoundError(arguments[0])
 
-    assert fake_podman.calls == []
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    assert cli.main(["clean"]) == 0
 
 
 @pytest.mark.parametrize(

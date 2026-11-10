@@ -143,7 +143,7 @@ def test_toolchain_images_are_read_by_toolchain(config_file: Path) -> None:
 @pytest.mark.parametrize(
     ("toml", "message"),
     [
-        ('[toolchains.python]\nimage = "x"\n', "[sandbox] image sets Python's"),
+        ('[toolchains.ruby]\nimage = "x"\n', "use one of python, go, node"),
         ('[toolchains.node]\ntest = "x"\n', "has unknown field(s): test"),
     ],
 )
@@ -609,9 +609,9 @@ def test_a_missing_wonka_config_file_is_an_error(
         ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
         ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
-        ("[sandbox]\nimage = 3\n", "needs `image` as a non-empty string"),
-        ('[sandbox]\nimage = ""\n', "needs `image` as a non-empty string"),
-        ("[sandbox]\nother = 1\n", "unknown field(s): other"),
+        ("[toolchains.python]\nimage = 3\n", "needs `image` as a non-empty string"),
+        ('[toolchains.python]\nimage = ""\n', "needs `image` as a non-empty string"),
+        ('[sandbox]\nimage = "x"\n', "the file has unknown field(s): sandbox"),
         (
             '[repositories."acme"]\ninstall = "make install"\n',
             "use <owner>/<repository> as the key",

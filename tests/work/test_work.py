@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -88,7 +89,7 @@ def test_work_removes_a_leftover_container_before_it_lists_issues(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     fake_podman.containers = [container("abc", "acme/widgets/42")]
 
     assert cli.main(["work", "acme/widgets"]) == 0
@@ -100,12 +101,15 @@ def test_work_removes_a_leftover_container_before_it_lists_issues(
     )
 
 
-def test_work_without_a_sandbox_image_asks_podman_nothing(
-    fake_podman: FakePodman,
+def test_work_starts_when_podman_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert cli.main(["work", "acme/widgets"]) == 0
+    def missing(arguments: list[str], **kwargs: object) -> object:
+        raise FileNotFoundError(arguments[0])
 
-    assert fake_podman.calls == []
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
 
 
 def test_explicit_repository_precedes_both_settings(github: FakeGitHub) -> None:
@@ -1354,6 +1358,8 @@ def test_work_prefixes_output_when_parallel(
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
     monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
+    # Startup's own podman listing is logged before any issue, without a prefix.
+    monkeypatch.setattr(work_command.sandbox, "remove_leftover_containers", lambda: 0)
 
     assert cli.main(["work", "acme/widgets", "--workers", "2", "--debug"]) == 0
 

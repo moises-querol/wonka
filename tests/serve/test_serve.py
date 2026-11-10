@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import subprocess
 import threading
 from http import HTTPStatus
 from pathlib import Path
@@ -148,7 +149,7 @@ def test_serve_removes_a_leftover_container_before_it_listens(
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    configure('[sandbox]\nimage = "wonka-python"\n')
+    configure('[toolchains.python]\nimage = "wonka-python"\n')
     monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
     monkeypatch.setattr(serve_command, "Server", StoppedServer)
     fake_podman.containers = [container("abc", "acme/widgets/42")]
@@ -162,16 +163,18 @@ def test_serve_removes_a_leftover_container_before_it_listens(
     ]
 
 
-def test_serve_without_a_sandbox_image_asks_podman_nothing(
+def test_serve_starts_when_podman_is_missing(
     monkeypatch: pytest.MonkeyPatch,
-    fake_podman: FakePodman,
 ) -> None:
     monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
     monkeypatch.setattr(serve_command, "Server", StoppedServer)
 
-    assert cli.main(["serve"]) == 0
+    def missing(arguments: list[str], **kwargs: object) -> object:
+        raise FileNotFoundError(arguments[0])
 
-    assert fake_podman.calls == []
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    assert cli.main(["serve"]) == 0
 
 
 @pytest.mark.parametrize("sent", ["", signature(b"{}", "wrong")])

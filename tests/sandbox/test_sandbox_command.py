@@ -20,6 +20,7 @@ from wonka.workspace import LOCK_FILE, IssueWorkspace, lock_held
 def issue_folder(tmp_path: Path) -> Path:
     folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
     (folder / "repo" / ".git").mkdir(parents=True)
+    (folder / "repo" / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     sandbox()
     return folder
 
@@ -307,7 +308,9 @@ def test_without_an_image_it_stops_instead_of_using_this_machine(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "workspace" / "acme" / "widgets" / "42" / "repo").mkdir(parents=True)
+    clone = tmp_path / "workspace" / "acme" / "widgets" / "42" / "repo"
+    clone.mkdir(parents=True)
+    (clone / "uv.lock").write_text("version = 1\n", encoding="utf-8")
 
     def unexpected(arguments: list[str], **kwargs: object) -> object:
         raise AssertionError(f"nothing may run: {arguments}")
@@ -318,7 +321,7 @@ def test_without_an_image_it_stops_instead_of_using_this_machine(
         cli.main(["sandbox", "acme/widgets/42"])
 
     assert stopped.value.code == 2
-    assert "Set [sandbox] image" in capsys.readouterr().err
+    assert "set [toolchains.python] image" in capsys.readouterr().err
 
 
 def test_a_sandbox_needs_no_provider_key(
@@ -334,6 +337,7 @@ def test_a_node_issue_opens_in_the_node_image_with_its_npm_cache(
     podman_calls: list[dict[str, Any]], issue_folder: Path
 ) -> None:
     clone = issue_folder / "repo"
+    (clone / "uv.lock").unlink()
     (clone / "package.json").write_text('{"scripts": {"test": "jest"}}')
     (clone / "package-lock.json").write_text("{}")
 

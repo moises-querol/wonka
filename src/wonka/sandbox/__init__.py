@@ -1,4 +1,4 @@
-"""The optional sandbox: where a clone's code runs when `[sandbox]` `image` is set."""
+"""The sandbox: where a clone's code runs in its toolchain's image."""
 
 from __future__ import annotations
 

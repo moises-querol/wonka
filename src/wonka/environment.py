@@ -22,8 +22,7 @@ from pathlib import Path
 
 from wonka import sandbox
 from wonka.redact import SECRET_SUFFIXES, log_tail
-from wonka.settings import sandbox_image
-from wonka.toolchain import Toolchain, ToolchainError, resolve
+from wonka.toolchain import Toolchain, resolve
 from wonka.workspace import CodeStep
 
 logger = logging.getLogger(__name__)
@@ -226,17 +225,17 @@ def open_sandbox(
 ) -> int:
     """Run a person's command in the clone's container; return its exit code.
 
-    The container is the toolchain's, in its image; a clone with no toolchain
-    gets `[sandbox] image`. Only the sandbox opens one, never this machine, and
-    nothing records it: it runs on the terminal, so Wonka never sees its output.
+    The container is the toolchain's, in its image. Only the sandbox opens one,
+    never this machine, and nothing records it: it runs on the terminal, so
+    Wonka never sees its output.
     """
-    try:
-        toolchain: Toolchain | None = resolve(repository, slug)
-    except ToolchainError:
-        toolchain = None
-    image = toolchain.image if toolchain else sandbox_image()
+    toolchain = resolve(repository, slug)
+    image = toolchain.image
     if image is None:
-        raise ValueError("Set [sandbox] image in the config file to open a sandbox.")
+        raise ValueError(
+            "Python code runs on this machine: set [toolchains.python] image in "
+            "the config file to open a sandbox."
+        )
     return sandbox.attach(
         repository,
         image,

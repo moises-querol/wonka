@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import shutil
 import tempfile
 import tomllib
 from collections import Counter
@@ -44,6 +45,7 @@ from wonka.redact import redact
 from wonka.toolchain import (
     NODE_LOCK,
     NODE_PACKAGE,
+    PYTHON,
     names_commands,
     package_scripts,
     undetected,
@@ -256,40 +258,34 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
 
 
 def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
-    """Report where the repository's own code runs: the host, or the image."""
+    """Report where the repository's own code runs, and check each set image.
+
+    Python runs on this machine without `[toolchains.python] image`; Go and
+    Node run in their built-in images, which a run pulls when it needs them.
+    """
     if loaded is None:
         checklist.add(
             State.NOT_VERIFIED,
             "sandbox",
-            "the config file is invalid, so its [sandbox] image cannot be checked",
+            "the config file is invalid, so its [toolchains] images cannot be checked",
         )
         return
-    image = loaded.sandbox.image
-    if image is None:
-        checklist.add(State.PASS, "sandbox", "disabled; commands run on the host")
-        return
-    checklist.run(
-        "sandbox image",
-        lambda: sandbox.pull(image),
-        "Install podman, check the image's name, and make its package public or "
-        "run `podman login` for its registry.",
-    )
-    checklist.run(
-        "sandbox",
-        lambda: sandbox.probe(image),
-        "Install podman, pull [sandbox] image, and confirm it stays offline.",
-    )
-    for name, toolchain_image in loaded.toolchain_images.items():
+    if PYTHON not in loaded.toolchain_images:
+        checklist.add(
+            State.PASS, "sandbox", "Python code runs on the host; Go and Node in podman"
+        )
+    for name, image in loaded.toolchain_images.items():
         checklist.run(
             f"{name} sandbox image",
-            lambda toolchain_image=toolchain_image: sandbox.pull(toolchain_image),
-            f"Check [toolchains.{name}] image, and make its package public or "
-            "run `podman login` for its registry.",
+            lambda image=image: sandbox.pull(image),
+            f"Install podman, check [toolchains.{name}] image, and make its "
+            "package public or run `podman login` for its registry.",
         )
         checklist.run(
             f"{name} sandbox",
-            lambda toolchain_image=toolchain_image: sandbox.probe(toolchain_image),
-            f"Pull [toolchains.{name}] image, and confirm it stays offline.",
+            lambda image=image: sandbox.probe(image),
+            f"Install podman, pull [toolchains.{name}] image, and confirm it "
+            "stays offline.",
         )
 
 
@@ -306,11 +302,12 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
         checklist.add(
             State.NOT_VERIFIED,
             LEFTOVER_CONTAINERS,
-            "the config file is invalid, so its [sandbox] containers cannot be listed",
+            "the config file is invalid, so its sandbox containers cannot be listed",
         )
         return
-    image = loaded.sandbox.image
-    if image is None:
+    images = tuple(loaded.toolchain_images.values())
+    # Without podman and an image of its own, only Python runs, on the host.
+    if not images and shutil.which("podman") is None:
         return
     try:
         listed = sandbox.list_containers()
@@ -335,10 +332,14 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
         unlabelled = [
             f"{found.identifier} ({found.state})"
             for found in listed
-            if not found.issue and sandbox.runs_image(found, image)
+            if not found.issue
+            and any(sandbox.runs_image(found, image) for image in images)
         ]
         if unlabelled:
-            return f"none; of {image} without Wonka's label: {', '.join(unlabelled)}"
+            return (
+                f"none; of {', '.join(images)} without Wonka's label: "
+                f"{', '.join(unlabelled)}"
+            )
         return "none"
 
     checklist.run(

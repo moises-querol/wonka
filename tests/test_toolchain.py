@@ -77,23 +77,28 @@ def test_python_uses_its_default_commands(tmp_path: Path) -> None:
 
 def test_python_runs_in_the_sandbox_image_when_one_is_set(tmp_path: Path) -> None:
     (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
+    configure('[toolchains.python]\nimage = "localhost/wonka-python"\n')
 
     assert resolve(tmp_path, SLUG).image == "localhost/wonka-python"
 
 
-def test_go_without_a_sandbox_image_names_the_setting_it_needs(
-    tmp_path: Path,
-) -> None:
-    write_go_module(tmp_path)
+def test_go_and_node_need_no_image_setting(tmp_path: Path) -> None:
+    write_node_package(tmp_path)
+    assert resolve(tmp_path, SLUG).image == NODE_IMAGE
 
-    with pytest.raises(ToolchainError, match=r"\[sandbox\] image"):
-        resolve(tmp_path, SLUG)
+    write_go_module(tmp_path)
+    assert resolve(tmp_path, SLUG).image == GO_IMAGE
+
+
+def test_python_without_an_image_runs_on_the_host(tmp_path: Path) -> None:
+    (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    configure('[toolchains.node]\nimage = "node:24"\n')
+
+    assert resolve(tmp_path, SLUG).image is None
 
 
 def test_go_uses_the_go_image_and_tests_offline(tmp_path: Path) -> None:
     write_go_module(tmp_path)
-    configure(f'[sandbox]\nimage = "{GO_IMAGE}"\n')
 
     resolved = resolve(tmp_path, SLUG)
 
@@ -128,8 +133,8 @@ def test_a_section_names_the_toolchain_of_a_repository_with_neither_file(
     tmp_path: Path,
 ) -> None:
     configure(
-        '[sandbox]\nimage = "localhost/base"\n'
-        '[repositories."acme/widgets"]\ninstall = "make deps"\ntest = "make test"\n'
+        '[repositories."acme/widgets"]\nimage = "localhost/base"\n'
+        'install = "make deps"\ntest = "make test"\n'
     )
 
     resolved = resolve(tmp_path, SLUG)
@@ -144,7 +149,7 @@ def test_a_section_names_the_toolchain_of_a_repository_with_neither_file(
 
 def test_a_section_without_both_commands_names_no_toolchain(tmp_path: Path) -> None:
     configure(
-        '[sandbox]\nimage = "localhost/base"\n'
+        '[toolchains.python]\nimage = "localhost/base"\n'
         '[repositories."acme/widgets"]\ntest = "make test"\n'
     )
 
@@ -152,10 +157,13 @@ def test_a_section_without_both_commands_names_no_toolchain(tmp_path: Path) -> N
         resolve(tmp_path, SLUG)
 
 
-def test_a_named_toolchain_without_a_sandbox_names_the_setting(tmp_path: Path) -> None:
-    configure('[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\n')
+def test_a_named_toolchain_without_an_image_names_the_setting(tmp_path: Path) -> None:
+    configure(
+        '[toolchains.python]\nimage = "localhost/base"\n'
+        '[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\n'
+    )
 
-    with pytest.raises(ToolchainError, match=r"\[sandbox\] image"):
+    with pytest.raises(ToolchainError, match="set image there too"):
         resolve(tmp_path, SLUG)
 
 
@@ -185,7 +193,6 @@ def test_package_lock_without_uv_lock_or_go_mod_names_node(tmp_path: Path) -> No
 
 def test_node_uses_its_image_and_tests_offline_under_ci(tmp_path: Path) -> None:
     write_node_package(tmp_path)
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
 
     resolved = resolve(tmp_path, SLUG)
 
@@ -198,7 +205,6 @@ def test_node_uses_its_image_and_tests_offline_under_ci(tmp_path: Path) -> None:
 
 def test_node_lints_with_npm_when_package_json_defines_lint(tmp_path: Path) -> None:
     write_node_package(tmp_path, {"test": "jest", "lint": "eslint ."})
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
 
     assert resolve(tmp_path, SLUG).lint == ("npm run lint",)
 
@@ -206,7 +212,7 @@ def test_node_lints_with_npm_when_package_json_defines_lint(tmp_path: Path) -> N
 def test_a_toolchains_image_replaces_the_built_in_one(tmp_path: Path) -> None:
     write_node_package(tmp_path)
     configure(
-        '[sandbox]\nimage = "localhost/wonka-python"\n'
+        '[toolchains.python]\nimage = "localhost/wonka-python"\n'
         '[toolchains.node]\nimage = "registry.example.com/node:26"\n'
         '[toolchains.go]\nimage = "registry.example.com/golang:1.24"\n'
     )
@@ -219,7 +225,7 @@ def test_a_toolchains_image_replaces_the_built_in_one(tmp_path: Path) -> None:
 def test_a_repository_image_wins_over_the_toolchains_image(tmp_path: Path) -> None:
     write_node_package(tmp_path)
     configure(
-        '[sandbox]\nimage = "localhost/wonka-python"\n'
+        '[toolchains.python]\nimage = "localhost/wonka-python"\n'
         '[toolchains.node]\nimage = "node:24"\n'
         '[repositories."acme/widgets"]\nimage = "node:22"\n'
     )
@@ -227,20 +233,10 @@ def test_a_repository_image_wins_over_the_toolchains_image(tmp_path: Path) -> No
     assert resolve(tmp_path, SLUG).image == "node:22"
 
 
-def test_node_without_a_sandbox_image_names_the_setting_it_needs(
-    tmp_path: Path,
-) -> None:
-    write_node_package(tmp_path)
-
-    with pytest.raises(ToolchainError, match=r"\[sandbox\] image"):
-        resolve(tmp_path, SLUG)
-
-
 def test_package_json_without_its_lock_names_the_repository_section(
     tmp_path: Path,
 ) -> None:
     write_node_package(tmp_path, lock=False)
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
 
     with pytest.raises(
         ToolchainError,
@@ -254,14 +250,14 @@ def test_a_section_with_commands_runs_package_json_without_its_lock(
 ) -> None:
     write_node_package(tmp_path, lock=False)
     configure(
-        '[sandbox]\nimage = "localhost/node-pnpm"\n'
-        '[repositories."acme/widgets"]\n'
+        '[repositories."acme/widgets"]\nimage = "localhost/node-pnpm"\n'
         'install = "pnpm install --frozen-lockfile"\ntest = "pnpm test"\n'
     )
 
     resolved = resolve(tmp_path, SLUG)
 
-    assert (resolved.install, resolved.test) == (
+    assert (resolved.image, resolved.install, resolved.test) == (
+        "localhost/node-pnpm",
         "pnpm install --frozen-lockfile",
         "pnpm test",
     )
@@ -269,7 +265,6 @@ def test_a_section_with_commands_runs_package_json_without_its_lock(
 
 def test_node_without_a_test_script_names_what_to_fix(tmp_path: Path) -> None:
     write_node_package(tmp_path, {"build": "tsc"})
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
 
     with pytest.raises(ToolchainError, match="no test script"):
         resolve(tmp_path, SLUG)
@@ -277,10 +272,7 @@ def test_node_without_a_test_script_names_what_to_fix(tmp_path: Path) -> None:
 
 def test_a_section_test_command_needs_no_test_script(tmp_path: Path) -> None:
     write_node_package(tmp_path, {"build": "tsc"})
-    configure(
-        '[sandbox]\nimage = "localhost/wonka-python"\n'
-        '[repositories."acme/widgets"]\ntest = "npx vitest run"\n'
-    )
+    configure('[repositories."acme/widgets"]\ntest = "npx vitest run"\n')
 
     assert resolve(tmp_path, SLUG).test == "npx vitest run"
 
@@ -289,7 +281,6 @@ def test_node_modules_that_git_would_commit_stop_the_repository(
     tmp_path: Path,
 ) -> None:
     write_node_package(tmp_path, ignored=False)
-    configure('[sandbox]\nimage = "localhost/wonka-python"\n')
 
     with pytest.raises(ToolchainError, match="does not ignore node_modules"):
         resolve(tmp_path, SLUG)

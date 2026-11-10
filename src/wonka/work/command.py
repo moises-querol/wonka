@@ -39,7 +39,6 @@ from wonka.settings import (
     max_open_pull_requests,
     organisation,
     prefix,
-    sandbox_image,
     trust,
     workspace_root,
 )
@@ -724,8 +723,7 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    if sandbox_image() is not None:
-        sandbox.remove_leftover_containers()
+    sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     # Issues with an open pull request go on at the limit, as they bring it down.
     in_review = _InReview(github, max_open_pull_requests())

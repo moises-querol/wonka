@@ -54,10 +54,10 @@ on. The rest of the team only uses it from GitHub.
   [GitHub CLI](https://cli.github.com/) (`gh`), and
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Wonka runs the repository's own code, on its machine with your permissions or
-in a disposable Podman container with `[sandbox]` `image` set. Go and Node
-code run only in such a container, so their repositories need that setting too,
-though each runs in its own toolchain's image. Read the user guide's safety rules before you turn it on.
+Wonka runs the repository's own code in a disposable Podman container, in its
+toolchain's image. Go and Node always do; Python code runs on its machine with
+your permissions until `[toolchains.python]` `image` is set. Read the user
+guide's safety rules before you set it.
 
 ### Install and set up
 

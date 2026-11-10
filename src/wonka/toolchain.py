@@ -2,10 +2,10 @@
 
 A repository's files name its toolchain: `uv.lock` means Python, `go.mod`
 without a `uv.lock` means Go, and `package-lock.json` without either means Node.
-`[toolchains.<name>]` replaces a sandbox toolchain's built-in image, and
-`[repositories."<owner>/<repository>"]` overrides what the files say, and with
-`install` and `test` names a toolchain for a repository with none of them, which
-runs in the sandbox.
+`[toolchains.<name>]` sets a toolchain's image, which only Python may go
+without, and `[repositories."<owner>/<repository>"]` overrides what the files
+say, and with `install`, `test`, and `image` names a toolchain for a repository
+with none of them.
 """
 
 from __future__ import annotations
@@ -110,28 +110,29 @@ def resolve(repository: Path, slug: str) -> Toolchain:
     """Return the repository's toolchain, with its `[repositories]` overrides.
 
     Raises `ToolchainError` naming `[repositories."<slug>"]` when neither a file
-    nor that section names a toolchain, and `[sandbox] image` when one that runs
-    only in the sandbox has no sandbox to run in.
+    nor that section names a toolchain, or when the section names commands but
+    no image for them, since only Python runs outside the sandbox.
     """
     kind = detect(repository)
     section = settings.repositories().get(slug, RepositorySettings())
-    image = settings.sandbox_image()
     if kind is None and not names_commands(section):
         has_package = (repository / NODE_PACKAGE).is_file()
         raise ToolchainError(undetected(slug, has_package=has_package))
     if kind == PYTHON:
-        defaults = replace(PYTHON_DEFAULTS, image=image)
-    elif image is None:
-        raise ToolchainError(
-            f"{slug} runs only in the sandbox, as every toolchain but Python does: "
-            "set [sandbox] image in the config file to turn the sandbox on."
-        )
+        defaults = replace(PYTHON_DEFAULTS, image=settings.toolchain_image(PYTHON))
     elif kind == GO:
         defaults = replace(GO_DEFAULTS, image=settings.toolchain_image(GO) or GO_IMAGE)
     elif kind == NODE:
         defaults = _node_defaults(repository, slug, section)
+    elif section.image is None:
+        raise ToolchainError(
+            f'{slug} names its commands in [repositories."{slug}"], which run '
+            "only in the sandbox: set image there too."
+        )
     else:
-        defaults = Toolchain(CUSTOM, image, section.install or "", section.test or "")
+        defaults = Toolchain(
+            CUSTOM, section.image, section.install or "", section.test or ""
+        )
     if kind in (NODE, None) and (repository / NODE_PACKAGE).is_file():
         _check_node_modules_ignored(repository, slug)
     return _apply_overrides(defaults, section)
