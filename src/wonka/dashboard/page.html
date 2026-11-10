@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wonka dashboard</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #656d76;
+  --line: #d8dee4;
+  --hover: #eef1f4;
+  --selected: #e6ecf3;
+  --passed: #2da44e;
+  --failed: #cf222e;
+  --running: #d4a72c;
+  --idle: #8c959f;
+  --link: #0969da;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --text: #e6edf3;
+    --muted: #8d96a0;
+    --line: #30363d;
+    --hover: #1c2129;
+    --selected: #212a36;
+    --passed: #3fb950;
+    --failed: #f85149;
+    --running: #e3b341;
+    --idle: #6e7681;
+    --link: #4493f8;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+header h1 { margin: 0; font-size: 16px; }
+header .refreshed { color: var(--muted); font-size: 12px; margin-left: auto; }
+header label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.layout { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 45px); }
+nav { background: var(--panel); border-right: 1px solid var(--line); }
+nav h2 {
+  margin: 0;
+  padding: 12px 16px 6px;
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+nav button {
+  display: block;
+  width: 100%;
+  padding: 10px 16px 10px 13px;
+  border: 0;
+  border-left: 3px solid var(--idle);
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+nav button:hover { background: var(--hover); }
+nav button[aria-current="true"] { background: var(--selected); }
+nav .name { font-weight: 600; overflow-wrap: anywhere; }
+nav .meta { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
+.state-running { border-left-color: var(--running) !important; }
+.state-passed { border-left-color: var(--passed) !important; }
+.state-failed { border-left-color: var(--failed) !important; }
+.state-idle { border-left-color: var(--idle) !important; }
+main { padding: 16px 24px; min-width: 0; }
+main h2 { margin: 0 0 12px; font-size: 18px; }
+.empty { color: var(--muted); }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--idle);
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.card .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
+.card .title { font-weight: 600; font-size: 15px; flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.card .number { color: var(--muted); font-weight: 400; }
+.card .facts { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+.card .error { color: var(--failed); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--idle);
+}
+.badge.passed { background: var(--passed); }
+.badge.failed { background: var(--failed); }
+.badge.running { background: var(--running); color: #1f2328; }
+.trace { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 10px; }
+.trace .arrow { color: var(--muted); align-self: center; }
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--idle);
+  font-size: 12px;
+  color: inherit;
+}
+a.step:hover { text-decoration: none; background: var(--hover); }
+.step.passed { border-top-color: var(--passed); }
+.step.failed { border-top-color: var(--failed); }
+.step.running { border-top-color: var(--running); animation: pulse 1.6s ease-in-out infinite; }
+.step.not_reached { color: var(--muted); border-style: dashed; border-top-style: solid; }
+.step .label { font-weight: 600; }
+.rounds { display: flex; gap: 4px; }
+.round { display: flex; gap: 2px; align-items: center; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
+.dot.passed { background: var(--passed); }
+.dot.failed { background: var(--failed); }
+.dot.running { background: var(--running); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.legend span { display: flex; align-items: center; gap: 4px; }
+@keyframes pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .step.running { animation: none; } }
+@media (max-width: 720px) {
+  .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  nav { border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Wonka</h1>
+  <label><input type="checkbox" id="all"> all</label>
+  <span class="refreshed" id="refreshed"></span>
+</header>
+<div class="layout">
+  <nav aria-label="Views"><h2>Repositories</h2><div id="entries"></div></nav>
+  <main id="view"><p class="empty">Loading…</p></main>
+</div>
+<script>
+"use strict";
+
+const REFRESH_SECONDS = 5;
+
+// Fake data, shaped like the JSON routes the server will answer: one route
+// for the sidebar's entries, and one per entry for its view. `load` is the
+// only function that changes once the server exists.
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+const ISSUE = "https://github.com/acme";
+const FAKE = {
+  "/api/sidebar": {
+    entries: [
+      {kind: "repository", id: "acme/widgets", title: "acme/widgets", state: "running",
+       issues: 4, updated_at: minutesAgo(1), route: "/api/repositories/acme/widgets"},
+      {kind: "repository", id: "acme/gadgets", title: "acme/gadgets", state: "failed",
+       issues: 2, updated_at: minutesAgo(42), route: "/api/repositories/acme/gadgets"},
+      {kind: "repository", id: "acme/docs", title: "acme/docs", state: "passed",
+       issues: 1, updated_at: minutesAgo(60 * 26), route: "/api/repositories/acme/docs"},
+    ],
+  },
+  "/api/repositories/acme/widgets": {
+    issues: [
+      {number: 114, title: "Add a dashboard command that shows every issue's steps",
+       url: `${ISSUE}/widgets/issues/114`, status: "reviewing", running: true, finished: false,
+       updated_at: minutesAgo(1), last_step: {step: "reviewing"}, pull_request: null,
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "running", rounds: [
+           {round: 1, tests: "failed", review: "not_reached"},
+           {round: 2, tests: "passed", review: "running"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "not_reached"},
+         {kind: "pull_request", label: "Pull request", state: "not_reached"},
+       ]},
+      {number: 109, title: "Go on from the remote branch when a person rewrites it",
+       url: `${ISSUE}/widgets/issues/109`, status: "pr_open", running: false, finished: false,
+       updated_at: minutesAgo(18), last_step: {step: "pr_open"},
+       pull_request: {number: 113, url: `${ISSUE}/widgets/pull/113`},
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "passed", rounds: [
+           {round: 1, tests: "passed", review: "failed"},
+           {round: 2, tests: "passed", review: "passed"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "passed"},
+         {kind: "pull_request", label: "#113", state: "passed", url: `${ISSUE}/widgets/pull/113`},
+       ]},
+      {number: 102, title: "Read commands on a superseded pull request",
+       url: `${ISSUE}/widgets/issues/102`, status: "planned", running: false, finished: false,
+       updated_at: minutesAgo(95), last_step: {step: "planned"}, pull_request: null,
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run", state: "not_reached", rounds: []},
+         {kind: "refactor", label: "Refactor", state: "not_reached"},
+         {kind: "pull_request", label: "Pull request", state: "not_reached"},
+       ]},
+      {number: 97, error: "log.json unreadable"},
+      {number: 88, title: "Add an opt-in read check", url: `${ISSUE}/widgets/issues/88`,
+       status: "merged", running: false, finished: true, updated_at: minutesAgo(60 * 50),
+       last_step: {step: "merged"}, pull_request: {number: 90, url: `${ISSUE}/widgets/pull/90`},
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "passed", rounds: [
+           {round: 1, tests: "passed", review: "passed"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "passed"},
+         {kind: "pull_request", label: "#90", state: "passed", url: `${ISSUE}/widgets/pull/90`},
+       ]},
+    ],
+  },
+  "/api/repositories/acme/gadgets": {
+    issues: [
+      {number: 12, title: "Retry webhook deliveries that time out",
+       url: `${ISSUE}/gadgets/issues/12`, status: "failed", running: false, finished: false,
+       updated_at: minutesAgo(42),
+       last_step: {step: "testing", error: "The tests failed after 3 rounds: test_retry_backoff"},
+       pull_request: null,
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "failed", rounds: [
+           {round: 1, tests: "failed", review: "not_reached"},
+           {round: 2, tests: "failed", review: "not_reached"},
+           {round: 3, tests: "failed", review: "not_reached"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "not_reached"},
+         {kind: "pull_request", label: "Pull request", state: "not_reached"},
+       ]},
+      {number: 9, title: "Document the gadget registry",
+       url: `${ISSUE}/gadgets/issues/9`, status: "pr_open", running: false, finished: false,
+       updated_at: minutesAgo(300), last_step: {step: "pr_open"},
+       pull_request: {number: 11, url: `${ISSUE}/gadgets/pull/11`},
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "failed", rounds: [
+           {round: 1, tests: "passed", review: "failed"},
+         ]},
+         {kind: "run", label: "Run 2", state: "passed", rounds: [
+           {round: 1, tests: "passed", review: "passed"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "passed"},
+         {kind: "pull_request", label: "#11", state: "passed", url: `${ISSUE}/gadgets/pull/11`},
+       ]},
+    ],
+  },
+  "/api/repositories/acme/docs": {
+    issues: [
+      {number: 4, title: "Fix the broken link in the guide",
+       url: `${ISSUE}/docs/issues/4`, status: "pr_open", running: false, finished: false,
+       updated_at: minutesAgo(60 * 26), last_step: {step: "pr_open"},
+       pull_request: {number: 5, url: `${ISSUE}/docs/pull/5`},
+       steps: [
+         {kind: "planning", label: "Plan", state: "passed"},
+         {kind: "run", label: "Run 1", state: "passed", rounds: [
+           {round: 1, tests: "passed", review: "passed"},
+         ]},
+         {kind: "refactor", label: "Refactor", state: "passed"},
+         {kind: "pull_request", label: "#5", state: "passed", url: `${ISSUE}/docs/pull/5`},
+       ]},
+    ],
+  },
+};
+
+async function load(route) {
+  return structuredClone(FAKE[route]);
+}
+
+const STATE_NAMES = {passed: "passed", failed: "failed", running: "running", not_reached: "not reached"};
+
+function element(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value !== undefined && value !== null) node.setAttribute(name, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+function ago(timestamp) {
+  const seconds = (Date.now() - new Date(timestamp)) / 1000;
+  if (!Number.isFinite(seconds)) return "";
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]]) {
+    if (seconds >= size) {
+      const count = Math.floor(seconds / size);
+      return `${count} ${unit}${count > 1 ? "s" : ""} ago`;
+    }
+  }
+  return "just now";
+}
+
+function link(url, ...children) {
+  return url ? element("a", {href: url, target: "_blank", rel: "noopener"}, ...children)
+             : element("span", {}, ...children);
+}
+
+function issueState(issue) {
+  if (issue.error || issue.status === "failed") return "failed";
+  if (issue.running) return "running";
+  return "passed";
+}
+
+function stepNode(step) {
+  const attributes = {class: `step ${step.state}`, title: STATE_NAMES[step.state]};
+  const node = step.url
+    ? element("a", {...attributes, href: step.url, target: "_blank", rel: "noopener"})
+    : element("div", attributes);
+  node.append(element("span", {class: "label"}, step.label));
+  if (step.rounds && step.rounds.length) {
+    node.append(element("div", {class: "rounds"}, ...step.rounds.map((round) =>
+      element("span", {class: "round",
+                       title: `Round ${round.round}: tests ${STATE_NAMES[round.tests]}, review ${STATE_NAMES[round.review]}`},
+        `R${round.round}`,
+        element("span", {class: `dot ${round.tests}`}),
+        element("span", {class: `dot ${round.review}`})))));
+  }
+  return node;
+}
+
+function issueCard(issue, slug) {
+  const state = issueState(issue);
+  if (issue.error) {
+    return element("article", {class: "card state-failed"},
+      element("div", {class: "top"},
+        element("span", {class: "title"}, element("span", {class: "number"}, `${slug}#${issue.number}`)),
+        element("span", {class: "badge failed"}, "error")),
+      element("div", {class: "error"}, issue.error));
+  }
+  const trace = element("div", {class: "trace"});
+  issue.steps.forEach((step, index) => {
+    if (index) trace.append(element("span", {class: "arrow", "aria-hidden": "true"}, "→"));
+    trace.append(stepNode(step));
+  });
+  const pullRequest = issue.pull_request;
+  return element("article", {class: `card state-${state}`},
+    element("div", {class: "top"},
+      element("span", {class: "title"},
+        link(issue.url, element("span", {class: "number"}, `#${issue.number} `), issue.title)),
+      element("span", {class: `badge ${state === "passed" ? "" : state}`}, issue.status)),
+    element("div", {class: "facts"},
+      element("span", {}, `step: ${issue.last_step.step}`),
+      element("span", {}, `updated ${ago(issue.updated_at)}`),
+      pullRequest ? link(pullRequest.url, `pull request #${pullRequest.number}`) : null),
+    issue.last_step.error ? element("div", {class: "error"}, issue.last_step.error) : null,
+    trace);
+}
+
+function legend() {
+  return element("div", {class: "legend"},
+    ...["passed", "failed", "running", "not_reached"].map((state) =>
+      element("span", {}, element("span", {class: `dot ${state}`}), STATE_NAMES[state])),
+    element("span", {}, "R1 ● ● = round 1: tests, review"));
+}
+
+// One renderer per kind of sidebar entry; a new panel is one more kind here
+// and one more route on the server.
+const VIEWS = {
+  repository(entry, data, showAll) {
+    const issues = data.issues.filter((issue) => showAll || !issue.finished);
+    return [
+      element("h2", {}, entry.title),
+      legend(),
+      ...(issues.length ? issues.map((issue) => issueCard(issue, entry.id))
+                        : [element("p", {class: "empty"}, "No unfinished issues.")]),
+    ];
+  },
+};
+
+const all = document.getElementById("all");
+let entries = [];
+
+function chosen() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  return entries.find((entry) => entry.id === id) || entries[0];
+}
+
+function renderSidebar(current) {
+  document.getElementById("entries").replaceChildren(...entries.map((entry) =>
+    element("button", {class: `state-${entry.state}`, "aria-current": String(entry === current),
+                       "data-id": entry.id},
+      element("div", {class: "name"}, entry.title),
+      element("div", {class: "meta"},
+        element("span", {}, `${entry.issues} issue${entry.issues === 1 ? "" : "s"}`),
+        element("span", {}, ago(entry.updated_at))))));
+}
+
+async function refresh() {
+  try {
+    entries = (await load("/api/sidebar")).entries;
+    const current = chosen();
+    renderSidebar(current);
+    const view = document.getElementById("view");
+    if (!current) {
+      view.replaceChildren(element("p", {class: "empty"}, "No issue workspaces yet."));
+    } else {
+      view.replaceChildren(...VIEWS[current.kind](current, await load(current.route), all.checked));
+    }
+    document.getElementById("refreshed").textContent =
+      `refreshed ${new Date().toLocaleTimeString()}`;
+  } catch (error) {
+    document.getElementById("refreshed").textContent = `refresh failed: ${error}`;
+  }
+}
+
+document.getElementById("entries").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button) location.hash = encodeURIComponent(button.dataset.id);
+});
+window.addEventListener("hashchange", refresh);
+all.addEventListener("change", refresh);
+refresh();
+setInterval(refresh, REFRESH_SECONDS * 1000);
+</script>
+</body>
+</html>
