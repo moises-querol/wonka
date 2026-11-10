@@ -364,15 +364,23 @@ def _notice(
     """Post a notice, unless the log shows the person was asked about `key`.
 
     Once the work has a pull request, the conversation is there, so the
-    notice is too. A too-large plan's proposed split, or what a plan leaves to
-    a person, ends it.
+    notice is too. Until a fresh plan opens one, it goes on the pull request
+    that plan superseded, where the person who asked for it is. A too-large
+    plan's proposed split, or what a plan leaves to a person, ends it.
     """
     if log.data.get("notice") == key:
         return
     recorded = log.data.get("pull_request")
+    superseded = log.data.get("superseded_pull_request")
     if recorded:
         slug, number = log.code_slug, recorded["number"]
         text = shown.pr_notice or shown.notice or ""
+    elif superseded:
+        slug, number = log.code_slug, superseded["number"]
+        text = (
+            f"The new plan of {reference.url} has opened no pull request to "
+            f"replace this one. {shown.notice}"
+        )
     else:
         slug, number = reference.slug, reference.number
         text = shown.notice or ""
