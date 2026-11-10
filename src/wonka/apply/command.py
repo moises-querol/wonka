@@ -163,7 +163,7 @@ def _prepare_branch(
     elif not branch:
         branch = repository.find_branch(stem) or branch_name(stem, title)
     logger.debug("branch: %s", branch)
-    repository.switch_to_branch(branch, log.data.get("head_commit"))
+    repository.switch_to_branch(branch)
     log.data.pop("fresh_branch", None)
     log.set(branch=branch)
     return repository.update_onto_base(branch_update())

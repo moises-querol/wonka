@@ -535,8 +535,9 @@ def test_a_repository_with_no_lock_file_stops_before_any_model_call(
     plan: Path,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
+    push_to_origin: Callable[..., None],
 ) -> None:
-    (plan.parent / "repo" / "uv.lock").unlink()
+    push_to_origin("uv.lock", None)
     agent_runs.model.calls.clear()
 
     with pytest.raises(SystemExit):
@@ -552,8 +553,9 @@ def test_commands_without_an_image_stop_before_any_model_call(
     plan: Path,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
+    push_to_origin: Callable[..., None],
 ) -> None:
-    (plan.parent / "repo" / "uv.lock").unlink()
+    push_to_origin("uv.lock", None)
     configure('[repositories."acme/widgets"]\ninstall = "make"\ntest = "make test"\n')
     agent_runs.model.calls.clear()
 

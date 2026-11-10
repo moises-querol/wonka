@@ -234,30 +234,20 @@ class Repository:
         """Return a local or fetched remote branch whose name starts with a prefix."""
         return next((name for name in self.branches() if name.startswith(prefix)), None)
 
-    def switch_to_branch(self, name: str, pushed: str | None = None) -> None:
-        """Switch to a branch and bring it up to date.
+    def switch_to_branch(self, name: str) -> None:
+        """Switch to a branch and move it to its remote one.
 
-        A branch that exists, here or on the remote, is pulled, unless the
-        remote one is still at `pushed`, the commit Wonka last pushed, and the
-        local one is not merely behind it. Then the remote holds nothing new,
-        and the local branch may be that work rebased onto the base branch
-        since, which replaying onto the old commits would set in conflict
-        with itself. The same goes when the two hold the same commits, whatever
-        their hashes: see `_reconcile`. A new branch is created from the
-        up-to-date base one.
+        The remote branch is the source of truth: whatever a person pushed,
+        amended or force-pushed there is what the work goes on from. Commits
+        only in the clone and uncommitted changes are dropped, never rebased
+        or merged onto it. A branch never pushed is left as it is, and a new
+        branch is created from the up-to-date base one.
         """
         self.fetch()
         if self.branch_exists(name):
-            if name != self.current_branch():
-                self.checkout(name)
-            remote = f"origin/{name}"
-            if pushed and self._is_unchanged_remote(remote, pushed):
-                logger.debug("branch: %s still at %s; not pulled", remote, pushed[:7])
-                return
-            if not self._reconcile(remote):
-                self._update()
+            self._follow_remote(name)
             return
-        self._update(self.base_branch())
+        self._follow_remote(self.base_branch())
         self.create_branch(name)
 
     def create_branch(self, name: str) -> None:
@@ -274,7 +264,7 @@ class Repository:
     def switch_to_base(self) -> None:
         """Switch to the base branch and bring it up to date with its remote."""
         self.fetch()
-        self._update(self.base_branch())
+        self._follow_remote(self.base_branch())
 
     def update_onto_base(self, method: UpdateMethod = "rebase") -> bool:
         """Bring the current branch up to date with the remote base branch.
@@ -294,14 +284,13 @@ class Repository:
         Returns where it stops, or None when it is done. A merge is committed
         under the identity, as a merge commit unless it fast-forwards.
         """
-        if method == "rebase":
-            return self._stop(self._rebase_command(self._remote_base()))
+        command = ["rebase"] if method == "rebase" else ["merge", "--no-edit"]
         return self._stop(
             execute(
-                ["git", "merge", "--no-edit", "--autostash", self._remote_base()],
+                ["git", *command, "--autostash", self._remote_base()],
                 cwd=self.path,
                 timeout=self.timeout,
-                environment=self._environment(author=True),
+                environment=self._environment(author=method == "merge"),
             )
         )
 
@@ -572,52 +561,31 @@ class Repository:
     def _remote_base(self) -> str:
         return f"origin/{self.base_branch()}"
 
-    def _is_unchanged_remote(self, remote: str, pushed: str) -> bool:
-        """Whether a fetched remote branch is still at `pushed`, not ahead of HEAD."""
-        if not self._has_reference(f"refs/remotes/{remote}"):
-            return False
-        if self._git("rev-parse", remote).strip() != pushed:
-            return False
-        return not self._succeeds("merge-base", "--is-ancestor", "HEAD", remote)
+    def _follow_remote(self, branch: str) -> None:
+        """Switch to a branch and move it to its fetched remote, if it has one.
 
-    def _reconcile(self, remote: str) -> bool:
-        """Settle a branch whose commits one side already holds; report whether it did.
-
-        A rebase rewrites hashes, so replaying one copy of a commit on another
-        can conflict with itself. Commits are matched by what a rebase keeps.
-        When the remote holds nothing new the local branch stays, and when the
-        local one does it moves to the remote, keeping uncommitted changes. The
-        base branch has no commits of its own to match, so it is left to pull.
+        A branch with no remote, or already at it, keeps its uncommitted
+        changes, the unfinished work a later run resumes. Otherwise uncommitted
+        changes are dropped, and so are commits only the clone holds, which are
+        logged. Files git ignores are kept.
         """
-        if remote == self._remote_base() or not self._has_reference(
-            f"refs/remotes/{remote}"
-        ):
-            return False
-        local, fetched = (
-            self._commit_identities("HEAD"),
-            self._commit_identities(remote),
-        )
-        if fetched <= local:
-            logger.debug("branch: %s holds nothing new; not pulled", remote)
-            return True
-        if local <= fetched:
-            self._git("reset", "--keep", remote)
-            return True
-        return False
-
-    def _commit_identities(self, head: str) -> set[str]:
-        """Return the author, time, and subject of a head's commits since the base."""
-        base = self._git("merge-base", self._remote_base(), head).strip()
-        log = self._git("log", "--format=%ae %at %s", f"{base}..{head}")
-        return set(log.splitlines())
-
-    def _update(self, branch: str | None = None) -> None:
-        """Switch to a branch when given, then replay it on its fetched remote."""
-        if branch and branch != self.current_branch():
+        if branch != self.current_branch():
+            self.discard_changes()
             self.checkout(branch)
-        remote = f"origin/{self.current_branch()}"
-        if self._has_reference(f"refs/remotes/{remote}"):
-            self._rebase(remote)
+        if not self._has_reference(f"{_REMOTE_REFS}{branch}"):
+            return
+        remote = f"origin/{branch}"
+        if self.head_commit() == self._git("rev-parse", remote).strip():
+            return
+        dropped = self._git("log", "--format=%h %s", f"{remote}..HEAD").strip()
+        if dropped:
+            logger.info(
+                "branch: dropped commits only the clone held, to match %s:\n%s",
+                remote,
+                dropped,
+            )
+        self._git("reset", "--hard", remote)
+        self._git("clean", "--force", "-d")
 
     def _environment(self, author: bool = False) -> dict[str, str]:
         """Authenticate the command, and name the identity as committer.
@@ -662,36 +630,6 @@ class Repository:
 
     def _has_reference(self, reference: str) -> bool:
         return self._succeeds("show-ref", "--verify", "--quiet", reference)
-
-    def _rebase(self, upstream: str) -> None:
-        """Replay the branch on its own remote, keeping merge commits it has."""
-        if self._stop(self._rebase_command(upstream, "--rebase-merges")) is None:
-            return
-        self.abort_update()
-        commits = self._git(
-            "log",
-            "--max-count=20",
-            "--cherry-pick",
-            "--left-right",
-            "--format=%m %h %s",
-            f"HEAD...{upstream}",
-        )
-        raise GitError(
-            f"Could not rebase {self.current_branch()} onto {upstream}: each holds "
-            "commits the other lacks, and they conflict. Bring them together "
-            "in the clone or on the remote and run the command again. "
-            f"Commits only in the clone (<) and only on the remote (>):\n{commits}"
-        )
-
-    def _rebase_command(
-        self, upstream: str, *options: str
-    ) -> subprocess.CompletedProcess[str]:
-        return execute(
-            ["git", "rebase", "--autostash", *options, upstream],
-            cwd=self.path,
-            timeout=self.timeout,
-            environment=self._environment(),
-        )
 
     def _stop(self, result: subprocess.CompletedProcess[str]) -> Conflict | None:
         """Return the conflict an update stopped on, or None if it finished.

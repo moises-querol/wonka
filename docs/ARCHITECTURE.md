@@ -288,10 +288,11 @@ the work.
 A rebase or merge an interrupted call left behind is aborted, which restores
 the branch, and a refactor a dead call left unfinished is discarded. Wonka then
 finds or creates the issue's branch, adopting an existing one only under its
-own branch prefix, so a branch someone else made is never taken over. A branch
-replays on its remote only when each holds commits the other lacks, matched by
-author, time, and subject since a rebase changes hashes: otherwise the side
-with nothing new gives way, so an unpushed rebase never conflicts with itself.
+own branch prefix, so a branch someone else made is never taken over. The
+remote branch is the source of truth: the clone's branch is reset to it,
+dropping commits only the clone held, which the log names, and uncommitted
+changes. It is never rebased or merged onto its own remote, so whatever a person
+pushed, amended, or force-pushed there is what the run goes on from.
 It updates the branch with its base and runs each toolchain's install command
 without changing the lock file, since the update may bring new dependencies and
 installing must not look like work.
