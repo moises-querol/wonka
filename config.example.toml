@@ -95,9 +95,9 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 # [toolchains.python]
 # image = "ghcr.io/moises-querol/wonka-python:0.1.0"
 # [toolchains.go]
-# image = "golang:1.24"
+# image = "docker.io/library/golang:1.24"
 # [toolchains.node]
-# image = "node:26"
+# image = "docker.io/library/node:26"
 
 [repositories]
 # What one repository's detected toolchain runs instead of its defaults, keyed
@@ -106,7 +106,7 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 # either means Node, and a repository with none needs `install`, `test`, and
 # `image` here. `image` here wins over the toolchain's:
 # [repositories."acme/widgets"]
-# image = "golang:1.24"
+# image = "docker.io/library/golang:1.24"
 # install = "go mod download"
 # test = "go test ./..."
 # lint = ["golangci-lint run"]

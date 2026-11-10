@@ -1228,7 +1228,7 @@ Relative paths are relative to the config file.
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
-| `[toolchains.<name>]` `image` | Unset for `python`, `golang:1.24` for `go`, `node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Unset for Python, its code runs on this machine |
+| `[toolchains.<name>]` `image` | Unset for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Unset for Python, its code runs on this machine |
 | `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the detected toolchain; an unset field keeps the detected value, and `lint = []` removes the lint commands |
 
 ### Toolchains
