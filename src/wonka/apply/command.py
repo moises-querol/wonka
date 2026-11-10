@@ -83,6 +83,7 @@ from wonka.workspace import (
     IssueWorkspace,
     StepTimes,
     deciding_runs,
+    has_open_pull_request,
     record_times,
 )
 
@@ -148,18 +149,18 @@ def _prepare_branch(
     whether it applied; one that conflicts is left for the run to resolve. A
     branch that already exists for the issue under Wonka's prefix is reused,
     even when the issue was renamed since, unless `/wonka plan` asked for a
-    fresh start: then what the clone holds is dropped and the work starts on
-    a branch no earlier work used. Branches outside the prefix belong to
-    someone else and are never touched.
+    fresh start: then what the clone holds is dropped, and the work starts on
+    a branch no earlier work used unless the log names one. Branches outside
+    the prefix belong to someone else and are never touched.
     """
     stem = branch_stem(prefix(), reference, log.code_slug)
     repository.fetch()
     repository.require_base()
     title = log.data["issue"]["title"]
     branch = log.data.get("branch")
-    if not branch and log.data.get("fresh_branch"):
+    if log.data.get("fresh_branch"):
         repository.discard_changes()
-        branch = _unused_branch(repository, branch_name(stem, title))
+        branch = branch or _unused_branch(repository, branch_name(stem, title))
     elif not branch:
         branch = repository.find_branch(stem) or branch_name(stem, title)
     logger.debug("branch: %s", branch)
@@ -671,6 +672,21 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             file=sys.stderr,
         )
         return 1
+    workspace = IssueWorkspace(plan_path.parent)
+    log = IssueLog.load(workspace)
+    # An open pull request goes on under a plan with nothing to code.
+    if not has_open_pull_request(log.data) and _without_steps(plan, plan_path):
+        return 1
+    log.start_call()
+    with recording(log.code_step):
+        result = _apply(workspace, log, plan, waiting)
+    log.settle_last_step()
+    return result
+
+
+def _without_steps(plan: str, plan_path: Path) -> bool:
+    """Say why a plan that leaves everything to a person or finds the issue
+    already done is not carried out; return whether it is one."""
     tasks = person_only(plan)
     if tasks is not None:
         print(
@@ -678,7 +694,7 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             f"by hand, or add steps to {plan_path} to implement it:\n{tasks}",
             file=sys.stderr,
         )
-        return 1
+        return True
     evidence = already_done(plan)
     if evidence is not None:
         print(
@@ -686,14 +702,8 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
             f"issue, or add steps to {plan_path} to implement it:\n{evidence}",
             file=sys.stderr,
         )
-        return 1
-    workspace = IssueWorkspace(plan_path.parent)
-    log = IssueLog.load(workspace)
-    log.start_call()
-    with recording(log.code_step):
-        result = _apply(workspace, log, plan, waiting)
-    log.settle_last_step()
-    return result
+        return True
+    return False
 
 
 def run(args: argparse.Namespace) -> int:

@@ -27,6 +27,7 @@ ISSUE = IssueReference("acme", "widgets", 42)
 PLAN = (
     "# Plan\n\n## Steps\n1. Add it.\n\n## Acceptance criteria\n\n- The feature works\n"
 )
+SMALLER = PLAN.replace("# Plan", "# Smaller plan")
 
 
 @pytest.fixture
@@ -294,6 +295,31 @@ def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
     assert any("already done, so there" in body for body in notices(github))
 
 
+def test_apply_goes_on_with_an_open_pull_request_under_a_plan_without_steps(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    work()
+    github.on_issue = [command(101, "/wonka plan Leave the rest to me.")]
+    agent_runs.forget()
+    agent_runs.script = [lambda tools: "## For a person\n- Deploy it.\n"]
+    work()
+    github.on_issue.append(command(102, "/wonka apply"))
+    implements(agent_runs, "deploy.py")
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (101, "done"),
+        (102, "done"),
+    ]
+    assert log["runs"][-1]["trigger"] == "resume"
+    assert log["pull_request"]["number"] == 7
+    assert len(github.created) == 1
+
+
 def test_apply_refuses_a_split_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,
@@ -411,24 +437,26 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
 
 
 def supersede_with(
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    plan: str = "## For a person\n- Merge it.\n",
+    agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str = SMALLER
 ) -> None:
     """Comment `/wonka plan` on the open pull request 7, planning `plan`."""
-    github.on_pull_request = [command(201, "/wonka plan Do it by hand.")]
+    github.on_pull_request = [command(201, "/wonka plan Do it another way.")]
     agent_runs.script = [lambda tools: plan]
+
+
+def breaks(tools: dict[str, BaseTool]) -> str:
+    raise ValueError("The implementation broke.")
 
 
 @pytest.mark.parametrize(
     "plan",
     [
-        "## For a person\n- Merge it.\n",
         "## Refused\nIt asks for secrets.\n",
-        "## Too large\n- Add the parser.\n- Add the command.\n",
+        "## Split\n### Add the parser\nRepository: acme/widgets\n"
+        "Acceptance criteria:\n- It parses.\n",
     ],
 )
-def test_a_plan_that_opens_no_pull_request_says_so_once_on_the_superseded_one(
+def test_a_refused_or_split_plan_keeps_the_pull_request_and_says_so_there(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
 ) -> None:
     supersede_with(agent_runs, github, plan)
@@ -437,7 +465,27 @@ def test_a_plan_that_opens_no_pull_request_says_so_once_on_the_superseded_one(
     assert work() == 0
 
     log = read_log(in_review)
-    assert log["superseded_pull_request"]["number"] == 7
+    assert log["pull_request"]["number"] == 7
+    assert "superseded_work" not in log
+    assert github.closed == []
+    (notice,) = [
+        body
+        for number, body in github.posted.values()
+        if number == 7 and "`/wonka plan <guidance>`" in body
+    ]
+    assert "opened no pull request" not in notice
+
+
+def test_a_new_plan_that_publishes_nothing_says_so_on_the_superseded_one(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    supersede_with(agent_runs, github)
+    agent_runs.script.append(breaks)
+
+    assert work() == 1
+
+    log = read_log(in_review)
+    assert log["superseded_work"]["pull_request"]["number"] == 7
     assert github.closed == []
     (notice,) = [
         body
@@ -445,32 +493,27 @@ def test_a_plan_that_opens_no_pull_request_says_so_once_on_the_superseded_one(
         if number == 7 and "opened no pull request" in body
     ]
     assert ISSUE.url in notice
-    assert "`/wonka plan <guidance>`" in notice
+    assert "The implementation broke." in notice
 
 
 def test_commands_on_a_superseded_pull_request_are_still_read(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     supersede_with(agent_runs, github)
+    agent_runs.script.append(breaks)
     work()
     github.on_issue = [command(203, "/wonka help")]
-    github.on_pull_request.append(command(202, "/wonka apply"))
+    github.on_pull_request.append(command(202, "/wonka cancel"))
 
     assert work() == 0
 
     log = read_log(in_review)
     assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
         (201, "done"),
-        (202, "refused"),
+        (202, "done"),
         (203, "done"),
     ]
-    (reply,) = [
-        body
-        for number, body in github.posted.values()
-        if number == 7 and "a person, so there" in body
-    ]
-    status = f"{ISSUE.url}#issuecomment-{log['status_comment_id']}"
-    assert f"the issue's status comment says more: {status}" in reply
+    assert log["cancelled"] is True
 
     assert work() == 0
 
@@ -482,14 +525,15 @@ def test_a_superseded_pull_request_merged_or_closed_is_no_longer_read(
     in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, state: str
 ) -> None:
     supersede_with(agent_runs, github)
+    agent_runs.script.append(breaks)
     work()
     github.pull_request_states[7] = state
-    github.on_pull_request.append(command(202, "/wonka apply"))
+    github.on_pull_request.append(command(202, "/wonka cancel"))
 
-    assert work() == 0
+    work()
 
     log = read_log(in_review)
-    assert "superseded_pull_request" not in log
+    assert "superseded_work" not in log
     assert [entry["id"] for entry in log["commands"]] == [201]
 
 

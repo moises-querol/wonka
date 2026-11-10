@@ -365,7 +365,7 @@ def _notice(
     if log.data.get("notice") == key:
         return
     recorded = log.data.get("pull_request")
-    superseded = log.data.get("superseded_pull_request")
+    superseded = log.data.get("superseded_work", {}).get("pull_request")
     if recorded:
         slug, number = log.code_slug, recorded["number"]
         text = shown.pr_notice or shown.notice or ""

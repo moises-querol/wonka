@@ -346,7 +346,7 @@ class LogFields(TypedDict, total=False):
     closed_as_done: str
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
-    superseded_pull_request: PullRequestDetails
+    superseded_work: LogFields
     code_steps: list[CodeStep]
     last_step: LastStep
     candidates: list[str]
@@ -398,6 +398,11 @@ def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
 def handled_commands(log: Log) -> set[tuple[str, int]]:
     """Return the kind and id of each `/wonka` comment already acted on."""
     return {(entry["kind"], entry["id"]) for entry in log.get("commands", [])}
+
+
+def has_open_pull_request(log: LogFields) -> bool:
+    """Whether the log records the issue's pull request as open."""
+    return bool(log.get("pull_request")) and log.get("status") == "pr_open"
 
 
 def _now() -> str:

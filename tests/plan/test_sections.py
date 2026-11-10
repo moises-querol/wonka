@@ -6,6 +6,7 @@ from wonka.plan.sections import (
     Piece,
     acceptance_criteria,
     already_done,
+    carried_out,
     category,
     for_a_person,
     missing_sections,
@@ -386,3 +387,19 @@ def test_already_done_reads_the_evidence_of_a_plan_without_steps() -> None:
 )
 def test_a_plan_with_steps_or_no_evidence_is_not_already_done(plan: str) -> None:
     assert already_done(plan) is None
+
+
+@pytest.mark.parametrize(
+    ("plan", "expected"),
+    [
+        ("## Steps\n1. Add it.\n", True),
+        ("## Refused\nOut of scope.\n", False),
+        ("## Too large\n- Add the parser.\n", False),
+        ("## For a person\n- Run `uv add httpx`.\n", False),
+        ("## Already done\n- `merge.py`.\n", False),
+    ],
+)
+def test_only_a_plan_with_code_to_change_is_carried_out(
+    plan: str, expected: bool
+) -> None:
+    assert carried_out(plan) is expected

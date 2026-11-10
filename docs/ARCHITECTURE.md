@@ -549,6 +549,10 @@ boundaries.
 
 A `/wonka plan` after unfinished work gives the planner the old plan and what
 stopped it, so the new plan avoids it, and starts the work on a fresh branch.
+The log keeps the earlier work's fields under `superseded_work` until the new
+pull request closes its pull request. A new plan with nothing to code keeps
+the open pull request, or takes the superseded work back, so no open pull
+request of Wonka's goes unread.
 
 **Status.** One comment per issue is edited in place, and labels follow the
 situation. Since editing notifies no one, a situation that needs a person also
