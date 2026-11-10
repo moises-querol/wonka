@@ -295,6 +295,31 @@ def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
     assert any("already done, so there" in body for body in notices(github))
 
 
+def test_apply_goes_on_with_an_open_pull_request_under_a_plan_without_steps(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    work()
+    github.on_issue = [command(101, "/wonka plan Leave the rest to me.")]
+    agent_runs.forget()
+    agent_runs.script = [lambda tools: "## For a person\n- Deploy it.\n"]
+    work()
+    github.on_issue.append(command(102, "/wonka apply"))
+    implements(agent_runs, "deploy.py")
+
+    assert work() == 0
+
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (101, "done"),
+        (102, "done"),
+    ]
+    assert log["runs"][-1]["trigger"] == "resume"
+    assert log["pull_request"]["number"] == 7
+    assert len(github.created) == 1
+
+
 def test_apply_refuses_a_split_plan(
     labelled: Path,
     agent_runs: FakeAgentRuns,

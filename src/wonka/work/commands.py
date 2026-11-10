@@ -224,7 +224,10 @@ class _Commander:
         if not data.get("branch") and not data.get("pull_request"):
             return
         if data.get("pull_request") and data.get("status") not in FINISHED:
-            data["superseded_work"] = _work(data)
+            data["superseded_work"] = cast(
+                LogFields,
+                {name: value for name, value in data.items() if name in _WORK_FIELDS},
+            )
         for name in _WORK_FIELDS:
             data.pop(name, None)
         self.log.set(fresh_branch=True, status="planned")
@@ -294,14 +297,6 @@ def _nothing_to_code(plan: str) -> str | None:
             "implement. Comment `/wonka plan <guidance>` to plan it again."
         )
     return None
-
-
-def _work(data: LogFields) -> LogFields:
-    """The log's fields of the work on its branch and pull request."""
-    fields: dict[str, object] = dict(data)
-    return cast(
-        LogFields, {name: fields[name] for name in _WORK_FIELDS if name in fields}
-    )
 
 
 def take_commands(

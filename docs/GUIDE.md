@@ -199,14 +199,16 @@ plan it as one pull request. A plan written before `## Split`, which ends in
 
 **Issues only a person can do.** When everything the issue asks for is out of
 the agents' reach, such as adding dependencies, the plan has no `## Steps` and
-lists the work under `## For a person`. `apply` will not carry it out. Do the
+lists the work under `## For a person`. `apply` will not carry it out, unless
+the issue's pull request is still open: then it goes on with that. Do the
 work by hand and close the issue, or comment `/wonka plan <guidance>` to plan
 it again.
 
 **Issues already done.** When the repository already does everything the issue
 asks for, the plan has no `## Steps` and gives the evidence under
 `## Already done`. `apply` will not carry it out, and `work` closes the issue,
-showing the evidence in its status comment. If the issue is not done, reopen
+showing the evidence in its status comment. An issue whose pull request is
+still open stays open, and its pull request goes on. If the issue is not done, reopen
 it and comment `/wonka plan <guidance>`: Wonka leaves a reopened issue open
 until a new plan.
 
@@ -516,9 +518,8 @@ within each repository, and takes the next action on each:
   no command. The first call after midnight UTC goes on by itself.
 - **`/wonka plan <guidance>` starts afresh**: the new plan, told why the old
   one stopped, is carried out on a new branch, and the new pull request
-  closes the earlier one, saying it was superseded. Until then, commands on
-  the earlier pull request are still acted on. A new plan with nothing to
-  code keeps the open pull request instead: under one that leaves everything
+  closes the earlier one, saying it was superseded. A new plan with nothing
+  to code keeps the open pull request instead: under one that leaves everything
   to a person or finds the issue done, Wonka goes on with it, resolving
   conflicts, fixing CI, and answering comments, and does not close the issue
   while it is open; under one that is refused or too large, Wonka does no
@@ -615,9 +616,7 @@ issue or in its pull request's conversation:
 - **After `/wonka plan` on a pull request.** Until the new plan opens its
   own pull request, which closes the earlier one, Wonka keeps reading
   commands on the earlier pull request while it is open, and posts there
-  the notices that ask a person to act, such as a new plan that is refused,
-  too large, or left to a person. That pull request stays open for a person
-  to close.
+  the notices that ask a person to act, such as work that failed.
 - **Order.** A `/wonka cancel` refuses the `/wonka plan` and `/wonka apply`
   comments written before it that Wonka has not acted on yet.
 
