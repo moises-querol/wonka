@@ -1,8 +1,14 @@
 # Setup and commands
-See `CONTRIBUTING.md`. Before you finish, run only the tests of the modules
-the change affects, such as `uv run pytest -q tests/apply/test_draft.py`, not
-the whole `make test`. When the change touches only Markdown documentation,
-skip the tests and run `make docs` instead.
+See `CONTRIBUTING.md`. Keep test runs to the smallest subset that covers the
+change, and never run the whole `make test`:
+- Run the test files of the modules you changed, such as
+  `uv run pytest -q tests/apply/test_draft.py`, or narrow them further with
+  `-k` while you iterate.
+- Run the tests of other modules only when one of them fails because of your
+  change or mocks the code you changed; find those with `grep`, not by
+  running whole folders.
+- When the change touches only Markdown documentation, skip the tests and run
+  `make docs` instead.
 
 # Code style
 - Python: PEP 8 with type hints.
