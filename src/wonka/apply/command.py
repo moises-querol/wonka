@@ -27,6 +27,7 @@ from wonka.apply.draft import (
 from wonka.apply.issues import open_requested
 from wonka.apply.learn import learn, learn_merged
 from wonka.apply.publish import commit_work, publish
+from wonka.apply.read_check import follow, is_open, plant
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
@@ -288,6 +289,7 @@ def _report_idle(
     comments: CommentCheck,
     ci: CiReview,
     plan: str,
+    model: ModelSettings,
 ) -> None:
     """Say why a call has nothing to do, marking a green draft ready and merging.
 
@@ -295,8 +297,10 @@ def _report_idle(
     follows the work as it changes.
 
     A commit GitHub reports no checks for is judged by the log of the run that
-    made it, and the condition that blocks it is printed. A pull request the
-    policy merges is reported instead of the idle message.
+    made it, and the condition that blocks it is printed. A green pull request
+    Wonka would mark ready or merge gets its read check, when that is on, and
+    `model` writes its comments. A pull request the policy merges is reported
+    instead of the idle message.
     """
     # A pull request that is no longer open is still the one in the log.
     recorded = log.data.get("pull_request", {}).get("url", "none")
@@ -309,6 +313,10 @@ def _report_idle(
         print(f"{len(ci.pending)} CI check(s) are still running: {names}")
     measure(github, slug, pull_request, log)
     passed, blocked = _green(repository, pull_request, log, ci)
+    if passed and pull_request and awaits_green(log, pull_request):
+        plant(github, repository, slug, pull_request, log, model, plan)
+        if is_open(log):
+            print("Waiting for a person to pass the read check.")
     if release(github, repository, slug, pull_request, log, passed):
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
         print(f"{evidence}; marked the pull request ready for review.")
@@ -471,6 +479,7 @@ def _apply_run(
     pull_request = github.find_pull_request(slug, repository.current_branch())
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
+    follow(github, repository, slug, pull_request, log, trusted)
     comments = check_comments(
         github=github,
         model=models["triage"],
@@ -531,7 +540,17 @@ def _apply_run(
         )
         return 0
     if trigger is None:
-        _report_idle(github, repository, slug, pull_request, log, comments, ci, plan)
+        _report_idle(
+            github,
+            repository,
+            slug,
+            pull_request,
+            log,
+            comments,
+            ci,
+            plan,
+            models["reply"],
+        )
         return 0
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):

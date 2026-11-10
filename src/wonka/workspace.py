@@ -218,6 +218,33 @@ class MergedProfile(TypedDict):
     deletions: int
 
 
+class ReadConfirmation(TypedDict):
+    """Who replied with a read check's word, and the pull request's head then."""
+
+    by: str
+    head: str
+    comment: int
+
+
+class ReadCheck(TypedDict):
+    """The word hidden in Wonka's review comments for a person to reply with.
+
+    It belongs to the changes whose stable patch id is `patch_id`, first
+    posted on `head`. `comments` are the ids of the review comments posted
+    with it, and `comment` the one holding the word, whose text without the
+    word is `text`. `answered` holds the replies told the check is still open.
+    """
+
+    word: str
+    head: str
+    patch_id: str
+    comments: list[int]
+    comment: int
+    text: str
+    answered: list[int]
+    confirmed: NotRequired[ReadConfirmation]
+
+
 class MeasuredSize(TypedDict):
     """The size a pull request's change measures, at the head commit read."""
 
@@ -302,6 +329,7 @@ class LogFields(TypedDict, total=False):
     squashed: bool
     merge_refused: bool
     measured: MeasuredSize
+    read_check: ReadCheck
     addressed_comments: list[AddressedComment]
     planning: list[Planning]
     bot_runs: int

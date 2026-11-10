@@ -78,6 +78,7 @@ _GITHUB_FIELDS = {
     "draft",
     "squash",
     "auto_merge",
+    "read_check",
     "max_open_pull_requests",
     "skip_checks",
     "trusted_associations",
@@ -171,6 +172,8 @@ class GitHubSettings:
     `auto_merge` is the largest size, `S` or `M`, that a ready pull request's
     change may measure for Wonka to squash-merge it once every check passed;
     `yolo` merges any size and `never` merges none.
+    `read_check` keeps a pull request Wonka manages a draft, and unmerged,
+    until a trusted person replies with the word hidden in its review comments.
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
@@ -202,6 +205,7 @@ class GitHubSettings:
     draft: DraftMode = "until-green"
     squash: bool = True
     auto_merge: AutoMerge = "never"
+    read_check: bool = False
     max_open_pull_requests: int = 5
     skip_checks: tuple[str, ...] = (".github/dependabot.yml",)
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
@@ -601,6 +605,7 @@ class _Parser:
             draft=draft,
             squash=squash,
             auto_merge=auto_merge,
+            read_check=self.boolean("read_check", table, defaults.read_check),
             max_open_pull_requests=self.positive(
                 "[github]", "max_open_pull_requests", table
             )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from wonka.apply.read_check import is_open
 from wonka.config import YOLO
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
 from wonka.plan.sections import SIZES, amended, for_a_person
@@ -115,7 +116,8 @@ def release(
 ) -> bool:
     """Mark a draft ready for review once every check on its head passed.
 
-    Work that stalled unfinished stays a draft until a later run finishes it.
+    Work that stalled unfinished stays a draft until a later run finishes it,
+    and one whose read check is open stays a draft until a person passes it.
     Returns whether it was marked ready.
     """
     if (
@@ -123,6 +125,7 @@ def release(
         or not pull_request.draft
         or not passed
         or log.data["runs"][-1]["outcome"] != "published"
+        or is_open(log)
         or not _managed(log, pull_request)
     ):
         return False
@@ -208,9 +211,10 @@ def merge(
 
     Only a ready pull request whose draft state Wonka still manages is merged,
     and only when the size its change measures is within `[github]`
-    `auto_merge` and nothing leaves it to a person. The merge is of the head
-    whose checks passed. A refusal is recorded, ends the command
-    successfully, and is not retried. Returns whether it merged.
+    `auto_merge`, its read check, if on, passed, and nothing leaves it to a
+    person. The merge is of the head whose checks passed. A refusal is
+    recorded, ends the command successfully, and is not retried. Returns
+    whether it merged.
     """
     policy = auto_merge()
     if (
@@ -220,6 +224,7 @@ def merge(
         or not passed
         or policy == "never"
         or log.data.get("merge_refused")
+        or is_open(log)
         or not _managed(log, pull_request)
     ):
         return False

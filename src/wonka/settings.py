@@ -152,6 +152,11 @@ def auto_merge() -> AutoMerge:
     return config().github.auto_merge
 
 
+def read_check() -> bool:
+    """Return whether a person must reply with a hidden word before Wonka goes on."""
+    return config().github.read_check
+
+
 def command_timeout() -> int:
     return config().apply.command_timeout_seconds
 

@@ -419,6 +419,30 @@ class Repository:
             arguments.append(f"--force-with-lease={branch}:{fetched}")
         self._git(*arguments, network=True)
 
+    def branch_diff(self, commit: str) -> str:
+        """Return what `commit` changes since its branch left the remote base branch.
+
+        A merge of the base branch moves where the branch left it, so only the
+        branch's own changes are returned whether it was rebased or merged.
+        """
+        base = self._git("merge-base", self._remote_base(), commit).strip()
+        return self._git("diff", base, commit)
+
+    def patch_id(self, diff: str) -> str:
+        """Return git's stable patch id of a diff, which ignores line numbers.
+
+        A branch rebased onto a newer base keeps the patch id of its changes;
+        an empty diff has none, so it gives an empty string.
+        """
+        output = run(
+            ["git", "patch-id", "--stable"],
+            cwd=self.path,
+            timeout=self.timeout,
+            environment=self._environment(),
+            stdin=diff,
+        )
+        return output.partition(" ")[0]
+
     def has_changes(self) -> bool:
         """Report whether the working tree differs from the last commit."""
         return bool(self._git("status", "--porcelain").strip())

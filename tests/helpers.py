@@ -7,7 +7,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -89,6 +89,7 @@ class FakeModel:
         self.answers = {
             "pull_request.md": "feat: add the feature\n\nAdds the feature.",
             "reply.md": "1: changed\nRenamed it as asked.",
+            "read_check.md": "1: The plan asks for the feature in its own module.",
             # Without verdicts every comment is acted on.
             "triage.md": "",
             "amend.md": "none",
@@ -335,6 +336,8 @@ class FakeGitHub:
         self.closed_issue_numbers: list[int] = []
         self.closed_labelled: list[LabelledIssue] = []
         self.pull_requests_by_commit: dict[str, list[PullRequest]] = {}
+        self.reviews_posted: list[tuple[int, str, list[tuple[str, int, str]]]] = []
+        self.review_comment_edits: list[tuple[int, str]] = []
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -565,6 +568,36 @@ class FakeGitHub:
         if "thread_reply" in self.write_failures:
             raise self.write_failures["thread_reply"]
         self.thread_replies.append((number, comment_id, body))
+
+    def add_review(
+        self,
+        slug: str,
+        number: int,
+        commit: str,
+        comments: Sequence[tuple[str, int, str]],
+    ) -> tuple[Comment, ...]:
+        """Post the comments as the gh token's owner, as a user account does."""
+        if "review" in self.write_failures:
+            raise self.write_failures["review"]
+        self.reviews_posted.append((number, commit, list(comments)))
+        posted = tuple(
+            Comment(
+                5000 + len(self.on_pull_request) + index,
+                "review_comment",
+                self.current_login,
+                "OWNER",
+                body,
+                "",
+                path=path,
+                line=line,
+            )
+            for index, (path, line, body) in enumerate(comments)
+        )
+        self.on_pull_request.extend(posted)
+        return posted
+
+    def edit_review_comment(self, slug: str, comment_id: int, body: str) -> None:
+        self.review_comment_edits.append((comment_id, body))
 
     def review_threads(self, slug: str, number: int) -> tuple[ReviewThread, ...]:
         if "threads" in self.write_failures:
