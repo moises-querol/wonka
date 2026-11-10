@@ -35,7 +35,7 @@ def podman_calls(
         calls.append(
             {"arguments": arguments, "locked": lock_held(issue_folder), **kwargs}
         )
-        return subprocess.CompletedProcess(arguments, 0)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     return calls
@@ -351,3 +351,29 @@ def test_a_node_issue_opens_in_the_node_image_with_its_npm_cache(
     assert arguments[-3:] == [NODE_IMAGE, "npm", "ci"]
     assert f"npm_config_cache={cache}" in arguments
     assert SANDBOX_IMAGE not in arguments
+
+
+def test_folder_opens_the_container_of_that_folders_toolchain(
+    podman_calls: list[dict[str, Any]], issue_folder: Path
+) -> None:
+    web = issue_folder / "repo" / "web"
+    web.mkdir()
+    (web / "package.json").write_text('{"scripts": {"test": "jest"}}')
+    (web / "package-lock.json").write_text("{}")
+
+    cli.main(["sandbox", "acme/widgets/42", "--folder", "web"])
+
+    (call,) = [call for call in podman_calls if call["arguments"][0] == "podman"]
+    arguments = call["arguments"]
+    assert arguments[arguments.index("--workdir") + 1] == str(web)
+    assert arguments[-2:] == [NODE_IMAGE, "bash"]
+
+
+def test_a_folder_without_a_toolchain_is_refused(
+    podman_calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["sandbox", "acme/widgets/42", "--folder", "docs"])
+
+    assert "No toolchain runs in `docs`" in capsys.readouterr().err
+    assert not [call for call in podman_calls if call["arguments"][0] == "podman"]

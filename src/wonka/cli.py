@@ -211,7 +211,8 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         parents=[debug],
         help=COMMANDS["sandbox"],
         usage=(
-            "wonka sandbox [-h] [--debug] [--install] [--write] issue [-- command ...]"
+            "wonka sandbox [-h] [--debug] [--install] [--write] [--folder FOLDER] "
+            "issue [-- command ...]"
         ),
         epilog="The command after -- runs in the container; a shell by default.",
     )
@@ -226,6 +227,12 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="keep changes to the clone instead of losing them on exit",
+    )
+    sandbox.add_argument(
+        "--folder",
+        default=".",
+        help="the folder whose toolchain's container to open, such as web; "
+        "the root by default",
     )
     sandbox.set_defaults(handler=sandbox_command.run, arguments=[])
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])

@@ -12,8 +12,9 @@ from helpers import ISSUE_URL, FakeAgentRuns, configure, fenced, git, printed
 from wonka import agent, cli, prompts
 from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
-from wonka.git import Comment, Issue, IssueReference
+from wonka.git import Comment, GitError, Issue, IssueReference
 from wonka.plan import command as plan_command
+from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.workspace import IssueWorkspace
 
 
@@ -434,3 +435,44 @@ def test_plan_logs_each_model_request_and_leaves_out_zero_retries(
     log = json.loads((_folder(tmp_path) / "log.json").read_text(encoding="utf-8"))
     assert "requests" not in log["planning"][-1]
     assert "retries" not in log["planning"][-1]
+
+
+class LanguagesGitHub:
+    """Answers only GitHub's count of a repository's languages."""
+
+    def __init__(self, languages: dict[str, int] | GitError) -> None:
+        self.counted = languages
+
+    def languages(self, slug: str) -> dict[str, int]:
+        if isinstance(self.counted, GitError):
+            raise self.counted
+        return self.counted
+
+
+def test_planning_warns_about_a_large_language_without_a_toolchain(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    github = LanguagesGitHub({"Python": 60, "TypeScript": 40})
+
+    plan_command._warn_uncovered(github, "acme/widgets", (PYTHON_DEFAULTS,))  # type: ignore[arg-type]
+
+    (record,) = caplog.records
+    assert record.levelname == "WARNING"
+    assert "TypeScript, but no folder names a toolchain" in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    "languages", [{"Python": 95, "TypeScript": 5}, GitError("gh failed: HTTP 500")]
+)
+def test_planning_stays_quiet_without_an_uncovered_language(
+    caplog: pytest.LogCaptureFixture, languages: dict[str, int] | GitError
+) -> None:
+    caplog.set_level("WARNING")
+
+    plan_command._warn_uncovered(
+        LanguagesGitHub(languages),  # type: ignore[arg-type]
+        "acme/widgets",
+        (PYTHON_DEFAULTS,),
+    )
+
+    assert not caplog.records

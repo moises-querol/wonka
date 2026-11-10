@@ -300,6 +300,10 @@ class FakeGitHub:
         self.open_pull_requests: list[PullRequest] = []
         self.pull_requests_by_repository: dict[str, list[PullRequest]] = {}
         self.repository_contents: dict[tuple[str, str, str], bytes] = {}
+        # Bytes of code per language, as GitHub counts them.
+        self.repository_languages: dict[str, int] = {}
+        # Extra paths of the branch's tree, beyond `repository_contents`.
+        self.tree_paths: list[str] = []
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
@@ -383,6 +387,21 @@ class FakeGitHub:
             return self.repository_contents[(slug, path, branch)]
         except KeyError:
             raise NotFoundError(f"gh failed: HTTP 404: {path} not found") from None
+
+    def languages(self, slug: str) -> dict[str, int]:
+        if "languages" in self.read_failures:
+            raise self.read_failures["languages"]
+        return dict(self.repository_languages)
+
+    def tree(self, slug: str, branch: str) -> tuple[str, ...]:
+        if "tree" in self.read_failures:
+            raise self.read_failures["tree"]
+        files = [
+            path
+            for (owner, path, ref) in self.repository_contents
+            if owner == slug and ref == branch
+        ]
+        return (*files, *self.tree_paths)
 
     def labelled_issues(
         self, slug: str, label: str, state: str = "open"

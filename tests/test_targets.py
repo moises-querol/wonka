@@ -164,10 +164,13 @@ def tracker_issue(
 
     class PlanGitHub:
         def __init__(self, account: object) -> None:
-            pass
+            self.account = account
 
         def issue(self, reference: IssueReference) -> Issue:
             return github.diagnostic_issue
+
+        def languages(self, slug: str) -> dict[str, int]:
+            return {}
 
     monkeypatch.setattr(plan_command, "GitHub", PlanGitHub)
     return issue

@@ -16,10 +16,11 @@ tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run the repository's tests with {test}, its lint
-  with {lint}, or a command the repository's guidelines write as code, such as
-  the guidelines' `make lint`. Write a guideline command exactly as the
-  guidelines do. Nothing else is permitted. There is no shell: `&&` runs the
+- `run_command(command, folder)`: run the repository's tests with {test}, its
+  lint with {lint}, or a command the repository's guidelines write as code,
+  such as the guidelines' `make lint`. Pass the folder a test or lint command
+  is listed in as `folder`, such as `web`; the root is `.`, the default. Write
+  a guideline command exactly as the guidelines do; it runs at the root. Nothing else is permitted. There is no shell: `&&` runs the
   next command only if one passes, and a final `| tail -N` or `| head -N` keeps
   that many lines; `2>&1` is not needed. Long output is cut to its end, so ask
   the test command for a quiet run where it has one. A Go or Node test runs

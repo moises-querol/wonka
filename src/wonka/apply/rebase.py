@@ -15,9 +15,8 @@ from wonka.agent import StepLimitError
 from wonka.apply.cancel import CancelledError
 from wonka.apply.review import update_section
 from wonka.apply.work import Work
-from wonka.environment import install_dependencies
 from wonka.git import Conflict, UpdateMethod
-from wonka.settings import branch_update, command_timeout, max_rounds
+from wonka.settings import branch_update, max_rounds
 from wonka.tools import writing_tools, written_paths
 from wonka.workspace import Criterion, RebaseStep
 
@@ -199,7 +198,7 @@ def resolve_conflicts(work: Work) -> str | None:
         conflict = repository.continue_update()
     logger.debug("rebase: every conflict resolved")
     # The base branch may have brought new dependencies.
-    install_dependencies(repository.path, work.toolchain, command_timeout())
+    work.install(every=True)
     return None
 
 

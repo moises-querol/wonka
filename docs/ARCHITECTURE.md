@@ -286,7 +286,7 @@ own branch prefix, so a branch someone else made is never taken over. A branch
 replays on its remote only when each holds commits the other lacks, matched by
 author, time, and subject since a rebase changes hashes: otherwise the side
 with nothing new gives way, so an unpushed rebase never conflicts with itself.
-It updates the branch with its base and runs its toolchain's install command
+It updates the branch with its base and runs each toolchain's install command
 without changing the lock file, since the update may bring new dependencies and
 installing must not look like work.
 
@@ -675,16 +675,18 @@ enforce them, which is why the limits below exist.
   refused. Templates such as `.env.example` hold names, not values, so agents
   may use them.
 - The editing tools refuse CI workflow files.
-- Agents may run the repository's toolchain commands: its test command and
-  each of its lint commands, which for Python are pytest and Ruff, for Go
-  are `go test ./...`, and for Node are `npm test` and `npm run lint` when
-  `package.json` defines it, plus whatever the repository's section adds. Ruff
-  is limited to checking and formatting paths inside the clone, since several
-  of its other options read or write a path of the caller's choosing. A Go or
+- Agents may run the repository's toolchain commands: each toolchain's test
+  command and lint commands, in the folder the agent names, which for Python
+  are pytest and Ruff, for Go are `go test ./...`, and for Node are `npm test`
+  and `npm run lint` when `package.json` defines them, plus whatever the
+  repository's section adds. A folder without a toolchain is refused. Ruff
+  is limited to checking and formatting paths inside the toolchain's folder,
+  since several of its other options read or write a path of the caller's
+  choosing. A Go or
   Node command runs as written, with the toolchain's test variables, so
   `npm install`, `npx`, and other scripts are refused.
 - Agents may also run a command the guidelines write as code, except `git` and
-  `gh`. The list is read before the agent starts, so an agent cannot permit a
+  `gh`, at the root in the root toolchain's environment. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies
   stay as they are.
 - The implementation agent's `open_issue` tool only records an issue in the
@@ -702,16 +704,22 @@ enforce them, which is why the limits below exist.
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. `toolchain.py` reads the clone
-for `uv.lock`, `go.mod`, or `package-lock.json` and returns the image and the
-install, test, and lint commands that run it, with `[toolchains.<name>]`
-replacing a built-in image and `[repositories."<owner>/<repository>"]`
-overriding them all; a clone with none of these files and no section naming its
-commands and image stops the command before any model call. Only Python may
+permissions, network and filesystem included. `toolchain.py` reads the clone's
+root and each top-level folder git does not ignore, or the folders
+`[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`, or
+`package-lock.json`, and returns one toolchain per folder that has one: its
+image and the install, test, and lint commands that run it, in that folder,
+with `[toolchains.<name>]` replacing a built-in image and the repository's
+section overriding the root's; a clone with no toolchain, or none with tests,
+stops the command before any model call. `apply` detects them again before each
+round's tests and installs a folder whose lock file the round added. GitHub's
+language count serves only a warning in `doctor` and planning, never the
+detection. Only Python may
 have no image, and then runs on the host. Every such process then
-starts in `environment.py`, which hands the toolchain's image to the `sandbox`
-package, so no call site can fall back to the host. When the image is set, each
-process runs in its own disposable `podman run` container: no network, except
+starts in `environment.py`, which hands the toolchain's image and folder to the
+`sandbox` package, so no call site can fall back to the host. When the image is
+set, each process runs in its own disposable `podman run` container, working in
+the toolchain's folder: no network, except
 for the dependency install, which reaches the internet through pasta with
 neither the gateway nor Podman's guest address mapped to the host, so neither
 reaches the host's services, though another address of a host with several
@@ -734,8 +742,8 @@ and `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
 own. `npm ci` runs the dependencies' lifecycle scripts with the install's
 network, as a uv install can run a package's build; `--ignore-scripts` would
 break native modules. Wonka commits with `git add --all` and npm, unlike uv in
-`.venv`, writes no `.gitignore` into `node_modules`, so a Node clone that does
-not ignore it stops before any model call.
+`.venv`, writes no `.gitignore` into `node_modules`, so a Node folder whose
+`node_modules` the clone does not ignore stops before any model call.
 
 On the host, where only Python code without a sandbox runs, its environment
 leaves out credential variables, by the endings of their names, and the SSH

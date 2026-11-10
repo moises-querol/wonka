@@ -28,7 +28,9 @@ from wonka import cli, prompts
 from wonka.agent import AgentProgress, StepLimitError
 from wonka.apply import review as review_module
 from wonka.apply import rounds
+from wonka.apply import work as apply_work
 from wonka.apply.review import SECURITY_CRITERION
+from wonka.toolchain import Toolchain
 from wonka.workspace import audit_log
 
 
@@ -80,7 +82,7 @@ def test_the_review_runs_once_the_tests_pass(
     order: list[str] = []
 
     def run_pytest(
-        repository: Path, toolchain: object, timeout: int
+        repository: Path, toolchain: object, test: str, timeout: int
     ) -> CompletedProcess[str]:
         order.append("tests")
         return CompletedProcess([], 0, "", "")
@@ -769,3 +771,68 @@ def test_a_second_refused_workflow_edit_in_a_failed_round_stops_the_work(
 
     run = read_log(plan)["runs"][0]
     assert (run["outcome"], len(run["rounds"])) == ("stalled", 2)
+
+
+def adds_a_web_app(test_script: str = "vitest run") -> Callable[..., str]:
+    """Return a round that adds a Node app in `web/`, with its lock file."""
+    files = {
+        ".gitignore": "node_modules/\n",
+        "web/package.json": json.dumps({"scripts": {"test": test_script}}),
+        "web/package-lock.json": "{}",
+    }
+
+    def step(tools: dict[str, BaseTool]) -> str:
+        for path, content in files.items():
+            tools["write_file"].invoke({"path": path, "content": content})
+        return "Added the web app."
+
+    return step
+
+
+def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(
+        apply_work,
+        "install_dependencies",
+        lambda repository, toolchains, timeout: events.extend(
+            f"install {toolchain.folder}" for toolchain in toolchains
+        ),
+    )
+
+    def run_tests(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> CompletedProcess[str]:
+        events.append(f"test {toolchain.folder}")
+        return CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(rounds, "run_test_suite", run_tests)
+    agent_runs.script = [adds_a_web_app(), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert events == ["install web", "test .", "test web"]
+
+
+def test_a_failing_folder_names_its_command_in_the_tests_output(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failures = ["web"]
+
+    def run_tests(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> CompletedProcess[str]:
+        if toolchain.folder in failures:
+            failures.remove(toolchain.folder)
+            return CompletedProcess([], 1, "1 test failed\n", "")
+        return CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(rounds, "run_test_suite", run_tests)
+    agent_runs.script = [adds_a_web_app(), writes("feature.py"), verdict()]
+
+    cli.main(["apply", str(plan)])
+
+    first = read_log(plan)["runs"][0]["rounds"][0]
+    assert first["tests"]["exit_code"] == 1
+    assert first["tests"]["output_tail"] == "$ npm test in web/\n1 test failed\n"

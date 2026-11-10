@@ -103,7 +103,7 @@ def branch_name(stem: str, title: str) -> str:
 def _check_baseline(
     workspace: IssueWorkspace,
     repository: Repository,
-    toolchain: Toolchain,
+    toolchains: Sequence[Toolchain],
     log: IssueLog,
 ) -> StepTimes | None:
     """Run the tests before any change, unless they passed on the same files.
@@ -122,7 +122,7 @@ def _check_baseline(
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
     with log.step("baseline"), record_times(times, lambda: None):
-        check_baseline(repository.path, toolchain, command_timeout())
+        check_baseline(repository.path, toolchains, command_timeout())
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(f"{tree}\n", encoding="utf-8")
     return times
@@ -181,11 +181,11 @@ def _prepare_repository(
     reference: IssueReference,
     log: IssueLog,
     account: Account,
-) -> tuple[Repository, Toolchain, bool]:
+) -> tuple[Repository, tuple[Toolchain, ...], bool]:
     """Return the issue's clone on its branch, with dependencies installed.
 
     The clone is of the repository the issue changes. Also returns the
-    toolchain its files name, resolved before any model call, and whether the
+    toolchains its files name, resolved before any model call, and whether the
     branch conflicts with the base branch.
     """
     slug = log.code_slug
@@ -201,10 +201,10 @@ def _prepare_repository(
     with log.step("branch"):
         discard_unfinished(repository, log)
         conflicted = not _prepare_branch(repository, reference, log)
-    toolchain = resolve_toolchain(repository.path, slug)
+    toolchains = resolve_toolchain(repository.path, slug)
     with log.step("install"):
-        install_dependencies(repository.path, toolchain, command_timeout())
-    return repository, toolchain, conflicted
+        install_dependencies(repository.path, toolchains, command_timeout())
+    return repository, toolchains, conflicted
 
 
 def _trigger(
@@ -463,7 +463,7 @@ def _apply_run(
     github = GitHub(account)
     if _finished(github, workspace, log, reference):
         return 0
-    repository, toolchain, conflicted = _prepare_repository(
+    repository, toolchains, conflicted = _prepare_repository(
         workspace, reference, log, account
     )
     models = model_settings()
@@ -535,7 +535,7 @@ def _apply_run(
         return 0
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):
-        baseline = _check_baseline(workspace, repository, toolchain, log)
+        baseline = _check_baseline(workspace, repository, toolchains, log)
 
     run = log.begin_run(
         trigger,
@@ -556,6 +556,7 @@ def _apply_run(
         checks=ci.failed,
         models=models,
         cancelled=cancelled,
+        installed={toolchain.folder for toolchain in toolchains},
     )
     try:
         work.check_cancelled()

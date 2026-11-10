@@ -17,8 +17,9 @@ from wonka.tools import _command, reading_tools, repository_tools
 GO = GO_DEFAULTS
 
 
-def _tools(repository: Path, toolchain: Toolchain = PYTHON_DEFAULTS) -> dict[str, Any]:
-    return {item.name: item for item in repository_tools(repository, toolchain, 30)}
+def _tools(repository: Path, *toolchains: Toolchain) -> dict[str, Any]:
+    chosen = toolchains or (PYTHON_DEFAULTS,)
+    return {item.name: item for item in repository_tools(repository, chosen, 30)}
 
 
 @pytest.fixture
@@ -646,3 +647,59 @@ def test_node_refuses_installs_and_other_scripts(tmp_path: Path, command: str) -
 def test_node_without_a_lint_script_refuses_npm_run_lint(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Only `npm test`, and commands"):
         _command("npm run lint", NODE_DEFAULTS, tmp_path)
+
+
+def _where(folder: Path) -> None:
+    """Write a script that prints the folder it runs in."""
+    folder.mkdir(exist_ok=True)
+    (folder / "where.sh").write_text("pwd\n", encoding="utf-8")
+
+
+def test_run_command_runs_a_toolchain_command_in_the_folder_it_names(
+    tmp_path: Path,
+) -> None:
+    _where(tmp_path)
+    _where(tmp_path / "web")
+    root = Toolchain("custom", None, "", "sh where.sh")
+    web = replace(root, folder="web")
+    run_command = _tools(tmp_path, root, web)["run_command"]
+
+    at_root = run_command.invoke({"command": "sh where.sh"})
+    in_web = run_command.invoke({"command": "sh where.sh", "folder": "web"})
+
+    assert f"stdout:\n{tmp_path}\n" in at_root
+    assert f"stdout:\n{tmp_path / 'web'}\n" in in_web
+
+
+def test_run_command_refuses_a_folder_without_a_toolchain(tmp_path: Path) -> None:
+    run_command = _tools(tmp_path)["run_command"]
+
+    result = run_command.invoke({"command": "pytest", "folder": "docs"})
+
+    assert result == (
+        "Error: No toolchain runs in `docs`; these folders have one: `.`."
+    )
+
+
+def test_a_refused_command_lists_what_each_folder_permits(tmp_path: Path) -> None:
+    web = replace(NODE_DEFAULTS, lint=("npm run lint",), folder="web")
+    run_command = _tools(tmp_path, PYTHON_DEFAULTS, web)["run_command"]
+
+    result = run_command.invoke({"command": "pytest", "folder": "web"})
+
+    assert "Only `npm test`, `npm run lint` in web/" in result
+    assert "By folder: `pytest`, `ruff check`, `ruff format`; `npm test`" in result
+
+
+def test_a_guideline_command_runs_at_the_root_whatever_the_toolchains(
+    tmp_path: Path,
+) -> None:
+    _where(tmp_path)
+    (tmp_path / "AGENTS.md").write_text("Run `sh where.sh`.\n", encoding="utf-8")
+    web = Toolchain("custom", None, "", "true", folder="web")
+
+    result = _tools(tmp_path, web)["run_command"].invoke(
+        {"command": "sh where.sh", "folder": "web"}
+    )
+
+    assert f"stdout:\n{tmp_path}\n" in result

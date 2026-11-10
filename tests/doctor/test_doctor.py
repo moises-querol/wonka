@@ -955,3 +955,55 @@ def test_each_toolchains_image_is_pulled_and_probed(
     assert "[PASS] node sandbox image: registry.example.com/node:26 pulled" in output
     assert "[PASS] node sandbox: offline" in output
     assert probed == ["wonka-python", "registry.example.com/node:26"]
+
+
+def test_a_top_level_folders_toolchain_is_reported(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    diagnostics.tree_paths = ["web/package-lock.json", "web/package.json"]
+    diagnostics.repository_languages = {"Python": 700, "TypeScript": 300}
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] toolchain folders: web/ (node)" in output
+    assert "[PASS] languages have toolchains: Python, TypeScript counted" in output
+
+
+def test_a_repository_with_a_toolchain_only_in_a_folder_passes(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    diagnostics.tree_paths = ["api/go.mod"]
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    assert "[PASS] toolchain detected: none at the root; in api/" in (
+        capsys.readouterr().out
+    )
+
+
+def test_a_large_language_without_a_toolchain_is_a_warning(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    diagnostics.tree_paths = ["web/package.json"]
+    diagnostics.repository_languages = {"Python": 650, "TypeScript": 350}
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[WARN] languages have toolchains: acme/widgets is 10% or more " in output
+    assert "TypeScript, but no folder names a toolchain" in output
+    assert "1 warned" in output
+
+
+def test_an_unreadable_tree_fails_the_folder_check(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    diagnostics.read_failures["tree"] = GitError("gh failed: HTTP 403")
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    output = capsys.readouterr().out
+    assert "[FAIL] toolchain folders: gh failed: HTTP 403" in output
+    assert "[NOT VERIFIED] languages have toolchains" in output

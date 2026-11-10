@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from importlib.resources import files
 from pathlib import Path
 from typing import get_args
@@ -21,7 +22,7 @@ from wonka.plan.sections import (
     SIZES,
     TOO_LARGE,
 )
-from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS
+from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
 from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
 
 TOOLS = {
@@ -210,7 +211,7 @@ def test_fence_escapes_attribute_values() -> None:
 @pytest.mark.parametrize("name", ["implement.md", "rebase.md", "refactor.md"])
 def test_a_toolchain_fills_in_the_prompts_test_and_lint_commands(name: str) -> None:
     for toolchain in (PYTHON_DEFAULTS, GO_DEFAULTS):
-        prompt = prompts.load(name, toolchain)
+        prompt = prompts.load(name, (toolchain,))
 
         assert f"`{toolchain.test}`" in prompt
         assert "{test}" not in prompt
@@ -227,8 +228,26 @@ def test_a_prompt_without_a_toolchain_keeps_its_tokens() -> None:
 
 
 def test_a_toolchain_leaves_prompts_without_tokens_unchanged() -> None:
-    assert prompts.load("review.md", PYTHON_DEFAULTS) == prompts.load("review.md")
+    assert prompts.load("review.md", (PYTHON_DEFAULTS,)) == prompts.load("review.md")
 
 
 def test_a_go_toolchain_says_that_no_lint_command_is_configured() -> None:
-    assert "no lint command" in prompts.load("rebase.md", GO_DEFAULTS)
+    assert "no lint command" in prompts.load("rebase.md", (GO_DEFAULTS,))
+
+
+def test_the_prompt_names_the_folder_of_each_toolchain_outside_the_root() -> None:
+    web = replace(NODE_DEFAULTS, lint=("npm run lint",), folder="web")
+
+    prompt = prompts.load("implement.md", (PYTHON_DEFAULTS, web))
+
+    assert "tests with `pytest`, `npm test` in web/, its" in prompt
+    assert "`ruff check` and `ruff format`, `npm run lint` in web/" in prompt
+
+
+def test_a_folder_without_tests_is_left_out_of_the_test_commands() -> None:
+    web = replace(NODE_DEFAULTS, test=None, folder="web")
+
+    prompt = prompts.load("rebase.md", (PYTHON_DEFAULTS, web))
+
+    assert "npm test" not in prompt
+    assert "`pytest`" in prompt

@@ -1,20 +1,23 @@
 """The image and commands that install, test, and lint a repository's code.
 
-A repository's files name its toolchain: `uv.lock` means Python, `go.mod`
-without a `uv.lock` means Go, and `package-lock.json` without either means Node.
-`[toolchains.<name>]` sets a toolchain's image, which only Python may go
-without, and `[repositories."<owner>/<repository>"]` overrides what the files
-say, and with `install`, `test`, and `image` names a toolchain for a repository
-with none of them.
+A folder's files name its toolchain: `uv.lock` means Python, `go.mod` without
+a `uv.lock` means Go, and `package-lock.json` without either means Node. The
+repository's root and each top-level folder git does not ignore may name one,
+so a Python project can keep a Node app in `web/`. `[toolchains.<name>]` sets
+a toolchain's image, which only Python may go without, and
+`[repositories."<owner>/<repository>"]` overrides what the root's files say,
+names a toolchain for a root with none of them with `install`, `test`, and
+`image`, and with `folders` lists the folders to look in instead of the
+top-level ones.
 """
 
 from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Mapping
+from collections.abc import Collection, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from wonka import settings
 from wonka.config import RepositorySettings
@@ -25,6 +28,8 @@ GO = "go"
 NODE = "node"
 # A repository with neither file, whose section names its commands.
 CUSTOM = "custom"
+# The folder of a toolchain at the repository's root.
+ROOT = "."
 # The official image carries the Go toolchain and its C compiler for cgo code.
 # Built-in images name their registry, since a short name such as `golang` only
 # resolves where Podman's short-name aliases are installed.
@@ -43,7 +48,14 @@ NODE_IMAGE = "docker.io/library/node:26"
 NODE_TEST_VARIABLES = {"CI": "true"}
 NODE_LOCK = "package-lock.json"
 NODE_PACKAGE = "package.json"
-# The lint command a Node repository gets when its package.json defines one.
+# The file that names each toolchain, in the order that decides between them.
+LOCK_FILES = (("uv.lock", PYTHON), ("go.mod", GO), (NODE_LOCK, NODE))
+# The languages GitHub names that each toolchain runs.
+LANGUAGES = {"Python": PYTHON, "Go": GO, "JavaScript": NODE, "TypeScript": NODE}
+# The share of a repository's code a language needs for its missing toolchain
+# to be worth a warning.
+UNCOVERED_SHARE = 0.1
+# The lint command a Node folder gets when its package.json defines one.
 _NODE_LINT = "npm run lint"
 _IGNORE_CHECK_TIMEOUT = 60
 
@@ -54,24 +66,36 @@ class ToolchainError(ValueError):
 
 @dataclass(frozen=True)
 class Toolchain:
-    """What runs a repository's code: an image, an install, a test, and lints.
+    """What runs one folder's code: an image, an install, a test, and lints.
 
     Commands are written as a person writes them and split with `shlex` where
-    they run. `image` None runs Python code on the host; Go always runs in an
-    image. `test_variables` reach the test command only.
+    they run, inside `folder`, relative to the repository's root. `image` None
+    runs Python code on the host; Go and Node always run in an image. `test`
+    None means the folder has no tests to run, such as a Node app without a
+    test script. `test_variables` reach the test command only.
     """
 
     name: str
     image: str | None
     install: str
-    test: str
+    test: str | None
     lint: tuple[str, ...] = ()
     test_variables: Mapping[str, str] = field(default_factory=dict)
+    folder: str = ROOT
 
     @property
     def runs_pytest(self) -> bool:
         """Whether the test command is pytest, with its exit codes and xdist."""
-        return shlex.split(self.test)[:1] == ["pytest"]
+        return self.test is not None and shlex.split(self.test)[:1] == ["pytest"]
+
+    @property
+    def place(self) -> str:
+        """Say where its commands run, such as ` in web/`, or nothing at the root."""
+        return "" if self.folder == ROOT else f" in {self.folder}/"
+
+    def directory(self, repository: Path) -> Path:
+        """Return the folder of a clone its commands run in."""
+        return repository / self.folder
 
 
 PYTHON_DEFAULTS = Toolchain(
@@ -97,47 +121,149 @@ NODE_DEFAULTS = Toolchain(
 )
 
 
-def detect(repository: Path) -> str | None:
-    """Return the toolchain kind a repository's files name, or None for neither."""
-    if (repository / "uv.lock").is_file():
-        return PYTHON
-    if (repository / "go.mod").is_file():
-        return GO
-    if (repository / NODE_LOCK).is_file():
-        return NODE
+def kind(names: Container[str]) -> str | None:
+    """Return the toolchain kind a folder's file names name, or None for none."""
+    return next((name for lock, name in LOCK_FILES if lock in names), None)
+
+
+def detect(folder: Path) -> str | None:
+    """Return the toolchain kind a folder's files name, or None for none."""
+    return kind({lock for lock, _ in LOCK_FILES if (folder / lock).is_file()})
+
+
+def subfolders(
+    paths: Iterable[str], folders: Sequence[str] | None = None
+) -> dict[str, str]:
+    """Return each folder's toolchain kind, from a list of file paths.
+
+    The paths are relative to the root, as a repository's tree lists them. The
+    folders are `folders`, or without them every top-level one that does not
+    start with a dot; a folder without a lock file is left out.
+    """
+    names: dict[str, set[str]] = {}
+    for path in paths:
+        file = PurePosixPath(path)
+        folder = str(file.parent)
+        if folders is None:
+            listed = len(file.parts) == 2 and not folder.startswith(".")
+        else:
+            listed = folder in folders
+        if listed:
+            names.setdefault(folder, set()).add(file.name)
+    found = {folder: kind(files) for folder, files in sorted(names.items())}
+    return {folder: name for folder, name in found.items() if name is not None}
+
+
+def resolve(repository: Path, slug: str) -> tuple[Toolchain, ...]:
+    """Return the repository's toolchains, the root's first, with its overrides.
+
+    The `[repositories]` section's commands and image apply to the root's
+    toolchain. Raises `ToolchainError` naming `[repositories."<slug>"]` when no
+    folder names a toolchain, when the section overrides a root that has none,
+    when the section names commands but no image for them, since only Python
+    runs outside the sandbox, or when no toolchain has tests to run.
+    """
+    section = settings.repositories().get(slug, RepositorySettings())
+    root = _root(repository, slug, section)
+    others = tuple(
+        _toolchain(repository, slug, folder, name)
+        for folder, name in _folder_kinds(repository, section).items()
+    )
+    toolchains = (root, *others) if root else others
+    if not toolchains:
+        has_package = (repository / NODE_PACKAGE).is_file()
+        raise ToolchainError(undetected(slug, has_package=has_package))
+    if all(toolchain.test is None for toolchain in toolchains):
+        raise ToolchainError(_no_tests(slug, toolchains[0]))
+    return toolchains
+
+
+def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain | None:
+    """Return the root's toolchain with the section's overrides, or None."""
+    name = detect(repository)
+    if name is not None:
+        toolchain = _toolchain(repository, slug, ROOT, name, section.test)
+        return _apply_overrides(toolchain, section)
+    if names_commands(section):
+        if section.image is None:
+            raise ToolchainError(
+                f'{slug} names its commands in [repositories."{slug}"], which run '
+                "only in the sandbox: set image there too."
+            )
+        if (repository / NODE_PACKAGE).is_file():
+            _check_node_modules_ignored(repository, slug, ROOT)
+        return Toolchain(
+            CUSTOM,
+            section.image,
+            section.install or "",
+            section.test,
+            lint=section.lint or (),
+        )
+    if section.image or section.install or section.test or section.lint:
+        raise ToolchainError(
+            f'[repositories."{slug}"] overrides the toolchain at the root of '
+            f"{slug}, which has none of uv.lock, go.mod, or {NODE_LOCK}. Set "
+            "install, test, and image there to name one, or remove them."
+        )
     return None
 
 
-def resolve(repository: Path, slug: str) -> Toolchain:
-    """Return the repository's toolchain, with its `[repositories]` overrides.
+def _toolchain(
+    repository: Path,
+    slug: str,
+    folder: str,
+    name: str,
+    test: str | None = None,
+) -> Toolchain:
+    """Return the defaults of the toolchain `name` for one folder.
 
-    Raises `ToolchainError` naming `[repositories."<slug>"]` when neither a file
-    nor that section names a toolchain, or when the section names commands but
-    no image for them, since only Python runs outside the sandbox.
+    `test` is the section's test command, which spares a Node root a test
+    script of its own.
     """
-    kind = detect(repository)
-    section = settings.repositories().get(slug, RepositorySettings())
-    if kind is None and not names_commands(section):
-        has_package = (repository / NODE_PACKAGE).is_file()
-        raise ToolchainError(undetected(slug, has_package=has_package))
-    if kind == PYTHON:
+    if name == PYTHON:
         defaults = replace(PYTHON_DEFAULTS, image=settings.toolchain_image(PYTHON))
-    elif kind == GO:
+    elif name == GO:
         defaults = replace(GO_DEFAULTS, image=settings.toolchain_image(GO) or GO_IMAGE)
-    elif kind == NODE:
-        defaults = _node_defaults(repository, slug, section)
-    elif section.image is None:
-        raise ToolchainError(
-            f'{slug} names its commands in [repositories."{slug}"], which run '
-            "only in the sandbox: set image there too."
-        )
     else:
-        defaults = Toolchain(
-            CUSTOM, section.image, section.install or "", section.test or ""
-        )
-    if kind in (NODE, None) and (repository / NODE_PACKAGE).is_file():
-        _check_node_modules_ignored(repository, slug)
-    return _apply_overrides(defaults, section)
+        defaults = _node_defaults(repository / folder, slug, folder, test)
+    if (repository / folder / NODE_PACKAGE).is_file():
+        _check_node_modules_ignored(repository, slug, folder)
+    return replace(defaults, folder=folder)
+
+
+def _folder_kinds(repository: Path, section: RepositorySettings) -> dict[str, str]:
+    """Return each folder that names a toolchain, other than the root, by kind.
+
+    The section's `folders` are the ones looked in; without them, every
+    top-level folder that git does not ignore is.
+    """
+    if section.folders is not None:
+        found = {folder: detect(repository / folder) for folder in section.folders}
+        return {folder: name for folder, name in found.items() if name is not None}
+    paths = [
+        f"{folder.name}/{lock}"
+        for folder in repository.iterdir()
+        if folder.is_dir()
+        for lock, _ in LOCK_FILES
+        if (folder / lock).is_file()
+    ]
+    candidates = subfolders(paths)
+    ignored = _ignored(repository, list(candidates))
+    return {
+        folder: name for folder, name in candidates.items() if folder not in ignored
+    }
+
+
+def _ignored(repository: Path, folders: Sequence[str]) -> set[str]:
+    """Return the folders among `folders` that git ignores in the clone."""
+    if not folders:
+        return set()
+    result = execute(
+        ["git", "check-ignore", "--", *(f"{folder}/" for folder in folders)],
+        timeout=_IGNORE_CHECK_TIMEOUT,
+        cwd=repository,
+    )
+    return {line.strip().rstrip("/") for line in result.stdout.splitlines()}
 
 
 def undetected(slug: str, *, has_package: bool) -> str:
@@ -153,9 +279,18 @@ def undetected(slug: str, *, has_package: bool) -> str:
             f"in {section}, such as for pnpm or Yarn."
         )
     return (
-        f"{slug} has none of uv.lock, go.mod, or {NODE_LOCK}, so Wonka cannot "
-        f"detect its toolchain. Commit one of them, or set install and test in "
-        f"{section}."
+        f"{slug} has none of uv.lock, go.mod, or {NODE_LOCK} at its root or in a "
+        f"top-level folder, so Wonka cannot detect its toolchain. Commit one of "
+        f"them, or set install and test in {section}."
+    )
+
+
+def _no_tests(slug: str, toolchain: Toolchain) -> str:
+    """Say that no toolchain has tests, so Wonka could check none of the work."""
+    package = f"{toolchain.folder}/{NODE_PACKAGE}".removeprefix("./")
+    return (
+        f"{slug}'s {package} has no test script for npm test to run. "
+        f'Add scripts.test to it, or set test in [repositories."{slug}"].'
     )
 
 
@@ -173,41 +308,46 @@ def package_scripts(text: str) -> dict[str, object]:
 
 
 def _node_defaults(
-    repository: Path, slug: str, section: RepositorySettings
+    directory: Path, slug: str, folder: str, test: str | None
 ) -> Toolchain:
-    """Return Node's defaults, with `npm run lint` when package.json has one.
+    """Return Node's defaults for one folder, with the scripts its package.json has.
 
-    A repository that runs `npm test` must define its test script.
+    `npm test` runs only where package.json defines a test script, unless the
+    section names the test command; `npm run lint` only where it defines a lint
+    script.
     """
-    package = repository / NODE_PACKAGE
+    package = directory / NODE_PACKAGE
     try:
         scripts = package_scripts(package.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise ToolchainError(f"{slug}: {error}") from error
-    if section.test is None and not scripts.get("test"):
-        raise ToolchainError(
-            f"{slug}'s {NODE_PACKAGE} has no test script for npm test to run. "
-            f'Add scripts.test to it, or set test in [repositories."{slug}"].'
-        )
+        where = "" if folder == ROOT else f" in {folder}/"
+        raise ToolchainError(f"{slug}{where}: {error}") from error
     lint = (_NODE_LINT,) if scripts.get("lint") else ()
     image = settings.toolchain_image(NODE) or NODE_IMAGE
-    return replace(NODE_DEFAULTS, image=image, lint=lint)
+    has_test = test is not None or bool(scripts.get("test"))
+    return replace(
+        NODE_DEFAULTS,
+        image=image,
+        lint=lint,
+        test=NODE_DEFAULTS.test if has_test else None,
+    )
 
 
-def _check_node_modules_ignored(repository: Path, slug: str) -> None:
+def _check_node_modules_ignored(repository: Path, slug: str, folder: str) -> None:
     """Stop unless git ignores node_modules, which Wonka would otherwise commit.
 
     The trailing slash asks about a folder, so a `node_modules/` pattern matches
     before any install has made one.
     """
+    modules = PurePosixPath(folder, "node_modules")
     result = execute(
-        ["git", "check-ignore", "--quiet", "node_modules/"],
+        ["git", "check-ignore", "--quiet", f"{modules}/"],
         timeout=_IGNORE_CHECK_TIMEOUT,
         cwd=repository,
     )
     if result.returncode:
         raise ToolchainError(
-            f"{slug} does not ignore node_modules, so Wonka would commit the "
+            f"{slug} does not ignore {modules}, so Wonka would commit the "
             "installed packages. Add node_modules/ to its .gitignore."
         )
 
@@ -225,4 +365,47 @@ def _apply_overrides(defaults: Toolchain, section: RepositorySettings) -> Toolch
         install=section.install or defaults.install,
         test=section.test or defaults.test,
         lint=defaults.lint if section.lint is None else section.lint,
+    )
+
+
+def in_folder(toolchains: Sequence[Toolchain], folder: str) -> Toolchain:
+    """Return the toolchain of a folder, written relative to the root.
+
+    Raises ValueError naming the folders that have one.
+    """
+    wanted = str(PurePosixPath(folder))
+    for toolchain in toolchains:
+        if toolchain.folder == wanted:
+            return toolchain
+    folders = ", ".join(f"`{toolchain.folder}`" for toolchain in toolchains)
+    raise ValueError(
+        f"No toolchain runs in `{folder}`; these folders have one: {folders}."
+    )
+
+
+def uncovered(languages: Mapping[str, int], kinds: Collection[str]) -> list[str]:
+    """Return the languages GitHub counts in a repository that no toolchain runs.
+
+    Only a language a toolchain could run, making up at least a tenth of the
+    code, is named. A custom toolchain may run any language, so then none is.
+    """
+    total = sum(languages.values())
+    if CUSTOM in kinds or not total:
+        return []
+    return [
+        language
+        for language, size in languages.items()
+        if LANGUAGES.get(language, CUSTOM) not in (CUSTOM, *kinds)
+        and size / total >= UNCOVERED_SHARE
+    ]
+
+
+def uncovered_warning(slug: str, languages: Sequence[str]) -> str:
+    """Say which languages no toolchain runs, and how to give them one."""
+    return (
+        f"{slug} is {UNCOVERED_SHARE:.0%} or more {', '.join(languages)}, but no "
+        f"folder names a toolchain that runs it, so Wonka can neither install "
+        f"nor test that code. Commit its uv.lock, go.mod, or {NODE_LOCK} at the "
+        f"root or in a top-level folder, or list a deeper folder in "
+        f'[repositories."{slug}"] folders.'
     )

@@ -126,7 +126,7 @@ def _implement(work: Work, reason: str) -> tuple[Round, bool]:
     cut_short = False
     try:
         tools = [
-            *repository_tools(work.repository.path, work.toolchain, command_timeout()),
+            *repository_tools(work.repository.path, work.toolchains, command_timeout()),
             issue_tool(work),
         ]
         report = work.run_agent("implement", "implementation", request, entry, tools)
@@ -170,31 +170,49 @@ def _step_limit_report(
 
 
 def run_tests(work: Work, entry: Round | Run) -> Tests:
-    """Run the toolchain's full test command into the round or run.
+    """Run every toolchain's full test command into the round or run.
 
-    The output's end is kept only when the tests fail.
+    A folder whose lock file appeared since the last install is installed
+    first. The tests fail when any toolchain's do, with the first failing exit
+    code, and only then is the end of each failing output kept, under its
+    command and folder when more than one toolchain has tests.
     """
     tests: Tests = {"exit_code": None, "output_tail": ""}
     entry["tests"] = tests
-    toolchain = work.toolchain
-    command = toolchain.test
     with record_times(tests, work.log.save):
-        try:
-            result = run_test_suite(work.repository.path, toolchain, command_timeout())
-        except subprocess.TimeoutExpired:
-            logger.debug("tests: timed out")
-            tests["output_tail"] = (
-                f"{command} did not finish within {command_timeout()} seconds."
+        work.install()
+        tested = [
+            (toolchain, toolchain.test)
+            for toolchain in work.toolchains
+            if toolchain.test is not None
+        ]
+        failures: list[str] = []
+        exit_code = 0
+        for toolchain, test in tested:
+            command = f"{test}{toolchain.place}"
+            try:
+                result = run_test_suite(
+                    work.repository.path, toolchain, test, command_timeout()
+                )
+            except subprocess.TimeoutExpired:
+                logger.debug("tests: %s timed out", command)
+                tests["output_tail"] = (
+                    f"{command} did not finish within {command_timeout()} seconds."
+                )
+                return tests
+            output = f"{result.stdout}{result.stderr}"
+            logger.debug(
+                "tests: %s exit code %d; %s",
+                command,
+                result.returncode,
+                (output.strip().splitlines() or ["no output"])[-1],
             )
-            return tests
-        output = f"{result.stdout}{result.stderr}"
-        logger.debug(
-            "tests: exit code %d; %s",
-            result.returncode,
-            (output.strip().splitlines() or ["no output"])[-1],
-        )
-        tests["exit_code"] = result.returncode
-        tests["output_tail"] = log_tail(output) if result.returncode else ""
+            if result.returncode:
+                exit_code = exit_code or result.returncode
+                heading = f"$ {command}\n" if len(tested) > 1 else ""
+                failures.append(f"{heading}{log_tail(output)}")
+        tests["exit_code"] = exit_code
+        tests["output_tail"] = "\n\n".join(failures)
     return tests
 
 

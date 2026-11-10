@@ -132,20 +132,26 @@ def _is_node(toolchain: Toolchain | None) -> bool:
     return toolchain is not None and toolchain.name == NODE
 
 
+def _directory(repository: Path, toolchain: Toolchain | None) -> Path:
+    """Return the folder of the clone a toolchain's commands run in."""
+    return repository if toolchain is None else toolchain.directory(repository)
+
+
 def _sandbox_variables(
     repository: Path | None, toolchain: Toolchain | None = None
 ) -> dict[str, str]:
     """Return every variable a container starts with, and nothing else.
 
-    The host's PATH and credentials stay out; the clone's own tools, when it
-    has an environment or installed Node packages, come before the image's, and
-    a Go image's own folders are added so `go` is found.
+    The host's PATH and credentials stay out; the tools of the toolchain's
+    folder, when it has an environment or installed Node packages, come before
+    the image's, and a Go image's own folders are added so `go` is found.
     """
     paths = [*(_GO_PATHS if _is_go(toolchain) else ()), *_SANDBOX_PATHS]
     if repository is not None:
+        directory = _directory(repository, toolchain)
         for tools in (
-            repository / "node_modules" / ".bin",
-            repository / ".venv" / "bin",
+            directory / "node_modules" / ".bin",
+            directory / ".venv" / "bin",
         ):
             if tools.is_dir():
                 paths.insert(0, str(tools))
@@ -175,11 +181,13 @@ def _sandbox_command(
     network: bool = False,
     caches: Sequence[Path] = (),
     overlay: bool = False,
+    workdir: Path | None = None,
 ) -> list[str]:
     """Return the whole podman command that runs one disposable container.
 
     The clone is mounted at its host path, writable, and its `.git` above that
     path again read-only, so the code under test cannot rewrite its history.
+    The command runs in `workdir`, a folder of the clone, or at its root.
     Podman itself stops the container at `timeout`, whatever happens to Wonka,
     and keeps the host's proxy variables, which it would pass on, out of it.
     A container that runs a clone's code carries the issue's label. With
@@ -209,7 +217,7 @@ def _sandbox_command(
             "--volume",
             f"{repository / '.git'}:{repository / '.git'}:ro",
             "--workdir",
-            str(repository),
+            str(workdir or repository),
         ]
     for cache in caches:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
@@ -407,6 +415,7 @@ def _install_command(
         repository=repository,
         network=True,
         caches=(cache,),
+        workdir=_directory(repository, toolchain),
     )
 
 
@@ -423,21 +432,27 @@ def install(
 
 
 def run_module(
-    repository: Path, image: str, arguments: list[str], timeout: int
+    repository: Path,
+    image: str,
+    arguments: list[str],
+    timeout: int,
+    toolchain: Toolchain | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a Python module in the image, with the clone's python when it has one.
+    """Run a Python module in the image, with the folder's python when it has one.
 
     Only the folder is checked: the clone's `python` is a symlink to an
     interpreter of the image, so it does not resolve on the host.
     """
-    environment = repository / ".venv" / "bin"
+    directory = _directory(repository, toolchain)
+    environment = directory / ".venv" / "bin"
     python = environment / "python" if environment.is_dir() else "python"
     command = _sandbox_command(
         image,
         [str(python), "-m", *arguments],
-        _sandbox_variables(repository),
+        _sandbox_variables(repository, toolchain),
         timeout=timeout,
         repository=repository,
+        workdir=directory,
     )
     return _podman_run(command, image, timeout)
 
@@ -475,6 +490,7 @@ def _program_command(
         repository=repository,
         caches=caches,
         overlay=overlay,
+        workdir=_directory(repository, toolchain),
     )
 
 
@@ -548,13 +564,13 @@ def attach(
     return result.returncode
 
 
-def has_xdist(repository: Path) -> bool:
-    """Whether the clone's environment has pytest-xdist, as seen from the host.
+def has_xdist(directory: Path) -> bool:
+    """Whether a folder's environment has pytest-xdist, as seen from the host.
 
     The clone's `python` links to an interpreter of the image, which the host
     lacks, and Wonka's own interpreter never runs the tests.
     """
-    environment = repository / ".venv"
+    environment = directory / ".venv"
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
 
 

@@ -506,7 +506,11 @@ class GitHub:
         return tuple(_pull_request(payload) for payload in payloads)
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
-        """Read and base64-decode one file from a branch."""
+        """Read and base64-decode one file from a branch.
+
+        GitHub breaks the base64 into lines, which are joined before the strict
+        decode that still refuses any other character.
+        """
         payload = json.loads(
             self._api(
                 slug,
@@ -518,11 +522,32 @@ class GitHub:
         ):
             raise GitError(f"GitHub returned no base64 contents for {path}.")
         try:
-            return base64.b64decode(payload["content"], validate=True)
+            encoded = "".join(payload["content"].split())
+            return base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError) as error:
             raise GitError(
                 f"GitHub returned invalid base64 contents for {path}."
             ) from error
+
+    def languages(self, slug: str) -> dict[str, int]:
+        """Return the bytes of code GitHub counts in each language of a repository."""
+        payload = json.loads(self._api(slug, f"repos/{slug}/languages"))
+        return {
+            str(language): size
+            for language, size in payload.items()
+            if isinstance(size, int)
+        }
+
+    def tree(self, slug: str, branch: str) -> tuple[str, ...]:
+        """Return the path of every file on a branch, as far as GitHub lists them."""
+        payload = json.loads(
+            self._api(slug, f"repos/{slug}/git/trees/{branch}?recursive=1")
+        )
+        return tuple(
+            str(entry["path"])
+            for entry in payload.get("tree", [])
+            if entry.get("type") == "blob"
+        )
 
     def latest_commit(self, slug: str, branch: str) -> str:
         """Return the commit at the head of a branch."""

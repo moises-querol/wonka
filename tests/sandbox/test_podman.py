@@ -88,6 +88,7 @@ def sandbox_arguments(
     timeout: int,
     network: bool = False,
     cache: Path | None = None,
+    workdir: Path | None = None,
 ) -> list[str]:
     """Return the whole `podman run` command the sandbox is expected to use."""
     issue = repository.parent
@@ -114,7 +115,7 @@ def sandbox_arguments(
         "--volume",
         f"{repository / '.git'}:{repository / '.git'}:ro",
         "--workdir",
-        str(repository),
+        str(workdir or repository),
     ]
     if cache is not None:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
@@ -134,7 +135,7 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
     monkeypatch.setenv("GH_TOKEN", "secret")
     cache = tmp_path / "acme" / "widgets" / ".uv-cache"
 
-    install_dependencies(clone, PYTHON, 60)
+    install_dependencies(clone, (PYTHON,), 60)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -166,7 +167,7 @@ def test_go_install_mounts_its_caches_and_sets_their_variables(
     clone.mkdir(parents=True)
     cache = tmp_path / "acme" / "widgets" / ".go-cache"
 
-    install_dependencies(clone, GO, 60)
+    install_dependencies(clone, (GO,), 60)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -267,7 +268,7 @@ def test_go_tests_run_offline_with_the_go_variables(
     clone.mkdir(parents=True)
     cache = tmp_path / "acme" / "widgets" / ".go-cache"
 
-    environment.run_tests(clone, GO, 30)
+    environment.run_tests(clone, GO, "go test ./...", 30)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -299,7 +300,7 @@ def test_node_install_runs_npm_ci_with_the_shared_npm_cache(
     clone.mkdir(parents=True)
     cache = tmp_path / "acme" / "widgets" / ".npm-cache"
 
-    install_dependencies(clone, NODE, 60)
+    install_dependencies(clone, (NODE,), 60)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -326,7 +327,7 @@ def test_node_tests_run_offline_under_ci_with_the_installed_tools_first(
 ) -> None:
     (tmp_path / "node_modules" / ".bin").mkdir(parents=True)
 
-    environment.run_tests(tmp_path, NODE, 30)
+    environment.run_tests(tmp_path, NODE, "npm test", 30)
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -433,7 +434,7 @@ def test_podmans_own_failure_is_an_error_not_a_test_result(
     podman_exits(monkeypatch, returncode, stderr)
 
     with pytest.raises(SandboxError, match=re.escape(stderr)):
-        environment.run_pytest(tmp_path, PYTHON, 60)
+        environment.run_pytest(tmp_path, PYTHON, "pytest", 60)
 
 
 @pytest.mark.parametrize("returncode", [1, 126, 127, 255])
@@ -456,7 +457,7 @@ def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
     monkeypatch.setattr(podman.time, "monotonic", lambda: next(clock))
 
     with pytest.raises(subprocess.TimeoutExpired):
-        environment.run_pytest(tmp_path, PYTHON, 30)
+        environment.run_pytest(tmp_path, PYTHON, "pytest", 30)
 
 
 def test_debug_logging_shows_a_container_start_and_end(
@@ -506,7 +507,7 @@ def test_the_sandboxed_tests_use_xdist_only_when_the_clone_has_it(
 ) -> None:
     venv_linked_to_the_image(tmp_path, xdist)
 
-    environment.run_pytest(tmp_path, PYTHON, 30)
+    environment.run_pytest(tmp_path, PYTHON, "pytest", 30)
 
     (call,) = podman_calls
     assert ("-n" in call["arguments"]) is xdist
@@ -523,7 +524,7 @@ def test_the_sandbox_never_asks_wonkas_interpreter_about_xdist(
 @pytest.mark.parametrize(
     "run",
     [
-        lambda repository: install_dependencies(repository, PYTHON, 60),
+        lambda repository: install_dependencies(repository, (PYTHON,), 60),
         lambda repository: environment.run_module(repository, PYTHON, ["pytest"], 30),
         lambda repository: environment.run_program(
             repository, PYTHON, ["make", "lint"], 30
@@ -540,3 +541,52 @@ def test_a_missing_podman_is_an_error_not_a_test_result(
 
     with pytest.raises(SandboxError, match="podman is required"):
         run(tmp_path)
+
+
+def test_a_folders_toolchain_works_in_its_folder_with_its_tools_first(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    (clone / "web" / "node_modules" / ".bin").mkdir(parents=True)
+    (clone / "node_modules" / ".bin").mkdir(parents=True)
+    cache = tmp_path / "acme" / "widgets" / ".npm-cache"
+    web = replace(NODE, folder="web")
+
+    install_dependencies(clone, (web,), 60)
+    environment.run_tests(clone, web, "npm test", 30)
+
+    install, test = podman_calls
+    tools = f"{clone / 'web' / 'node_modules' / '.bin'}:{SANDBOX_PATH}"
+    assert install["arguments"] == sandbox_arguments(
+        clone,
+        "npm",
+        "ci",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", tools),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("npm_config_cache", str(cache)),
+            *NPM_VARIABLES,
+        ],
+        timeout=60,
+        network=True,
+        cache=cache,
+        workdir=clone / "web",
+    )
+    assert test["arguments"] == sandbox_arguments(
+        clone,
+        "npm",
+        "test",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", tools),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("UV_FROZEN", "1"),
+            *NPM_VARIABLES,
+            ("CI", "true"),
+        ],
+        timeout=30,
+        workdir=clone / "web",
+    )

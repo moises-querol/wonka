@@ -149,7 +149,7 @@ wonka doctor [issue-or-repository-url] [--models]
 | Checks | When |
 | --- | --- |
 | `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; each `[toolchains]` image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands | With a URL |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -903,6 +903,13 @@ wonka sandbox <owner>/<repository>/<number> -- make test
 wonka sandbox <owner>/<repository>/<number> -- bash -c 'make lint && make test'
 ```
 
+In a repository with several toolchains, `--folder` opens the container of
+one folder's toolchain, working in that folder; the root's is the default:
+
+```bash
+wonka sandbox <owner>/<repository>/<number> --folder web -- npm test
+```
+
 The container has no network, as for tests. Add `--install` for the network and
 uv cache of a dependency install:
 
@@ -1252,26 +1259,37 @@ Relative paths are relative to the config file.
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 | `[toolchains.<name>]` `image` | Unset for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Unset for Python, its code runs on this machine. Name the registry, as in `docker.io/library/golang:1.24`: `wonka doctor` pulls only such a name, and a short one resolves only where Podman has an alias for it |
-| `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the detected toolchain; an unset field keeps the detected value, and `lint = []` removes the lint commands |
+| `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands |
+| `[repositories."<owner>/<repository>"]` `folders` | Every top-level folder | Folders, relative to the root, that may hold a toolchain besides the root's, such as `["apps/web"]`; they replace the top-level ones |
 
 ### Toolchains
 
-A toolchain is the image and the commands that install, test, and lint a
-repository's code. Wonka detects it from the clone before any model call:
+A toolchain is the image and the commands that install, test, and lint the
+code of one folder of a repository. Wonka detects each from the clone before
+any model call, and again after every round, in the repository's root and in
+each top-level folder git does not ignore:
 
-| Files | Toolchain |
+| Files in the folder | Toolchain |
 | --- | --- |
 | `uv.lock` | Python: `uv sync --frozen`, pytest, and Ruff |
 | `go.mod` without a `uv.lock` | Go: `go mod download` and `go test ./...`, both only in the sandbox |
 | `package-lock.json` without either | Node: `npm ci`, `npm test` with `CI=true`, and `npm run lint` when `package.json` defines it, all only in the sandbox |
 
-A Node repository also stops before any model call when its `package.json` has
-no `test` script, or when its `.gitignore` does not ignore `node_modules`,
-which Wonka would otherwise commit. Jest starts a worker per host CPU, since
+A repository can have several: a Python API at the root with a Node app in
+`web/` gets both. Each installs and runs its tests in its own folder and its
+own image, and a round passes only when every toolchain's tests pass. Agents
+name the folder of each test or lint command they run, while a command the
+guidelines write runs at the root, in the root toolchain's image. A folder
+whose lock file a round adds is installed before that round's tests.
+
+A Node folder without a `test` script is installed and linted, but has no
+tests to run; Wonka stops before any model call only when no toolchain has
+tests. It also stops when the `.gitignore` does not ignore a Node folder's
+`node_modules`, which Wonka would otherwise commit. Jest starts a worker per host CPU, since
 the container's CPU limit does not change the count it sees, so add
 `--maxWorkers` to the test script if its tests run out of memory.
 
-A repository with none of these files stops with a message naming
+A repository with none of these files in any of those folders stops with a message naming
 `[repositories."<owner>/<repository>"]`, since nothing says what runs its code,
 until that section sets its `install`, `test`, and `image`, which it runs in. A `package.json` without a `package-lock.json`,
 such as one for pnpm or Yarn, is such a repository, and its image must hold
@@ -1284,11 +1302,25 @@ test = "pytest -q"
 lint = ["ruff check", "ruff format"]
 ```
 
-Its fields are `image`, `install`, `test`, and `lint`, and any other one stops
-every command.
+Those fields change the root's toolchain only. For a toolchain deeper than a
+top-level folder, list its folder; the list replaces the top-level folders:
 
-The toolchain also decides which commands agents may run: its test command and
-each lint command, alongside the commands the guidelines write as code.
+```toml
+[repositories."acme/widgets"]
+folders = ["apps/web"]
+```
+
+Its fields are `image`, `install`, `test`, `lint`, and `folders`, and any other
+one stops every command.
+
+`wonka doctor` lists each folder's toolchain and compares GitHub's count of the
+repository's languages with them: Python, Go, JavaScript, or TypeScript making
+up a tenth of the code with no toolchain to run it is a warning, and planning
+logs the same warning.
+
+The toolchains also decide which commands agents may run: each one's test
+command and lint commands in its folder, alongside the commands the guidelines
+write as code.
 
 ### Prompts
 
