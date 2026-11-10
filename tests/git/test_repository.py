@@ -139,7 +139,7 @@ def test_has_foreign_commit_counts_a_head_the_clone_does_not_hold(
     assert repository.has_foreign_commit("f" * 40)
 
 
-def test_switching_to_the_current_branch_brings_remote_commits_and_keeps_local_work(
+def test_switching_to_the_current_branch_moves_it_to_the_remote_and_drops_local_work(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     commit_file(repository.path, "local.py", "LOCAL = 1\n")
@@ -148,9 +148,10 @@ def test_switching_to_the_current_branch_brings_remote_commits_and_keeps_local_w
 
     repository.switch_to_branch(repository.current_branch())
 
+    assert repository.head_commit() == git(repository.path, "rev-parse", "origin/main")
     assert (repository.path / "remote.py").is_file()
-    assert (repository.path / "local.py").is_file()
-    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 43\n"
+    assert not (repository.path / "local.py").exists()
+    assert not repository.has_changes()
 
 
 def test_switching_to_a_branch_never_pushed_leaves_it(repository: Repository) -> None:
@@ -258,8 +259,11 @@ def test_a_update_onto_base_that_conflicts_is_aborted(
     assert not repository.has_changes()
 
 
-def test_a_conflict_when_pulling_the_branch_s_remote_is_reported(
-    repository: Repository, origin: Path, tmp_path: Path
+def test_switching_to_a_branch_that_diverged_takes_the_remote_and_logs_what_it_drops(
+    repository: Repository,
+    origin: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     repository.create_branch("42-add-a-feature")
     commit_file(repository.path, "app.py", "answer = 1\n")
@@ -271,16 +275,14 @@ def test_a_conflict_when_pulling_the_branch_s_remote_is_reported(
     git(other, "push", "origin", "42-add-a-feature")
     (repository.path / "app.py").write_text("answer = 3\n", encoding="utf-8")
     git(repository.path, "commit", "--all", "--message", "Ours")
+    ours = git(repository.path, "rev-parse", "--short", "HEAD")
 
-    with pytest.raises(GitError, match="Could not rebase 42-add-a-feature") as error:
+    with caplog.at_level(logging.INFO, logger="wonka.git.repository"):
         repository.switch_to_branch(repository.current_branch())
 
-    commits = str(error.value).splitlines()[-2:]
-    assert sorted((line[0], line.split()[-1]) for line in commits) == [
-        ("<", "Ours"),
-        (">", "Theirs"),
-    ]
-    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 3\n"
+    assert repository.head_commit() == git(origin, "rev-parse", "42-add-a-feature")
+    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 2\n"
+    assert f"{ours} Ours" in caplog.text
 
 
 def conflicting_branch(
@@ -392,8 +394,10 @@ def test_opening_a_clone_aborts_a_rebase_left_behind(
 def test_a_rebase_that_fails_without_conflicts_reports_git_s_error(
     repository: Repository,
 ) -> None:
+    git(repository.path, "update-ref", "-d", "refs/remotes/origin/main")
+
     with pytest.raises(GitError) as raised:
-        repository._rebase("origin/missing")
+        repository.start_update()
 
     assert "invalid upstream" in str(raised.value)
     assert "Resolve the conflicts" not in str(raised.value)
@@ -510,28 +514,31 @@ def _push_feature(repository: Repository) -> str:
     return repository.head_commit()
 
 
-def test_switch_to_branch_keeps_its_own_push_rebased_onto_a_newer_default(
+def _remote_head(repository: Repository) -> str:
+    return git(repository.path, "rev-parse", "origin/42-add-a-feature")
+
+
+def test_switch_to_branch_drops_its_own_unpushed_rebase_onto_a_newer_default(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
     pushed = _push_feature(repository)
     push_to_origin("remote.py", "REMOTE = 1\n")
     assert repository.update_onto_base()
-    rebased = repository.head_commit()
 
-    repository.switch_to_branch("42-add-a-feature", pushed)
+    repository.switch_to_branch("42-add-a-feature")
 
-    assert repository.head_commit() == rebased
-    assert (repository.path / "remote.py").is_file()
+    assert repository.head_commit() == pushed
 
 
 def test_switch_to_branch_pulls_what_others_pushed_after_wonka(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
-    pushed = _push_feature(repository)
+    _push_feature(repository)
     push_to_origin("review.py", "FIX = 1\n", branch="42-add-a-feature")
 
-    repository.switch_to_branch("42-add-a-feature", pushed)
+    repository.switch_to_branch("42-add-a-feature")
 
+    assert repository.head_commit() == _remote_head(repository)
     assert (repository.path / "review.py").is_file()
 
 
@@ -539,88 +546,84 @@ def test_switch_to_branch_catches_up_with_its_own_push(repository: Repository) -
     pushed = _push_feature(repository)
     git(repository.path, "reset", "--hard", "HEAD~1")
 
-    repository.switch_to_branch("42-add-a-feature", pushed)
+    repository.switch_to_branch("42-add-a-feature")
 
     assert repository.head_commit() == pushed
 
 
-def _rebase_after_a_person_pushed(
-    repository: Repository, push_to_origin: Callable[..., None]
+def _rewrite_on_the_remote(
+    origin: Path, tmp_path: Path, *commands: tuple[str, ...]
 ) -> str:
-    """Leave a resolved rebase unpushed under a push Wonka did not record.
+    """Run git commands in another clone of the feature branch, force-push it.
 
-    Returns the commit Wonka last pushed. The conflict makes the rebased commit
-    differ from the pushed one, so replaying either on the other conflicts.
+    Returns the commit the remote branch ends at.
     """
-    repository.create_branch("42-add-a-feature")
-    commit_file(repository.path, "app.py", "answer = 1\n")
-    git(repository.path, "push", "origin", "42-add-a-feature")
-    pushed = repository.head_commit()
-    push_to_origin("review.py", "FIX = 1\n", branch="42-add-a-feature")
-    repository.switch_to_branch("42-add-a-feature", pushed)
-    push_to_origin("app.py", "answer = 2\n")
-    repository.fetch()
-    assert repository.start_update() is not None
-    (repository.path / "app.py").write_text("answer = 3\n", encoding="utf-8")
-    git(repository.path, "add", "app.py")
-    git(repository.path, "-c", "core.editor=true", "rebase", "--continue")
-    return pushed
+    other = tmp_path / "rewriter"
+    git(tmp_path, "clone", "--branch", "42-add-a-feature", str(origin), str(other))
+    git(other, "config", "user.email", "person@example.com")
+    git(other, "config", "user.name", "Person")
+    for command in commands:
+        git(other, *command)
+    git(other, "push", "--force", "origin", "42-add-a-feature")
+    return git(other, "rev-parse", "HEAD")
 
 
-def test_switch_to_branch_keeps_an_unpushed_rebase_after_a_person_pushed(
+def test_switch_to_branch_goes_on_from_a_reworded_commit(
+    repository: Repository, origin: Path, tmp_path: Path
+) -> None:
+    _push_feature(repository)
+    rewritten = _rewrite_on_the_remote(
+        origin,
+        tmp_path,
+        ("commit", "--amend", "--message", "fix: added ci workflow for web"),
+    )
+
+    repository.switch_to_branch("42-add-a-feature")
+
+    assert repository.head_commit() == rewritten
+    assert not repository.has_changes()
+
+
+def test_switch_to_branch_goes_on_from_a_rewrite_rebased_onto_a_newer_base(
+    repository: Repository,
+    origin: Path,
+    tmp_path: Path,
+    push_to_origin: Callable[..., None],
+) -> None:
+    _push_feature(repository)
+    commit_file(repository.path, "local.py", "LOCAL = 1\n")
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    rewritten = _rewrite_on_the_remote(
+        origin,
+        tmp_path,
+        ("commit", "--amend", "--message", "feat: add a feature"),
+        ("rebase", "origin/main"),
+    )
+    (repository.path / "feature.py").write_text("FEATURE = 2\n", encoding="utf-8")
+    (repository.path / "notes.txt").write_text("draft", encoding="utf-8")
+
+    repository.switch_to_branch("42-add-a-feature")
+
+    assert repository.head_commit() == rewritten
+    assert (repository.path / "upstream.py").is_file()
+    assert not (repository.path / "local.py").exists()
+    assert not (repository.path / "notes.txt").exists()
+    assert not repository.has_changes()
+
+
+def test_switch_to_branch_from_another_drops_uncommitted_changes(
     repository: Repository, origin: Path, push_to_origin: Callable[..., None]
 ) -> None:
-    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
-    rebased = repository.head_commit()
+    pushed = _push_feature(repository)
+    repository.checkout("main")
+    push_to_origin("feature.py", "FEATURE = 2\n", branch="42-add-a-feature")
+    (repository.path / "feature.py").write_text("FEATURE = 3\n", encoding="utf-8")
 
-    repository.switch_to_branch("42-add-a-feature", pushed)
+    repository.switch_to_branch("42-add-a-feature")
 
-    assert repository.head_commit() == rebased
-    repository.push()
-    assert git(origin, "rev-parse", "42-add-a-feature") == rebased
-
-
-def test_switch_to_branch_keeps_new_commits_on_an_unpushed_rebase(
-    repository: Repository, push_to_origin: Callable[..., None]
-) -> None:
-    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
-    commit_file(repository.path, "new.py", "NEW = 1\n")
-    head = repository.head_commit()
-
-    repository.switch_to_branch("42-add-a-feature", pushed)
-
-    assert repository.head_commit() == head
-
-
-def test_switch_to_branch_drops_an_unpushed_rebase_when_a_person_pushes_again(
-    repository: Repository, push_to_origin: Callable[..., None]
-) -> None:
-    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
-    push_to_origin("again.py", "AGAIN = 1\n", branch="42-add-a-feature")
-    (repository.path / "notes.txt").write_text("kept", encoding="utf-8")
-
-    repository.switch_to_branch("42-add-a-feature", pushed)
-
-    assert repository.head_commit() == git(
-        repository.path, "rev-parse", "origin/42-add-a-feature"
-    )
-    assert (repository.path / "again.py").is_file()
-    assert (repository.path / "notes.txt").read_text(encoding="utf-8") == "kept"
-
-
-def test_switch_to_branch_refuses_to_overwrite_uncommitted_changes_it_would_lose(
-    repository: Repository, push_to_origin: Callable[..., None]
-) -> None:
-    pushed = _rebase_after_a_person_pushed(repository, push_to_origin)
-    rebased = repository.head_commit()
-    push_to_origin("again.py", "AGAIN = 1\n", branch="42-add-a-feature")
-    (repository.path / "app.py").write_text("answer = 4\n", encoding="utf-8")
-
-    with pytest.raises(GitError, match="git failed"):
-        repository.switch_to_branch("42-add-a-feature", pushed)
-
-    assert repository.head_commit() == rebased
-    assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 4\n"
+    assert repository.head_commit() != pushed
+    assert repository.head_commit() == git(origin, "rev-parse", "42-add-a-feature")
+    assert not repository.has_changes()
 
 
 def test_files_lists_tracked_and_new_files_but_not_ignored_or_deleted_ones(
@@ -932,7 +935,7 @@ def test_opening_a_clone_aborts_a_merge_left_in_it(
     assert not (repository.path / ".git" / "MERGE_HEAD").exists()
 
 
-def test_switching_to_a_branch_keeps_a_merge_commit_not_pushed_yet(
+def test_switching_to_a_branch_drops_a_merge_commit_not_pushed_yet(
     repository: Repository, origin: Path, tmp_path: Path
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -949,9 +952,8 @@ def test_switching_to_a_branch_keeps_a_merge_commit_not_pushed_yet(
 
     repository.switch_to_branch(repository.current_branch())
 
-    assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "1"
-    for name in ("feature.py", "upstream.py", "review.py"):
-        assert (repository.path / name).is_file()
+    assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "0"
+    assert repository.head_commit() == git(other, "rev-parse", "HEAD")
 
 
 @pytest.fixture

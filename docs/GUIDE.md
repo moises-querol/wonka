@@ -217,6 +217,9 @@ Different issues can run at the same time, each in its own terminal.
 - Branches under `[github]` `branch_prefix` (`wonka/`) are Wonka's: it
   rebases and force-pushes them, so keep no other work there. It never
   touches other branches.
+- The remote branch is the source of truth. You may push, amend, or
+  force-push a Wonka branch, and the next run goes on from what you pushed,
+  dropping whatever only Wonka's clone held.
 - Wonka's branches start from the base branch, and its pull requests target
   it: the repository's default branch, or the one `[github]` `base_branch`
   names, such as `develop`.
