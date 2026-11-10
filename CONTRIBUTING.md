@@ -78,7 +78,8 @@ any agent can follow:
 - Name commands, such as `gh issue create`, never one agent's tool names.
 - Say what to do when the agent cannot run commands, such as giving the user
   the text and a link.
-- Keep them standalone: no Wonka, Python, or uv.
+- Keep them standalone: no Wonka, uv, or packages. A script may use `python3`
+  with its standard library only.
 
 ## Issues, commits, and pull requests
 
