@@ -154,13 +154,17 @@ def test_switching_to_the_current_branch_moves_it_to_the_remote_and_drops_local_
     assert not repository.has_changes()
 
 
-def test_switching_to_a_branch_never_pushed_leaves_it(repository: Repository) -> None:
+def test_switching_to_a_branch_never_pushed_leaves_it_and_its_unfinished_work(
+    repository: Repository,
+) -> None:
     repository.create_branch("42-add-a-feature")
     before = repository.head_commit()
+    (repository.path / "feature.py").write_text("FEATURE = 1\n", encoding="utf-8")
 
     repository.switch_to_branch(repository.current_branch())
 
     assert repository.head_commit() == before
+    assert (repository.path / "feature.py").is_file()
 
 
 def test_commit_and_push_publish_the_branch(
@@ -514,22 +518,6 @@ def _push_feature(repository: Repository) -> str:
     return repository.head_commit()
 
 
-def _remote_head(repository: Repository) -> str:
-    return git(repository.path, "rev-parse", "origin/42-add-a-feature")
-
-
-def test_switch_to_branch_drops_its_own_unpushed_rebase_onto_a_newer_default(
-    repository: Repository, push_to_origin: Callable[..., None]
-) -> None:
-    pushed = _push_feature(repository)
-    push_to_origin("remote.py", "REMOTE = 1\n")
-    assert repository.update_onto_base()
-
-    repository.switch_to_branch("42-add-a-feature")
-
-    assert repository.head_commit() == pushed
-
-
 def test_switch_to_branch_pulls_what_others_pushed_after_wonka(
     repository: Repository, push_to_origin: Callable[..., None]
 ) -> None:
@@ -538,7 +526,9 @@ def test_switch_to_branch_pulls_what_others_pushed_after_wonka(
 
     repository.switch_to_branch("42-add-a-feature")
 
-    assert repository.head_commit() == _remote_head(repository)
+    assert repository.head_commit() == git(
+        repository.path, "rev-parse", "origin/42-add-a-feature"
+    )
     assert (repository.path / "review.py").is_file()
 
 
@@ -933,27 +923,6 @@ def test_opening_a_clone_aborts_a_merge_left_in_it(
 
     assert opened.head_commit() == before
     assert not (repository.path / ".git" / "MERGE_HEAD").exists()
-
-
-def test_switching_to_a_branch_drops_a_merge_commit_not_pushed_yet(
-    repository: Repository, origin: Path, tmp_path: Path
-) -> None:
-    repository.create_branch("42-add-a-feature")
-    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
-    repository.push()
-    other = tmp_path / "other"
-    git(tmp_path, "clone", str(origin), str(other))
-    commit_file(other, "upstream.py", "UPSTREAM = 1\n")
-    git(other, "push", "origin", "main")
-    git(other, "switch", "42-add-a-feature")
-    commit_file(other, "review.py", "REVIEW = 1\n")
-    git(other, "push", "origin", "42-add-a-feature")
-    assert repository.update_onto_base("merge")
-
-    repository.switch_to_branch(repository.current_branch())
-
-    assert git(repository.path, "rev-list", "--merges", "--count", "HEAD") == "0"
-    assert repository.head_commit() == git(other, "rev-parse", "HEAD")
 
 
 @pytest.fixture

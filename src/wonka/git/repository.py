@@ -245,9 +245,9 @@ class Repository:
         """
         self.fetch()
         if self.branch_exists(name):
-            self._update(name)
+            self._follow_remote(name)
             return
-        self._update(self.base_branch())
+        self._follow_remote(self.base_branch())
         self.create_branch(name)
 
     def create_branch(self, name: str) -> None:
@@ -264,7 +264,7 @@ class Repository:
     def switch_to_base(self) -> None:
         """Switch to the base branch and bring it up to date with its remote."""
         self.fetch()
-        self._update(self.base_branch())
+        self._follow_remote(self.base_branch())
 
     def update_onto_base(self, method: UpdateMethod = "rebase") -> bool:
         """Bring the current branch up to date with the remote base branch.
@@ -284,14 +284,13 @@ class Repository:
         Returns where it stops, or None when it is done. A merge is committed
         under the identity, as a merge commit unless it fast-forwards.
         """
-        if method == "rebase":
-            return self._stop(self._rebase_command(self._remote_base()))
+        command = ["rebase"] if method == "rebase" else ["merge", "--no-edit"]
         return self._stop(
             execute(
-                ["git", "merge", "--no-edit", "--autostash", self._remote_base()],
+                ["git", *command, "--autostash", self._remote_base()],
                 cwd=self.path,
                 timeout=self.timeout,
-                environment=self._environment(author=True),
+                environment=self._environment(author=method == "merge"),
             )
         )
 
@@ -538,19 +537,20 @@ class Repository:
     def _remote_base(self) -> str:
         return f"origin/{self.base_branch()}"
 
-    def _update(self, branch: str | None = None) -> None:
-        """Switch to a branch when given, then move it to its fetched remote.
+    def _follow_remote(self, branch: str) -> None:
+        """Switch to a branch and move it to its fetched remote, if it has one.
 
-        Commits only the clone holds are logged and dropped with any
-        uncommitted change; files git ignores are kept.
+        A branch with no remote keeps its uncommitted changes, the unfinished
+        work a later run resumes. Otherwise uncommitted changes are dropped, and
+        so are commits only the clone holds, which are logged. Files git
+        ignores are kept.
         """
-        if branch and branch != self.current_branch():
+        if branch != self.current_branch():
             self.discard_changes()
             self.checkout(branch)
-        current = self.current_branch()
-        if not self._has_reference(f"{_REMOTE_REFS}{current}"):
+        if not self._has_reference(f"{_REMOTE_REFS}{branch}"):
             return
-        remote = f"origin/{current}"
+        remote = f"origin/{branch}"
         dropped = self._git("log", "--format=%h %s", f"{remote}..HEAD").strip()
         if dropped:
             logger.info(
@@ -604,16 +604,6 @@ class Repository:
 
     def _has_reference(self, reference: str) -> bool:
         return self._succeeds("show-ref", "--verify", "--quiet", reference)
-
-    def _rebase_command(
-        self, upstream: str, *options: str
-    ) -> subprocess.CompletedProcess[str]:
-        return execute(
-            ["git", "rebase", "--autostash", *options, upstream],
-            cwd=self.path,
-            timeout=self.timeout,
-            environment=self._environment(),
-        )
 
     def _stop(self, result: subprocess.CompletedProcess[str]) -> Conflict | None:
         """Return the conflict an update stopped on, or None if it finished.
