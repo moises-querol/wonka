@@ -237,6 +237,11 @@ def sandbox_image() -> str | None:
     return config().sandbox.image
 
 
+def toolchain_image(name: str) -> str | None:
+    """Return the image `[toolchains.<name>]` sets, or None for the built-in one."""
+    return config().toolchain_images.get(name)
+
+
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return config().paths.workspace

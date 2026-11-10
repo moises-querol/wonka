@@ -882,3 +882,72 @@ def test_config_errors_have_one_full_stop(
     assert ".." not in output
     assert "nonsense. Fix it." in output
     assert "nonsense. Correct the config file" in output
+
+
+def test_a_node_repository_checks_its_test_script(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    contents = diagnostics.repository_contents
+    contents[("acme/widgets", "package-lock.json", "main")] = b"{}"
+    contents[("acme/widgets", "package.json", "main")] = (
+        b'{"scripts": {"test": "jest"}}'
+    )
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] package-lock.json present" in output
+    assert "[PASS] package.json has a test script" in output
+
+
+def test_a_node_repository_without_a_test_script_fails(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    contents = diagnostics.repository_contents
+    contents[("acme/widgets", "package-lock.json", "main")] = b"{}"
+    contents[("acme/widgets", "package.json", "main")] = b'{"scripts": {}}'
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    output = capsys.readouterr().out
+    assert "[FAIL] package.json has a test script" in output
+    assert "Add scripts.test" in output
+
+
+def test_a_package_json_without_its_lock_fails_naming_the_setting(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    diagnostics.repository_contents[("acme/widgets", "package.json", "main")] = b"{}"
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    output = capsys.readouterr().out
+    assert "[FAIL] toolchain detected" in output
+    assert "no package-lock.json" in output
+    assert '[repositories."acme/widgets"]' in output
+
+
+def test_each_toolchains_image_is_pulled_and_probed(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure(
+        '[sandbox]\nimage = "wonka-python"\n'
+        '[toolchains.node]\nimage = "registry.example.com/node:26"\n'
+    )
+    probed: list[str] = []
+    monkeypatch.setattr(doctor.sandbox, "pull", lambda image: f"{image} pulled")
+    monkeypatch.setattr(
+        doctor.sandbox, "probe", lambda image: probed.append(image) or "offline"
+    )
+
+    cli.main(["doctor"])
+
+    output = capsys.readouterr().out
+    assert "[PASS] node sandbox image: registry.example.com/node:26 pulled" in output
+    assert "[PASS] node sandbox: offline" in output
+    assert probed == ["wonka-python", "registry.example.com/node:26"]

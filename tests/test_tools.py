@@ -11,7 +11,7 @@ from helpers import git
 from wonka import environment, tools
 from wonka.git import Repository
 from wonka.guidelines import guideline_commands
-from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS, Toolchain
+from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, Toolchain
 from wonka.tools import _command, reading_tools, repository_tools
 
 GO = GO_DEFAULTS
@@ -615,3 +615,34 @@ def test_run_command_reports_a_timeout_to_the_agent(
     assert "did not finish within 30 seconds" in _tools(tmp_path)["run_command"].invoke(
         {"command": "pytest"}
     )
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments"),
+    [
+        ("npm test", ["npm", "test"]),
+        ("npm test -- --grep widget", ["npm", "test", "--", "--grep", "widget"]),
+        ("npm run lint", ["npm", "run", "lint"]),
+    ],
+)
+def test_node_runs_its_test_and_lint_scripts(
+    tmp_path: Path, command: str, arguments: list[str]
+) -> None:
+    node = replace(NODE_DEFAULTS, lint=("npm run lint",))
+
+    assert _command(command, node, tmp_path) == arguments
+
+
+@pytest.mark.parametrize(
+    "command", ["npm install left-pad", "npx eslint .", "npm run build", "npm start"]
+)
+def test_node_refuses_installs_and_other_scripts(tmp_path: Path, command: str) -> None:
+    node = replace(NODE_DEFAULTS, lint=("npm run lint",))
+
+    with pytest.raises(ValueError, match="Only `npm test`, `npm run lint`"):
+        _command(command, node, tmp_path)
+
+
+def test_node_without_a_lint_script_refuses_npm_run_lint(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Only `npm test`, and commands"):
+        _command("npm run lint", NODE_DEFAULTS, tmp_path)

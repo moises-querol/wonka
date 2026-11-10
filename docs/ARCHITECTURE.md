@@ -658,11 +658,13 @@ enforce them, which is why the limits below exist.
   may use them.
 - The editing tools refuse CI workflow files.
 - Agents may run the repository's toolchain commands: its test command and
-  each of its lint commands, which for Python are pytest and Ruff, and for Go
-  are `go test ./...` and whatever the repository's section adds. Ruff is
-  limited to checking and formatting paths inside the clone, since several of
-  its other options read or write a path of the caller's choosing. A Go
-  command runs as written, with the toolchain's offline variables.
+  each of its lint commands, which for Python are pytest and Ruff, for Go
+  are `go test ./...`, and for Node are `npm test` and `npm run lint` when
+  `package.json` defines it, plus whatever the repository's section adds. Ruff
+  is limited to checking and formatting paths inside the clone, since several
+  of its other options read or write a path of the caller's choosing. A Go or
+  Node command runs as written, with the toolchain's test variables, so
+  `npm install`, `npx`, and other scripts are refused.
 - Agents may also run a command the guidelines write as code, except `git` and
   `gh`. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies
@@ -683,9 +685,10 @@ enforce them, which is why the limits below exist.
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
 permissions, network and filesystem included. `toolchain.py` reads the clone
-for `uv.lock` or `go.mod` and returns the image and the install, test, and
-lint commands that run it, with `[repositories."<owner>/<repository>"]`
-overriding them; a clone with neither file and no section naming its commands,
+for `uv.lock`, `go.mod`, or `package-lock.json` and returns the image and the
+install, test, and lint commands that run it, with `[toolchains.<name>]`
+replacing a built-in image and `[repositories."<owner>/<repository>"]`
+overriding them all; a clone with none of these files and no section naming its commands,
 or anything but Python with no `[sandbox]` `image`, stops the command before any
 model call. Every such process then
 starts in `environment.py`, which hands the toolchain's image to the `sandbox`
@@ -706,10 +709,15 @@ and to the host's CPUs divided by `--workers` for `work` and by `[serve]`
 `workers` for `serve`, at least 2, so a runaway test cannot take the whole
 machine, and pytest-xdist starts one worker per CPU it may use. Podman stops the
 container at the command's timeout, even if Wonka has died. The install also
-mounts caches that the repository's issues share, uv's or Go's module and build
-caches, so a hostile install can reach later installs of that repository. A Go
-test reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`, and
-`GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its own.
+mounts caches that the repository's issues share, uv's, npm's, or Go's module
+and build caches, so a hostile install can reach later installs of that
+repository. A Go test reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`,
+and `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
+own. `npm ci` runs the dependencies' lifecycle scripts with the install's
+network, as a uv install can run a package's build; `--ignore-scripts` would
+break native modules. Wonka commits with `git add --all` and npm, unlike uv in
+`.venv`, writes no `.gitignore` into `node_modules`, so a Node clone that does
+not ignore it stops before any model call.
 
 On the host, where only Python code without a sandbox runs, its environment
 leaves out credential variables, by the endings of their names, and the SSH

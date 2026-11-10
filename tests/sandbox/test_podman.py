@@ -16,10 +16,16 @@ from helpers import SANDBOX_IMAGE, configure, podman_exits
 from wonka import environment
 from wonka.environment import install_dependencies
 from wonka.sandbox import SandboxError, podman
-from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS
+from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
 
 PYTHON = replace(PYTHON_DEFAULTS, image=SANDBOX_IMAGE)
 GO = replace(GO_DEFAULTS, image=SANDBOX_IMAGE)
+NODE = replace(NODE_DEFAULTS, image=SANDBOX_IMAGE)
+NPM_VARIABLES = [
+    ("npm_config_update_notifier", "false"),
+    ("npm_config_audit", "false"),
+    ("npm_config_fund", "false"),
+]
 
 
 @pytest.fixture
@@ -278,6 +284,80 @@ def test_go_tests_run_offline_with_the_go_variables(
         timeout=30,
         cache=cache,
     )
+
+
+def test_node_install_runs_npm_ci_with_the_shared_npm_cache(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    cache = tmp_path / "acme" / "widgets" / ".npm-cache"
+
+    install_dependencies(clone, NODE, 60)
+
+    (call,) = podman_calls
+    assert call["arguments"] == sandbox_arguments(
+        clone,
+        "npm",
+        "ci",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", SANDBOX_PATH),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("npm_config_cache", str(cache)),
+            *NPM_VARIABLES,
+        ],
+        timeout=60,
+        network=True,
+        cache=cache,
+    )
+    assert cache.is_dir()
+
+
+def test_node_tests_run_offline_under_ci_with_the_installed_tools_first(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    (tmp_path / "node_modules" / ".bin").mkdir(parents=True)
+
+    environment.run_tests(tmp_path, NODE, 30)
+
+    (call,) = podman_calls
+    assert call["arguments"] == sandbox_arguments(
+        tmp_path,
+        "npm",
+        "test",
+        variables=[
+            ("HOME", SANDBOX_HOME),
+            ("PATH", f"{tmp_path / 'node_modules' / '.bin'}:{SANDBOX_PATH}"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            ("UV_FROZEN", "1"),
+            *NPM_VARIABLES,
+            ("CI", "true"),
+        ],
+        timeout=30,
+    )
+
+
+def test_the_probe_runs_node_in_an_image_without_python(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[str] = []
+
+    def run(arguments: list[str], **kwargs: object) -> object:
+        commands.append(arguments[-3])
+        if arguments[-3] == "python":
+            message = "failed to exec pid1: No such file or directory"
+            return subprocess.CompletedProcess(arguments, 1, "", message)
+        return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert podman.probe("node:26") == (
+        "runs with --network=none and cannot reach the network"
+    )
+    assert commands == ["python", "node"]
 
 
 def test_the_sandbox_paths_include_the_go_toolchain_only_for_go() -> None:

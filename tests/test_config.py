@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -126,6 +127,33 @@ def test_repository_toolchain_overrides_are_read_by_slug(config_file: Path) -> N
             lint=("ruff check", "ruff format"),
         )
     }
+
+
+def test_toolchain_images_are_read_by_toolchain(config_file: Path) -> None:
+    config_file.write_text(
+        '[toolchains.node]\nimage = "node:26"\n'
+        '[toolchains.go]\nimage = "golang:1.24"\n',
+        encoding="utf-8",
+    )
+
+    assert settings.toolchain_image("node") == "node:26"
+    assert settings.toolchain_image("go") == "golang:1.24"
+
+
+@pytest.mark.parametrize(
+    ("toml", "message"),
+    [
+        ('[toolchains.python]\nimage = "x"\n', "[sandbox] image sets Python's"),
+        ('[toolchains.node]\ntest = "x"\n', "has unknown field(s): test"),
+    ],
+)
+def test_a_toolchain_table_takes_only_a_sandbox_toolchains_image(
+    config_file: Path, toml: str, message: str
+) -> None:
+    config_file.write_text(toml, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        settings.config()
 
 
 @pytest.mark.parametrize(

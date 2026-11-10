@@ -17,7 +17,7 @@ request** for you to review.
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
-works on repositories that use **Python and uv, or Go**.
+works on repositories that use **Python and uv, Go, or Node and npm**.
 
 1. **Label an issue `wonka`.** Pick one that asks for one focused change,
    small enough to review in one sitting.
@@ -43,9 +43,10 @@ on. The rest of the team only uses it from GitHub.
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, that
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, that
-  uses Python and uv or Go: it has a committed `uv.lock` that includes pytest,
-  or a committed `go.mod`, and its tests pass. You need push
-  access to it; forks are not supported.
+  uses Python and uv, Go, or Node and npm: it has a committed `uv.lock` that
+  includes pytest, a committed `go.mod`, or a committed `package-lock.json`
+  with a `test` script, and its tests pass. You need push access to it; forks
+  are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
   Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), or Xiaomi MiMo. A local
   [Ollama](https://ollama.com) model works too.
@@ -54,9 +55,9 @@ on. The rest of the team only uses it from GitHub.
   [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 Wonka runs the repository's own code, on its machine with your permissions or
-in a disposable Podman container with `[sandbox]` `image` set. Go code runs
-only in such a container, so a Go repository needs that setting too, though it
-runs in Go's own image. Read the user guide's safety rules before you turn it on.
+in a disposable Podman container with `[sandbox]` `image` set. Go and Node
+code run only in such a container, so their repositories need that setting too,
+though each runs in its own toolchain's image. Read the user guide's safety rules before you turn it on.
 
 ### Install and set up
 

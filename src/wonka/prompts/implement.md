@@ -22,8 +22,8 @@ tools:
   guidelines do. Nothing else is permitted. There is no shell: `&&` runs the
   next command only if one passes, and a final `| tail -N` or `| head -N` keeps
   that many lines; `2>&1` is not needed. Long output is cut to its end, so ask
-  the test command for a quiet run where it has one. A Go test runs offline in
-  the sandbox, so it can fetch nothing.
+  the test command for a quiet run where it has one. A Go or Node test runs
+  offline in the sandbox, so it can fetch nothing.
 - `open_issue(kind, title, body)`: have Wonka open a `bug` or `question` issue
   on the repository after the round, for later. Use it for a problem outside
   the plan that you cannot solve here, such as a bug elsewhere or a flaky test,

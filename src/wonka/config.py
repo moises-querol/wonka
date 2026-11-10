@@ -43,6 +43,7 @@ _SECTIONS = {
     "serve",
     "sandbox",
     "repositories",
+    "toolchains",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -99,6 +100,9 @@ _APPLY_FIELDS = {
 }
 _PATH_FIELDS = {"workspace", "prompts"}
 _SANDBOX_FIELDS = {"image"}
+# The toolchains that run only in the sandbox, each with an image of its own.
+SANDBOX_TOOLCHAINS = ("go", "node")
+_TOOLCHAIN_FIELDS = {"image"}
 _REPOSITORY_FIELDS = {"image", "install", "test", "lint"}
 DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, or `never`.
@@ -274,6 +278,7 @@ class Config:
     serve: ServeSettings = ServeSettings()
     sandbox: SandboxSettings = SandboxSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
+    toolchain_images: Mapping[str, str] = field(default_factory=dict)
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
@@ -394,6 +399,7 @@ class _Parser:
             serve=self.serve(self.section("serve", data)),
             sandbox=self.sandbox(self.section("sandbox", data)),
             repositories=self.repositories(data),
+            toolchain_images=self.toolchain_images(data),
         )
 
     def provider(
@@ -685,6 +691,22 @@ class _Parser:
             slug: self.repository(slug, table)
             for slug, table in self.tables("repositories", data).items()
         }
+
+    def toolchain_images(self, data: dict[str, object]) -> dict[str, str]:
+        """Read the image each sandbox toolchain uses instead of its built-in one."""
+        images: dict[str, str] = {}
+        for name, table in self.tables("toolchains", data).items():
+            where = f"[toolchains.{name}]"
+            if name not in SANDBOX_TOOLCHAINS:
+                raise self.fail(
+                    f"{where}: use one of {', '.join(SANDBOX_TOOLCHAINS)}; "
+                    "[sandbox] image sets Python's image."
+                )
+            self.fields(where, table, _TOOLCHAIN_FIELDS)
+            image = self.string(where, "image", table)
+            if image is not None:
+                images[name] = image
+        return images
 
     def repository(self, slug: str, table: dict[str, object]) -> RepositorySettings:
         where = f'[repositories."{slug}"]'

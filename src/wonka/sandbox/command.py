@@ -29,14 +29,19 @@ def run(args: argparse.Namespace) -> int:
     It holds the issue's lock, so Wonka leaves the issue alone meanwhile and
     `remove_leftover_containers` only removes the container of a killed session.
     """
-    workspace = IssueWorkspace.for_issue(workspace_root(), _issue_reference(args.issue))
+    reference = _issue_reference(args.issue)
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     if not workspace.repository.is_dir():
         raise ValueError(
             f"{workspace.repository} does not exist: Wonka has no clone of this issue."
         )
+    log = workspace.read_log()
+    # The changes of an issue may go to another repository than its own.
+    slug = log["repository"] if log and "repository" in log else reference.slug
     with workspace.lock():
         return environment.open_sandbox(
             workspace.repository,
+            slug,
             args.arguments or _DEFAULT_COMMAND,
             install=args.install,
             write=args.write,
