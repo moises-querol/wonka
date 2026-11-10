@@ -149,7 +149,7 @@ wonka doctor [issue-or-repository-url] [--models]
 | Checks | When |
 | --- | --- |
 | `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; the sandbox image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and that `uv.lock` includes pytest | With a URL |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, or the repository's section names its commands | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -911,10 +911,11 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
 
 ## Safety
 
-Wonka runs the repository's tests, the commands its guidelines name, and
-`uv sync` on your machine, with your permissions. Setting `[sandbox]` `image`
-runs them instead in a disposable Podman container, so a hostile issue has
-much less to reach. Use the published image:
+Wonka runs the repository's tests, the commands its guidelines name, and its
+toolchain's dependency install on your machine, with your permissions. Setting
+`[sandbox]` `image` runs them instead in a disposable Podman container, so a
+hostile issue has much less to reach; a Go repository has no other option. Use
+the published image:
 
 ```toml
 [sandbox]
@@ -1190,7 +1191,7 @@ Relative paths are relative to the config file.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `[apply]` `max_rounds` | `5` | Rounds per call, and conflict attempts per commit |
-| `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, `uv sync`, or agent command |
+| `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, install, or agent command |
 | `[apply]` `agent_timeout_seconds` | `3600` | Time limit of one agent: a planning, or one round's implementation, review, refactor, or conflict resolution. Unlike `timeout_seconds`, it also stops a model that keeps answering |
 | `[apply]` `max_opened_issues` | `3` | Bug or question issues one run may open for later |
 
@@ -1227,7 +1228,36 @@ Relative paths are relative to the config file.
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
-| `[sandbox]` `image` | Unset | Podman image that runs the repository's tests, guideline commands, and `uv sync` in a container; unset, they run on this machine |
+| `[sandbox]` `image` | Unset | Podman image that runs the repository's install, tests, and guideline commands in a container; unset, Python runs on this machine and any other repository stops before any model call, since only Python runs outside the sandbox. It is Python's image: Go runs in its own |
+| `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the detected toolchain; an unset field keeps the detected value, and `lint = []` removes the lint commands |
+
+### Toolchains
+
+A toolchain is the image and the commands that install, test, and lint a
+repository's code. Wonka detects it from the clone before any model call:
+
+| Files | Toolchain |
+| --- | --- |
+| `uv.lock` | Python: `uv sync --frozen`, pytest, and Ruff |
+| `go.mod` without a `uv.lock` | Go: `go mod download` and `go test ./...`, both only in the sandbox |
+
+A repository with neither file stops with a message naming
+`[repositories."<owner>/<repository>"]`, since nothing says what runs its code,
+until that section sets its `install` and `test`; it then runs in the section's
+`image`, or `[sandbox]` `image`. The section also changes the detected values,
+for a repository whose tests need a flag, say:
+
+```toml
+[repositories."acme/widgets"]
+test = "pytest -q"
+lint = ["ruff check", "ruff format"]
+```
+
+Its fields are `image`, `install`, `test`, and `lint`, and any other one stops
+every command.
+
+The toolchain also decides which commands agents may run: its test command and
+each lint command, alongside the commands the guidelines write as code.
 
 ### Prompts
 

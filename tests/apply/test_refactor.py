@@ -23,6 +23,7 @@ from langchain_core.tools import BaseTool
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
 from wonka.apply.publish import REFACTOR_NOTE
+from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.workspace import audit_log
 
 
@@ -51,7 +52,9 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
     assert fenced(request, "changed_files") == "- feature.py"
     assert "+VALUE = 1" in fenced(request, "diff")
     refactorer = agent_runs.created[2]
-    assert refactorer["system_prompt"].startswith(prompts.load("refactor.md"))
+    assert refactorer["system_prompt"].startswith(
+        prompts.load("refactor.md", PYTHON_DEFAULTS)
+    )
     assert [item.name for item in refactorer["tools"]] == [
         "list_files",
         "read_file",

@@ -368,8 +368,8 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, timeout: environment.run_program(
-            repository, ["make", "install"], timeout
+        lambda repository, toolchain, timeout: environment.run_program(
+            repository, toolchain, ["make", "install"], timeout
         ),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -389,7 +389,7 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
 def test_a_failed_install_is_the_last_step_though_no_run_has_started(
     plan: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, timeout: int) -> None:
+    def fails(repository: Path, toolchain: object, timeout: int) -> None:
         raise ValueError("uv sync failed: no solution")
 
     monkeypatch.setattr(apply_command, "install_dependencies", fails)
@@ -407,7 +407,7 @@ def test_a_failed_install_is_the_last_step_though_no_run_has_started(
 def test_a_step_a_process_dies_in_stays_open_in_the_log(
     plan: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def dies(repository: Path, timeout: int) -> None:
+    def dies(repository: Path, toolchain: object, timeout: int) -> None:
         last_step = read_log(plan)["last_step"]
         assert last_step["step"] == "install"
         assert "finished_at" not in last_step
@@ -480,10 +480,10 @@ def test_a_published_run_ends_with_its_status_as_the_last_step(
 def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, timeout: int) -> None:
+    def fails(repository: Path, toolchain: object, timeout: int) -> None:
         raise SandboxError("podman could not run the image")
 
-    monkeypatch.setattr(rounds, "run_pytest", fails)
+    monkeypatch.setattr(rounds, "run_test_suite", fails)
     agent_runs.script = [writes("feature.py")]
 
     with pytest.raises(SystemExit):
@@ -499,7 +499,7 @@ def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
 def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, timeout: int) -> None:
+    def fails(repository: Path, toolchain: object, timeout: int) -> None:
         raise ValueError("uv sync failed")
 
     with monkeypatch.context() as patch:
@@ -522,13 +522,49 @@ def test_dependencies_are_installed_in_the_clone(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, timeout: installed.append(repository),
+        lambda repository, toolchain, timeout: installed.append(repository),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 
     cli.main(["apply", str(plan)])
 
     assert installed == [plan.parent / "repo"]
+
+
+def test_a_repository_with_no_lock_file_stops_before_any_model_call(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (plan.parent / "repo" / "uv.lock").unlink()
+    agent_runs.model.calls.clear()
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    assert '[repositories."acme/widgets"]' in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert read_log(plan)["runs"] == []
+
+
+def test_a_go_repository_without_a_sandbox_image_stops_before_any_model_call(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clone = plan.parent / "repo"
+    (clone / "uv.lock").unlink()
+    (clone / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
+    agent_runs.model.calls.clear()
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    assert "[sandbox] image" in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert read_log(plan)["runs"] == []
 
 
 def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
@@ -538,7 +574,9 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
+        environment,
+        "run_pytest",
+        lambda repository, toolchain, timeout: failed("1 failed"),
     )
 
     with pytest.raises(SystemExit, match="2"):
@@ -576,7 +614,9 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
     passed = tree if same_tree else "0" * len(tree)
     (plan.parent.parent / "baseline").write_text(f"{passed}\n")
     monkeypatch.setattr(
-        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
+        environment,
+        "run_pytest",
+        lambda repository, toolchain, timeout: failed("1 failed"),
     )
     agent_runs.script = [writes("feature.py"), verdict()]
 
@@ -961,7 +1001,6 @@ def test_debug_shows_the_steps_of_an_implementation(
     logged = steps(capsys.readouterr().out)
     expected = [
         f"branch: {BRANCH}",
-        "dependencies: nothing to install",
         "pull request: none open yet",
         "run 1: started because of plan",
         "round 1: started because of plan",

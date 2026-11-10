@@ -24,7 +24,7 @@ from wonka.apply.issues import issue_tool
 from wonka.apply.rebase import reviewed_update
 from wonka.apply.review import MAX_DIFF_CHARS, judged, review, tree_section, words
 from wonka.apply.work import Work
-from wonka.environment import run_pytest
+from wonka.environment import run_tests as run_test_suite
 from wonka.git import GitError
 from wonka.models import ModelFactory
 from wonka.redact import log_tail
@@ -126,7 +126,7 @@ def _implement(work: Work, reason: str) -> tuple[Round, bool]:
     cut_short = False
     try:
         tools = [
-            *repository_tools(work.repository.path, command_timeout()),
+            *repository_tools(work.repository.path, work.toolchain, command_timeout()),
             issue_tool(work),
         ]
         report = work.run_agent("implement", "implementation", request, entry, tools)
@@ -170,19 +170,21 @@ def _step_limit_report(
 
 
 def run_tests(work: Work, entry: Round | Run) -> Tests:
-    """Run the full test suite into the round or run.
+    """Run the toolchain's full test command into the round or run.
 
     The output's end is kept only when the tests fail.
     """
     tests: Tests = {"exit_code": None, "output_tail": ""}
     entry["tests"] = tests
+    toolchain = work.toolchain
+    command = toolchain.test
     with record_times(tests, work.log.save):
         try:
-            result = run_pytest(work.repository.path, command_timeout())
+            result = run_test_suite(work.repository.path, toolchain, command_timeout())
         except subprocess.TimeoutExpired:
             logger.debug("tests: timed out")
             tests["output_tail"] = (
-                f"pytest did not finish within {command_timeout()} seconds."
+                f"{command} did not finish within {command_timeout()} seconds."
             )
             return tests
         output = f"{result.stdout}{result.stderr}"

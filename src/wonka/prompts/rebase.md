@@ -23,8 +23,9 @@ Work only through these tools:
 - `delete_file(path)`: delete a file.
 
 You cannot run commands. Wonka checks that no marker is left in the conflicted
-files and runs the full test suite after the update, so do not search for
-markers or test your work: finish as soon as the conflicts are resolved.
+files and, once the update is done, runs the full tests with {test} and the
+lint with {lint}, so do not search for markers or test your work: finish as
+soon as the conflicts are resolved.
 
 You receive the conflicted files, which side of the markers is which, each
 conflict with the lines around it and its line range, the branch's side of the
@@ -41,12 +42,15 @@ In each conflicted file, git marks every conflict like this, and the request
 says which side is the base branch and which is the branch:
 
 ```text
-<<<<<<< (one side)
-...
-=======
-...
->>>>>>> (the other side)
+ <<<<<<< (one side)
+ ...
+ =======
+ ...
+ >>>>>>> (the other side)
 ```
+
+Each marker line starts at the beginning of its line; the example above adds a
+leading space so this page is never read as a conflict itself.
 
 Resolve every conflict:
 

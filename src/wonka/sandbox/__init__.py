@@ -7,6 +7,7 @@ from wonka.sandbox.podman import (
     SandboxError,
     attach,
     has_xdist,
+    install,
     issue_in_use,
     list_containers,
     probe,
@@ -15,7 +16,6 @@ from wonka.sandbox.podman import (
     run_module,
     run_program,
     runs_image,
-    sync,
 )
 
 __all__ = [
@@ -23,6 +23,7 @@ __all__ = [
     "SandboxError",
     "attach",
     "has_xdist",
+    "install",
     "issue_in_use",
     "list_containers",
     "probe",
@@ -31,5 +32,4 @@ __all__ = [
     "run_module",
     "run_program",
     "runs_image",
-    "sync",
 ]

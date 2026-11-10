@@ -7,7 +7,7 @@ come from the environment.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from wonka.config import (
     AutoMerge,
     Config,
     DraftMode,
+    RepositorySettings,
     ResolveThreads,
     load_config,
 )
@@ -205,9 +206,14 @@ def organisation() -> str | None:
     return config().github.org
 
 
-def repositories() -> tuple[str, ...]:
+def github_repositories() -> tuple[str, ...]:
     """Return the repositories `work` takes without one given, in order."""
     return config().github.repositories
+
+
+def repositories() -> Mapping[str, RepositorySettings]:
+    """Return each repository's toolchain overrides, keyed by its slug."""
+    return config().repositories
 
 
 def code_repositories() -> tuple[str, ...]:

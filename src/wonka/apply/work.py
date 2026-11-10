@@ -16,6 +16,8 @@ from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import agent_timeout, command_timeout
+from wonka.toolchain import Toolchain
+from wonka.toolchain import resolve as resolve_toolchain
 from wonka.tools import repository_tools
 from wonka.workspace import (
     AgentEntry,
@@ -58,6 +60,11 @@ class Work:
     def lessons(self) -> Lessons:
         return Lessons(self.workspace.lessons(self.log.code_slug))
 
+    @property
+    def toolchain(self) -> Toolchain:
+        """The repository's toolchain, detected from the clone."""
+        return resolve_toolchain(self.repository.path, self.log.code_slug)
+
     def history(self) -> str:
         """Return the audit log as a section of an agent's request, if any."""
         history = audit_log(self.log.data)
@@ -97,13 +104,14 @@ class Work:
         model = self.models[role]
         entry["settings"] = model.logged
         entry["max_steps"] = model.max_agent_steps
+        toolchain = self.toolchain
         with record_times(entry, self.log.save):
             return agent.run_agent(
                 name=name,
                 model=ModelFactory.create(model),
-                system_prompt=prompts.load(f"{role}.md"),
+                system_prompt=prompts.load(f"{role}.md", toolchain),
                 tools=tools
-                or repository_tools(self.repository.path, command_timeout()),
+                or repository_tools(self.repository.path, toolchain, command_timeout()),
                 request=request,
                 max_steps=model.max_agent_steps,
                 max_seconds=agent_timeout(),

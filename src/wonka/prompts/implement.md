@@ -16,13 +16,14 @@ tools:
 - `move_file(source, destination)`: move or rename a file. The destination must
   not exist yet.
 - `delete_file(path)`: delete a file.
-- `run_command(command)`: run pytest, ruff, or a command the repository's
-  guidelines write as code, such as `pytest -q tests/test_app.py`,
-  `ruff format src/`, or the guidelines' `make lint`. Write a guideline command
-  exactly as the guidelines do. Nothing else is permitted. There is no shell:
-  `&&` runs the next command only if one passes, and a final `| tail -N` or
-  `| head -N` keeps that many lines; `2>&1` is not needed. Long output is cut
-  to its end, so run pytest with `-q`.
+- `run_command(command)`: run the repository's tests with {test}, its lint
+  with {lint}, or a command the repository's guidelines write as code, such as
+  the guidelines' `make lint`. Write a guideline command exactly as the
+  guidelines do. Nothing else is permitted. There is no shell: `&&` runs the
+  next command only if one passes, and a final `| tail -N` or `| head -N` keeps
+  that many lines; `2>&1` is not needed. Long output is cut to its end, so ask
+  the test command for a quiet run where it has one. A Go test runs offline in
+  the sandbox, so it can fetch nothing.
 - `open_issue(kind, title, body)`: have Wonka open a `bug` or `question` issue
   on the repository after the round, for later. Use it for a problem outside
   the plan that you cannot solve here, such as a bug elsewhere or a flaky test,
@@ -79,11 +80,10 @@ several tool calls in the same turn. Work efficiently:
 4. Update the documents the plan's Documentation section names, before any
    final check, so they are part of the work the checks and the review see.
 5. Run the tests of the files you changed and fix failures. Do not run the
-   full suite, such as `make test` or a bare `pytest -q`: Wonka runs it after
-   you finish. Then run every other check the guidelines ask for, such as
-   their lint, format, or type check command, and fix what it reports. When
-   they ask for Ruff without naming a command, run `ruff format` and
-   `ruff check` on the files you changed.
+   full suite, such as `make test` or a bare {test}: Wonka runs it after you
+   finish. Then run every other check the guidelines ask for, such as their
+   lint, format, or type check command, and fix what it reports. When they ask
+   for a linter without naming a command, run {lint} on the files you changed.
 
 Write code a careful maintainer of this repository would merge as it is:
 

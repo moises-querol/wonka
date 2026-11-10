@@ -42,6 +42,7 @@ _SECTIONS = {
     "paths",
     "serve",
     "sandbox",
+    "repositories",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -98,6 +99,7 @@ _APPLY_FIELDS = {
 }
 _PATH_FIELDS = {"workspace", "prompts"}
 _SANDBOX_FIELDS = {"image"}
+_REPOSITORY_FIELDS = {"image", "install", "test", "lint"}
 DraftMode = Literal["until-green", "always", "never"]
 # The largest measured size of pull request Wonka squash-merges, or `never`.
 AutoMerge = Literal["never", "S", "M"]
@@ -227,6 +229,20 @@ class SandboxSettings:
     image: str | None = None
 
 
+@dataclass(frozen=True)
+class RepositorySettings:
+    """What one repository's toolchain overrides; None keeps the detected value.
+
+    `lint` None keeps the detected lint commands, while an empty list removes
+    them.
+    """
+
+    image: str | None = None
+    install: str | None = None
+    test: str | None = None
+    lint: tuple[str, ...] | None = None
+
+
 def _home_path(name: str) -> Path:
     return Path("~/.wonka", name).expanduser().resolve()
 
@@ -257,6 +273,7 @@ class Config:
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
     sandbox: SandboxSettings = SandboxSettings()
+    repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
@@ -376,6 +393,7 @@ class _Parser:
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
             sandbox=self.sandbox(self.section("sandbox", data)),
+            repositories=self.repositories(data),
         )
 
     def provider(
@@ -660,6 +678,25 @@ class _Parser:
         """Read the image that runs a clone's code; unset, it runs on the host."""
         self.fields("[sandbox]", table, _SANDBOX_FIELDS)
         return SandboxSettings(image=self.string("[sandbox]", "image", table))
+
+    def repositories(self, data: dict[str, object]) -> dict[str, RepositorySettings]:
+        """Read each repository's toolchain overrides, keyed by its slug."""
+        return {
+            slug: self.repository(slug, table)
+            for slug, table in self.tables("repositories", data).items()
+        }
+
+    def repository(self, slug: str, table: dict[str, object]) -> RepositorySettings:
+        where = f'[repositories."{slug}"]'
+        if not is_slug(slug):
+            raise self.fail(f"{where}: use <owner>/<repository> as the key.")
+        self.fields(where, table, _REPOSITORY_FIELDS)
+        return RepositorySettings(
+            image=self.string(where, "image", table),
+            install=self.string(where, "install", table),
+            test=self.string(where, "test", table),
+            lint=self.strings(where, "lint", table) if "lint" in table else None,
+        )
 
     def local_path(
         self, where: str, name: str, table: dict[str, object]

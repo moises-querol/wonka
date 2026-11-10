@@ -199,7 +199,7 @@ def resolve_conflicts(work: Work) -> str | None:
         conflict = repository.continue_update()
     logger.debug("rebase: every conflict resolved")
     # The base branch may have brought new dependencies.
-    install_dependencies(repository.path, command_timeout())
+    install_dependencies(repository.path, work.toolchain, command_timeout())
     return None
 
 

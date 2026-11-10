@@ -79,7 +79,9 @@ def test_the_review_runs_once_the_tests_pass(
 ) -> None:
     order: list[str] = []
 
-    def run_pytest(repository: Path, timeout: int) -> CompletedProcess[str]:
+    def run_pytest(
+        repository: Path, toolchain: object, timeout: int
+    ) -> CompletedProcess[str]:
         order.append("tests")
         return CompletedProcess([], 0, "", "")
 
@@ -87,7 +89,7 @@ def test_the_review_runs_once_the_tests_pass(
         order.append("review")
         return verdict()(tools)
 
-    monkeypatch.setattr(rounds, "run_pytest", run_pytest)
+    monkeypatch.setattr(rounds, "run_test_suite", run_pytest)
     agent_runs.script = [writes("feature.py"), review]
 
     assert cli.main(["apply", str(plan)]) == 0

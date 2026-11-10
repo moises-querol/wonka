@@ -70,6 +70,8 @@ from wonka.settings import (
     trust,
 )
 from wonka.targets import branch_stem
+from wonka.toolchain import Toolchain
+from wonka.toolchain import resolve as resolve_toolchain
 from wonka.workspace import (
     INTERRUPTED,
     OUT_OF_CREDIT,
@@ -94,17 +96,20 @@ def branch_name(stem: str, title: str) -> str:
 
 
 def _check_baseline(
-    workspace: IssueWorkspace, repository: Repository, slug: str, log: IssueLog
+    workspace: IssueWorkspace,
+    repository: Repository,
+    toolchain: Toolchain,
+    log: IssueLog,
 ) -> StepTimes | None:
     """Run the tests before any change, unless they passed on the same files.
 
     The clone does not differ from the base branch here, so the outcome
     depends only on that branch's files, its lock file among them; a pass is
-    remembered by their tree for every issue that changes the repository
-    `slug`. Returns the run's times, or None when it was skipped.
+    remembered by their tree for every issue that changes the repository.
+    Returns the run's times, or None when it was skipped.
     """
     tree = repository.base_tree()
-    record = workspace.baseline(slug)
+    record = workspace.baseline(log.code_slug)
     if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
         logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
         return None
@@ -112,7 +117,7 @@ def _check_baseline(
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
     with log.step("baseline"), record_times(times, lambda: None):
-        check_baseline(repository.path, command_timeout())
+        check_baseline(repository.path, toolchain, command_timeout())
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(f"{tree}\n", encoding="utf-8")
     return times
@@ -171,11 +176,12 @@ def _prepare_repository(
     reference: IssueReference,
     log: IssueLog,
     account: Account,
-) -> tuple[Repository, bool]:
+) -> tuple[Repository, Toolchain, bool]:
     """Return the issue's clone on its branch, with dependencies installed.
 
-    The clone is of the repository the issue changes. Also returns whether
-    the branch conflicts with the base branch.
+    The clone is of the repository the issue changes. Also returns the
+    toolchain its files name, resolved before any model call, and whether the
+    branch conflicts with the base branch.
     """
     slug = log.code_slug
     with log.step("clone"):
@@ -190,9 +196,10 @@ def _prepare_repository(
     with log.step("branch"):
         discard_unfinished(repository, log)
         conflicted = not _prepare_branch(repository, reference, log)
+    toolchain = resolve_toolchain(repository.path, slug)
     with log.step("install"):
-        install_dependencies(repository.path, command_timeout())
-    return repository, conflicted
+        install_dependencies(repository.path, toolchain, command_timeout())
+    return repository, toolchain, conflicted
 
 
 def _trigger(
@@ -440,7 +447,9 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
     github = GitHub(account)
     if _finished(github, workspace, log, reference):
         return 0
-    repository, conflicted = _prepare_repository(workspace, reference, log, account)
+    repository, toolchain, conflicted = _prepare_repository(
+        workspace, reference, log, account
+    )
     models = model_settings()
     slug = log.code_slug
     pull_request = github.find_pull_request(slug, repository.current_branch())
@@ -510,7 +519,7 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
         return 0
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):
-        baseline = _check_baseline(workspace, repository, slug, log)
+        baseline = _check_baseline(workspace, repository, toolchain, log)
 
     run = log.begin_run(
         trigger,

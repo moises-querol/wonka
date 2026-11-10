@@ -16,6 +16,7 @@ from wonka.config import (
     ConfigError,
     GitHubSettings,
     Paths,
+    RepositorySettings,
     load_config,
 )
 from wonka.git import Trust
@@ -104,7 +105,27 @@ def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
     assert settings.github_host().web_url == "https://ghe.example.com"
     assert settings.github_host().api_url == "https://ghe.example.com/api/v3"
     assert settings.organisation() == "acme"
-    assert settings.repositories() == ("acme/widgets", "other/gadgets")
+    assert settings.github_repositories() == ("acme/widgets", "other/gadgets")
+
+
+def test_repository_toolchain_overrides_are_read_by_slug(config_file: Path) -> None:
+    config_file.write_text(
+        '[repositories."acme/widgets"]\n'
+        'image = "localhost/wonka-python"\n'
+        'install = "uv sync --frozen"\n'
+        'test = "pytest -q"\n'
+        'lint = ["ruff check", "ruff format"]\n',
+        encoding="utf-8",
+    )
+
+    assert settings.repositories() == {
+        "acme/widgets": RepositorySettings(
+            image="localhost/wonka-python",
+            install="uv sync --frozen",
+            test="pytest -q",
+            lint=("ruff check", "ruff format"),
+        )
+    }
 
 
 @pytest.mark.parametrize(
@@ -563,6 +584,22 @@ def test_a_missing_wonka_config_file_is_an_error(
         ("[sandbox]\nimage = 3\n", "needs `image` as a non-empty string"),
         ('[sandbox]\nimage = ""\n', "needs `image` as a non-empty string"),
         ("[sandbox]\nother = 1\n", "unknown field(s): other"),
+        (
+            '[repositories."acme"]\ninstall = "make install"\n',
+            "use <owner>/<repository> as the key",
+        ),
+        (
+            '[repositories."acme/widgets"]\nsteps = 3\n',
+            "unknown field(s): steps",
+        ),
+        (
+            '[repositories."acme/widgets"]\ninstall = 3\n',
+            "needs `install` as a non-empty string",
+        ),
+        (
+            '[repositories."acme/widgets"]\nlint = "ruff"\n',
+            "needs `lint` as a list of strings",
+        ),
     ],
 )
 def test_a_broken_config_file_stops_the_cli_before_any_work(

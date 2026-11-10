@@ -758,7 +758,12 @@ def test_failed_remote_leaves_branch_dependent_checks_not_verified(
     assert cli.main(["doctor", ISSUE_URL]) == 1
     output = capsys.readouterr().out
     assert "Grant repository contents read access" in output
-    for name in ("check runs read", "uv.lock present", "uv.lock includes pytest"):
+    for name in (
+        "check runs read",
+        "uv.lock present",
+        "uv.lock includes pytest",
+        "go.sum present",
+    ):
         assert lines(output, name)[0].startswith(f"[NOT VERIFIED] {name}:")
 
 
@@ -808,6 +813,57 @@ def test_lock_parse_and_pytest_failures(
     assert "[PASS] uv.lock present" in output
     assert "[FAIL] uv.lock includes pytest" in output
     assert detail in output
+
+
+def test_a_go_repository_checks_its_go_sum(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    diagnostics.repository_contents[("acme/widgets", "go.sum", "main")] = b"modules\n"
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] go.sum present" in output
+    assert "uv.lock present" not in output
+    assert diagnostics.content_reads == [
+        ("acme/widgets", "uv.lock", "main"),
+        ("acme/widgets", "go.sum", "main"),
+    ]
+
+
+def test_a_repository_with_no_lock_file_fails_naming_the_setting(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    output = capsys.readouterr().out
+    assert "[FAIL] toolchain detected" in output
+    assert '[repositories."acme/widgets"]' in output
+
+
+def test_a_go_module_without_dependencies_needs_no_go_sum(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    diagnostics.repository_contents[("acme/widgets", "go.mod", "main")] = b"module x\n"
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    assert "[PASS] go.mod present" in capsys.readouterr().out
+
+
+def test_a_section_that_names_the_commands_passes_without_a_lock_file(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    configure('[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\n')
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    assert "[PASS] toolchain detected" in capsys.readouterr().out
 
 
 def test_config_errors_have_one_full_stop(
