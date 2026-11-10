@@ -26,7 +26,9 @@ NODE = "node"
 # A repository with neither file, whose section names its commands.
 CUSTOM = "custom"
 # The official image carries the Go toolchain and its C compiler for cgo code.
-GO_IMAGE = "golang:1.24"
+# Built-in images name their registry, since a short name such as `golang` only
+# resolves where Podman's short-name aliases are installed.
+GO_IMAGE = "docker.io/library/golang:1.24"
 # A Go test runs offline against the modules the install downloaded; it never
 # fetches a toolchain of its own.
 GO_TEST_VARIABLES = {
@@ -36,7 +38,7 @@ GO_TEST_VARIABLES = {
 }
 # The official image of the active Node LTS, with npm, git, make, and the C
 # compiler that native modules build with.
-NODE_IMAGE = "node:26"
+NODE_IMAGE = "docker.io/library/node:26"
 # Under CI, test runners such as Jest and Vitest run once instead of watching.
 NODE_TEST_VARIABLES = {"CI": "true"}
 NODE_LOCK = "package-lock.json"

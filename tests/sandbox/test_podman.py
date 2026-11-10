@@ -16,7 +16,13 @@ from helpers import SANDBOX_IMAGE, configure, podman_exits
 from wonka import environment
 from wonka.environment import install_dependencies
 from wonka.sandbox import SandboxError, podman
-from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
+from wonka.toolchain import (
+    GO_DEFAULTS,
+    GO_IMAGE,
+    NODE_DEFAULTS,
+    NODE_IMAGE,
+    PYTHON_DEFAULTS,
+)
 
 PYTHON = replace(PYTHON_DEFAULTS, image=SANDBOX_IMAGE)
 GO = replace(GO_DEFAULTS, image=SANDBOX_IMAGE)
@@ -358,6 +364,55 @@ def test_the_probe_runs_node_in_an_image_without_python(
         "runs with --network=none and cannot reach the network"
     )
     assert commands == ["python", "node"]
+
+
+def test_the_probe_runs_bash_in_an_image_without_python_or_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[str] = []
+
+    def run(arguments: list[str], **kwargs: object) -> object:
+        commands.append(arguments[-3])
+        if arguments[-3] in ("python", "node"):
+            message = "failed to exec pid1: No such file or directory"
+            return subprocess.CompletedProcess(arguments, 1, "", message)
+        return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert podman.probe(GO_IMAGE) == (
+        "runs with --network=none and cannot reach the network"
+    )
+    assert commands == ["python", "node", "bash"]
+
+
+def test_an_image_that_runs_no_probe_names_all_three(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(arguments: list[str], **kwargs: object) -> object:
+        message = "failed to exec pid1: No such file or directory"
+        return subprocess.CompletedProcess(arguments, 1, "", message)
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    with pytest.raises(ValueError, match="none of python, node, and bash"):
+        podman.probe("localhost/scratch")
+
+
+@pytest.mark.parametrize("image", [GO_IMAGE, NODE_IMAGE])
+def test_the_built_in_images_name_their_registry_so_doctor_pulls_them(
+    monkeypatch: pytest.MonkeyPatch, image: str
+) -> None:
+    pulled: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> object:
+        pulled.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert podman.pull(image) == f"{image} can be pulled"
+    assert pulled == [["podman", "pull", "--quiet", image]]
 
 
 def test_the_sandbox_paths_include_the_go_toolchain_only_for_go() -> None:

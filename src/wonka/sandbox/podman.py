@@ -87,6 +87,16 @@ _NODE_PROBE_SCRIPT = (
     "socket.on('error', () => process.exit(0));\n"
     "socket.setTimeout(5000, () => process.exit(0));\n"
 )
+# The same probe with bash's /dev/tcp, for images such as Go's that have neither.
+_BASH_PROBE_SCRIPT = (
+    "echo ran; timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' && exit 1; exit 0"
+)
+# Each probe in turn, until one the image can run.
+_PROBES = (
+    ["python", "-c", _PROBE_SCRIPT],
+    ["node", "-e", _NODE_PROBE_SCRIPT],
+    ["bash", "-c", _BASH_PROBE_SCRIPT],
+)
 
 
 class SandboxError(ValueError):
@@ -258,8 +268,8 @@ def _image_error(image: str, detail: str = "") -> SandboxError:
     problem = f": {detail}" if detail else ""
     return SandboxError(
         f"podman could not run the image {image!r}{problem}. Check that "
-        "the image is present locally, such as with `make image-python`, "
-        "and holds the tools the repository needs."
+        "the image is present locally or can be pulled, and holds the tools "
+        "the repository needs."
     )
 
 
@@ -275,19 +285,27 @@ def probe(image: str) -> str:
 
     Returns what `wonka doctor` reports; raises ValueError when the image
     cannot be started or, worse, still reaches the network. An image without
-    python, such as the official Node one, is probed with node.
+    python, such as the official Node one, is probed with node, and one with
+    neither, such as the official Go one, with bash.
     """
-    try:
-        result = _run_probe(image, ["python", "-c", _PROBE_SCRIPT])
-    except SandboxError:
-        # Podman reports a command the image lacks as its own failure.
-        result = None
-    if result is None or _PROBE_RAN not in result.stdout:
-        result = _run_probe(image, ["node", "-e", _NODE_PROBE_SCRIPT])
-    if _PROBE_RAN not in result.stdout:
+    failure = ""
+    for command in _PROBES:
+        try:
+            result = _run_probe(image, command)
+        except SandboxError as error:
+            # Podman reports a command the image lacks as its own failure; a
+            # missing podman or image ends the probe here.
+            if _COMMAND_NOT_STARTED_MESSAGE not in str(error):
+                raise
+            failure = str(error)
+            continue
+        if _PROBE_RAN in result.stdout:
+            break
+        failure = result.stderr[-_ERROR_TAIL_CHARS:]
+    else:
         raise ValueError(
-            "the image could run neither python nor node to test its network: "
-            f"{result.stderr[-_ERROR_TAIL_CHARS:]}"
+            "the image could run none of python, node, and bash to test its "
+            f"network: {failure}"
         )
     if result.returncode:
         raise ValueError(
