@@ -475,7 +475,8 @@ up to `N` of them in the same pass, so a backlog clears faster.
 
 `wonka work --yolo` finishes issues without a person in the loop. It merges
 every green pull request whatever its size, ignores
-`max_open_pull_requests`, and, without `--workers`, takes one issue per CPU.
+`max_open_pull_requests`, and, without `--workers`, takes one issue per CPU, at
+most 4.
 Each issue at once runs its own agent, so it spends tokens faster.
 
 ### What `work` does with each issue

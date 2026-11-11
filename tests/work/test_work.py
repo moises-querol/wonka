@@ -1114,8 +1114,17 @@ def test_yolo_starts_issues_past_the_open_pull_request_limit(
     assert settings.auto_merge() == "never"
 
 
-@pytest.mark.parametrize(("arguments", "workers"), [([], 3), (["--workers", "2"], 2)])
-def test_yolo_takes_one_issue_per_cpu_unless_workers_is_given(
+@pytest.mark.parametrize(
+    ("cpus", "arguments", "workers"),
+    [
+        (3, [], 3),
+        (64, [], 4),
+        (64, ["--workers", "2"], 2),
+        (3, ["--workers", "16"], 16),
+    ],
+)
+def test_yolo_takes_one_issue_per_cpu_up_to_4_unless_workers_is_given(
+    cpus: int,
     arguments: list[str],
     workers: int,
     github: FakeGitHub,
@@ -1129,7 +1138,7 @@ def test_yolo_takes_one_issue_per_cpu_unless_workers_is_given(
         taken.append(count)
         return set_workers(count)
 
-    monkeypatch.setattr(work_command.os, "cpu_count", lambda: 3)
+    monkeypatch.setattr(work_command.os, "cpu_count", lambda: cpus)
     monkeypatch.setattr(work_command.podman, "set_workers", recording)
     monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
     monkeypatch.setattr(work_command.sandbox, "remove_leftover_containers", lambda: 0)

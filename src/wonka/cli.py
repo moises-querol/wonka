@@ -168,7 +168,8 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "merge green pull requests of any size, ignore "
-            "max_open_pull_requests, and run one issue per CPU unless --workers"
+            "max_open_pull_requests, and run one issue per CPU, at most 4, "
+            "unless --workers"
         ),
     )
     work.add_argument(

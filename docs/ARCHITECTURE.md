@@ -506,7 +506,7 @@ so a call can be repeated at any time. A failed issue or repository does not
 stop the others.
 
 **Parallel issues.** `work --workers N` takes each issue's action on one of `N`
-worker threads, so up to `N` issues run at once (1 by default, or the host's CPU count in `yolo` mode). In `yolo` mode (enabled via `--yolo` flag or `[github] auto_merge = "yolo"`), `max_open_pull_requests` is ignored and green pull requests of any size are squash-merged. The open
+worker threads, so up to `N` issues run at once (1 by default, or the host's CPU count capped at 4 in `yolo` mode). In `yolo` mode (enabled via `--yolo` flag or `[github] auto_merge = "yolo"`), `max_open_pull_requests` is ignored and green pull requests of any size are squash-merged. The open
 pull request limit is one reservation shared by the threads: an issue without
 an open pull request reserves a place before its action starts and gives it
 back when it ends, so together they never pass the limit. The reservation
