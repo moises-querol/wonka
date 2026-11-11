@@ -61,9 +61,11 @@ from wonka.workspace import (
     IssueLog,
     IssueWorkspace,
     Log,
+    Reservation,
     daily_tokens_spent,
     deciding_runs,
     has_open_pull_request,
+    repository_places,
 )
 
 # Failures that concern one issue, so the next issue may still succeed. Others,
@@ -366,44 +368,37 @@ class _Place:
     outcome: Literal["go", "wait", "reserved"]
     slug: str = ""
     open_pull_requests: int = 0
+    reservation: Reservation | None = None
 
 
 class _InReview:
-    """The issues with an open pull request, per repository they change.
+    """The room under the pull-request limit of each repository issues change.
 
-    Each repository's pull requests are listed once, the first time an issue
-    that changes it is taken. An issue without an open pull request reserves a
-    place under the limit before it starts and gives it back when it ends, so
-    issues taken at once share the limit instead of each seeing it as reached.
+    An issue without an open pull request reserves a place before it starts and
+    gives it back when it ends. The places live in the workspace, so every
+    thread and process using it shares the limit instead of each seeing it as
+    reached. The pull requests are listed under the same lock, so one opened
+    after its place was given back is always counted.
     """
 
     def __init__(self, github: GitHub, limit: int | None) -> None:
         self.github = github
         self.limit = limit
-        self.lock = threading.Lock()
-        self.found: dict[str, set[IssueReference]] = {}
-        self.reserved: dict[str, int] = {}
 
     def take_place(self, reference: IssueReference) -> _Place:
         """Take a place under the limit, or say the issue has to wait for one."""
         slug = self.slug_of(reference)
-        found = self._in_review(slug)
-        with self.lock:
+        with repository_places(workspace_root(), slug) as places:
+            found = _issues_in_review(self.github, slug)
             if reference in found:
                 return _Place(reference, "go", slug)
-            reserved = self.reserved.get(slug, 0)
-            if self.limit is not None and len(found) + reserved >= self.limit:
+            urls = {issue.url for issue in found}
+            reserved = [url for url in places.held() if url not in urls]
+            if self.limit is not None and len(found) + len(reserved) >= self.limit:
                 return _Place(reference, "wait", slug, len(found))
-            self.reserved[slug] = reserved + 1
-            return _Place(reference, "reserved", slug)
-
-    def finish(self, place: _Place, has_open_pr: bool) -> None:
-        """Give back a reserved place, recording the pull request it opened."""
-        with self.lock:
-            if place.outcome == "reserved":
-                self.reserved[place.slug] -= 1
-            if has_open_pr:
-                self.found.setdefault(place.slug, set()).add(place.reference)
+            return _Place(
+                reference, "reserved", slug, reservation=places.reserve(reference)
+            )
 
     def slug_of(self, reference: IssueReference) -> str:
         """The repository `reference` changes, as its log or its labels say."""
@@ -414,22 +409,6 @@ class _InReview:
             return candidate_repositories(self.github.issue_details(reference))[0]
         return reference.slug
 
-    def _in_review(self, slug: str) -> set[IssueReference]:
-        """The issues with an open pull request in `slug`, listed once."""
-        with self.lock:
-            found = self.found.get(slug)
-        if found is not None:
-            return found
-        found = _issues_in_review(self.github, slug)
-        with self.lock:
-            return self.found.setdefault(slug, found)
-
-
-def _has_open_pull_request(reference: IssueReference) -> bool:
-    """Whether the issue's last call left it with an open pull request."""
-    log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
-    return bool(log and has_open_pull_request(log))
-
 
 def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
@@ -438,8 +417,8 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
 def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
     """Take one issue's next step unless it waits; return whether it failed.
 
-    `in_review` holds the issues whose pull request is open and the places
-    reserved under the limit; an issue that opens one takes its place.
+    `in_review` gives the issue a place under the pull-request limit, unless
+    its pull request is already open.
     """
     reference = issue.reference
     print(f"Issue {reference.url}", flush=True)
@@ -467,7 +446,7 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
         # not hold a place another issue could use meanwhile.
         if _lost_label(github, reference):
             place = _Place(reference, "go", reference.slug)
-            return _work_with_place(github, reference, place, in_review)
+            return _work_with_place(github, reference, place)
         place = in_review.take_place(reference)
         if place.outcome == "wait":
             print(
@@ -476,7 +455,7 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
                 "max_open_pull_requests allows."
             )
             return False
-        return _work_with_place(github, reference, place, in_review)
+        return _work_with_place(github, reference, place)
     except _ISSUE_FAILURES as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
         return True
@@ -486,7 +465,6 @@ def _work_with_place(
     github: GitHub,
     reference: IssueReference,
     place: _Place,
-    in_review: _InReview,
 ) -> bool:
     """Work on the issue, giving its reserved place back once it has ended."""
     try:
@@ -494,9 +472,8 @@ def _work_with_place(
         _announce_bot_stop(github, reference)
         return failed
     finally:
-        in_review.finish(
-            place, place.outcome == "reserved" and _has_open_pull_request(reference)
-        )
+        if place.reservation is not None:
+            place.reservation.release()
 
 
 def step(github: GitHub, reference: IssueReference) -> bool:

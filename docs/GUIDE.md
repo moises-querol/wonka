@@ -644,8 +644,8 @@ With none of them, it exits 1 and names both settings.
 
 ### Limit open pull requests
 
-`work` keeps at most `[github]` `max_open_pull_requests` of Wonka's pull
-requests open in each repository it changes, draft or ready.
+`work` and `serve` together keep at most `[github]` `max_open_pull_requests`
+of Wonka's pull requests open in each repository they change, draft or ready.
 
 - At the limit, an issue without an open pull request is neither planned nor
   implemented, and `work` prints `Waiting:` for it.
@@ -1300,7 +1300,7 @@ Relative paths are relative to the config file.
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `read_check` | `false` | Keep a green pull request a draft, and unmerged, until a trusted person replies with the word hidden in Wonka's review comments; Read check explains the rule |
-| `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
+| `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `work` and `serve` start no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |

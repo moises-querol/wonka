@@ -6,6 +6,7 @@ import fcntl
 import json
 import logging
 import os
+import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -43,6 +44,9 @@ REPORT_FILE = "report.md"
 LOCK_FILE = "run.lock"
 # The tokens issues changing one repository spent in each UTC day.
 BUDGET_FILE = "budget.json"
+# The folder of the places issues hold under a repository's pull-request limit,
+# and the lock that makes counting and reserving them one step.
+RESERVATIONS = "reservations"
 # The statuses of an issue no call is working on.
 _RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
@@ -830,6 +834,74 @@ def record_daily_tokens(workspace: IssueWorkspace, slug: str, delta: int) -> Non
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         _write_daily_total(path, _daily_total(path) + delta)
+    finally:
+        os.close(descriptor)
+
+
+class Reservation:
+    """A place one issue holds under its repository's pull-request limit.
+
+    It counts while its holder keeps the `flock` on its file, so the kernel
+    gives it back when the holder dies, even by `SIGKILL`.
+    """
+
+    def __init__(self, path: Path, descriptor: int) -> None:
+        self.path = path
+        self.descriptor = descriptor
+
+    def release(self) -> None:
+        """Give the place back."""
+        self.path.unlink(missing_ok=True)
+        os.close(self.descriptor)
+
+
+class RepositoryPlaces:
+    """The places reserved under one repository's limit, while its lock is held."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    def held(self) -> list[str]:
+        """The issue URLs of the places held now, one per place.
+
+        A place whose holder died holds no `flock`; it is removed.
+        """
+        urls = []
+        for path in sorted(self.folder.iterdir()):
+            try:
+                descriptor = os.open(path, os.O_RDONLY)
+            except FileNotFoundError:
+                continue
+            try:
+                if _take_flock(descriptor):
+                    path.unlink(missing_ok=True)
+                else:
+                    urls.append(path.read_text(encoding="utf-8"))
+            finally:
+                os.close(descriptor)
+        return urls
+
+    def reserve(self, reference: IssueReference) -> Reservation:
+        """Hold a place for the issue until the reservation is released."""
+        descriptor, name = tempfile.mkstemp(dir=self.folder)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        os.write(descriptor, reference.url.encode())
+        return Reservation(Path(name), descriptor)
+
+
+@contextmanager
+def repository_places(base: Path, slug: str) -> Iterator[RepositoryPlaces]:
+    """Hold the lock on the places of the repository `slug` in the workspace `base`.
+
+    Every thread and process using the workspace takes it, so counting the
+    places and reserving one is a single step for all of them.
+    """
+    folder = base / slug / RESERVATIONS
+    folder.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(folder.with_suffix(".lock"), os.O_CREAT | os.O_WRONLY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield RepositoryPlaces(folder)
     finally:
         os.close(descriptor)
 

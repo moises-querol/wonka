@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 from datetime import UTC, datetime
@@ -47,7 +48,7 @@ from wonka.git import (
 )
 from wonka.work import command as work_command
 from wonka.work import credit as work_credit
-from wonka.workspace import IssueWorkspace, Log, daily_tokens_spent
+from wonka.workspace import IssueWorkspace, Log, daily_tokens_spent, repository_places
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -1574,6 +1575,12 @@ def test_work_defaults_to_one_issue_at_a_time(
     assert overlaps.taken == [ISSUE, later]
 
 
+def _held(slug: str = "acme/widgets") -> list[str]:
+    """The issue URLs of the places held under the limit of `slug`."""
+    with repository_places(settings.workspace_root(), slug) as places:
+        return places.held()
+
+
 def test_an_issue_without_the_label_holds_no_place_under_the_limit(
     labelled: Path, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1581,17 +1588,17 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
     later = IssueReference("acme", "widgets", 43)
     github.issue_labels[43] = set()
     in_review = work_command._InReview(cast(GitHub, github), 1)
-    held: list[int] = []
+    held: list[list[str]] = []
 
     def work_on(github: object, reference: object) -> int:
-        held.append(in_review.reserved.get("acme/widgets", 0))
+        held.append(_held())
         return 0
 
     monkeypatch.setattr(work_command, "_work_on", work_on)
 
     assert not work_command._take(cast(GitHub, github), LabelledIssue(later), in_review)
 
-    assert held == [0]
+    assert held == [[]]
 
 
 @pytest.mark.parametrize("first", [42, 43])
@@ -1644,18 +1651,80 @@ def test_work_reserves_the_pull_request_limit(
     assert any("Waiting:" in line for line in printed(capsys.readouterr().out))
 
 
-def test_work_gives_back_a_reserved_place_when_no_pull_request_opens(
+def test_separate_steps_share_the_pull_request_limit(github: FakeGitHub) -> None:
+    """Each serve step, and each process, builds its own `_InReview`."""
+    github.open_pull_requests = [
+        PullRequest(6, "https://github.com/acme/widgets/pull/6", branch="wonka/9-x"),
+    ]
+    later = IssueReference("acme", "widgets", 43)
+
+    first = work_command._InReview(cast(GitHub, github), 2).take_place(ISSUE)
+    second = work_command._InReview(cast(GitHub, github), 2).take_place(later)
+
+    assert first.outcome == "reserved"
+    assert second.outcome == "wait"
+    assert second.open_pull_requests == 1
+
+
+def test_a_pull_request_opened_elsewhere_after_its_place_was_given_back_counts(
     github: FakeGitHub,
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
-    in_review = work_command._InReview(cast(GitHub, github), 1)
+    place = work_command._InReview(cast(GitHub, github), 1).take_place(ISSUE)
+    github.open_pull_requests = [
+        PullRequest(7, PULL_REQUEST_URL, branch="wonka/42-add-a-feature"),
+    ]
+    assert place.reservation is not None
+    place.reservation.release()
 
-    place = in_review.take_place(ISSUE)
-    assert place.outcome == "reserved"
-    assert in_review.take_place(later).outcome == "wait"
+    assert (
+        work_command._InReview(cast(GitHub, github), 1).take_place(later).outcome
+        == "wait"
+    )
 
-    in_review.finish(place, has_open_pr=False)
 
+def test_a_step_gives_back_its_place_once_the_work_ends(
+    github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure("[github]\nmax_open_pull_requests = 1\n")
+    github.issue_labels[ISSUE.number] = {"wonka"}
+    held: list[list[str]] = []
+
+    def work_on(github: object, reference: object) -> int:
+        held.append(_held())
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert not work_command.step(cast(GitHub, github), ISSUE)
+
+    assert held == [[ISSUE.url]]
+    assert _held() == []
+    later = IssueReference("acme", "widgets", 43)
+    assert (
+        work_command._InReview(cast(GitHub, github), 1).take_place(later).outcome
+        == "reserved"
+    )
+
+
+def test_a_place_whose_holder_died_does_not_count(github: FakeGitHub) -> None:
+    place = work_command._InReview(cast(GitHub, github), 1).take_place(ISSUE)
+    assert place.reservation is not None
+    # The kernel releases a dead holder's lock and leaves its file behind.
+    os.close(place.reservation.descriptor)
+
+    later = IssueReference("acme", "widgets", 43)
+    taken = work_command._InReview(cast(GitHub, github), 1).take_place(later)
+
+    assert taken.outcome == "reserved"
+    assert _held() == [later.url]
+
+
+def test_yolo_reserves_places_past_the_limit(github: FakeGitHub) -> None:
+    in_review = work_command._InReview(cast(GitHub, github), None)
+    later = IssueReference("acme", "widgets", 43)
+
+    assert in_review.take_place(ISSUE).outcome == "reserved"
     assert in_review.take_place(later).outcome == "reserved"
 
 

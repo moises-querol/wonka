@@ -24,6 +24,7 @@ from wonka.workspace import (
     lock_held,
     record_daily_tokens,
     record_times,
+    repository_places,
     spent_tokens,
     tokens,
 )
@@ -283,6 +284,44 @@ def test_exactly_one_process_enters_a_lock_they_all_race_for(
     assert sorted(results) == ["entered", *["refused"] * (_RACERS - 1)]
     assert [racer.exitcode for racer in racers] == [0] * _RACERS
     assert not (folder / "run.lock").exists()
+
+
+def _hold_a_place(base: str, reserved: Event) -> None:
+    """Reserve a place for an issue, say so, and keep it until killed."""
+    with repository_places(Path(base), "acme/widgets") as places:
+        places.reserve(IssueReference("acme", "widgets", 42))
+    reserved.set()
+    while True:
+        reserved.wait(_RACE_TIMEOUT_SECONDS)
+
+
+def test_a_place_counts_until_its_holder_is_killed(tmp_path: Path) -> None:
+    context = multiprocessing.get_context("spawn")
+    reserved = context.Event()
+    holder = context.Process(
+        target=_hold_a_place, args=(str(tmp_path), reserved), daemon=True
+    )
+    holder.start()
+    assert reserved.wait(_RACE_TIMEOUT_SECONDS)
+
+    with repository_places(tmp_path, "acme/widgets") as places:
+        assert places.held() == ["https://github.com/acme/widgets/issues/42"]
+
+    holder.kill()
+    holder.join(_RACE_TIMEOUT_SECONDS)
+
+    with repository_places(tmp_path, "acme/widgets") as places:
+        assert places.held() == []
+    assert list((tmp_path / "acme" / "widgets" / "reservations").iterdir()) == []
+
+
+def test_a_released_place_no_longer_counts(tmp_path: Path) -> None:
+    with repository_places(tmp_path, "acme/widgets") as places:
+        first = places.reserve(IssueReference("acme", "widgets", 42))
+        places.reserve(IssueReference("acme", "widgets", 43)).release()
+        assert places.held() == ["https://github.com/acme/widgets/issues/42"]
+        first.release()
+        assert places.held() == []
 
 
 def test_lock_held_is_true_while_its_process_runs(tmp_path: Path) -> None:

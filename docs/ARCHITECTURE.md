@@ -217,6 +217,14 @@ issues changing one repository spent in the current UTC day. Each spend
 settles under `budget.lock`, which concurrent `serve` workers wait for, and
 the file is replaced atomically; a file from an earlier day counts nothing.
 
+**Pull request places.** `reservations/`, beside the lessons, holds one file
+per place an issue holds under the repository's `max_open_pull_requests`; the
+place counts while its holder keeps a kernel `flock` on the file, so the
+kernel gives back the place of a holder that died, even by `SIGKILL`. Listing
+the open pull requests, counting the places, and reserving one happen under
+`reservations.lock`, so a pull request opened after its place was given back
+is always counted.
+
 **An outage.** `out_of_credit.json`, at the root of the workspace, names the
 model whose provider refused a `work` call or `serve` action for lack of
 credit, and since when. The next calls and actions check that model before
@@ -507,12 +515,11 @@ stop the others.
 
 **Parallel issues.** `work --workers N` takes each issue's action on one of `N`
 worker threads, so up to `N` issues run at once (1 by default, or the host's CPU count in `yolo` mode). In `yolo` mode (enabled via `--yolo` flag or `[github] auto_merge = "yolo"`), `max_open_pull_requests` is ignored and green pull requests of any size are squash-merged. The open
-pull request limit is one reservation shared by the threads: an issue without
-an open pull request reserves a place before its action starts and gives it
-back when it ends, so together they never pass the limit. The reservation
-lives in the command's process, so a `work` pass and a `serve` step running
-together check the limit separately; the issue's lock, not the reservation, is
-what keeps the two from acting on one issue at once.
+pull request limit is shared by every thread and process using the workspace,
+`work` passes and `serve` workers alike: an issue without an open pull request
+reserves a place in the workspace before its action starts and gives it back
+when it ends, so together they never pass the limit. The issue's lock, not the
+reservation, is what keeps two of them from acting on one issue at once.
 
 **Choosing issues.** Listed repositories are read one by one. An organisation
 is read with one search, which is capped and lags a new label by a few minutes,

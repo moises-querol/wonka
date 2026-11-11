@@ -302,6 +302,8 @@ class FakeGitHub:
         )
         self.open_pull_requests: list[PullRequest] = []
         self.pull_requests_by_repository: dict[str, list[PullRequest]] = {}
+        # The pull requests `create_pull_request` opened, listed as GitHub does.
+        self.opened: list[tuple[str, PullRequest]] = []
         self.repository_contents: dict[tuple[str, str, str], bytes] = {}
         # Bytes of code per language, as GitHub counts them.
         self.repository_languages: dict[str, int] = {}
@@ -380,8 +382,9 @@ class FakeGitHub:
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
         if "pull_requests" in self.read_failures:
             raise self.read_failures["pull_requests"]
-        return tuple(
-            self.pull_requests_by_repository.get(slug, self.open_pull_requests)
+        return (
+            *self.pull_requests_by_repository.get(slug, self.open_pull_requests),
+            *(opened for where, opened in self.opened if where == slug),
         )
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
@@ -495,6 +498,7 @@ class FakeGitHub:
             title=str(fields["title"]),
             branch=str(fields["branch"]),
         )
+        self.opened.append((slug, self.pull_request))
         return self.pull_request
 
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
