@@ -75,6 +75,9 @@ _UNFINISHED_RUNS = 2
 # Runs in a row a third party stopped before the work waits for a person: a
 # failure wrongly taken as passing must not spend tokens on every call for ever.
 _UNAVAILABLE_RUNS = 5
+# Issues yolo mode runs at once without --workers: one per CPU would start
+# dozens of agents on a large host, past provider rate limits and token budgets.
+MAX_YOLO_WORKERS = 4
 
 
 def _unfinished(log: Log) -> int:
@@ -795,7 +798,8 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
     issues = [issue for _, issues in listed for issue in issues]
-    workers = args.workers or ((os.cpu_count() or 1) if yolo else 1)
+    default = min(os.cpu_count() or 1, MAX_YOLO_WORKERS) if yolo else 1
+    workers = args.workers or default
     token = podman.set_workers(workers)
     try:
         with _prefixed_by_issue(workers), recording_outage():
