@@ -16,9 +16,9 @@ from wonka.apply.cancel import CancelledError
 from wonka.apply.review import update_section
 from wonka.apply.work import Work
 from wonka.git import Conflict, UpdateMethod
+from wonka.log import Criterion, RebaseStep
 from wonka.settings import branch_update, max_rounds
 from wonka.tools import writing_tools, written_paths
-from wonka.workspace import Criterion, RebaseStep
 
 MAX_PATCH_CHARS = 30_000
 logger = logging.getLogger(__name__)

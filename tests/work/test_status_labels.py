@@ -7,9 +7,10 @@ from helpers import FakeGitHub, config_file, configure, notices
 
 from wonka.config import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError
+from wonka.log import BUDGET, new_log
 from wonka.settings import status_label_prefix
 from wonka.work.status import Situation, publish
-from wonka.workspace import BUDGET, IssueLog, IssueWorkspace, new_log
+from wonka.workspace import IssueLog, IssueWorkspace
 
 ISSUE = IssueReference("acme", "widgets", 42)
 

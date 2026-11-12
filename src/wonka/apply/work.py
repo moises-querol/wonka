@@ -11,10 +11,13 @@ from langchain.tools import BaseTool
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.apply.cancel import CancelledError
+from wonka.audit import audit_log
+from wonka.budget import daily_tokens_spent, record_daily_tokens, spent_tokens
 from wonka.environment import install_dependencies
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
+from wonka.log import AgentEntry, Log, ModelCall, new_model_call
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import (
     agent_timeout,
@@ -24,19 +27,7 @@ from wonka.settings import (
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.tools import repository_tools
-from wonka.workspace import (
-    AgentEntry,
-    IssueLog,
-    IssueWorkspace,
-    Log,
-    ModelCall,
-    audit_log,
-    daily_tokens_spent,
-    new_model_call,
-    record_daily_tokens,
-    record_times,
-    spent_tokens,
-)
+from wonka.workspace import IssueLog, IssueWorkspace, record_times
 
 
 class DailyBudgetError(Exception):

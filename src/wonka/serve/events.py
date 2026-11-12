@@ -16,9 +16,10 @@ from typing import Any
 
 from wonka.apply.cancel import is_cancel
 from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
+from wonka.log import handled_commands
 from wonka.settings import trust, workspace_root
 from wonka.targets import branch_issue, changes
-from wonka.workspace import IssueWorkspace, handled_commands
+from wonka.workspace import IssueWorkspace
 
 Payload = dict[str, Any]
 

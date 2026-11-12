@@ -15,8 +15,8 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.issues import issue_list
 from wonka.git import Comment, GitError, GitHub, PullRequest
+from wonka.log import RequestedIssue
 from wonka.settings import resolve_threads
-from wonka.workspace import RequestedIssue
 
 logger = logging.getLogger(__name__)
 _HEADER = re.compile(

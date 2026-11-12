@@ -11,7 +11,8 @@ from collections.abc import Callable
 
 from wonka import bot
 from wonka.git import Comment, GitHub, IssueReference, PullRequest, Trust
-from wonka.workspace import IssueLog, handled_commands
+from wonka.log import handled_commands
+from wonka.workspace import IssueLog
 
 logger = logging.getLogger(__name__)
 

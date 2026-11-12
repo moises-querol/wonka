@@ -16,6 +16,13 @@ from typing import Literal, cast
 from wonka import bot
 from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitHub, IssueReference, Trust
+from wonka.log import (
+    FINISHED,
+    HandledCommand,
+    LogFields,
+    handled_commands,
+    has_open_pull_request,
+)
 from wonka.plan.sections import (
     already_done,
     carried_out,
@@ -23,15 +30,7 @@ from wonka.plan.sections import (
     refusal,
     split,
 )
-from wonka.workspace import (
-    FINISHED,
-    HandledCommand,
-    IssueLog,
-    IssueWorkspace,
-    LogFields,
-    handled_commands,
-    has_open_pull_request,
-)
+from wonka.workspace import IssueLog, IssueWorkspace
 
 logger = logging.getLogger(__name__)
 HELP = "\n".join(

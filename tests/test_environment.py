@@ -17,10 +17,10 @@ from wonka.environment import (
     recording,
     subprocess_environment,
 )
+from wonka.log import CodeStep
 from wonka.redact import OUTPUT_TAIL_CHARS
 from wonka.sandbox import SandboxError, podman
 from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS, Toolchain
-from wonka.workspace import CodeStep
 
 
 def sandboxed(toolchain: Toolchain = PYTHON_DEFAULTS) -> Toolchain:

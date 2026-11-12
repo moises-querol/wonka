@@ -26,6 +26,7 @@ from wonka.git import (
     PullRequest,
     RepositoryReference,
 )
+from wonka.log import new_log
 from wonka.plan import command as plan_command
 from wonka.serve.events import Router
 from wonka.targets import (
@@ -36,7 +37,7 @@ from wonka.targets import (
     new_issue_log,
 )
 from wonka.work import command as work_command
-from wonka.workspace import IssueWorkspace, new_log
+from wonka.workspace import IssueWorkspace
 
 TRACKER_ISSUE = IssueReference("acme", "tracker", 5)
 

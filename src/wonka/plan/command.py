@@ -10,6 +10,7 @@ from pathlib import Path
 
 from wonka import prompts, toolchain
 from wonka.agent import AgentProgress, run_agent
+from wonka.audit import deciding_runs
 from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import (
     Account,
@@ -24,6 +25,7 @@ from wonka.git import (
 )
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
+from wonka.log import Log, Planning
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.sections import (
     carried_out,
@@ -45,13 +47,7 @@ from wonka.settings import (
 )
 from wonka.targets import candidate_repositories, new_issue_log
 from wonka.tools import reading_tools
-from wonka.workspace import (
-    IssueWorkspace,
-    Log,
-    Planning,
-    deciding_runs,
-    record_times,
-)
+from wonka.workspace import IssueWorkspace, record_times
 
 logger = logging.getLogger(__name__)
 # A plan is a few thousand characters; an answer far longer is a model that

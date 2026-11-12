@@ -2,416 +2,48 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict, Unpack, cast
+from typing import Unpack, cast
 
 from wonka.git import IssueReference
-from wonka.models import LoggedSettings, ModelSettings
+from wonka.lock import LOCK_FILE, _lock_refusal, _take_flock
+from wonka.log import (
+    LOG_VERSION,
+    UPDATED,
+    CodeStep,
+    LastStep,
+    Log,
+    LogFields,
+    PlannedProfile,
+    Round,
+    Run,
+    StepTimes,
+)
 from wonka.redact import log_tail
 
-LOG_VERSION = 1
-# Statuses `clean` records once an issue's pull request is over.
-FINISHED = ("merged", "closed")
-MAX_AUDIT_LOG_CHARS = 30_000
-# The outcome of a run that only brought unfinished work up to date with the
-# base branch, running no round.
-UPDATED = "updated"
-# The outcome of a run stopped at a round boundary because the issues changing
-# its repository spent the day's token budget.
-BUDGET = "budget"
-# The outcome of a run a person stopped with Ctrl+C.
-INTERRUPTED = "interrupted"
-# The outcome of a run stopped by GitHub, a remote, or a model provider failing
-# for now, after its retries: it says nothing about the work.
-UNAVAILABLE = "unavailable"
-# The outcome of a run the model provider refused because the account ran out:
-# it says nothing about the work, and no number of them makes the work wait.
-OUT_OF_CREDIT = "out_of_credit"
 # The files an issue's folder holds beside its clone and its folders.
 PLAN_FILE = "plan.md"
 LOG_FILE = "log.json"
 REPORT_FILE = "report.md"
-LOCK_FILE = "run.lock"
 # The tokens issues changing one repository spent in each UTC day.
 BUDGET_FILE = "budget.json"
 # The statuses of an issue no call is working on.
 _RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
 _CLEAN_OUTCOMES = {"published", UPDATED}
-_ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
-_REBASE_FIELDS = (
-    "commit",
-    "subject",
-    "files",
-    "attempt",
-    "tool_calls",
-    "report",
-    "resolved",
-)
 logger = logging.getLogger(__name__)
-Usage = dict[str, object]
-ToolCall = dict[str, object]
-# Lessons for the agents that write the code, or for the review agent.
-LessonKind = Literal["implement", "review"]
-
-
-class StepTimes(TypedDict):
-    """When a timed step started and finished, in the format of a run's times.
-
-    A step that ends with an error or at the step limit still records when it
-    finished; a step a call died in keeps its start and no finish.
-    """
-
-    started_at: NotRequired[str]
-    finished_at: NotRequired[str]
-
-
-class CodeStep(StepTimes, TypedDict):
-    """One process that ran the clone's code: the install, tests, or a tool.
-
-    `image` is None on the host. `error` says why a process could not run at
-    all; `output_tail` is kept only when it exits with a failure.
-    """
-
-    step: str
-    command: list[str]
-    image: str | None
-    exit_code: int | None
-    timed_out: bool
-    output_tail: str
-    error: NotRequired[str]
-
-
-class LastStep(StepTimes, TypedDict):
-    """Where an issue's last call got to: its phase, or its status at rest.
-
-    `error` says why the call stopped in that phase. No `finished_at` means it
-    is still running, or the process died in it.
-    """
-
-    step: str
-    error: NotRequired[str]
-
-
-class Criterion(TypedDict):
-    criterion: str
-    met: bool
-    evidence: str
-
-
-class AgentEntry(StepTimes, TypedDict):
-    """What an agent run writes as it goes: its tool calls and token usage.
-
-    `settings` and `max_steps` say what it ran with, and `limit` which limit
-    stopped it, if one did. `requests` holds each model request, with the kinds
-    of tokens it used and its `seconds`, or `failed` naming the error that ended
-    it; `retries` counts requests tried again because the provider failed.
-    """
-
-    tool_calls: list[ToolCall]
-    usage: Usage
-    settings: NotRequired[LoggedSettings]
-    max_steps: NotRequired[int]
-    limit: NotRequired[Literal["steps", "time"]]
-    requests: NotRequired[list[dict[str, object]]]
-    retries: NotRequired[int]
-
-
-class Review(AgentEntry):
-    """`reused` says no agent judged these files again: they had passed already."""
-
-    model: str
-    passed: bool
-    criteria: list[Criterion]
-    reused: NotRequired[bool]
-
-
-class ReviewedWork(TypedDict):
-    """The files and plan the latest passed review judged."""
-
-    tree: str
-    plan_sha256: str
-
-
-class Tests(StepTimes, TypedDict):
-    exit_code: int | None
-    output_tail: str
-
-
-class Round(AgentEntry):
-    """One round of a run; the refactor step has the same fields."""
-
-    round: int | Literal["refactor"]
-    input: str
-    model: NotRequired[str]
-    report: NotRequired[str]
-    tests: Tests | None
-    review: Review | None
-
-
-class Refactor(Round):
-    outcome: Literal["applied", "reverted", "nothing"] | None
-
-
-class RebaseStep(AgentEntry):
-    """One attempt of the rebase agent at the conflicts of one commit."""
-
-    commit: str
-    subject: str
-    files: list[str]
-    attempt: int
-    model: str
-    report: str
-    resolved: bool
-
-
-class ModelCall(StepTimes, TypedDict):
-    purpose: str
-    model: str
-    usage: Usage
-    settings: NotRequired[LoggedSettings]
-
-
-class LearnedLesson(TypedDict):
-    kind: LessonKind
-    lesson: str
-
-
-class PlannedProfile(TypedDict):
-    """What a run is about to apply: the plan's identity, shape, and files.
-
-    `type` and `size` are the plan's `## Category` line, each left out when
-    the plan states no legible one. `named` holds every file the plan names
-    and `created` those it says it creates.
-    """
-
-    plan_sha256: str
-    type: NotRequired[str]
-    size: NotRequired[str]
-    steps: int
-    named: list[str]
-    created: list[str]
-    modules: list[str]
-    documentation: bool
-
-
-class MergedProfile(TypedDict):
-    """What a merged pull request changed, read from its files on GitHub.
-
-    `changed` holds every file it touched and `added` those it added.
-    """
-
-    changed: list[str]
-    added: list[str]
-    modules: list[str]
-    documentation: bool
-    additions: int
-    deletions: int
-
-
-class ReadConfirmation(TypedDict):
-    """Who replied with a read check's word, and the pull request's head then."""
-
-    by: str
-    head: str
-    comment: int
-
-
-class ReadCheck(TypedDict):
-    """The word hidden in Wonka's review comments for a person to reply with.
-
-    It belongs to the changes whose stable patch id is `patch_id`, first
-    posted on `head`. `comments` are the ids of the review comments posted
-    with it, and `comment` the one holding the word, whose text without the
-    word is `text`. `answered` holds the replies told the check is still open.
-    """
-
-    word: str
-    head: str
-    patch_id: str
-    comments: list[int]
-    comment: int
-    text: str
-    answered: list[int]
-    confirmed: NotRequired[ReadConfirmation]
-
-
-class MeasuredSize(TypedDict):
-    """The size a pull request's change measures, at the head commit read."""
-
-    commit: str
-    size: str
-
-
-class RequestedIssue(TypedDict):
-    """An issue an agent asked Wonka to open; `url` once it is open."""
-
-    kind: str
-    title: str
-    body: str
-    url: NotRequired[str]
-
-
-class Run(TypedDict):
-    run: int
-    trigger: str
-    started_at: str
-    finished_at: str | None
-    outcome: str | None
-    rounds: list[Round]
-    model_calls: list[ModelCall]
-    planned: NotRequired[PlannedProfile]
-    baseline: NotRequired[StepTimes]
-    refactor: NotRequired[Refactor]
-    rebase: NotRequired[list[RebaseStep]]
-    updated_from: NotRequired[str]
-    ci_failures: NotRequired[list[str]]
-    lessons: NotRequired[list[LearnedLesson]]
-    tests: NotRequired[Tests]
-    error: NotRequired[str]
-    failure: NotRequired[str]
-    issues: NotRequired[list[RequestedIssue]]
-
-
-class IssueDetails(TypedDict):
-    url: str
-    number: int
-    title: str
-
-
-class PullRequestDetails(TypedDict):
-    number: int
-    url: str
-
-
-class AddressedComment(TypedDict):
-    kind: str
-    id: int
-    updated_at: str
-    action: Literal["addressed", "skipped"]
-
-
-class Planning(AgentEntry):
-    model: str
-
-
-class HandledCommand(TypedDict):
-    """A `/wonka` comment `work` acted on, or answered, once."""
-
-    kind: str
-    id: int
-    command: str
-    outcome: Literal["done", "refused"]
-
-
-class LogFields(TypedDict, total=False):
-    """The top-level state of an issue that a command may change."""
-
-    branch: str | None
-    status: str
-    updated_at: str
-    plan_sha256: str
-    head_commit: str
-    ci_reviewed_commit: str
-    pull_request: PullRequestDetails
-    criteria: list[Criterion]
-    reviewed: ReviewedWork
-    draft_state: Literal["draft", "ready", "manual"]
-    squashed: bool
-    merge_refused: bool
-    measured: MeasuredSize
-    read_check: ReadCheck
-    addressed_comments: list[AddressedComment]
-    planning: list[Planning]
-    bot_runs: int
-    bot_stop: Literal["stopped", "announced"]
-    budget_counted: int
-    status_comment_id: int
-    status_labels: list[str]
-    retry_after_run: int
-    cancelled: bool
-    notice: str
-    commands: list[HandledCommand]
-    merged: MergedProfile
-    issue_closed: bool
-    closed_as_done: str
-    merged_lessons: list[LearnedLesson]
-    fresh_branch: bool
-    superseded_work: LogFields
-    code_steps: list[CodeStep]
-    last_step: LastStep
-    candidates: list[str]
-
-
-class Log(LogFields):
-    """The whole of `log.json`.
-
-    `repository` is the `<owner>/<repository>` the issue's changes go to.
-    `candidates`, when the issue may change several repositories, lists them
-    until a run starts; the plan names the one in `repository`.
-    """
-
-    version: int
-    repository: str
-    issue: IssueDetails
-    runs: list[Run]
-
-
-def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> Log:
-    """Start the log of an issue no command has worked on yet.
-
-    `slug` is the repository its changes go to, the first of `candidates`
-    when the issue may change several.
-    """
-    log: Log = {
-        "version": LOG_VERSION,
-        "repository": slug,
-        "issue": issue,
-        "branch": None,
-        "status": "new",
-        "runs": [],
-    }
-    if len(candidates) > 1:
-        log["candidates"] = list(candidates)
-    return log
-
-
-def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
-    """Start the log entry of a model call made outside the agents."""
-    return {
-        "purpose": purpose,
-        "model": model.label,
-        "settings": model.logged,
-        "usage": {},
-    }
-
-
-def handled_commands(log: Log) -> set[tuple[str, int]]:
-    """Return the kind and id of each `/wonka` comment already acted on."""
-    return {(entry["kind"], entry["id"]) for entry in log.get("commands", [])}
-
-
-def has_open_pull_request(log: LogFields) -> bool:
-    """Whether the log records the issue's pull request as open."""
-    return bool(log.get("pull_request")) and log.get("status") == "pr_open"
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _today() -> str:
-    """The UTC day the shared daily spend is counted for."""
-    return datetime.now(UTC).date().isoformat()
 
 
 def _number(mapping: dict[str, object], key: str) -> int:
@@ -446,13 +78,6 @@ def tokens(value: object) -> Counter[str]:
     )
 
 
-def spent_tokens(value: object) -> int:
-    """The tokens a budget counts: every kind, since providers bill them all,
-    cache reads included.
-    """
-    return tokens(value).total()
-
-
 @contextmanager
 def record_times(entry: StepTimes, save: Callable[[], None]) -> Iterator[None]:
     """Record when the block's step starts and finishes in `entry`, saving each.
@@ -471,184 +96,6 @@ def record_times(entry: StepTimes, save: Callable[[], None]) -> Iterator[None]:
         raise
     entry["finished_at"] = _now()
     save()
-
-
-def _is_running(process: int) -> bool:
-    try:
-        os.kill(process, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass  # It runs, as another user.
-    return True
-
-
-def _running_lock_owner(root: Path) -> int | None:
-    """Return the process an issue's lock names, when that process still runs.
-
-    A lock naming no process, an unreadable one, and a missing one name no
-    process.
-    """
-    try:
-        owner = (root / LOCK_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    if not owner.isdigit():
-        return None
-    process = int(owner)
-    return process if _is_running(process) else None
-
-
-def _take_flock(descriptor: int) -> bool:
-    """Take the issue's `flock` on `descriptor`, or say another process holds it."""
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return False
-    return True
-
-
-def _lock_refusal(root: Path) -> str:
-    """How to say another process holds the issue at `root`.
-
-    The holder is the one the kernel refused the lock to, which is not always
-    the process the file names: it may not have written its pid yet, or may
-    have left a stale one there.
-    """
-    owner = _running_lock_owner(root)
-    if owner is None:
-        return "Another wonka process is working on this issue."
-    return f"Another wonka process ({owner}) is working on this issue."
-
-
-def lock_held(root: Path) -> bool:
-    """Whether a process holds the issue at `root` right now.
-
-    It asks the kernel for the same `flock` that `lock` takes, so it says
-    exactly when `lock` would refuse. A lock left behind by a process that
-    died holds nothing, since the kernel released it; the pid the file records
-    only names the holder in the refusal message.
-    """
-    try:
-        descriptor = os.open(root / LOCK_FILE, os.O_RDONLY)
-    except FileNotFoundError:
-        return False
-    try:
-        return not _take_flock(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def _audit_round(entry: Round, latest_review: bool) -> dict[str, object]:
-    """Keep what a round did and how it ended; drop token usage and times.
-
-    Only the latest review keeps every verdict; an earlier one keeps those it
-    found unmet, which say what was wrong then.
-    """
-    kept: dict[str, object] = {name: entry.get(name) for name in _ROUND_FIELDS}
-    tests = entry.get("tests")
-    if tests:
-        kept["tests"] = {
-            "exit_code": tests["exit_code"],
-            "output_tail": tests["output_tail"],
-        }
-    if "outcome" in entry:
-        kept["outcome"] = entry["outcome"]
-    review = entry.get("review")
-    if review:
-        kept["review"] = {
-            "tool_calls": review["tool_calls"],
-            "criteria": [
-                verdict
-                for verdict in review["criteria"]
-                if latest_review or not verdict["met"]
-            ],
-            "passed": review["passed"],
-        }
-    return kept
-
-
-def _steps(run: Run) -> list[Round]:
-    """A run's rounds, then its refactor step if it has one."""
-    return [*run["rounds"], *filter(None, [run.get("refactor")])]
-
-
-def _audit_rebase(step: RebaseStep) -> dict[str, object]:
-    """Keep what a rebase attempt resolved and how; drop token usage."""
-    return {
-        "round": "rebase",
-        **{name: step[name] for name in _REBASE_FIELDS},
-    }
-
-
-def _kept_steps(run: Run) -> list[Round]:
-    """A run's steps, latest first, without a refactor that was reverted.
-
-    A reverted refactor's code is gone, so its results say nothing of the head.
-    """
-    refactor = run.get("refactor")
-    reverted = refactor is not None and refactor["outcome"] == "reverted"
-    steps = run["rounds"] if reverted else _steps(run)
-    return list(reversed(steps))
-
-
-def last_tests(run: Run) -> Tests | None:
-    """Return the tests of a run's latest kept step that ran them."""
-    for step in _kept_steps(run):
-        if step["tests"] is not None:
-            return step["tests"]
-    return None
-
-
-def last_review(run: Run) -> Review | None:
-    """Return the review of a run's latest kept step that made one."""
-    for step in _kept_steps(run):
-        if step["review"] is not None:
-            return step["review"]
-    return None
-
-
-def deciding_runs(runs: Sequence[Run]) -> list[Run]:
-    """The runs that decided how the work stands.
-
-    Not `UPDATED`, `INTERRUPTED`, `UNAVAILABLE`, or `OUT_OF_CREDIT`.
-    """
-    passed_over = (UPDATED, INTERRUPTED, UNAVAILABLE, OUT_OF_CREDIT)
-    return [run for run in runs if run["outcome"] not in passed_over]
-
-
-def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:
-    """Render the issue's history of runs and rounds as JSON for an agent.
-
-    A run's rebase attempts are listed before its rounds, as round `rebase`,
-    and its refactor step after them, as round `refactor`.
-
-    The oldest rounds are dropped first when the history is too long; the most
-    recent round is always kept.
-    """
-    reviewed = [
-        step for run in log["runs"] for step in _steps(run) if step.get("review")
-    ]
-    latest_review = reviewed[-1] if reviewed else None
-    rounds = [
-        {"run": run["run"], "trigger": run["trigger"], **entry}
-        for run in log["runs"]
-        for entry in [
-            *map(_audit_rebase, run.get("rebase", [])),
-            *(_audit_round(step, step is latest_review) for step in _steps(run)),
-        ]
-    ]
-    if not rounds:
-        return ""
-    omitted = 0
-    while True:
-        history: dict[str, object] = {"rounds": rounds[omitted:]}
-        if omitted:
-            history = {"earlier_rounds_omitted": omitted, **history}
-        text = json.dumps(history, indent=1)
-        if len(text) <= max_chars or omitted == len(rounds) - 1:
-            return text
-        omitted += 1
 
 
 @dataclass(frozen=True)
@@ -789,49 +236,6 @@ class IssueWorkspace:
         temporary = self.log.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.log)
-
-
-def _daily_total(path: Path) -> int:
-    """The total a budget file holds for today; a day gone by counts nothing."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    if not isinstance(data, dict) or data.get("day") != _today():
-        return 0
-    total = data.get("tokens")
-    return total if isinstance(total, int) and not isinstance(total, bool) else 0
-
-
-def _write_daily_total(path: Path, total: int) -> None:
-    """Replace a budget file in one step so readers never see a partial file."""
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps({"day": _today(), "tokens": total}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
-
-
-def daily_tokens_spent(workspace: IssueWorkspace, slug: str) -> int:
-    """Return the tokens issues changing `slug` spent today, in UTC."""
-    return _daily_total(workspace.budget(slug))
-
-
-def record_daily_tokens(workspace: IssueWorkspace, slug: str, delta: int) -> None:
-    """Add `delta` tokens to today's total for issues changing `slug`.
-
-    The read and the write hold a cross-process lock, so spends of concurrent
-    `serve` workers all add up.
-    """
-    path = workspace.budget(slug)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_WRONLY)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        _write_daily_total(path, _daily_total(path) + delta)
-    finally:
-        os.close(descriptor)
 
 
 class IssueLog:

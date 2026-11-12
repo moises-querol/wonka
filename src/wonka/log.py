@@ -1,0 +1,371 @@
+"""The schema of an issue's `log.json`, and the outcomes a run can end with."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Literal, NotRequired, TypedDict
+
+from wonka.models import LoggedSettings, ModelSettings
+
+LOG_VERSION = 1
+# Statuses `clean` records once an issue's pull request is over.
+FINISHED = ("merged", "closed")
+# The outcome of a run that only brought unfinished work up to date with the
+# base branch, running no round.
+UPDATED = "updated"
+# The outcome of a run stopped at a round boundary because the issues changing
+# its repository spent the day's token budget.
+BUDGET = "budget"
+# The outcome of a run a person stopped with Ctrl+C.
+INTERRUPTED = "interrupted"
+# The outcome of a run stopped by GitHub, a remote, or a model provider failing
+# for now, after its retries: it says nothing about the work.
+UNAVAILABLE = "unavailable"
+# The outcome of a run the model provider refused because the account ran out:
+# it says nothing about the work, and no number of them makes the work wait.
+OUT_OF_CREDIT = "out_of_credit"
+Usage = dict[str, object]
+ToolCall = dict[str, object]
+# Lessons for the agents that write the code, or for the review agent.
+LessonKind = Literal["implement", "review"]
+
+
+class StepTimes(TypedDict):
+    """When a timed step started and finished, in the format of a run's times.
+
+    A step that ends with an error or at the step limit still records when it
+    finished; a step a call died in keeps its start and no finish.
+    """
+
+    started_at: NotRequired[str]
+    finished_at: NotRequired[str]
+
+
+class CodeStep(StepTimes, TypedDict):
+    """One process that ran the clone's code: the install, tests, or a tool.
+
+    `image` is None on the host. `error` says why a process could not run at
+    all; `output_tail` is kept only when it exits with a failure.
+    """
+
+    step: str
+    command: list[str]
+    image: str | None
+    exit_code: int | None
+    timed_out: bool
+    output_tail: str
+    error: NotRequired[str]
+
+
+class LastStep(StepTimes, TypedDict):
+    """Where an issue's last call got to: its phase, or its status at rest.
+
+    `error` says why the call stopped in that phase. No `finished_at` means it
+    is still running, or the process died in it.
+    """
+
+    step: str
+    error: NotRequired[str]
+
+
+class Criterion(TypedDict):
+    criterion: str
+    met: bool
+    evidence: str
+
+
+class AgentEntry(StepTimes, TypedDict):
+    """What an agent run writes as it goes: its tool calls and token usage.
+
+    `settings` and `max_steps` say what it ran with, and `limit` which limit
+    stopped it, if one did. `requests` holds each model request, with the kinds
+    of tokens it used and its `seconds`, or `failed` naming the error that ended
+    it; `retries` counts requests tried again because the provider failed.
+    """
+
+    tool_calls: list[ToolCall]
+    usage: Usage
+    settings: NotRequired[LoggedSettings]
+    max_steps: NotRequired[int]
+    limit: NotRequired[Literal["steps", "time"]]
+    requests: NotRequired[list[dict[str, object]]]
+    retries: NotRequired[int]
+
+
+class Review(AgentEntry):
+    """`reused` says no agent judged these files again: they had passed already."""
+
+    model: str
+    passed: bool
+    criteria: list[Criterion]
+    reused: NotRequired[bool]
+
+
+class ReviewedWork(TypedDict):
+    """The files and plan the latest passed review judged."""
+
+    tree: str
+    plan_sha256: str
+
+
+class Tests(StepTimes, TypedDict):
+    exit_code: int | None
+    output_tail: str
+
+
+class Round(AgentEntry):
+    """One round of a run; the refactor step has the same fields."""
+
+    round: int | Literal["refactor"]
+    input: str
+    model: NotRequired[str]
+    report: NotRequired[str]
+    tests: Tests | None
+    review: Review | None
+
+
+class Refactor(Round):
+    outcome: Literal["applied", "reverted", "nothing"] | None
+
+
+class RebaseStep(AgentEntry):
+    """One attempt of the rebase agent at the conflicts of one commit."""
+
+    commit: str
+    subject: str
+    files: list[str]
+    attempt: int
+    model: str
+    report: str
+    resolved: bool
+
+
+class ModelCall(StepTimes, TypedDict):
+    purpose: str
+    model: str
+    usage: Usage
+    settings: NotRequired[LoggedSettings]
+
+
+class LearnedLesson(TypedDict):
+    kind: LessonKind
+    lesson: str
+
+
+class PlannedProfile(TypedDict):
+    """What a run is about to apply: the plan's identity, shape, and files.
+
+    `type` and `size` are the plan's `## Category` line, each left out when
+    the plan states no legible one. `named` holds every file the plan names
+    and `created` those it says it creates.
+    """
+
+    plan_sha256: str
+    type: NotRequired[str]
+    size: NotRequired[str]
+    steps: int
+    named: list[str]
+    created: list[str]
+    modules: list[str]
+    documentation: bool
+
+
+class MergedProfile(TypedDict):
+    """What a merged pull request changed, read from its files on GitHub.
+
+    `changed` holds every file it touched and `added` those it added.
+    """
+
+    changed: list[str]
+    added: list[str]
+    modules: list[str]
+    documentation: bool
+    additions: int
+    deletions: int
+
+
+class ReadConfirmation(TypedDict):
+    """Who replied with a read check's word, and the pull request's head then."""
+
+    by: str
+    head: str
+    comment: int
+
+
+class ReadCheck(TypedDict):
+    """The word hidden in Wonka's review comments for a person to reply with.
+
+    It belongs to the changes whose stable patch id is `patch_id`, first
+    posted on `head`. `comments` are the ids of the review comments posted
+    with it, and `comment` the one holding the word, whose text without the
+    word is `text`. `answered` holds the replies told the check is still open.
+    """
+
+    word: str
+    head: str
+    patch_id: str
+    comments: list[int]
+    comment: int
+    text: str
+    answered: list[int]
+    confirmed: NotRequired[ReadConfirmation]
+
+
+class MeasuredSize(TypedDict):
+    """The size a pull request's change measures, at the head commit read."""
+
+    commit: str
+    size: str
+
+
+class RequestedIssue(TypedDict):
+    """An issue an agent asked Wonka to open; `url` once it is open."""
+
+    kind: str
+    title: str
+    body: str
+    url: NotRequired[str]
+
+
+class Run(TypedDict):
+    run: int
+    trigger: str
+    started_at: str
+    finished_at: str | None
+    outcome: str | None
+    rounds: list[Round]
+    model_calls: list[ModelCall]
+    planned: NotRequired[PlannedProfile]
+    baseline: NotRequired[StepTimes]
+    refactor: NotRequired[Refactor]
+    rebase: NotRequired[list[RebaseStep]]
+    updated_from: NotRequired[str]
+    ci_failures: NotRequired[list[str]]
+    lessons: NotRequired[list[LearnedLesson]]
+    tests: NotRequired[Tests]
+    error: NotRequired[str]
+    failure: NotRequired[str]
+    issues: NotRequired[list[RequestedIssue]]
+
+
+class IssueDetails(TypedDict):
+    url: str
+    number: int
+    title: str
+
+
+class PullRequestDetails(TypedDict):
+    number: int
+    url: str
+
+
+class AddressedComment(TypedDict):
+    kind: str
+    id: int
+    updated_at: str
+    action: Literal["addressed", "skipped"]
+
+
+class Planning(AgentEntry):
+    model: str
+
+
+class HandledCommand(TypedDict):
+    """A `/wonka` comment `work` acted on, or answered, once."""
+
+    kind: str
+    id: int
+    command: str
+    outcome: Literal["done", "refused"]
+
+
+class LogFields(TypedDict, total=False):
+    """The top-level state of an issue that a command may change."""
+
+    branch: str | None
+    status: str
+    updated_at: str
+    plan_sha256: str
+    head_commit: str
+    ci_reviewed_commit: str
+    pull_request: PullRequestDetails
+    criteria: list[Criterion]
+    reviewed: ReviewedWork
+    draft_state: Literal["draft", "ready", "manual"]
+    squashed: bool
+    merge_refused: bool
+    measured: MeasuredSize
+    read_check: ReadCheck
+    addressed_comments: list[AddressedComment]
+    planning: list[Planning]
+    bot_runs: int
+    bot_stop: Literal["stopped", "announced"]
+    budget_counted: int
+    status_comment_id: int
+    status_labels: list[str]
+    retry_after_run: int
+    cancelled: bool
+    notice: str
+    commands: list[HandledCommand]
+    merged: MergedProfile
+    issue_closed: bool
+    closed_as_done: str
+    merged_lessons: list[LearnedLesson]
+    fresh_branch: bool
+    superseded_work: LogFields
+    code_steps: list[CodeStep]
+    last_step: LastStep
+    candidates: list[str]
+
+
+class Log(LogFields):
+    """The whole of `log.json`.
+
+    `repository` is the `<owner>/<repository>` the issue's changes go to.
+    `candidates`, when the issue may change several repositories, lists them
+    until a run starts; the plan names the one in `repository`.
+    """
+
+    version: int
+    repository: str
+    issue: IssueDetails
+    runs: list[Run]
+
+
+def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> Log:
+    """Start the log of an issue no command has worked on yet.
+
+    `slug` is the repository its changes go to, the first of `candidates`
+    when the issue may change several.
+    """
+    log: Log = {
+        "version": LOG_VERSION,
+        "repository": slug,
+        "issue": issue,
+        "branch": None,
+        "status": "new",
+        "runs": [],
+    }
+    if len(candidates) > 1:
+        log["candidates"] = list(candidates)
+    return log
+
+
+def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
+    """Start the log entry of a model call made outside the agents."""
+    return {
+        "purpose": purpose,
+        "model": model.label,
+        "settings": model.logged,
+        "usage": {},
+    }
+
+
+def handled_commands(log: Log) -> set[tuple[str, int]]:
+    """Return the kind and id of each `/wonka` comment already acted on."""
+    return {(entry["kind"], entry["id"]) for entry in log.get("commands", [])}
+
+
+def has_open_pull_request(log: LogFields) -> bool:
+    """Whether the log records the issue's pull request as open."""
+    return bool(log.get("pull_request")) and log.get("status") == "pr_open"

@@ -10,10 +10,11 @@ import pytest
 from helpers import SANDBOX_IMAGE, sandbox
 
 from wonka import cli
+from wonka.lock import LOCK_FILE, lock_held
 from wonka.sandbox import podman
 from wonka.sandbox.podman import ISSUE_LABEL
 from wonka.toolchain import NODE_IMAGE
-from wonka.workspace import LOCK_FILE, IssueWorkspace, lock_held
+from wonka.workspace import IssueWorkspace
 
 
 @pytest.fixture

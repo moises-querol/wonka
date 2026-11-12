@@ -19,9 +19,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from wonka.lock import lock_held
 from wonka.settings import serve_workers, workspace_root
 from wonka.toolchain import GO, NODE, Toolchain
-from wonka.workspace import lock_held
 
 logger = logging.getLogger(__name__)
 # The label every container that runs a clone's code carries, so a killed run
