@@ -6,7 +6,7 @@ import logging
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -435,6 +435,28 @@ class Repository:
     def has_changes(self) -> bool:
         """Report whether the working tree differs from the last commit."""
         return bool(self._git("status", "--porcelain").strip())
+
+    def dirty_files(self) -> set[str]:
+        """Return the paths that differ from the last commit, new files included."""
+        entries = self._git(
+            "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"
+        ).split("\0")
+        return {entry[3:] for entry in entries if entry}
+
+    def restore(self, names: Collection[str]) -> None:
+        """Return files to their staged content, and delete those git does not track."""
+        if not names:
+            return
+        new = set(
+            self._git(
+                "ls-files", "--others", "--exclude-standard", "-z", "--", *names
+            ).split("\0")
+        )
+        for name in new & set(names):
+            (self.path / name).unlink(missing_ok=True)
+        tracked = sorted(set(names) - new)
+        if tracked:
+            self._git("checkout", "--", *tracked)
 
     def working_tree(self) -> str:
         """Return the hash of the working tree's files, new files included."""

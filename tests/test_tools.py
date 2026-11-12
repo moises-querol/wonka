@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import git
+from helpers import commit_file, git
 
 from wonka import environment, tools
 from wonka.git import Repository
@@ -15,9 +15,13 @@ from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, Toolcha
 from wonka.tools import _command, reading_tools, repository_tools
 
 GO = GO_DEFAULTS
+# Git still runs for real where a test fakes the commands the agent runs.
+_REAL_RUN = subprocess.run
 
 
 def _tools(repository: Path, *toolchains: Toolchain) -> dict[str, Any]:
+    """Return the tools by name; like every clone Wonka works in, it is a repository."""
+    git(repository, "init", "--quiet")
     chosen = toolchains or (PYTHON_DEFAULTS,)
     return {item.name: item for item in repository_tools(repository, chosen, 30)}
 
@@ -377,6 +381,50 @@ def test_run_command_runs_ruff_check_and_format(tmp_path: Path) -> None:
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "import os\n\nx = 1\n"
 
 
+def test_a_formatter_leaves_files_the_work_has_not_changed_as_they_were(
+    clone: Path,
+) -> None:
+    commit_file(clone, "untouched.py", "a=1\n")
+    commit_file(clone, "edited.py", "b=1\n")
+    (clone / "edited.py").write_text("b=2\n", encoding="utf-8")
+    (clone / "new.py").write_text("c=3\n", encoding="utf-8")
+
+    result = _tools(clone)["run_command"].invoke({"command": "ruff format"})
+
+    assert (clone / "untouched.py").read_text(encoding="utf-8") == "a=1\n"
+    assert (clone / "edited.py").read_text(encoding="utf-8") == "b = 2\n"
+    assert (clone / "new.py").read_text(encoding="utf-8") == "c = 3\n"
+    assert result.endswith(
+        "The command changed files your work had not changed, so they were "
+        "restored: untouched.py"
+    )
+
+
+def test_a_test_command_cannot_leave_a_new_file_behind(clone: Path) -> None:
+    (clone / "test_sample.py").write_text(
+        "from pathlib import Path\n\n\n"
+        "def test_writes():\n"
+        "    (Path(__file__).parent / 'leftover.txt').write_text('x')\n",
+        encoding="utf-8",
+    )
+
+    result = _tools(clone)["run_command"].invoke({"command": "pytest -q"})
+
+    assert "exit code: 0" in result
+    assert not (clone / "leftover.txt").exists()
+    assert result.endswith("restored: leftover.txt")
+
+
+def test_a_guideline_command_keeps_the_files_it_changes(clone: Path) -> None:
+    (clone / "AGENTS.md").write_text("Run `sh lock.sh`.\n", encoding="utf-8")
+    (clone / "lock.sh").write_text("echo pinned > uv.lock\n", encoding="utf-8")
+
+    result = _tools(clone)["run_command"].invoke({"command": "sh lock.sh"})
+
+    assert (clone / "uv.lock").read_text(encoding="utf-8") == "pinned\n"
+    assert "restored" not in result
+
+
 def test_run_command_keeps_the_lines_a_final_tail_or_head_asks_for(
     tmp_path: Path,
 ) -> None:
@@ -565,7 +613,9 @@ def test_a_python_toolchains_overridden_test_runs_as_a_program(
 ) -> None:
     ran: list[list[str]] = []
 
-    def fake_run(arguments: list[str], **kwargs: object) -> object:
+    def fake_run(arguments: list[str], **kwargs: Any) -> object:
+        if arguments[0] == "git":
+            return _REAL_RUN(arguments, **kwargs)
         ran.append(arguments)
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
@@ -608,7 +658,9 @@ def test_tests_run_without_credentials(
 def test_run_command_reports_a_timeout_to_the_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def timed_out(arguments: list[str], **kwargs: object) -> object:
+    def timed_out(arguments: list[str], **kwargs: Any) -> object:
+        if arguments[0] == "git":
+            return _REAL_RUN(arguments, **kwargs)
         raise subprocess.TimeoutExpired(arguments, 30)
 
     monkeypatch.setattr(environment.subprocess, "run", timed_out)
