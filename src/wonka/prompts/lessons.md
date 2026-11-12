@@ -25,7 +25,8 @@ Write a lesson only when the evidence shows both. A lesson:
   only outside them, makes a rule for those files alone;
 - describes a file or document only as the evidence shows it, since you cannot
   read the repository;
-- for a review lesson, can be judged by reading a diff;
+- for a review lesson, can be judged by reading a diff, without history only
+  the project's people know, such as an earlier discussion;
 - is at most 200 characters, and states one rule. Never combine two rules in
   one lesson: write only those the evidence shows were broken, each as its own
   lesson.
@@ -38,7 +39,8 @@ let through, or for a check that was hard to pass even with its message.
 Do not write a lesson for a failure no rule for agents would prevent: a round
 that ran out of steps or time and left its work unfinished, or a file left
 corrupted, truncated, or missing an edit when the evidence shows no agent
-decision that caused it. Such a failure belongs to Wonka or the provider, not
+decision that caused it, or a CI check that failed for a reason outside the
+code, such as a flaky test or a service that was down. Such a failure belongs to Wonka or the provider, not
 to the next agent.
 
 Name the cause the evidence shows, not one that sounds likely. Write a lesson
