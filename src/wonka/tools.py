@@ -475,6 +475,39 @@ def writing_tools(repository: Path) -> list[BaseTool]:
     ]
 
 
+_Run = Callable[[], subprocess.CompletedProcess[str]]
+
+
+def _is_toolchain_command(command: str, toolchain: Toolchain, repository: Path) -> bool:
+    """Whether a command is one of the toolchain's test or lint commands."""
+    try:
+        _command(command, toolchain, repository)
+    except ValueError:
+        return False
+    return True
+
+
+def _restore_side_effects(clone: Repository, before: set[str]) -> list[str]:
+    """Restore the files a command changed that were unchanged before it ran.
+
+    A formatter run on the whole repository would otherwise put files the
+    task never touched into the pull request. Returns the restored paths.
+    """
+    restored = sorted(clone.dirty_files() - before)
+    clone.restore(restored)
+    return restored
+
+
+def _restored_note(restored: Sequence[str]) -> str:
+    """Tell the agent which files a command changed and Wonka put back."""
+    if not restored:
+        return ""
+    return (
+        "\nThe command changed files your work had not changed, so they were "
+        "restored: " + ", ".join(restored)
+    )
+
+
 def repository_tools(
     repository: Path, toolchains: Sequence[Toolchain], command_timeout: int
 ) -> list[BaseTool]:
@@ -486,19 +519,23 @@ def repository_tools(
     of `web`'s; at the root, that is the root toolchain's, or the first one's
     when the root has none.
     """
-    commands = guideline_commands(Repository(repository))
+    clone = Repository(repository)
+    commands = guideline_commands(clone)
 
-    def _runner(
-        command: str, folder: str
-    ) -> Callable[[], subprocess.CompletedProcess[str]]:
-        """Return the call that runs one permitted command, or refuse it."""
+    def _runner(command: str, folder: str) -> tuple[_Run, bool]:
+        """Return the call that runs one permitted command, or refuse it.
+
+        Also returns whether the command is a toolchain's test or lint
+        command, which checks the work and so must leave no other file changed.
+        """
         arguments = _guideline_command(command, commands)
         if arguments is not None:
             source = toolchains[0] if folder == ROOT else in_folder(toolchains, folder)
             guided = replace(source, folder=ROOT)
-            return functools.partial(
+            run = functools.partial(
                 run_program, repository, guided, arguments, command_timeout
             )
+            return run, _is_toolchain_command(command, source, repository)
         toolchain = in_folder(toolchains, folder)
         try:
             arguments = _command(command, toolchain, repository)
@@ -508,17 +545,19 @@ def repository_tools(
             folders = "; ".join(_permitted(other) for other in toolchains)
             raise ValueError(f"{error} By folder: {folders}.") from error
         if arguments[0] in _PYTHON_MODULES:
-            return functools.partial(
+            run = functools.partial(
                 run_module, repository, toolchain, arguments, command_timeout
             )
-        return functools.partial(
-            run_program,
-            repository,
-            toolchain,
-            arguments,
-            command_timeout,
-            variables=toolchain.test_variables,
-        )
+        else:
+            run = functools.partial(
+                run_program,
+                repository,
+                toolchain,
+                arguments,
+                command_timeout,
+                variables=toolchain.test_variables,
+            )
+        return run, True
 
     @agent_tool
     def run_command(command: str, folder: str = ROOT) -> str:
@@ -531,6 +570,8 @@ def repository_tools(
         root target such as `make web-test` that needs `web`'s tools.
         Commands joined by `&&` run in order until one fails, and a final
         `| tail -N` or `| head -N` keeps that many lines of each output.
+        A test or lint command, such as a formatter, cannot change a file your
+        work has not changed: such a file is restored, and the output says so.
         Returns the output; long output is cut to its end.
         """
         if _guideline_command(command, commands) is not None:
@@ -540,8 +581,9 @@ def repository_tools(
         # Every command is checked before the first runs.
         runs = [(part, _runner(part, folder)) for part in parts]
         reports: list[str] = []
-        for part, run in runs:
+        for part, (run, is_check) in runs:
             heading = f"$ {part}\n" if len(runs) > 1 else ""
+            before = clone.dirty_files() if is_check else set()
             try:
                 result = run()
             except subprocess.TimeoutExpired:
@@ -550,10 +592,12 @@ def repository_tools(
                     f"{command_timeout} seconds."
                 )
                 break
+            finally:
+                restored = _restore_side_effects(clone, before) if is_check else []
             reports.append(
                 f"{heading}exit code: {result.returncode}\n"
                 f"stdout:\n{_tail(keep(result.stdout))}\n"
-                f"stderr:\n{_tail(keep(result.stderr))}"
+                f"stderr:\n{_tail(keep(result.stderr))}" + _restored_note(restored)
             )
             if result.returncode:
                 break

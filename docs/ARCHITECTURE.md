@@ -732,6 +732,12 @@ enforce them, which is why the limits below exist.
   choosing. A Go or
   Node command runs as written, with the toolchain's test variables, so
   `npm install`, `npx`, and other scripts are refused.
+- A toolchain command checks the work, so it may change only files that
+  differ from the last commit. Wonka compares `git status` before and after it, puts back
+  any other file the command changed, such as one a formatter run on the
+  whole repository rewrote, deletes any file it created, and tells the agent
+  which. A guideline command keeps its changes, since one may update a lock
+  file or generate code.
 - Agents may also run a command the guidelines write as code, except `git` and
   `gh`, at the root in the root toolchain's environment. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies

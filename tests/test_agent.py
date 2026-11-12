@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from helpers import FakeAgentRuns, Terminal
+from helpers import FakeAgentRuns, Terminal, git
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import (
@@ -72,6 +72,7 @@ def _run_scripted(
     unlogged_tools: Collection[str] = (),
 ) -> str:
     """Run a real agent whose model replays `responses` on a repository."""
+    git(repository, "init", "--quiet")
     return agent.run_agent(
         name=name,
         model=ScriptedModel(responses=list(responses)),
