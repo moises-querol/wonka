@@ -70,7 +70,23 @@ tidy, configure, and check an installation.
 ## Code layout
 
 ```text
-src/wonka/          # the package: the CLI, settings, models, agents, and workspace
+src/wonka/          # the package
+  cli.py            # the command-line interface
+  settings.py       # settings shared by the commands, read from the config file
+  config.py         # the config file and its profiles folder
+  models.py         # model providers and settings, and the chat models from them
+  agent.py          # the agent runner, its step and time limits, and single calls
+  tools.py          # repository-scoped tools for the agents
+  workspace.py      # per-issue workspace folders, their log, and their lock
+  environment.py    # running a clone's own code: install, tests, linter, tools
+  targets.py        # which repository an issue changes, and its branch names
+  profiles.py       # the planned and merged profiles in an issue's log
+  guidelines.py     # the repository's own guidelines, for an agent's request
+  lessons.py        # lessons Wonka learned on a repository
+  redact.py         # short, secret-free logs of a command's output
+  retry.py          # how long to wait before retrying a third party
+  bot.py            # the name Wonka gives to what it does automatically
+  spinner.py        # a spinner that shows a model request is still running
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
   git/              # git and gh: clones, GitHub API, identity
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
@@ -730,46 +746,53 @@ enforce them, which is why the limits below exist.
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
 installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. `toolchain.py` reads the clone's
-root and each top-level folder git does not ignore, or the folders
-`[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`, or
-`package-lock.json`, and returns one toolchain per folder that has one: its
-image and the install, test, and lint commands that run it, in that folder,
-with `[toolchains.<name>]` replacing a built-in image and the repository's
-section overriding the root's; a clone with no toolchain, or none with tests,
-stops the command before any model call. `apply` detects them again before each
-round's tests and installs a folder whose lock file the round added. GitHub's
-language count serves only a warning in `doctor` and planning, never the
-detection. Only Python may
-have no image, and then runs on the host. Every such process then
-starts in `environment.py`, which hands the toolchain's image and folder to the
-`sandbox` package, so no call site can fall back to the host. When the image is
-set, each process runs in its own disposable `podman run` container, working in
-the toolchain's folder: no network, except
-for the dependency install, which reaches the internet through pasta with
-neither the gateway nor Podman's guest address mapped to the host, so neither
-reaches the host's services, though another address of a host with several
-interfaces still does; the clone mounted writable at its host path, or as an
-overlay whose writes are lost for a person's `wonka sandbox` session without
-`--write` or `--install`, with `.git` read-only, and only a short allowlist of
-environment variables, so
-no proxy setting either. Every container that runs a clone's code carries the
-label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled container
-is removed once no process holds its issue's `run.lock`, so a killed
-run or a reboot leaves nothing behind. A container is limited to 4 GB of memory
-and to the host's CPUs divided by `--workers` for `work` and by `[serve]`
-`workers` for `serve`, at least 2, so a runaway test cannot take the whole
-machine, and pytest-xdist starts one worker per CPU it may use. Podman stops the
-container at the command's timeout, even if Wonka has died. The install also
-mounts caches that the repository's issues share, uv's, npm's, or Go's module
-and build caches, so a hostile install can reach later installs of that
-repository. A Go test reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`,
-and `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
-own. `npm ci` runs the dependencies' lifecycle scripts with the install's
-network, as a uv install can run a package's build; `--ignore-scripts` would
-break native modules. Wonka commits with `git add --all` and npm, unlike uv in
-`.venv`, writes no `.gitignore` into `node_modules`, so a Node folder whose
-`node_modules` the clone does not ignore stops before any model call.
+permissions, network and filesystem included. What bounds that code:
+
+- **Toolchain detection.** `toolchain.py` reads the clone's
+  root and each top-level folder git does not ignore, or the folders
+  `[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`, or
+  `package-lock.json`, and returns one toolchain per folder that has one: its
+  image and the install, test, and lint commands that run it, in that folder,
+  with `[toolchains.<name>]` replacing a built-in image and the repository's
+  section overriding the root's; a clone with no toolchain, or none with tests,
+  stops the command before any model call. `apply` detects them again before
+  each round's tests and installs a folder whose lock file the round added.
+  GitHub's language count serves only a warning in `doctor` and planning,
+  never the detection. Only Python may have no image, and then runs on the
+  host. Every such process then starts in `environment.py`, which hands the
+  toolchain's image and folder to the `sandbox` package, so no call site can
+  fall back to the host.
+- **The container.** When the image is set, each process runs in its own
+  disposable `podman run` container, working in the toolchain's folder. The
+  clone is mounted writable at its host path, or as an overlay whose writes
+  are lost for a person's `wonka sandbox` session without `--write` or
+  `--install`, with `.git` read-only, and only a short allowlist of
+  environment variables, so no proxy setting either.
+- **The network.** There is none, except for the dependency install, which
+  reaches the internet through pasta with neither the gateway nor Podman's
+  guest address mapped to the host, so neither reaches the host's services,
+  though another address of a host with several interfaces still does.
+- **Labels and cleanup.** Every container that runs a clone's code carries the
+  label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled
+  container is removed once no process holds its issue's `run.lock`, so a
+  killed run or a reboot leaves nothing behind.
+- **Resource limits.** A container is limited to 4 GB of memory and to the
+  host's CPUs divided by `--workers` for `work` and by `[serve]` `workers` for
+  `serve`, at least 2, so a runaway test cannot take the whole machine, and
+  pytest-xdist starts one worker per CPU it may use. Podman stops the
+  container at the command's timeout, even if Wonka has died.
+- **Shared caches and Go.** The install also mounts caches that the
+  repository's issues share, uv's, npm's, or Go's module and build caches, so
+  a hostile install can reach later installs of that repository. A Go test
+  reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`, and
+  `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
+  own.
+- **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
+  install's network, as a uv install can run a package's build;
+  `--ignore-scripts` would break native modules. Wonka commits with
+  `git add --all` and npm, unlike uv in `.venv`, writes no `.gitignore` into
+  `node_modules`, so a Node folder whose `node_modules` the clone does not
+  ignore stops before any model call.
 
 On the host, where only Python code without a sandbox runs, its environment
 leaves out credential variables, by the endings of their names, and the SSH

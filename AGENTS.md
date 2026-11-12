@@ -18,6 +18,8 @@ change, and never run the whole `make test`:
   file `ruff format --check src/ tests/` would change. Where `make` cannot
   run, run `ruff check src/ tests/` and `ruff format --check src/ tests/`.
 - Add meaningful tests for new features.
+- Keep a module under about 500 lines. Split it by concern before it grows
+  past that, and split its test file the same way.
 
 # Commits
 Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/#summary):
@@ -50,8 +52,11 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   every sentence the change made false: the feature list, the first-time
   setup, the first-issue walkthrough, and the command table. A change to what
   a command does counts, not only a new command. Keep it short.
+- In `docs/GUIDE.md` and `docs/ARCHITECTURE.md`, do not read the whole file.
+  Search it with `grep` for the command, option, setting, or behaviour that
+  changed, and read only the matching sections.
 - An issue's documentation criteria are a minimum: check all three documents
-  whatever the issue names.
+  whatever the issue names, `README.md` whole and the other two by search.
 - Update `docs/ARCHITECTURE.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
 - Update `CONTRIBUTING.md` when the development setup or a `make` target
