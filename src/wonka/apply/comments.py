@@ -15,13 +15,8 @@ from wonka.agent import complete
 from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
-from wonka.workspace import (
-    AddressedComment,
-    IssueLog,
-    ModelCall,
-    new_model_call,
-    record_times,
-)
+from wonka.workspace.issue import IssueLog, record_times
+from wonka.workspace.log import AddressedComment, ModelCall, new_model_call
 
 logger = logging.getLogger(__name__)
 _VERDICT = re.compile(r"^\s*(\d+)\s*[:.)-]\s*(act|skip)\b", re.IGNORECASE)

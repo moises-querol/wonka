@@ -23,11 +23,10 @@ from wonka.plan.sections import (
     refusal,
     split,
 )
-from wonka.workspace import (
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import (
     FINISHED,
     HandledCommand,
-    IssueLog,
-    IssueWorkspace,
     LogFields,
     handled_commands,
     has_open_pull_request,

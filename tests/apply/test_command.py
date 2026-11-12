@@ -34,7 +34,7 @@ from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import Check, Comment, GitError, PullRequestFile
 from wonka.sandbox import SandboxError
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
 
 
 def test_first_run_publishes_a_pull_request(

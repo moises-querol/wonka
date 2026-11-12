@@ -11,7 +11,8 @@ from wonka.apply.learn import learn_merged
 from wonka.git import AppError, GitError, GitHub
 from wonka.profiles import read_merged_profile
 from wonka.settings import github_account, workspace_root
-from wonka.workspace import FINISHED, IssueLog, IssueWorkspace, Log
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import FINISHED, Log
 
 
 def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:

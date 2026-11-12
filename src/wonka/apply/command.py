@@ -73,18 +73,16 @@ from wonka.settings import (
 from wonka.targets import branch_stem
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
-from wonka.workspace import (
+from wonka.workspace.audit import deciding_runs
+from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
+from wonka.workspace.log import (
     BUDGET,
     INTERRUPTED,
     OUT_OF_CREDIT,
     UNAVAILABLE,
     UPDATED,
-    IssueLog,
-    IssueWorkspace,
     StepTimes,
-    deciding_runs,
     has_open_pull_request,
-    record_times,
 )
 
 _MAX_BRANCH_SLUG_CHARS = 50

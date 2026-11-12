@@ -13,7 +13,8 @@ from wonka.apply.comments import comments_text
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.sections import acceptance_criteria, with_amended_criteria
-from wonka.workspace import ModelCall, new_model_call, record_times
+from wonka.workspace.issue import record_times
+from wonka.workspace.log import ModelCall, new_model_call
 
 logger = logging.getLogger(__name__)
 _NUMBERED = re.compile(r"^\s*(waive|reword)\s+(\d+)\s*:\s*(\S.*)$", re.IGNORECASE)

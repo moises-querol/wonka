@@ -30,7 +30,8 @@ from wonka.models import ModelFactory
 from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
 from wonka.tools import refused_writes, repository_tools
-from wonka.workspace import Criterion, Review, Round, Run, Tests, record_times
+from wonka.workspace.issue import record_times
+from wonka.workspace.log import Criterion, Review, Round, Run, Tests
 
 STEP_LIMIT = "The round ended at its step or time limit."
 # The `input` of the round that checks resolved conflicts with no agent.

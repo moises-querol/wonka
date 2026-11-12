@@ -54,15 +54,14 @@ from wonka.targets import branch_issue, candidate_repositories, changes, new_iss
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.status import Situation, last_failure, publish
-from wonka.workspace import (
+from wonka.workspace.audit import deciding_runs
+from wonka.workspace.budget import daily_tokens_spent
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import (
     BUDGET,
     OUT_OF_CREDIT,
     UNAVAILABLE,
-    IssueLog,
-    IssueWorkspace,
     Log,
-    daily_tokens_spent,
-    deciding_runs,
     has_open_pull_request,
 )
 

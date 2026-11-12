@@ -24,19 +24,10 @@ from wonka.settings import (
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.tools import repository_tools
-from wonka.workspace import (
-    AgentEntry,
-    IssueLog,
-    IssueWorkspace,
-    Log,
-    ModelCall,
-    audit_log,
-    daily_tokens_spent,
-    new_model_call,
-    record_daily_tokens,
-    record_times,
-    spent_tokens,
-)
+from wonka.workspace.audit import audit_log
+from wonka.workspace.budget import daily_tokens_spent, record_daily_tokens, spent_tokens
+from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
+from wonka.workspace.log import AgentEntry, Log, ModelCall, new_model_call
 
 
 class DailyBudgetError(Exception):

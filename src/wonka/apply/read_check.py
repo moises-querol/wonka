@@ -22,7 +22,8 @@ from wonka.apply.comments import mark_checked
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import read_check
-from wonka.workspace import IssueLog, ReadCheck, new_model_call, record_times
+from wonka.workspace.issue import IssueLog, record_times
+from wonka.workspace.log import ReadCheck, new_model_call
 
 logger = logging.getLogger(__name__)
 # Words that belong in no sentence about code.

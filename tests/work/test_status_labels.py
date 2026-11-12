@@ -9,7 +9,8 @@ from wonka.config import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError
 from wonka.settings import status_label_prefix
 from wonka.work.status import Situation, publish
-from wonka.workspace import BUDGET, IssueLog, IssueWorkspace, new_log
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import BUDGET, new_log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 

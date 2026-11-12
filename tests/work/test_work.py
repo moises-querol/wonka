@@ -47,7 +47,9 @@ from wonka.git import (
 )
 from wonka.work import command as work_command
 from wonka.work import credit as work_credit
-from wonka.workspace import IssueWorkspace, Log, daily_tokens_spent
+from wonka.workspace.budget import daily_tokens_spent
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import Log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 

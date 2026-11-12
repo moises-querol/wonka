@@ -11,7 +11,7 @@ import sys
 from collections.abc import Sequence
 
 from wonka.git import Comment
-from wonka.workspace import IssueLog
+from wonka.workspace.issue import IssueLog
 
 logger = logging.getLogger(__name__)
 

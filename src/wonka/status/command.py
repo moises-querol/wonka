@@ -6,7 +6,8 @@ import argparse
 from datetime import UTC, datetime
 
 from wonka.settings import workspace_root
-from wonka.workspace import FINISHED, IssueWorkspace, tokens
+from wonka.workspace.issue import IssueWorkspace, tokens
+from wonka.workspace.log import FINISHED
 
 HEADER = (
     "ISSUE",

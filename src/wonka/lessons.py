@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wonka import prompts
-from wonka.workspace import LessonKind
+from wonka.workspace.log import LessonKind
 
 MAX_LESSONS = 40
 MAX_NEW_LESSONS = 3

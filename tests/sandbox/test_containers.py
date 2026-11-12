@@ -18,7 +18,7 @@ from wonka.sandbox import (
     runs_image,
 )
 from wonka.sandbox.podman import labelled_containers
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
 
 LISTING = ["podman", "ps", "-a", "--format", "json"]
 

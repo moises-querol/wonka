@@ -22,7 +22,7 @@ from wonka.git import GitHub, PullRequest
 from wonka.redact import redact
 from wonka.settings import max_opened_issues
 from wonka.tools import agent_tool
-from wonka.workspace import RequestedIssue, Run
+from wonka.workspace.log import RequestedIssue, Run
 
 logger = logging.getLogger(__name__)
 KINDS = ("bug", "question")

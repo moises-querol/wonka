@@ -33,7 +33,7 @@ from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
 from wonka.work import credit as work_credit
 from wonka.work.command import commands_step, step
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
 
 SECRET = "hush"
 REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}

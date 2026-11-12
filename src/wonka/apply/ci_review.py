@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from wonka import prompts
 from wonka.git import Check, GitError, GitHub, PullRequest
 from wonka.settings import is_skipped_check
-from wonka.workspace import IssueLog
+from wonka.workspace.issue import IssueLog
 
 MAX_LOGGED_CHECKS = 5
 logger = logging.getLogger(__name__)

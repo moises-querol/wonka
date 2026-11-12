@@ -11,7 +11,8 @@ from wonka.apply.review import diff_section
 from wonka.apply.rounds import test_and_review
 from wonka.apply.work import Work
 from wonka.git import Repository
-from wonka.workspace import Criterion, IssueLog, Refactor
+from wonka.workspace.issue import IssueLog
+from wonka.workspace.log import Criterion, Refactor
 
 logger = logging.getLogger(__name__)
 

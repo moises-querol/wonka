@@ -10,7 +10,7 @@ from helpers import PULL_REQUEST_URL
 
 from wonka import cli
 from wonka.status.command import _ago, _count
-from wonka.workspace import LOG_VERSION
+from wonka.workspace.log import LOG_VERSION
 
 
 def _folder(tmp_path: Path, number: int | str, repository: str = "widgets") -> Path:

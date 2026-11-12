@@ -16,14 +16,9 @@ from pathlib import Path
 
 from wonka.git import GitHub, PullRequestFile
 from wonka.plan import sections
-from wonka.workspace import (
-    LOCK_FILE,
-    LOG_FILE,
-    PLAN_FILE,
-    REPORT_FILE,
-    MergedProfile,
-    PlannedProfile,
-)
+from wonka.workspace.issue import LOG_FILE, PLAN_FILE, REPORT_FILE
+from wonka.workspace.lock import LOCK_FILE
+from wonka.workspace.log import MergedProfile, PlannedProfile
 
 # A repository file name in backticks: segments of letters, digits, `_`, `-`,
 # and `.`, joined by `/`; no spaces, `://`, `~`, `<`, `>`, or `*` may appear.

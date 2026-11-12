@@ -45,13 +45,9 @@ from wonka.settings import (
 )
 from wonka.targets import candidate_repositories, new_issue_log
 from wonka.tools import reading_tools
-from wonka.workspace import (
-    IssueWorkspace,
-    Log,
-    Planning,
-    deciding_runs,
-    record_times,
-)
+from wonka.workspace.audit import deciding_runs
+from wonka.workspace.issue import IssueWorkspace, record_times
+from wonka.workspace.log import Log, Planning
 
 logger = logging.getLogger(__name__)
 # A plan is a few thousand characters; an answer far longer is a model that

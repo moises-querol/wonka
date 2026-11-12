@@ -20,7 +20,7 @@ from wonka.environment import (
 from wonka.redact import OUTPUT_TAIL_CHARS
 from wonka.sandbox import SandboxError, podman
 from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS, Toolchain
-from wonka.workspace import CodeStep
+from wonka.workspace.log import CodeStep
 
 
 def sandboxed(toolchain: Toolchain = PYTHON_DEFAULTS) -> Toolchain:

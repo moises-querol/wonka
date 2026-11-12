@@ -36,7 +36,8 @@ from wonka.targets import (
     new_issue_log,
 )
 from wonka.work import command as work_command
-from wonka.workspace import IssueWorkspace, new_log
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import new_log
 
 TRACKER_ISSUE = IssueReference("acme", "tracker", 5)
 

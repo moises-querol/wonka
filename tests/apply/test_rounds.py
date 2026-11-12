@@ -31,7 +31,7 @@ from wonka.apply import rounds
 from wonka.apply import work as apply_work
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.toolchain import Toolchain
-from wonka.workspace import audit_log
+from wonka.workspace.audit import audit_log
 
 
 def test_failing_tests_start_another_round(
