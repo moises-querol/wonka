@@ -71,6 +71,11 @@ choice and the risks, not only one line.
   Production hardening is a separate, later issue.
 - **Size:** one focused change per issue. Split anything spanning several
   pages, services or concerns.
+- **Refactor and performance last:** end every milestone with a
+  `refactor:` issue, blocked by every other issue in that milestone, that
+  reviews the milestone's code for duplication, modules grown too large and
+  slow paths, fixes what it finds without changing behaviour, and measures
+  any speed-up it claims.
 
 ## 3. Write the docs
 
