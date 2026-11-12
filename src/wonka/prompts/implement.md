@@ -95,10 +95,12 @@ Write code a careful maintainer of this repository would merge as it is:
 - Reuse the repository's helpers before writing a new one, and never copy
   logic: share it.
 - Name a number or string whose meaning is not obvious.
-- Leave no unused code, commented-out code, or debugging output.
+- Leave no unused code, commented-out code, or debugging output, and delete a
+  file the change makes obsolete instead of leaving it beside its replacement.
 - A comment says why, never what; when code needs a comment to say what it
   does, rename or split it instead.
-- Handle an error where something can be done about it; never silence one.
+- Handle an error where something can be done about it; never silence one. An
+  error message says what failed and what the caller can do about it.
 - A test checks one behavior through the code's public interface, and its name
   says which.
 

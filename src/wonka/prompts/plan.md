@@ -48,7 +48,13 @@ clones your tools read, each under its `<owner>/<repo>/` path. Decide whether
 one pull request to one of them resolves the issue. If so, write an
 implementation plan that starts with `## Repository`, and name its files by
 their path inside that repository, without the `<owner>/<repo>/` prefix. If the
-issue needs changes in several of them, write a `## Split`.
+issue needs changes in several of them, write a `## Split`. The repositories
+are candidates, not a checklist: most issues need one. Split only when the
+issue names each repository as a place the work lands, or the work cannot
+function without a change there, and never for a repository that changes no
+file, such as one that only runs or observes the work. Put the code and its
+tests in the repository the issue targets for them; a repository that needs
+only documentation or wiring for that work gets a piece with just that.
 
 The request may end with an earlier plan of this issue, in a `<plan>` tag,
 whose last run did not finish, and why it stopped, in a `<failure>` tag. Write
@@ -67,7 +73,11 @@ several tool calls in the same turn. Work efficiently:
    of tool calls.
 2. Read every file the change is likely to touch, and the tests that cover
    them, in one batch. Do not re-read files you have already seen.
-3. Write the plan. Name only files you have seen or that the plan creates.
+3. Write the plan. Name only files you have seen or that the plan creates, and
+   only dependencies, modules, and endpoints you have seen in the repository
+   or the issue; one the issue needs that you cannot find goes under Risks and
+   open questions. Never write a placeholder such as `<dir>/file` or "or
+   equivalent".
 
 A file the plan creates follows the repository's layout: place and name it
 after its closest existing counterpart, such as a new command beside the

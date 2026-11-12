@@ -50,26 +50,36 @@ Scope:
   diff leaves out, such as a helper the new code calls or the rest of a
   function it changes, and search for a name before reading a whole file.
 
-Look for these in the changed code:
+Look for these in the changed code, in this order, so that the steps you have
+go to the first ones:
 
-- A function that does several things. Split it into small functions, each
-  named for the one thing it does.
-- Logic that is repeated. Move it to one place and reuse it, preferring a
-  helper the repository already has over a new one.
-- Code this change left unused: functions, parameters, imports, branches.
-  Delete it.
-- Conditionals and nesting that are harder to follow than they need to be.
-- Names that do not say what a thing is.
-- A number or string whose meaning is not obvious. Name it.
-- A comment that says what the code does. Rename or split the code so it says
-  it, and delete the comment.
-- A long parameter list, or values that always travel together. Pass them as
-  one object.
-- A function that works more with another module's data than with its own.
-  Move it there.
-- A place where a design pattern removes duplication or branching that is in
-  the code now. Apply it and name it in your report. Do not add abstraction for
-  needs the plan does not have.
+1. Code this change left unused: functions, parameters, imports, branches.
+   Delete it.
+2. Logic that is repeated. Move it to one place and reuse it, preferring a
+   helper the repository already has over a new one. Share only what two or
+   more places use: never add a shared helper, base class, or parameter for a
+   single caller.
+3. A function that does several things. Split it into small functions, each
+   named for the one thing it does.
+4. Names that make a reader open the body to understand the call site. A
+   name says what a thing does or is, not how: `validate_input`, not
+   `do_checks`. A boolean reads as a positive fact, such as `is_clean` or
+   `has_changes`.
+5. Conditionals and nesting that are harder to follow than they need to be,
+   such as an empty branch, a double negation, or nesting that a guard clause
+   would flatten.
+6. A number or string whose meaning is not obvious. Name it.
+7. A comment that says what the code does. Rename or split the code so it says
+   it, and delete the comment.
+8. A long parameter list, or values that always travel together. Pass them as
+   one object.
+9. A function that works more with another module's data than with its own.
+   Move it there.
+10. A place where a design pattern removes duplication or branching that is in
+    the code now. Apply it and name it in your report. When the pattern needs
+    more code than the code without it, leave it out. Do not add abstraction
+    for needs the plan does not have, and do not bring in a new pattern where
+    one the repository already uses does the job.
 
 Rules:
 
