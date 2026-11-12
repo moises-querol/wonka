@@ -32,7 +32,6 @@ from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import DailyBudgetError, Work, settle_daily_spend
-from wonka.audit import deciding_runs
 from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
     Account,
@@ -47,15 +46,6 @@ from wonka.git import (
     Trust,
     UnreachableError,
     is_passing,
-)
-from wonka.log import (
-    BUDGET,
-    INTERRUPTED,
-    OUT_OF_CREDIT,
-    UNAVAILABLE,
-    UPDATED,
-    StepTimes,
-    has_open_pull_request,
 )
 from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
 from wonka.plan.sections import (
@@ -83,7 +73,17 @@ from wonka.settings import (
 from wonka.targets import branch_stem
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
-from wonka.workspace import IssueLog, IssueWorkspace, record_times
+from wonka.workspace.audit import deciding_runs
+from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
+from wonka.workspace.log import (
+    BUDGET,
+    INTERRUPTED,
+    OUT_OF_CREDIT,
+    UNAVAILABLE,
+    UPDATED,
+    StepTimes,
+    has_open_pull_request,
+)
 
 _MAX_BRANCH_SLUG_CHARS = 50
 _DAILY_BUDGET_STOPPED = (

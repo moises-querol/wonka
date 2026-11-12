@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 
 from wonka.apply.read_check import is_open
-from wonka.audit import last_review, last_tests
 from wonka.config import YOLO
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
 from wonka.plan.sections import SIZES, amended, for_a_person
 from wonka.profiles import measured_size, merged_profile
 from wonka.settings import auto_merge, draft_mode, is_skipped_check, squash_on_ready
-from wonka.workspace import IssueLog
+from wonka.workspace.audit import last_review, last_tests
+from wonka.workspace.issue import IssueLog
 
 logger = logging.getLogger(__name__)
 

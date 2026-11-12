@@ -11,13 +11,13 @@ from wonka.agent import complete
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.work import Work
-from wonka.audit import audit_log, deciding_runs
 from wonka.git import Comment, Repository
 from wonka.lessons import MAX_LESSONS, Compilation
-from wonka.log import LearnedLesson, LessonKind, Log, Round, Run
 from wonka.models import ModelFactory
 from wonka.settings import model_settings
-from wonka.workspace import IssueLog, IssueWorkspace
+from wonka.workspace.audit import audit_log, deciding_runs
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import LearnedLesson, LessonKind, Log, Round, Run
 
 _KINDS: dict[LessonKind, str] = {
     "implement": (

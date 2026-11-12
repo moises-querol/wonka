@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from typing import cast
 
-from wonka.audit import audit_log
-from wonka.log import Log
+from wonka.workspace.audit import audit_log
+from wonka.workspace.log import Log
 
 
 def test_only_the_latest_review_keeps_its_met_verdicts_in_the_audit_log() -> None:

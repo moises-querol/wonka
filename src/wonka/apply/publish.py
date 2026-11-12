@@ -16,10 +16,10 @@ from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
-from wonka.log import IssueDetails
 from wonka.models import ModelFactory
 from wonka.plan.sections import for_a_person, split_for_a_person
 from wonka.settings import draft_mode
+from wonka.workspace.log import IssueDetails
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (

@@ -30,10 +30,10 @@ from wonka.agent import (
     cut_off,
 )
 from wonka.environment import recording
-from wonka.log import CodeStep
 from wonka.sandbox import SandboxError
 from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.tools import repository_tools
+from wonka.workspace.log import CodeStep
 
 
 class ScriptedModel(FakeMessagesListChatModel):

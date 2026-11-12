@@ -8,7 +8,7 @@ import re
 from wonka import environment
 from wonka.git import IssueReference
 from wonka.settings import github_host, workspace_root
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
 
 _DEFAULT_COMMAND = ["bash"]
 # Long enough to debug, and short enough that a forgotten session frees its issue.

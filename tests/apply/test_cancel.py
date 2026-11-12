@@ -5,7 +5,7 @@ from helpers import FakeGitHub
 
 from wonka.apply.cancel import cancel_check
 from wonka.git import Comment, IssueReference, Trust
-from wonka.workspace import IssueLog, IssueWorkspace
+from wonka.workspace.issue import IssueLog, IssueWorkspace
 
 
 def test_cancel_uses_revisions_not_clock_order(plan: Path, github: FakeGitHub) -> None:

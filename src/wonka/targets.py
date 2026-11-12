@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
-from wonka.log import IssueDetails, Log, new_log
 from wonka.settings import code_repositories, label, workspace_root
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import IssueDetails, Log, new_log
 
 # What follows Wonka's prefix in a branch name: the issue's repository when
 # the branch is in another one, then the issue's number.

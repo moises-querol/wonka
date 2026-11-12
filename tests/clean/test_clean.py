@@ -9,8 +9,8 @@ from helpers import FakeGitHub, FakePodman, configure, container, printed
 
 from wonka import cli
 from wonka.git import AppError, GitError, PullRequestFile
-from wonka.log import LOG_VERSION
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import LOG_VERSION
 
 
 def _folder(tmp_path: Path, number: int | str) -> Path:

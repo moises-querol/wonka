@@ -21,9 +21,9 @@ from functools import partial
 from pathlib import Path
 
 from wonka import sandbox
-from wonka.log import CodeStep
 from wonka.redact import SECRET_SUFFIXES, log_tail
 from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
+from wonka.workspace.log import CodeStep
 
 logger = logging.getLogger(__name__)
 # A forwarded SSH agent signs in as the user without any key in the environment.

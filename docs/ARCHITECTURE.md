@@ -77,11 +77,12 @@ src/wonka/          # the package
   models.py         # model providers and settings, and the chat models from them
   agent.py          # the agent runner, its step and time limits, and single calls
   tools.py          # repository-scoped tools for the agents
-  workspace.py      # per-issue workspace folders, and the log a command updates
-  log.py            # the schema of an issue's log, and the outcomes of a run
-  audit.py          # the history of runs rendered for an agent
-  budget.py         # the daily token budget of a repository
-  lock.py           # the issue lock that keeps two processes off one issue
+  workspace/        # per-issue workspaces:
+    issue.py        #   the workspace folders, and the log a command updates
+    log.py          #   the schema of an issue's log, and the outcomes of a run
+    audit.py        #   the history of runs rendered for an agent
+    budget.py       #   the daily token budget of a repository
+    lock.py         #   the issue lock that keeps two processes off one issue
   environment.py    # running a clone's own code: install, tests, linter, tools
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log

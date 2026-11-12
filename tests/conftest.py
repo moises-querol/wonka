@@ -20,7 +20,7 @@ from helpers import (
     git,
 )
 
-from wonka import agent, cli, environment, workspace
+from wonka import agent, cli, environment
 from wonka import settings as settings_module
 from wonka.apply import command as apply_command
 from wonka.apply import rounds
@@ -40,6 +40,7 @@ from wonka.plan import command as plan_command
 from wonka.sandbox import podman
 from wonka.toolchain import Toolchain
 from wonka.work import command as work_command
+from wonka.workspace import issue as issue_workspace
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +79,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     ticks = iter(range(1_000_000))
     monkeypatch.setattr(
-        workspace,
+        issue_workspace,
         "_now",
         lambda: (start + timedelta(seconds=next(ticks))).isoformat(),
     )

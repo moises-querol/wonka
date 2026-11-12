@@ -23,8 +23,8 @@ from langchain_core.tools import BaseTool
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
 from wonka.apply.publish import REFACTOR_NOTE
-from wonka.audit import audit_log
 from wonka.toolchain import PYTHON_DEFAULTS
+from wonka.workspace.audit import audit_log
 
 
 def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(

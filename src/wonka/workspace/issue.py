@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Unpack, cast
 
 from wonka.git import IssueReference
-from wonka.lock import LOCK_FILE, _lock_refusal, _take_flock
-from wonka.log import (
+from wonka.redact import log_tail
+from wonka.workspace.lock import LOCK_FILE, _lock_refusal, _take_flock
+from wonka.workspace.log import (
     LOG_VERSION,
     UPDATED,
     CodeStep,
@@ -27,7 +28,6 @@ from wonka.log import (
     Run,
     StepTimes,
 )
-from wonka.redact import log_tail
 
 # The files an issue's folder holds beside its clone and its folders.
 PLAN_FILE = "plan.md"

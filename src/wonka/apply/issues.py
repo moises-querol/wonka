@@ -19,10 +19,10 @@ from langchain.tools import BaseTool
 from wonka import bot
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
-from wonka.log import RequestedIssue, Run
 from wonka.redact import redact
 from wonka.settings import max_opened_issues
 from wonka.tools import agent_tool
+from wonka.workspace.log import RequestedIssue, Run
 
 logger = logging.getLogger(__name__)
 KINDS = ("bug", "question")

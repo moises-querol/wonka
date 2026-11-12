@@ -15,7 +15,7 @@ from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, GitError, Issue, IssueReference
 from wonka.plan import command as plan_command
 from wonka.toolchain import PYTHON_DEFAULTS
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
 
 
 def _folder(tmp_path: Path) -> Path:

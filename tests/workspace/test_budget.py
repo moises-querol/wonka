@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from wonka import budget as budget_module
-from wonka.budget import daily_tokens_spent, record_daily_tokens
 from wonka.git import IssueReference
-from wonka.workspace import IssueWorkspace
+from wonka.workspace import budget as budget_module
+from wonka.workspace.budget import daily_tokens_spent, record_daily_tokens
+from wonka.workspace.issue import IssueWorkspace
 
 
 def test_daily_tokens_accumulate_in_one_file_shared_by_its_repository(

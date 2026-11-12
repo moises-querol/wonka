@@ -8,7 +8,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
-from wonka.workspace import IssueWorkspace, tokens
+from wonka.workspace.issue import IssueWorkspace, tokens
 
 
 def _today() -> str:

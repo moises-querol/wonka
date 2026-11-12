@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from wonka.log import (
+from wonka.workspace.log import (
     INTERRUPTED,
     OUT_OF_CREDIT,
     UNAVAILABLE,

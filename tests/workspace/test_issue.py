@@ -7,10 +7,10 @@ from typing import cast
 
 import pytest
 
-from wonka.budget import spent_tokens
 from wonka.git import IssueReference
-from wonka.log import LOG_VERSION, Log, PlannedProfile, StepTimes
-from wonka.workspace import IssueLog, IssueWorkspace, record_times, tokens
+from wonka.workspace.budget import spent_tokens
+from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times, tokens
+from wonka.workspace.log import LOG_VERSION, Log, PlannedProfile, StepTimes
 
 
 def _log(tmp_path: Path) -> IssueLog:

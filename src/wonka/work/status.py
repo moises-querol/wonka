@@ -16,10 +16,7 @@ from typing import Literal
 
 from wonka import bot
 from wonka.apply.issues import issue_list, opened_issues
-from wonka.audit import deciding_runs
-from wonka.budget import spent_tokens
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
-from wonka.log import BUDGET, OUT_OF_CREDIT, UNAVAILABLE
 from wonka.plan.sections import (
     already_done,
     carried_out,
@@ -29,7 +26,10 @@ from wonka.plan.sections import (
     split,
 )
 from wonka.settings import status_label_prefix
-from wonka.workspace import IssueLog
+from wonka.workspace.audit import deciding_runs
+from wonka.workspace.budget import spent_tokens
+from wonka.workspace.issue import IssueLog
+from wonka.workspace.log import BUDGET, OUT_OF_CREDIT, UNAVAILABLE
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"

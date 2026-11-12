@@ -19,9 +19,9 @@ from wonka.agent import (
     transcript,
 )
 from wonka.git import Repository
-from wonka.log import Criterion
 from wonka.plan.sections import acceptance_criteria
 from wonka.tools import reading_tools
+from wonka.workspace.log import Criterion
 
 MAX_DIFF_CHARS = 60_000
 # What a second review gets of the first, cut short: its latest turns, ~10K tokens.

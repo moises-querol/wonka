@@ -36,7 +36,6 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, settings
 from wonka.apply import work as apply_work
-from wonka.budget import daily_tokens_spent
 from wonka.git import (
     Check,
     Comment,
@@ -46,10 +45,11 @@ from wonka.git import (
     LabelledIssue,
     PullRequest,
 )
-from wonka.log import Log
 from wonka.work import command as work_command
 from wonka.work import credit as work_credit
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.budget import daily_tokens_spent
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import Log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 

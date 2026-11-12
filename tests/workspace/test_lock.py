@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from wonka.lock import lock_held
-from wonka.workspace import IssueWorkspace
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.lock import lock_held
 
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue
