@@ -94,6 +94,8 @@ Write code a careful maintainer of this repository would merge as it is:
   what that is. Names say what a value is, not how it is stored.
 - Reuse the repository's helpers before writing a new one, and never copy
   logic: share it.
+- Write only what the plan needs now: no option, layer, or general helper for
+  a need it does not have.
 - Name a number or string whose meaning is not obvious.
 - Leave no unused code, commented-out code, or debugging output, and delete a
   file the change makes obsolete instead of leaving it beside its replacement.

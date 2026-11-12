@@ -40,6 +40,11 @@ Call `record_criterion` exactly once for every item under the plan's
   claim in a comment, a commit message, or a report is not evidence.
 - `evidence` names the file and the function or test that decides it, in one
   sentence. For an unmet criterion, say what is missing.
+- Before you record a criterion unmet, search for code that meets it outside
+  the diff: an existing function or a caller may already do it.
+- A criterion that only a run after merging can show, such as a pipeline run,
+  a log, or a deployment, is judged by the code that makes it hold, not by
+  evidence that cannot exist yet.
 - When you cannot tell, the criterion is not met.
 
 If the plan has no acceptance criteria, record one criterion for each step of
