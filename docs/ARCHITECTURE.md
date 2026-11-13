@@ -76,6 +76,7 @@ src/wonka/          # the package
   config.py         # the config file and its profiles folder
   models.py         # model providers and settings, and the chat models from them
   agent.py          # the agent runner, its step and time limits, and single calls
+  tool_results.py   # clearing old tool results from an agent's requests
   tools.py          # repository-scoped tools for the agents
   workspace/        # per-issue workspaces:
     issue.py        #   the workspace folders, and the log a command updates
@@ -679,6 +680,17 @@ see what the one before it did, and a command must test the edits before it.
 so, so a large file or a verbose test run cannot fill an agent's context. A
 call that is refused or fails returns a message instead of raising, so one
 wrong path does not end the run.
+
+**Old results cleared.** Every model request resends the whole conversation.
+Once a request passes about 80,000 tokens, the oldest tool results are replaced
+with a note that says they were removed and can be fetched again, until the
+request is back under about 30,000. The last four results and any the model
+has not seen yet stay whole, and so do short ones, such as a recorded verdict.
+Tool calls keep their arguments. Clearing comes in these rare batches, not one
+result a turn, because a provider's prompt cache only reuses an unchanged start
+of the request; between batches each request starts with the one before it.
+Only the requests change: the conversation an agent leaves for a report keeps
+every result.
 
 ## Security boundaries
 
