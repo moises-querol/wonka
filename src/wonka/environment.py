@@ -20,7 +20,7 @@ from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 
-from wonka import sandbox
+from wonka import install_record, sandbox
 from wonka.redact import SECRET_SUFFIXES, log_tail
 from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
 from wonka.workspace.log import CodeStep
@@ -117,10 +117,9 @@ def install_dependencies(
 ) -> None:
     """Run each toolchain's install command in its folder of a clone.
 
-    It runs on every call, because a rebase may have brought new dependencies;
-    an environment that is already up to date costs next to nothing. The lock
-    file is installed as committed and never rewritten, so installing leaves
-    no change in the clone.
+    An install is skipped while what it reads is unchanged since the folder's
+    last one, as `install_record` decides. The lock file is installed as
+    committed and never rewritten, so installing leaves no change in the clone.
     """
     for toolchain in toolchains:
         _install(repository, toolchain, timeout)
@@ -131,6 +130,15 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
     command = shlex.split(toolchain.install)
     image = toolchain.image
     directory = toolchain.directory(repository)
+    fingerprint = install_record.fingerprint(repository, toolchain)
+    if install_record.is_current(repository, toolchain, fingerprint):
+        logger.debug(
+            "dependencies: skipped %s in %s; nothing it installs from changed",
+            toolchain.install,
+            directory,
+        )
+        return
+    install_record.remember(repository, toolchain, None)
     logger.info("dependencies: running %s in %s", toolchain.install, directory)
     if image is None:
         run = partial(_on_host, directory, command, subprocess_environment(), timeout)
@@ -152,6 +160,7 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
             f"{toolchain.install}{toolchain.place} failed: "
             f"{result.stderr[-_ERROR_TAIL_CHARS:]}"
         )
+    install_record.remember(repository, toolchain, fingerprint)
 
 
 def _clone_environment(directory: Path) -> Path | None:
