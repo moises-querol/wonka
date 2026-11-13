@@ -588,14 +588,21 @@ ones already running end, and stop the command.
 
 ## Webhooks
 
-`serve` is a small standard-library HTTP server with a queue and a few worker
-threads.
+`serve` is a small standard-library HTTP server with one routing thread, a
+queue, and a few worker threads.
 
-A delivery's signature is checked before anything else is read, and a valid
-delivery is answered at once, since GitHub does not wait long. The router then
-works out which issues the event concerns, using as little of the payload as it
-can: a label, a comment, a pull request's branch, a finished check or status,
-or a push to the base branch.
+GitHub drops a delivery it waits more than ten seconds for, while routing one
+can call GitHub several times. So the request thread only checks the
+signature, before anything else is read, and parses the JSON, then hands the
+delivery to the routing thread: it answers 401 for a missing or wrong
+signature, 400 for a body that is not JSON, and 202 for everything else,
+without calling GitHub or reading a workspace. The routing thread takes the
+deliveries one at a time in the order they came; a failure there, such as an
+unreadable payload or a GitHub error, is printed and never stops the thread.
+
+The router works out which issues the event concerns, using as little of the
+payload as it can: a label, a comment, a pull request's branch, a finished
+check or status, or a push to the base branch.
 
 A completed check suite or a final commit status on the base branch concerns
 no issue at all, so it never reaches the queue. Before a delivery that concerns
