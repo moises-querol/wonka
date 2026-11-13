@@ -676,6 +676,11 @@ def steps(output: str) -> list[str]:
     ]
 
 
+def check_lines(output: str, name: str) -> list[str]:
+    """The lines a checklist printed for the check `name`."""
+    return [line for line in output.splitlines() if f"] {name}:" in line]
+
+
 def printed(output: str) -> list[str]:
     """Return the lines of a command's stdout that are not logged steps."""
     return [line for line in output.splitlines() if not _STEP.fullmatch(line)]

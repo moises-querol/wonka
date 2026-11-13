@@ -11,6 +11,7 @@ from typing import get_args
 from wonka import settings
 from wonka.config import AppCredentials, Config, DraftMode, load_config
 from wonka.doctor import command as doctor
+from wonka.doctor.checklist import Checklist
 from wonka.git import GITHUB_COM, GitError, GitHubHost, process
 from wonka.models import builtin_providers
 from wonka.setup.files import (
@@ -352,7 +353,7 @@ def run(args: argparse.Namespace) -> int:
         for slug in answers.repositories:
             print(create_label(slug, answers.label, _host(loaded)))
     print("\nRunning the doctor's local checks.")
-    checklist = doctor.Checklist()
+    checklist = Checklist()
     _, models = doctor.local_checks(checklist, args.dotenv)
     if (
         interactive
