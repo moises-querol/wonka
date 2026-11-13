@@ -22,6 +22,7 @@ from langgraph.errors import GraphRecursionError
 
 from wonka.models import OutOfTimeError, check_time, counting_retries, time_limit
 from wonka.spinner import Spinner
+from wonka.tool_results import ClearOldToolResults
 
 logger = logging.getLogger(__name__)
 
@@ -294,6 +295,10 @@ def run_agent(
     cut off at the model's output limit raises `CutOffError` before any tool
     call it holds runs.
 
+    Old tool results are cleared from the model's requests once the
+    conversation grows large, as `ClearOldToolResults` does; the state, and
+    so the conversation a `StepLimitError` holds, keeps them whole.
+
     `on_progress` receives the tool calls, token usage, and model requests so
     far after every step, and once more when the agent stops, including when it
     stops with an error.
@@ -302,6 +307,7 @@ def run_agent(
         model=model,
         tools=list(tools),
         system_prompt=f"{system_prompt}\n\n{step_budget(max_steps)}",
+        middleware=[ClearOldToolResults()],
     )
     logger.info("%s agent: started, limit of %d steps", name, max_steps)
     state: object = None
