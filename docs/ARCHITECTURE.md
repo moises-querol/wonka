@@ -85,6 +85,7 @@ src/wonka/          # the package
     budget.py       #   the daily token budget of a repository
     lock.py         #   the issue lock that keeps two processes off one issue
   environment.py    # running a clone's own code: install, tests, linter, tools
+  install_record.py # what a clone's last installs read, so an unchanged one is skipped
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
@@ -323,9 +324,8 @@ remote branch is the source of truth: the clone's branch is reset to it,
 dropping commits only the clone held, which the log names, and uncommitted
 changes. It is never rebased or merged onto its own remote, so whatever a person
 pushed, amended, or force-pushed there is what the run goes on from.
-It updates the branch with its base and runs each toolchain's install command
-without changing the lock file, since the update may bring new dependencies and
-installing must not look like work.
+It updates the branch with its base and detects the toolchains, but installs
+nothing yet: most calls find nothing to do.
 
 ### Choose what to do
 
@@ -350,6 +350,20 @@ comments and failures that arrive together are handled in one run.
 **The bot limit.** Review bots review every push, and Wonka pushes in answer,
 which could go on forever. So runs started only by bots are counted, and at the
 limit bots are ignored until a person's comment or a new plan resets the count.
+
+### Install
+
+Once a run is to start, before the baseline, each toolchain's install command
+runs without changing the lock file, since the update may have brought new
+dependencies and installing must not look like work. Resolving conflicts
+installs again afterwards, for the same reason. The default Python and Node installs are
+skipped while their command, image, and the files they read (`uv.lock`,
+`pyproject.toml`, and `.python-version`, or `package-lock.json` and
+`package.json`) are unchanged since that folder's last successful install and
+its `.venv` or `node_modules` is still there. `install_record.py` keeps their
+fingerprints in the clone's `.git` folder, so a new clone installs again. Go,
+whose modules live in a cache outside the clone, and a custom install command,
+which may read any file, always run.
 
 ### The baseline
 

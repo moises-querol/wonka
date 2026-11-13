@@ -182,11 +182,12 @@ def _prepare_repository(
     log: IssueLog,
     account: Account,
 ) -> tuple[Repository, tuple[Toolchain, ...], bool]:
-    """Return the issue's clone on its branch, with dependencies installed.
+    """Return the issue's clone on its branch.
 
     The clone is of the repository the issue changes. Also returns the
     toolchains its files name, resolved before any model call, and whether the
-    branch conflicts with the base branch.
+    branch conflicts with the base branch. Their dependencies are installed
+    only once a run starts, since most calls find nothing to do.
     """
     slug = log.code_slug
     with log.step("clone"):
@@ -202,8 +203,6 @@ def _prepare_repository(
         discard_unfinished(repository, log)
         conflicted = not _prepare_branch(repository, reference, log)
     toolchains = resolve_toolchain(repository.path, slug)
-    with log.step("install"):
-        install_dependencies(repository.path, toolchains, command_timeout())
     return repository, toolchains, conflicted
 
 
@@ -551,6 +550,8 @@ def _apply_run(
             models["reply"],
         )
         return 0
+    with log.step("install"):
+        install_dependencies(repository.path, toolchains, command_timeout())
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):
         baseline = _check_baseline(workspace, repository, toolchains, log)

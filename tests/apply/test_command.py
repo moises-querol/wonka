@@ -515,20 +515,47 @@ def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
     assert "error" not in last_step
 
 
-def test_dependencies_are_installed_in_the_clone(
+def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
     plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    events: list[object] = []
+    monkeypatch.setattr(
+        apply_command,
+        "install_dependencies",
+        lambda repository, toolchains, timeout: events.append(repository),
+    )
+    monkeypatch.setattr(
+        apply_command,
+        "check_baseline",
+        lambda repository, toolchains, timeout: events.append("baseline"),
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    cli.main(["apply", str(plan)])
+
+    assert events == [plan.parent / "repo", "baseline"]
+
+
+def test_a_call_with_nothing_to_do_installs_nothing(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
     installed: list[Path] = []
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
         lambda repository, toolchains, timeout: installed.append(repository),
     )
-    agent_runs.script = [writes("feature.py"), verdict()]
+    capsys.readouterr()
 
-    cli.main(["apply", str(plan)])
+    assert cli.main(["apply", str(plan)]) == 0
 
-    assert installed == [plan.parent / "repo"]
+    assert "Nothing to do. Pull request:" in capsys.readouterr().out
+    assert installed == []
+    assert len(read_log(plan)["runs"]) == 1
 
 
 def test_a_repository_with_no_lock_file_stops_before_any_model_call(
