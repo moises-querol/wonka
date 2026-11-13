@@ -27,6 +27,7 @@ from wonka.apply import rounds
 from wonka.apply import work as apply_work
 from wonka.clean import command as clean_command
 from wonka.doctor import command as doctor_command
+from wonka.doctor import repository as doctor_repository
 from wonka.git import (
     Comment,
     Issue,
@@ -247,6 +248,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(doctor_command, "GitHub", lambda account: fake)
+    monkeypatch.setattr(doctor_repository, "GitHub", lambda account: fake)
     return fake
 
 

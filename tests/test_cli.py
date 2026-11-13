@@ -350,7 +350,7 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
 
     monkeypatch.setattr(cli.doctor_command, "_version", unexpected)
     monkeypatch.setattr(cli.doctor_command, "model_probes", unexpected)
-    monkeypatch.setattr(cli.doctor_command, "_repository", unexpected)
+    monkeypatch.setattr(cli.doctor_command, "check_repository", unexpected)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["doctor", url, "--models"])
