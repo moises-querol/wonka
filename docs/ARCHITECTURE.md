@@ -75,6 +75,7 @@ src/wonka/          # the package
   settings.py       # settings shared by the commands, read from the config file
   config.py         # the config file and its profiles folder
   models.py         # model providers and settings, and the chat models from them
+  reasoning_details.py  # the streamed reasoning OpenRouter wants back
   agent.py          # the agent runner, its step and time limits, and single calls
   tool_results.py   # clearing old tool results from an agent's requests
   tools.py          # repository-scoped tools for the agents
@@ -136,6 +137,9 @@ adding one takes a config table and no code. Providers differ in ways Wonka smoo
   to through their Anthropic-compatible APIs. Gemini instead attaches its reasoning to tool
   calls. Its own client sends it back; over its OpenAI-compatible API the
   OpenAI chat client drops that field, so Wonka keeps it and sends it back.
+  OpenRouter streams the reasoning as `reasoning_details` fragments, which
+  that client drops too, so Wonka joins them back into whole entries and sends
+  them with the assistant message.
 - **Token counts.** Gemini's OpenAI-compatible API repeats an answer's usage
   in several streamed chunks, which the OpenAI client adds up, so the built-in
   `gemini` provider uses Gemini's own API, whose client counts each answer

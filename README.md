@@ -53,7 +53,8 @@ on. The rest of the team only uses it from GitHub.
   commands and its image, as the user guide shows. You need push access to it; forks
   are not supported.
 - An **API key** for a model provider: Anthropic, OpenAI, Google Gemini,
-  Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), or Xiaomi MiMo. A local
+  Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), Xiaomi MiMo, or
+  OpenRouter. A local
   [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`),

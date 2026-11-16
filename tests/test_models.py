@@ -101,6 +101,7 @@ def test_without_a_config_file_names_pick_their_provider(
     monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
     monkeypatch.setenv("QWEN_API_KEY", "qwen-key")
     monkeypatch.setenv("ZAI_API_KEY", "zai-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
     openai = {
         "client": "openai",
         "api_key": "test-key",
@@ -187,6 +188,13 @@ def test_without_a_config_file_names_pick_their_provider(
             "max_retries": 0,
             "streaming": (True, True),
         },
+        "openrouter:anthropic/claude-sonnet-5.5": {
+            **openai,
+            "model": "anthropic/claude-sonnet-5.5",
+            "api_key": "openrouter-key",
+            "base_url": "https://openrouter.ai/api/v1",
+            "use_responses_api": False,
+        },
         "ollama:qwen3:8b": {
             **openai,
             "model": "qwen3:8b",
@@ -242,6 +250,62 @@ def test_gemini_on_its_openai_api_gets_its_thought_signature_back(
     first, second = payload["messages"][1]["tool_calls"]
     assert first["extra_content"] == signed
     assert "extra_content" not in second
+
+
+def test_openrouter_gets_its_streamed_reasoning_details_back_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
+    model = models.ModelFactory.create(
+        ModelSettings(
+            models.builtin_providers()["openrouter"],
+            "anthropic/claude-sonnet-5.5",
+            "xhigh",
+            120,
+            20,
+        )
+    )
+    assert isinstance(model, ChatOpenAI)
+    text = {"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1"}
+    encrypted = {"type": "reasoning.encrypted", "index": 1, "data": "x"}
+    deltas = [
+        {"reasoning_details": [{**text, "text": "Read "}]},
+        {"reasoning_details": [{**text, "text": "it first."}]},
+        {"reasoning_details": [{**text, "text": "", "signature": "sig"}]},
+        {"reasoning_details": [encrypted]},
+        {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ]
+        },
+    ]
+    chunks = [
+        model._convert_chunk_to_generation_chunk(
+            {"choices": [{"delta": {"role": "assistant", **delta}}]},
+            AIMessageChunk,
+            None,
+        )
+        for delta in deltas
+    ]
+    turn = chunks[0].message  # type: ignore[union-attr]
+    for chunk in chunks[1:]:
+        turn += chunk.message  # type: ignore[union-attr]
+
+    payload = model._get_request_payload(
+        [HumanMessage("Plan it."), turn, ToolMessage("VALUE = 1", tool_call_id="c1")]
+    )
+
+    assert payload["reasoning_effort"] == "xhigh"
+    assert "reasoning_details" not in payload["messages"][0]
+    assert payload["messages"][1]["reasoning_details"] == [
+        {**text, "text": "Read it first.", "signature": "sig"},
+        encrypted,
+    ]
 
 
 def test_deepseek_gets_its_reasoning_back_and_room_to_answer(

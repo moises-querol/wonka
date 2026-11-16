@@ -25,10 +25,10 @@ from wonka.git import Trust
 from wonka.models import ModelSettings, Provider, builtin_providers
 
 PROVIDERS_EXAMPLE = """
-[providers.openrouter]
+[providers.gateway]
 api = "openai-chat"
-base_url = "https://openrouter.ai/api/v1"
-api_key_env = "OPENROUTER_API_KEY"
+base_url = "https://llm.example.com/v1"
+api_key_env = "GATEWAY_API_KEY"
 
 [providers.gpu-box]
 api = "openai-chat"
@@ -224,16 +224,13 @@ def test_provider_prefix_selects_any_provider(
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
     write_profiles(PROVIDERS_PROFILES)
-    monkeypatch.setenv("WONKA_MODEL", "openrouter:meta-llama/llama-3.3-70b-instruct")
+    monkeypatch.setenv("WONKA_MODEL", "gateway:meta-llama/llama-3.3-70b-instruct")
 
     found = resolve()
 
     assert found.model == "meta-llama/llama-3.3-70b-instruct"
     assert found.provider == Provider(
-        "openrouter",
-        "openai-chat",
-        "https://openrouter.ai/api/v1",
-        "OPENROUTER_API_KEY",
+        "gateway", "openai-chat", "https://llm.example.com/v1", "GATEWAY_API_KEY"
     )
 
 
@@ -273,6 +270,7 @@ def test_a_provider_in_the_file_replaces_the_builtin_one(
             "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic",
         ),
         ("zai", "glm-5.3", "https://open.bigmodel.cn/api/anthropic"),
+        ("openrouter", "openrouter:openai/gpt-5", "https://gateway.example/v1"),
     ],
 )
 def test_a_provider_of_a_builtin_name_keeps_the_fields_it_leaves_out(
@@ -336,6 +334,10 @@ def test_a_profile_can_turn_retries_off(config_file: Path) -> None:
         ("deepseek", ["low", "low", "low", "high", "high", "max", "max"]),
         ("qwen", ["low", "low", "low", "medium", "high", "xhigh", "max"]),
         ("zai", ["low", "low", "low", "high", "high", "max", "max"]),
+        (
+            "openrouter",
+            ["none", "minimal", "low", "medium", "high", "xhigh", "xhigh"],
+        ),
     ],
 )
 def test_each_provider_is_sent_its_own_name_for_every_level(
@@ -834,16 +836,16 @@ def test_a_missing_key_of_a_configured_provider_stops_every_command(
 ) -> None:
     config_file.write_text(PROVIDERS_EXAMPLE, encoding="utf-8")
     write_profiles(PROVIDERS_PROFILES)
-    monkeypatch.setenv("WONKA_MODEL", "openrouter:some/model")
+    monkeypatch.setenv("WONKA_MODEL", "gateway:some/model")
     if value is None:
-        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+        monkeypatch.delenv("GATEWAY_API_KEY", raising=False)
     else:
-        monkeypatch.setenv("OPENROUTER_API_KEY", value)
+        monkeypatch.setenv("GATEWAY_API_KEY", value)
 
     for arguments in (["plan", ISSUE_URL], ["apply", "plan.md"], ["work", "a/b"]):
         with pytest.raises(SystemExit, match="2"):
             cli.main(arguments)
-        assert "OPENROUTER_API_KEY is required" in capsys.readouterr().err
+        assert "GATEWAY_API_KEY is required" in capsys.readouterr().err
 
 
 def test_plan_checks_only_the_key_of_the_plan_role(

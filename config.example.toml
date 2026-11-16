@@ -12,11 +12,11 @@
 # base_url = "https://open.bigmodel.cn/api/anthropic"   # keys issued on open.bigmodel.cn
 # [providers.ollama]
 # base_url = "http://gpu-box:11434/v1"
-# Any other server:
-# [providers.openrouter]
+# Any other server, such as vLLM or a company gateway:
+# [providers.gateway]
 # api = "openai-chat"
-# base_url = "https://openrouter.ai/api/v1"
-# api_key_env = "OPENROUTER_API_KEY"
+# base_url = "https://llm.example.com/v1"
+# api_key_env = "GATEWAY_API_KEY"
 
 # Profiles, each a model and its tuning, live in the `profiles` folder beside
 # this file: one table per profile, named after it, in any of its `*.toml`
