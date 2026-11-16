@@ -46,8 +46,8 @@ def deliver(
     branch: str = BASE,
     payload_sha: str = COMMIT,
     event: str = "check_suite",
-) -> HTTPStatus:
-    """Deliver a check suite whose payload names some commit of the base branch."""
+) -> str:
+    """Deliver a check suite naming some commit of the base branch; route it."""
     body = json.dumps(
         {
             "repository": REPOSITORY,
@@ -55,13 +55,13 @@ def deliver(
             "check_suite": {"head_branch": branch, "head_sha": payload_sha},
         }
     ).encode()
-    return receiver.deliver(event, signature(body), body)
+    return route(receiver, event, body)
 
 
 def deliver_status(
     receiver: Receiver, *, state: str = "success", branch: str = BASE
-) -> HTTPStatus:
-    """Deliver a commit status that names the branches the commit is on."""
+) -> str:
+    """Deliver a commit status naming the branches the commit is on; route it."""
     body = json.dumps(
         {
             "repository": REPOSITORY,
@@ -70,7 +70,13 @@ def deliver_status(
             "branches": [{"name": branch}],
         }
     ).encode()
-    return receiver.deliver("status", signature(body), body)
+    return route(receiver, "status", body)
+
+
+def route(receiver: Receiver, event: str, body: bytes) -> str:
+    """Answer a delivery, then route it as the routing thread would."""
+    assert receiver.deliver(event, signature(body), body) == HTTPStatus.ACCEPTED
+    return receiver.route_next()
 
 
 def failed(name: str = "lint") -> Check:
@@ -105,7 +111,7 @@ def test_a_failed_base_check_opens_one_marker_issue(
     github.checks_by_commit[COMMIT] = [failed()]
     github.pull_requests_by_commit[COMMIT] = [PullRequest(7, PULL_REQUEST_URL)]
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     (created,) = github.created_issues
     body = created["body"]
@@ -129,7 +135,7 @@ def test_the_latest_commit_decides_whatever_the_payload_names(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
 
-    assert deliver(receiver, payload_sha=ANOTHER) == HTTPStatus.ACCEPTED
+    assert deliver(receiver, payload_sha=ANOTHER) != "no step"
 
     assert len(github.created_issues) == 1
 
@@ -141,7 +147,7 @@ def test_a_base_branch_whose_checks_only_run_opens_nothing(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = checks
 
-    assert deliver(receiver, payload_sha=ANOTHER) == HTTPStatus.NO_CONTENT
+    assert deliver(receiver, payload_sha=ANOTHER) == "no step"
 
     assert github.created_issues == []
 
@@ -152,7 +158,7 @@ def test_a_base_commit_without_checks_opens_nothing(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = []
 
-    assert deliver(receiver) == HTTPStatus.NO_CONTENT
+    assert deliver(receiver) == "no step"
 
     assert github.created_issues == []
 
@@ -167,7 +173,7 @@ def test_another_action_or_branch_opens_nothing(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
 
-    assert deliver(receiver, action=action, branch=branch) == HTTPStatus.NO_CONTENT
+    assert deliver(receiver, action=action, branch=branch) == "no step"
 
     assert github.created_issues == []
 
@@ -180,7 +186,7 @@ def test_a_base_branch_falls_back_to_the_default_branch(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert len(github.created_issues) == 1
 
@@ -193,7 +199,7 @@ def test_checks_that_cannot_be_read_are_reported(
     github.latest_commit_sha = COMMIT
     github.checks_error = GitError("gh failed: HTTP 403")
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert "the base branch's checks could not be read" in capsys.readouterr().err
     assert github.created_issues == []
@@ -204,12 +210,12 @@ def test_a_new_failing_commit_comments_on_the_open_marker_issue(
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     (created,) = github.created_issues
     github.latest_commit_sha = ANOTHER
     github.checks_by_commit[ANOTHER] = [failed()]
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert len(github.created_issues) == 1
     ((number, comment),) = github.replies
@@ -224,20 +230,20 @@ def test_a_reported_commit_is_not_reported_again_after_its_issue_closed(
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     (created,) = github.created_issues
     github.latest_commit_sha = ANOTHER
     github.checks_by_commit[ANOTHER] = [passed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     assert github.closed_issue_numbers == [created["reference"].number]
 
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.NO_CONTENT
+    assert deliver(receiver) == "no step"
 
     github.latest_commit_sha = THIRD
     github.checks_by_commit[THIRD] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert len(github.created_issues) == 2
     assert github.created_issues[-1]["reference"].number != created["reference"].number
@@ -248,13 +254,13 @@ def test_a_commit_only_named_as_green_is_reported_when_it_fails_later(
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     github.latest_commit_sha = ANOTHER
     github.checks_by_commit[ANOTHER] = [passed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     github.checks_by_commit[ANOTHER] = [passed(), failed("late-suite")]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert len(github.created_issues) == 2
     assert ANOTHER in github.created_issues[-1]["body"]
@@ -267,7 +273,7 @@ def test_a_failed_check_that_skip_checks_names_opens_nothing(
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed("lint"), passed()]
 
-    assert deliver(receiver) == HTTPStatus.NO_CONTENT
+    assert deliver(receiver) == "no step"
 
     assert github.created_issues == []
 
@@ -277,12 +283,12 @@ def test_all_passed_comments_on_and_closes_the_open_marker_issue(
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     (created,) = github.created_issues
     github.latest_commit_sha = ANOTHER
     github.checks_by_commit[ANOTHER] = [passed()]
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     ((number, comment),) = github.replies
     assert number == created["reference"].number
@@ -297,14 +303,14 @@ def test_all_passed_leaves_a_marker_issue_a_person_labelled_wonka_open(
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
     (created,) = github.created_issues
     number = created["reference"].number
     github.issue_labels[number] = {"wonka"}
     github.latest_commit_sha = ANOTHER
     github.checks_by_commit[ANOTHER] = [passed()]
 
-    assert deliver(receiver) == HTTPStatus.ACCEPTED
+    assert deliver(receiver) != "no step"
 
     assert len(github.replies) == 1
     assert github.closed_issue_numbers == []
@@ -318,7 +324,7 @@ def test_a_final_status_on_the_base_branch_opens_the_marker_issue(
     github.statuses_by_commit[COMMIT] = [failed_status()]
     github.pull_requests_by_commit[COMMIT] = [PullRequest(7, PULL_REQUEST_URL)]
 
-    assert deliver_status(receiver) == HTTPStatus.ACCEPTED
+    assert deliver_status(receiver) != "no step"
 
     (created,) = github.created_issues
     assert COMMIT in created["body"]
@@ -334,6 +340,6 @@ def test_a_pending_status_on_the_base_branch_opens_nothing(
     github.latest_commit_sha = COMMIT
     github.statuses_by_commit[COMMIT] = [pending_status()]
 
-    assert deliver_status(receiver, state="pending") == HTTPStatus.NO_CONTENT
+    assert deliver_status(receiver, state="pending") == "no step"
 
     assert github.created_issues == []

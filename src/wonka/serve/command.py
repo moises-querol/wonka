@@ -10,12 +10,13 @@ import threading
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Queue
 from typing import cast
 
 from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.serve.base import base_delivery, marker_label
-from wonka.serve.events import Router, signed
+from wonka.serve.events import Payload, Router, signed
 from wonka.settings import (
     base_branch,
     github_account,
@@ -109,32 +110,63 @@ class StepQueue:
 
 
 class Receiver:
-    """Checks each delivery and queues the steps it calls for."""
+    """Answers each delivery at once, then routes it on one routing thread.
+
+    GitHub drops a delivery it waits more than ten seconds for, and routing
+    may call GitHub several times, so the request thread only checks the
+    signature and the JSON before it answers; the routing thread takes the
+    deliveries in the order they came and queues the steps they call for.
+    """
 
     def __init__(self, secret: str, router: Router, queue: StepQueue) -> None:
         self.secret = secret
         self.router = router
         self.queue = queue
+        self.deliveries: Queue[tuple[str, Payload]] = Queue()
 
     def deliver(self, event: str, signature: str, body: bytes) -> HTTPStatus:
-        """Answer one delivery and print one line about it on stderr."""
+        """Answer one delivery and leave it to the routing thread."""
         if not signed(self.secret, body, signature):
             self.report(event, "refused: missing or wrong signature")
             return HTTPStatus.UNAUTHORIZED
         try:
             payload = json.loads(body)
-            references = self.router.route(event, payload)
-            cancelled = [
-                reference
-                for reference in references
-                if self.router.cancels(event, payload, reference)
-            ]
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
+        except ValueError as error:
             self.report(event, f"ignored: unreadable payload ({error})")
             return HTTPStatus.BAD_REQUEST
+        self.deliveries.put((event, payload))
+        return HTTPStatus.ACCEPTED
+
+    def route_next(self) -> str:
+        """Wait for the next delivery, route it, and print and return its line."""
+        event, payload = self.deliveries.get()
+        try:
+            outcome = self._route(event, payload)
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            outcome = f"ignored: unreadable payload ({error})"
         except GitError as error:
-            self.report(event, f"not queued: {error}")
-            return HTTPStatus.BAD_GATEWAY
+            outcome = f"not queued: {error}"
+        except Exception as error:  # a failed delivery must not stop routing
+            outcome = f"not routed: {error or type(error).__name__}"
+        self.report(event, outcome)
+        return outcome
+
+    def route_forever(self) -> None:
+        while True:
+            self.route_next()
+
+    def start(self) -> None:
+        """Route the deliveries on one thread, in the order they came."""
+        threading.Thread(target=self.route_forever, daemon=True).start()
+
+    def _route(self, event: str, payload: Payload) -> str:
+        """Queue the steps one delivery calls for and say what was done."""
+        references = self.router.route(event, payload)
+        cancelled = [
+            reference
+            for reference in references
+            if self.router.cancels(event, payload, reference)
+        ]
         if not references:
             outcome = base_delivery(
                 self.router.github,
@@ -143,14 +175,10 @@ class Receiver:
                 marker_label(status_label_prefix()),
                 self.router.label,
             )
-            if outcome is not None:
-                self.report(event, outcome)
-                return HTTPStatus.ACCEPTED
-            self.report(event, "no step")
-            return HTTPStatus.NO_CONTENT
+            return "no step" if outcome is None else outcome
         for reference in cancelled:
             self.queue.cancel(reference)
-        outcomes = [
+        return ", ".join(
             f"{reference.slug}#{reference.number} "
             + (
                 "cancelled"
@@ -160,9 +188,7 @@ class Receiver:
                 else "already waiting"
             )
             for reference in references
-        ]
-        self.report(event, ", ".join(outcomes))
-        return HTTPStatus.ACCEPTED
+        )
 
     @staticmethod
     def report(event: str, outcome: str) -> None:
@@ -222,8 +248,10 @@ def run(args: argparse.Namespace) -> int:
         lambda reference: commands_step(github, reference),
     )
     queue.start(serve_workers())
+    receiver = Receiver(secret, router, queue)
+    receiver.start()
     host, port = serve_address()
-    server = Server((host, port), Receiver(secret, router, queue))
+    server = Server((host, port), receiver)
     print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
     with server:
         server.serve_forever()

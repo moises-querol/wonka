@@ -27,7 +27,14 @@ from helpers import (
 )
 
 from wonka import cli, settings
-from wonka.git import Comment, GitHubHost, IssueReference, LabelledIssue, PullRequest
+from wonka.git import (
+    Comment,
+    GitError,
+    GitHubHost,
+    IssueReference,
+    LabelledIssue,
+    PullRequest,
+)
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
@@ -90,9 +97,11 @@ def comment(number: int, label: str, action: str = "created") -> dict[str, Any]:
     return {"action": action, "issue": {"number": number, "labels": [{"name": label}]}}
 
 
-def deliver(receiver: Receiver, event: str, payload: dict[str, Any]) -> HTTPStatus:
+def deliver(receiver: Receiver, event: str, payload: dict[str, Any]) -> str:
+    """Deliver an event, route it as the routing thread would, return its line."""
     body = json.dumps({"repository": REPOSITORY, **payload}).encode()
-    return receiver.deliver(event, signature(body), body)
+    assert receiver.deliver(event, signature(body), body) == HTTPStatus.ACCEPTED
+    return receiver.route_next()
 
 
 def waiting(receiver: Receiver) -> list[int]:
@@ -222,13 +231,13 @@ def test_an_event_names_its_issue_on_the_configured_host(
 def test_a_labelled_issue_is_queued_and_answered_before_its_step(
     receiver: Receiver, steps: Steps, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    status = deliver(
+    outcome = deliver(
         receiver,
         "issues",
         {"action": "labeled", "label": {"name": "wonka"}, "issue": {"number": 42}},
     )
 
-    assert status == HTTPStatus.ACCEPTED
+    assert outcome == "acme/widgets#42 queued"
     assert steps.taken == []
     assert waiting(receiver) == [42]
     assert capsys.readouterr().err == "issues: acme/widgets#42 queued\n"
@@ -344,9 +353,9 @@ def test_a_labelled_issue_is_queued_and_answered_before_its_step(
 def test_events_queue_the_issues_they_concern(
     receiver: Receiver, event: str, payload: dict[str, Any], queued: list[int]
 ) -> None:
-    status = deliver(receiver, event, payload)
+    outcome = deliver(receiver, event, payload)
 
-    assert status == (HTTPStatus.ACCEPTED if queued else HTTPStatus.NO_CONTENT)
+    assert (outcome == "no step") == (not queued)
     assert waiting(receiver) == queued
 
 
@@ -358,8 +367,10 @@ def test_a_push_to_the_base_branch_is_the_one_that_counts(
         router.github, "wonka", "wonka/", "develop", router.in_review
     )
 
-    assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == 204
-    assert deliver(receiver, "push", {"ref": "refs/heads/develop"}) == 202
+    assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == "no step"
+    assert deliver(receiver, "push", {"ref": "refs/heads/develop"}) == (
+        "acme/widgets#42 queued"
+    )
 
 
 def test_deliveries_for_a_waiting_or_running_issue_add_one_more_step(
@@ -429,7 +440,85 @@ def test_an_unreadable_payload_is_refused(receiver: Receiver) -> None:
     body = b"not json"
 
     assert receiver.deliver("issues", signature(body), body) == 400
+    assert receiver.deliveries.empty()
     assert waiting(receiver) == []
+
+
+class Unreachable:
+    """A router that fails the test if the request thread routes a delivery."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"the request thread used the router's {name}")
+
+
+def test_a_delivery_is_answered_before_it_is_routed(
+    receiver: Receiver, capsys: pytest.CaptureFixture[str]
+) -> None:
+    receiver.router = Unreachable()  # type: ignore[assignment]
+    body = json.dumps({"repository": REPOSITORY, "ref": "refs/heads/main"}).encode()
+
+    assert receiver.deliver("push", signature(body), body) == HTTPStatus.ACCEPTED
+
+    assert receiver.deliveries.qsize() == 1
+    assert waiting(receiver) == []
+    assert capsys.readouterr().err == ""
+
+
+class FailingRouter(Router):
+    """Fails to route some events, as a GitHub that is down would."""
+
+    def route(self, event: str, payload: dict[str, Any]) -> list[IssueReference]:
+        if event == "push":
+            raise GitError("gh failed: HTTP 502")
+        if event == "status":
+            raise RuntimeError("unexpected")
+        return super().route(event, payload)
+
+
+def test_a_delivery_that_fails_to_route_is_printed_and_the_next_one_routes(
+    receiver: Receiver, capsys: pytest.CaptureFixture[str]
+) -> None:
+    router = receiver.router
+    receiver.router = FailingRouter(
+        router.github, "wonka", "wonka/", None, router.in_review
+    )
+
+    assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == (
+        "not queued: gh failed: HTTP 502"
+    )
+    assert deliver(receiver, "status", {"state": "success"}) == (
+        "not routed: unexpected"
+    )
+    assert (
+        deliver(receiver, "issues", {"action": "labeled", "label": {"name": "wonka"}})
+        == "ignored: unreadable payload ('issue')"
+    )
+    assert deliver(receiver, "issue_comment", comment(42, "wonka")) == (
+        "acme/widgets#42 queued"
+    )
+    assert waiting(receiver) == [42]
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "push: not queued: gh failed: HTTP 502"
+    )
+
+
+def test_deliveries_are_routed_in_the_order_they_came(
+    receiver: Receiver, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for number in (43, 42, 44):
+        body = json.dumps({"repository": REPOSITORY, **comment(number, "wonka")})
+        receiver.deliver("issue_comment", signature(body.encode()), body.encode())
+    assert capsys.readouterr().err == ""
+
+    for _ in range(3):
+        receiver.route_next()
+
+    assert waiting(receiver) == [43, 42, 44]
+    assert capsys.readouterr().err.splitlines() == [
+        "issue_comment: acme/widgets#43 queued",
+        "issue_comment: acme/widgets#42 queued",
+        "issue_comment: acme/widgets#44 queued",
+    ]
 
 
 def test_the_server_answers_a_signed_delivery_on_the_loopback(
@@ -461,6 +550,8 @@ def test_the_server_answers_a_signed_delivery_on_the_loopback(
         server.shutdown()
         server.server_close()
 
+    assert waiting(receiver) == []
+    receiver.route_next()
     assert waiting(receiver) == [42]
 
 
@@ -680,11 +771,13 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
         **comment(42, "wonka"),
         "comment": {"id": 101, "author_association": "OWNER"},
     }
-    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+    outcome = deliver(receiver, "issue_comment", payload)
     if association == "NONE":
+        assert outcome == "acme/widgets#42 already waiting"
         assert waiting(receiver) == [42]
         assert receiver.queue.controls == []
         return
+    assert outcome == "acme/widgets#42 cancelled"
     assert waiting(receiver) == []
     assert receiver.queue.controls == [ISSUE]
     receiver.queue.run_next()
@@ -703,9 +796,11 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
         deliver(
             receiver, "issue_comment", {**comment(42, "wonka"), "comment": {"id": 102}}
         )
-        == HTTPStatus.ACCEPTED
+        == "acme/widgets#42 queued"
     )
-    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+    assert deliver(receiver, "issue_comment", payload) == (
+        "acme/widgets#42 already waiting"
+    )
     assert waiting(receiver) == [42]
     agent_runs.script = [
         lambda tools: PLAN,
@@ -741,7 +836,7 @@ def test_cancel_on_an_issue_without_the_label_is_still_acknowledged(
         "comment": {"id": 101, "author_association": "OWNER"},
     }
 
-    assert deliver(receiver, "issue_comment", payload) == HTTPStatus.ACCEPTED
+    assert deliver(receiver, "issue_comment", payload) == "acme/widgets#42 cancelled"
 
     assert waiting(receiver) == []
     assert receiver.queue.controls == [ISSUE]
@@ -777,7 +872,7 @@ def test_cancel_in_a_pr_conversation_removes_waiting_work(
                 "comment": {"id": 101},
             },
         )
-        == HTTPStatus.ACCEPTED
+        == "acme/widgets#42 cancelled"
     )
     assert waiting(receiver) == []
     receiver.queue.run_next()

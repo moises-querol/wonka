@@ -709,8 +709,10 @@ To set it up:
 How deliveries are handled:
 
 - Every other delivery does nothing.
-- A delivery is answered at once, and its issues are acted on afterwards in
-  the order they came.
+- A delivery is answered at once, before Wonka asks GitHub anything, and is
+  routed to its issues afterwards in the order they came. GitHub's delivery
+  log therefore shows a delivery as accepted even when routing it fails
+  later; that failure is only in `serve`'s line on stderr.
 - Up to `[serve]` `workers` issues (2) are acted on at once, never one issue
   twice at once.
 - Deliveries for an issue that is already waiting are merged, so a burst of
