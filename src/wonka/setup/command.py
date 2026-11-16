@@ -35,6 +35,7 @@ SUGGESTED_MODELS = {
     "deepseek": "deepseek-v4-pro",
     "qwen": "qwen3.7-plus",
     "zai": "glm-5.3",
+    "openrouter": "anthropic/claude-opus-5.5",
     "ollama": "qwen3",
 }
 DRAFT_MODES: tuple[str, ...] = get_args(DraftMode)

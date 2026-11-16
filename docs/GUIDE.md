@@ -1132,10 +1132,10 @@ max_retries = 3
 And `config.toml`:
 
 ```toml
-[providers.openrouter]
+[providers.gateway]
 api = "openai-chat"                        # or openai-responses, anthropic, gemini
-base_url = "https://openrouter.ai/api/v1"  # required for openai-chat
-api_key_env = "OPENROUTER_API_KEY"         # must end in _KEY, _TOKEN, or _SECRET
+base_url = "https://llm.example.com/v1"    # required for openai-chat
+api_key_env = "GATEWAY_API_KEY"            # must end in _KEY, _TOKEN, or _SECRET
 
 [roles]
 default = "opus-low"
@@ -1171,12 +1171,12 @@ Each agent has a role, named after its prompt:
 
 ### Providers
 
-Describe other servers (OpenRouter, vLLM, a company gateway) as providers, as
-`[providers.openrouter]` does in the example above. The key itself never goes
+Describe other servers (vLLM, a company gateway) as providers, as
+`[providers.gateway]` does in the example above. The key itself never goes
 in the file.
 
 `anthropic`, `openai`, `gemini`, `mimo`, `moonshot`, `deepseek`, `qwen`, `zai`,
-and `ollama` are built in. A table of the same name changes only the fields it sets, so
+`openrouter`, and `ollama` are built in. A table of the same name changes only the fields it sets, so
 `[providers.moonshot]` with `base_url = "https://api.moonshot.cn/v1"` serves
 keys issued in mainland China.
 
@@ -1193,13 +1193,17 @@ base_url = "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic"
 `zai` is Z.ai, for GLM models, and takes GLM Coding Plan keys too. Keys issued
 on open.bigmodel.cn need `base_url = "https://open.bigmodel.cn/api/anthropic"`.
 
+`openrouter` reaches many makers' models with one key, under OpenRouter's
+names for them, such as `openrouter:anthropic/claude-sonnet-5.5`.
+
 **Reasoning effort.** `reasoning_effort` takes `none`, `minimal`, `low`,
 `medium`, `high`, `xhigh`, or `max` for every provider.
 
-- Anthropic, Gemini, Moonshot, DeepSeek, Qwen Cloud, and Z.ai get their nearest
-  level, rounding up (Kimi K3, DeepSeek V4, and GLM-5.3 accept only `low`,
+- Anthropic, Gemini, Moonshot, DeepSeek, Qwen Cloud, Z.ai, and OpenRouter get
+  their nearest level, rounding up (Kimi K3, DeepSeek V4, and GLM-5.3 accept only `low`,
   `high`, and `max`).
-  Gemini stops at `high`, so `xhigh` and `max` send that.
+  Gemini stops at `high`, so `xhigh` and `max` send that; OpenRouter stops at
+  `xhigh`, so `max` sends that.
   Qwen Cloud itself maps `high` and `max` to `xhigh` on Qwen 3.8.
 - A profile's `efforts` table renames levels for that profile only, such as
   `efforts = { xhigh = "high", max = "high" }`.
@@ -1225,6 +1229,7 @@ its provider:
 | `deepseek-…` | DeepSeek | `DEEPSEEK_API_KEY` |
 | `qwen…` | Qwen Cloud | `QWEN_API_KEY` |
 | `glm-…` | Z.ai | `ZAI_API_KEY` |
+| `openrouter:…` | OpenRouter | `OPENROUTER_API_KEY` |
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 

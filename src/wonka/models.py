@@ -32,6 +32,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
+from wonka import reasoning_details
 from wonka.retry import backoff
 
 APIS = ("openai-chat", "openai-responses", "anthropic", "gemini")
@@ -177,6 +178,17 @@ def builtin_providers() -> dict[str, Provider]:
             # The Anthropic client does not know GLM's models, so it would cut
             # their answers at 4,096 tokens; GLM-5.3 allows 128K.
             max_output_tokens=65_536,
+        ),
+        "openrouter": Provider(
+            "openrouter",
+            # Many makers' models behind one key, named `<maker>/<model>`. On
+            # its Chat Completions API, Wonka keeps the reasoning details it
+            # streams and sends them back between tool calls, as it asks.
+            "openai-chat",
+            base_url="https://openrouter.ai/api/v1",
+            api_key_env="OPENROUTER_API_KEY",
+            # Its OpenAI-style reasoning_effort stops at xhigh.
+            efforts={"max": "xhigh"},
         ),
         "ollama": Provider(
             "ollama", "openai-chat", base_url="http://localhost:11434/v1"
@@ -415,22 +427,29 @@ class _RetryingChatOpenAI(ChatOpenAI):
         default_chunk_class: type,
         base_generation_info: dict | None,
     ) -> ChatGenerationChunk | None:
-        """Keep what a server adds to a tool call, which the client drops.
+        """Keep what a server adds to a tool call, and its reasoning details.
 
-        Gemini puts its thought signature there and refuses a later request
-        that does not send it back.
+        The client drops both. Gemini puts its thought signature in a tool
+        call and refuses a later request that does not send it back;
+        OpenRouter asks for the reasoning details back.
         """
         generation = super()._convert_chunk_to_generation_chunk(
             chunk, default_chunk_class, base_generation_info
         )
+        if not generation:
+            return generation
         extras = {
             call["id"]: call["extra_content"]
             for choice in chunk.get("choices") or []
             for call in (choice.get("delta") or {}).get("tool_calls") or []
             if call.get("id") and call.get("extra_content")
         }
-        if generation and extras:
+        if extras:
             generation.message.additional_kwargs[_TOOL_CALL_EXTRAS] = extras
+        if fragments := reasoning_details.wrapped(chunk):
+            generation.message.additional_kwargs[reasoning_details.FRAGMENTS] = (
+                fragments
+            )
         return generation
 
     def _get_request_payload(
@@ -441,11 +460,15 @@ class _RetryingChatOpenAI(ChatOpenAI):
         **kwargs: Any,
     ) -> dict:
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        messages = self._convert_input(input_).to_messages()
         extras: dict[str, Any] = {}
-        for message in self._convert_input(input_).to_messages():
+        for message in messages:
             extras |= message.additional_kwargs.get(_TOOL_CALL_EXTRAS, {})
-        for message in payload.get("messages", []):
-            for call in message.get("tool_calls", []):
+        # The Chat Completions payload holds one entry per message, in order.
+        for message, sent in zip(messages, payload.get("messages", []), strict=False):
+            if fragments := message.additional_kwargs.get(reasoning_details.FRAGMENTS):
+                sent["reasoning_details"] = reasoning_details.joined(fragments)
+            for call in sent.get("tool_calls", []):
                 if call["id"] in extras:
                     call["extra_content"] = extras[call["id"]]
         return payload
