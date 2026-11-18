@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable
 from typing import TypeVar
@@ -15,6 +16,9 @@ REPLY_MARKER = "<!-- wonka -->"
 COMMAND_PREFIX = "/wonka"
 # The address belongs to no GitHub account, so commits link to nobody's profile.
 IDENTITY = Identity(NAME, "wonka-bot@noreply.invalid")
+# The @mentions a comment opens with, and each login or team among them.
+_OPENING_MENTIONS = re.compile(r"\s*((?:@[\w-]+(?:/[\w.-]+)?(?:\[bot\])?[\s,:]*)+)")
+_MENTION = re.compile(r"@([\w-]+(?:/[\w.-]+)?)")
 T = TypeVar("T")
 
 
@@ -55,6 +59,24 @@ def attempt(action: str, call: Callable[[], object]) -> bool:
 def is_command(body: str) -> bool:
     """Whether a comment is a `/wonka` command, which no model ever reads."""
     return body.lstrip().startswith(COMMAND_PREFIX)
+
+
+def _opening_mentions(body: str) -> set[str]:
+    """The accounts a comment opens by mentioning, in lower case without `[bot]`."""
+    match = _OPENING_MENTIONS.match(body)
+    return {name.lower() for name in _MENTION.findall(match[1])} if match else set()
+
+
+def addressed_to_bots(body: str, logins: frozenset[str]) -> bool:
+    """Whether a comment opens with @mentions of trusted bots alone.
+
+    Such a comment, like `@coderabbitai review`, is for those bots. Of
+    `logins`, in lower case, only those ending in `[bot]` count, matched
+    without that suffix, which a mention leaves out.
+    """
+    mentioned = _opening_mentions(body)
+    bots = {login.removesuffix("[bot]") for login in logins if login.endswith("[bot]")}
+    return bool(mentioned) and mentioned <= bots
 
 
 def is_trusted_command(comment: Comment, trust: Trust) -> bool:

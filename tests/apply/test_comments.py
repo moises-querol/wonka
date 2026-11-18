@@ -11,6 +11,7 @@ from helpers import (
     FakeAgentRuns,
     FakeGitHub,
     assert_timed_in_order,
+    configure,
     fenced,
     git,
     publish_first,
@@ -21,9 +22,9 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.comments import comments_text, triage
+from wonka.apply.comments import comments_text, new_comments, triage
 from wonka.bot import REPLY_MARKER
-from wonka.git import Comment
+from wonka.git import Comment, Trust
 
 
 def test_new_review_comments_are_addressed_and_answered_once(
@@ -210,3 +211,92 @@ def test_comments_text_names_the_author_and_place() -> None:
         '<comment author="ana" path="a.py" line="3">\nTypo.\n</comment>\n\n'
         '<comment author="ben">\nNeeds tests.\n</comment>'
     )
+
+
+def test_comments_addressed_only_to_trusted_bots_are_not_read(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\ntrusted_logins = ["coderabbitai[bot]", "renovate[bot]"]\n')
+    publish_first(plan, agent_runs)
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "@coderabbitai review", "t1"),
+        Comment(
+            2,
+            "review_comment",
+            "maintainer",
+            "OWNER",
+            "@coderabbitai could you explain more?",
+            "t1",
+            path="feature.py",
+            line=3,
+        ),
+        Comment(
+            3,
+            "conversation",
+            "maintainer",
+            "OWNER",
+            "@CodeRabbitAI[bot], @renovate: go",
+            "t1",
+        ),
+    ]
+    triaged = len(agent_runs.model.calls)
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert agent_runs.model.calls[triaged:] == []
+    assert agent_runs.requests == []
+    assert github.thread_replies == []
+    assert github.replies == []
+    assert read_log(plan).get("addressed_comments", []) == []
+
+
+def test_comments_opening_with_people_or_wonka_are_read(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\ntrusted_logins = ["coderabbitai[bot]"]\n')
+    publish_first(plan, agent_runs)
+    bodies = [
+        "@ana's change broke the import.",
+        "@ana @coderabbitai look.",
+        "@wonka-app rename it.",
+        "Thanks, @coderabbitai.",
+    ]
+    github.comments = [
+        Comment(number, "conversation", "maintainer", "OWNER", body, "t1")
+        for number, body in enumerate(bodies, start=1)
+    ]
+    agent_runs.model.answers["triage.md"] = "1: skip\n2: skip\n3: skip\n4: skip"
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    request = dict(agent_runs.model.calls)["triage.md"]
+    assert all(body in request for body in bodies)
+    assert [entry["id"] for entry in read_log(plan)["addressed_comments"]] == [
+        1,
+        2,
+        3,
+        4,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "read"),
+    [
+        ("@coderabbitai review", False),
+        ("@CodeRabbitAI[bot]: review", False),
+        ("@coderabbitai @ana review", True),
+        ("@ana please rename it.", True),
+        ("@org/reviewers: take a look", True),
+        ("Thanks, @coderabbitai.", True),
+        ("@ally review", True),
+    ],
+)
+def test_a_comment_is_skipped_only_when_it_opens_with_trusted_bots_alone(
+    body: str, read: bool
+) -> None:
+    comment = Comment(1, "conversation", "ana", "OWNER", body, "t1")
+    trust = Trust(frozenset({"OWNER"}), frozenset({"coderabbitai[bot]", "ally"}))
+
+    found = new_comments([comment], [], trust, True)
+
+    assert found == ([comment] if read else [])

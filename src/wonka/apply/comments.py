@@ -12,7 +12,7 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
 from wonka.agent import complete
-from wonka.bot import REPLY_MARKER, is_command
+from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.workspace.issue import IssueLog, record_times
@@ -55,7 +55,8 @@ def new_comments(
     """Keep trusted review comments that were added or edited since last time.
 
     Without `bots`, bots' comments are left out, and so stay new. `/wonka`
-    commands are never review comments.
+    commands are never review comments, nor are comments for trusted bots
+    alone, such as `@coderabbitai review`.
     """
     seen = {(entry["kind"], entry["id"], entry["updated_at"]) for entry in addressed}
     return [
@@ -65,6 +66,7 @@ def new_comments(
         and (bots or not comment.bot)
         and REPLY_MARKER not in comment.body
         and not is_command(comment.body)
+        and not addressed_to_bots(comment.body, trust.logins)
         and (comment.kind, comment.id, comment.updated_at) not in seen
     ]
 
