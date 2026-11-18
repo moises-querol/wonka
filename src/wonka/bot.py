@@ -67,14 +67,16 @@ def _opening_mentions(body: str) -> set[str]:
     return {name.lower() for name in _MENTION.findall(match[1])} if match else set()
 
 
-def addressed_to_others(body: str, login: Callable[[], str]) -> bool:
-    """Whether a comment opens with @mentions, none of them Wonka's `login`.
+def addressed_to_bots(body: str, logins: frozenset[str]) -> bool:
+    """Whether a comment opens with @mentions of trusted bots alone.
 
-    GitHub mentions may drop a bot's `[bot]` suffix and ignore case. `login`
-    is asked only for a comment that opens with a mention.
+    Such a comment, like `@coderabbitai review`, is for those bots. Of
+    `logins`, in lower case, only those ending in `[bot]` count, matched
+    without that suffix, which a mention leaves out.
     """
     mentioned = _opening_mentions(body)
-    return bool(mentioned) and login().lower().removesuffix("[bot]") not in mentioned
+    bots = {login.removesuffix("[bot]") for login in logins if login.endswith("[bot]")}
+    return bool(mentioned) and mentioned <= bots
 
 
 def is_trusted_command(comment: Comment, trust: Trust) -> bool:

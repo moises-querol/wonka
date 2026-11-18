@@ -418,9 +418,10 @@ collaborators.
   `["OWNER", "MEMBER"]`.
 - `[github]` `trusted_logins` adds accounts whatever their role, such as a
   review bot: `trusted_logins = ["coderabbitai[bot]"]`.
-- A pull request comment that opens with @mentions, none of them Wonka's
-  account, is for those accounts, such as `@coderabbitai review`, and Wonka
-  leaves it alone. A mention later in the text changes nothing.
+- A pull request comment that opens by mentioning only bots in
+  `trusted_logins`, such as `@coderabbitai review`, is for those bots, and
+  Wonka leaves it alone. A comment that opens with a person's mention, or
+  mentions a bot later in the text, is read as usual.
 - Lessons are learned only from people's comments.
 
 A bot reviews every push and Wonka pushes in answer. So after `[github]`
