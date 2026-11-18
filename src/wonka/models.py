@@ -477,7 +477,27 @@ class _RetryingChatOpenAI(ChatOpenAI):
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Iterator[ChatGenerationChunk]:
         stream = functools.partial(super()._stream, messages, *args, **kwargs)
-        return _with_retries(stream, self.retries, self.wonka_label)
+        return _said_once(_with_retries(stream, self.retries, self.wonka_label))
+
+
+def _said_once(chunks: Iterator[ChatGenerationChunk]) -> Iterator[ChatGenerationChunk]:
+    """Keep only the first of each text the chunks give, such as the model's name.
+
+    OpenRouter repeats `finish_reason` on its last chunk, so the client gives
+    the finish reason and the model's name twice, and joining the chunks joins
+    the texts: `lengthlength` hides a cut-off answer.
+    """
+    said: set[str] = set()
+    for chunk in chunks:
+        if info := chunk.generation_info:
+            kept = {
+                key: value
+                for key, value in info.items()
+                if not isinstance(value, str) or key not in said
+            }
+            said.update(key for key, value in info.items() if isinstance(value, str))
+            chunk.generation_info = kept or None
+        yield chunk
 
 
 class _RetryingChatAnthropic(ChatAnthropic):

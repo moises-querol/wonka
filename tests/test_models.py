@@ -18,6 +18,7 @@ from google.genai import errors as genai_errors
 from helpers import configure, write_profiles
 from langchain_anthropic import ChatAnthropic
 from langchain_anthropic.chat_models import AnthropicRateLimitError
+from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelConnectionError,
@@ -306,6 +307,46 @@ def test_openrouter_gets_its_streamed_reasoning_details_back_whole(
         {**text, "text": "Read it first.", "signature": "sig"},
         encrypted,
     ]
+
+
+def test_openrouter_names_its_model_once_and_shows_a_cut_off_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
+    name = "qwen/qwen3.8-27b"
+    usage = {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18}
+    # OpenRouter's stream: the last chunk repeats the finish reason, with usage.
+    sent = [
+        {"model": name, "choices": [{"delta": {"content": "Hi"}}]},
+        {"model": name, "choices": [{"delta": {}, "finish_reason": "length"}]},
+        {
+            "model": name,
+            "choices": [{"delta": {}, "finish_reason": "length"}],
+            "usage": usage,
+        },
+    ]
+
+    def stream(
+        self: ChatOpenAI, messages: object, *args: object, **kwargs: object
+    ) -> Iterator[ChatGenerationChunk]:
+        for chunk in sent:
+            converted = self._convert_chunk_to_generation_chunk(
+                chunk, AIMessageChunk, None
+            )
+            assert converted
+            yield converted
+
+    monkeypatch.setattr(ChatOpenAI, "_stream", stream)
+    model = models.ModelFactory.create(
+        ModelSettings(models.builtin_providers()["openrouter"], name, "low", 60, 20)
+    )
+
+    with get_usage_metadata_callback() as counted:
+        answer = model.invoke("Say hi")
+
+    assert answer.response_metadata["model_name"] == name
+    assert agent.cut_off(answer)
+    assert list(counted.usage_metadata) == [name]
 
 
 def test_deepseek_gets_its_reasoning_back_and_room_to_answer(
