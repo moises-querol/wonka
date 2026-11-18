@@ -115,7 +115,8 @@ file it is modelled on. Write it as a numbered list, without subheadings.
 
 ## Tests
 Each test to add or update, the file it belongs in, and the behavior it
-verifies.
+verifies. For a `fix`, list first the test that reproduces the bug, and say on
+that item that it fails on the current code and passes once the bug is fixed.
 
 ## Acceptance criteria
 A checklist of observable outcomes that are all true once the issue is
