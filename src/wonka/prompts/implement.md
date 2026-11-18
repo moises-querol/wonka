@@ -77,12 +77,17 @@ several tool calls in the same turn. Work efficiently:
 1. Read every file the plan names, and README.md when the change touches what it
    documents, in one batch of tool calls. Do not re-read files you have already
    seen.
-2. Make the changes, writing several files in one decision where possible. Match
-   the existing style and preserve unrelated work.
-3. Add meaningful tests for new behavior.
-4. Update the documents the plan's Documentation section names, before any
+2. When the plan fixes a bug, or a review comment reports one, first write the
+   test that reproduces it, the first one the plan's Tests section lists, and
+   run it to see it fail on the current code. A test that passes does not
+   reproduce the bug: correct it before you change the code.
+3. Make the changes, writing several files in one decision where possible. Match
+   the existing style and preserve unrelated work. Run the test that reproduces
+   a bug again: it must now pass.
+4. Add meaningful tests for new behavior.
+5. Update the documents the plan's Documentation section names, before any
    final check, so they are part of the work the checks and the review see.
-5. Run the tests of the files you changed and fix failures. Do not run the
+6. Run the tests of the files you changed and fix failures. Do not run the
    full suite, such as `make test` or a bare {test}: Wonka runs it after you
    finish. Then run every other check the guidelines ask for, such as their
    lint, format, or type check command, and fix what it reports. When they ask

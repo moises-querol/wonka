@@ -187,6 +187,15 @@ def test_plan_prompt_names_the_implementers_limits() -> None:
     assert "never under `## Steps` or `## Acceptance criteria`" in plan
 
 
+def test_prompts_have_a_bug_reproduced_by_a_failing_test_before_the_fix() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+    implement = " ".join(PACKAGED["implement.md"].split())
+
+    assert "For a `fix`, list first the test that reproduces the bug" in plan
+    assert "run it to see it fail on the current code" in implement
+    assert "must now pass" in implement
+
+
 def test_pull_request_prompt_leaves_the_section_to_wonka() -> None:
     prompt = " ".join(PACKAGED["pull_request.md"].split())
 
