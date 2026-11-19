@@ -272,3 +272,21 @@ def test_a_folder_without_tests_is_left_out_of_the_test_commands() -> None:
 
     assert "npm test" not in prompt
     assert "`pytest`" in prompt
+
+
+def test_triage_prompt_skips_acknowledgements_check_requests_and_summaries() -> None:
+    triage = " ".join(PACKAGED["triage.md"].split())
+
+    assert "resolves or accepts a thread" in triage
+    assert "only asks to confirm that tests, lint, or CI checks pass" in triage
+    assert "automated summary or walkthrough" in triage
+    assert "When you are unsure, choose `act`." in triage
+
+
+def test_reply_prompt_answers_a_thread_once_and_claims_only_this_runs_changes() -> None:
+    reply = " ".join(PACKAGED["reply.md"].split())
+
+    assert "Comments that share a number are one thread on a file" in reply
+    assert "what its newest comment asks" in reply
+    assert "only for a change made in this run" in reply
+    assert "No code changed in this run" in reply

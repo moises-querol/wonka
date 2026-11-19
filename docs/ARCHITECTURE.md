@@ -478,8 +478,10 @@ change, not an agent, so the implementation cannot weaken what judges it; the
 plan's stored hash follows, so this does not count as an edit. A plan with
 `## Amended criteria` is never merged by Wonka.
 
-After addressing comments, one model call answers each comment. A file comment
-gets its reply in its thread; the others share one conversation comment. Every
+After addressing comments, one model call answers each comment. A file thread
+gets one reply, to its newest comment, however many new comments it has; the
+others share one conversation comment. When the run pushed no new commit,
+every reply counts as declined and none may open with `**Done.**`. Every
 reply carries a hidden marker, so Wonka never reads it back as a comment.
 Threads are then resolved as configured. A reply that fails is printed and the
 run goes on.

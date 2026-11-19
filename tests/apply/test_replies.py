@@ -200,3 +200,68 @@ def test_a_failed_reply_or_resolution_is_printed_and_the_run_succeeds(
     log = read_log(published)
     assert [entry["id"] for entry in log["addressed_comments"]] == [2, 3]
     assert log["runs"][-1]["outcome"] == "published"
+
+
+def _follow_up(comment_id: int, body: str) -> Comment:
+    return Comment(
+        comment_id,
+        "review_comment",
+        "rabbit[bot]",
+        "MEMBER",
+        body,
+        "t",
+        "app.py",
+        2,
+        bot=True,
+        in_reply_to=2,
+    )
+
+
+def test_a_thread_with_several_new_comments_gets_one_reply_to_its_newest(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.threads = [
+        ReviewThread("T2", resolved=False, bot=True, comments=frozenset({2, 8, 9}))
+    ]
+    github.comments = [BOT, _follow_up(8, "Also cover errors."), _follow_up(9, "And?")]
+    agent_runs.model.answers["reply.md"] = "1: changed\n**Done.** Added the tests."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.thread_replies == [(7, 2, _signed("**Done.** Added the tests."))]
+    assert github.resolved == ["T2"]
+    request = dict(agent_runs.model.calls)["reply.md"]
+    for body in ("Add a test.", "Also cover errors.", "And?"):
+        assert f'<comment number="1" author="rabbit[bot]">\n{body}\n' in request
+    log = read_log(published)
+    assert [entry["id"] for entry in log["addressed_comments"]] == [2, 8, 9]
+
+
+def test_a_run_that_commits_nothing_says_not_changed_and_resolves_nothing(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nresolve_threads = "always"\n')
+    agent_runs.script = [lambda tools: "Already renamed.", verdict()]
+    github.comments = [PERSON]
+    agent_runs.model.answers["reply.md"] = "1: changed\n**Done.** Renamed it."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.thread_replies == [(7, 1, _signed("**Not changed.** Renamed it."))]
+    assert github.resolved == []
+    request = dict(agent_runs.model.calls)["reply.md"]
+    assert "No code changed in this run" in request
+
+
+def test_a_run_that_commits_nothing_never_points_to_changes_in_a_fallback_reply(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [lambda tools: "Already renamed.", verdict()]
+    github.comments = [PERSON]
+    agent_runs.model.answers["reply.md"] = "Nothing to say."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.thread_replies == [
+        (7, 1, _signed("**Not changed.** Looked at this; nothing changed for it."))
+    ]

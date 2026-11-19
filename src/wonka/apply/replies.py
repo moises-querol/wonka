@@ -22,13 +22,24 @@ logger = logging.getLogger(__name__)
 _HEADER = re.compile(
     r"^\s*(\d+)\s*[:.)-]\s*(changed|declined)\b\W*(.*)$", re.IGNORECASE
 )
+_DONE = re.compile(r"^\s*\*\*Done\.?\*\*")
+_NOT_CHANGED = "**Not changed.**"
+# Told the model when the run committed nothing, so no reply claims a change.
+_NOTHING_COMMITTED = (
+    "No code changed in this run: every reply is `declined`, and none says "
+    "anything was done in it."
+)
 # Said when the model gave a comment no reply of its own.
 _FALLBACK = "Looked at this in the latest push; see the pull request's changes."
+_FALLBACK_UNCHANGED = f"{_NOT_CHANGED} Looked at this; nothing changed for it."
 
 
 @dataclass(frozen=True)
 class Reply:
-    """What a run did about one comment, and what to tell its author."""
+    """What a run did about one comment, and what to tell its author.
+
+    For a file thread, `comment` is its newest comment the run addressed.
+    """
 
     comment: Comment
     changed: bool
@@ -52,22 +63,43 @@ def _sections(text: str) -> dict[int, tuple[bool, str]]:
     }
 
 
+def _items(comments: Sequence[Comment]) -> list[list[Comment]]:
+    """Group a file's comments by thread, oldest first; each other is its own."""
+    threads: dict[int, list[Comment]] = {}
+    items: list[list[Comment]] = []
+    for comment in comments:
+        if comment.kind != "review_comment":
+            items.append([comment])
+            continue
+        thread = comment.in_reply_to or comment.id
+        if thread not in threads:
+            threads[thread] = []
+            items.append(threads[thread])
+        threads[thread].append(comment)
+    return items
+
+
 def reply_texts(
     *,
     model: BaseChatModel,
     comments: Sequence[Comment],
     report: str,
     issues: Sequence[RequestedIssue] = (),
+    committed: bool = True,
 ) -> tuple[list[Reply], dict[str, object]]:
-    """Write a reply per comment just addressed, and say whether code changed.
+    """Write a reply per comment or file thread addressed; say if code changed.
 
-    `issues` are the ones the run opened, so a reply can link the issue its
-    comment asked for. A comment the answer leaves out counts as declined, so
-    its thread stays open.
+    A thread with several new comments gets one reply, to its newest. `issues`
+    are the ones the run opened, so a reply can link the issue its comment
+    asked for. A comment the answer leaves out counts as declined, so its
+    thread stays open. Without `committed`, the run changed no code, so every
+    reply is declined and none opens with `**Done.**`.
     """
+    items = _items(comments)
     numbered = "\n\n".join(
         prompts.fence("comment", comment.body, number=number, author=comment.author)
-        for number, comment in enumerate(comments, start=1)
+        for number, item in enumerate(items, start=1)
+        for comment in item
     )
     pieces = [
         f"Review comments:\n{numbered}",
@@ -75,6 +107,8 @@ def reply_texts(
     ]
     if issues:
         pieces.append(f"Issues opened in this run:\n{issue_list(issues)}")
+    if not committed:
+        pieces.append(_NOTHING_COMMITTED)
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("reply.md"),
@@ -82,16 +116,19 @@ def reply_texts(
     )
     sections = _sections(text)
     replies: list[Reply] = []
-    for number, comment in enumerate(comments, start=1):
+    for number, item in enumerate(items, start=1):
         changed, reply = sections.get(number, (False, ""))
-        replies.append(Reply(comment, changed, reply or _FALLBACK))
+        if not committed:
+            changed = False
+            reply = _DONE.sub(_NOT_CHANGED, reply, count=1) or _FALLBACK_UNCHANGED
+        replies.append(Reply(item[-1], changed, reply or _FALLBACK))
     return replies, usage
 
 
 def answer(
     github: GitHub, slug: str, pull_request: PullRequest, replies: Sequence[Reply]
 ) -> None:
-    """Reply in each file comment's thread, and once in the conversation.
+    """Reply in each file thread, and once in the conversation.
 
     Then resolve the threads of comments acted on with a change, as far as
     `[github]` `resolve_threads` allows. A failure is printed and the next

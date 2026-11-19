@@ -56,9 +56,11 @@ def new_comments(
 
     Without `bots`, bots' comments are left out, and so stay new. `/wonka`
     commands are never review comments, nor are comments for trusted bots
-    alone, such as `@coderabbitai review`.
+    alone, such as `@coderabbitai review`. A bot's edit does not make its
+    comment new again, since review bots rewrite their summaries on each push.
     """
     seen = {(entry["kind"], entry["id"], entry["updated_at"]) for entry in addressed}
+    seen_ids = {(entry["kind"], entry["id"]) for entry in addressed}
     return [
         comment
         for comment in comments
@@ -68,6 +70,7 @@ def new_comments(
         and not is_command(comment.body)
         and not addressed_to_bots(comment.body, trust.logins)
         and (comment.kind, comment.id, comment.updated_at) not in seen
+        and not (comment.bot and (comment.kind, comment.id) in seen_ids)
     ]
 
 

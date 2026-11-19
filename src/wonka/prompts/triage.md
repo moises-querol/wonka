@@ -7,7 +7,10 @@ decide whether it asks for anything.
 - `skip`: the comment asks for nothing, such as an approval, thanks, an
   acknowledgement, a status note, or a remark that explains something past,
   such as a failure that was transient or outside the pull request, or already
-  solved, and leaves nothing to change or answer.
+  solved, and leaves nothing to change or answer. Also skip a comment that
+  resolves or accepts a thread, or only asks to confirm that tests, lint, or CI
+  checks pass, since those checks already run; and an automated summary or
+  walkthrough of the changes, or of findings posted as their own comments.
 
 When you are unsure, choose `act`.
 
