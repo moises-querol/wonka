@@ -179,6 +179,8 @@ def publish(
     repository = work.repository
     slug = work.log.code_slug
     work.check_cancelled()
+    # Read before pushing, which moves the remote branch to the current commit.
+    committed = not repository.is_pushed()
     repository.push()
     opened = opened_issues(work.log.data["runs"][-1:])
     if isinstance(target, PullRequestText):
@@ -216,6 +218,7 @@ def publish(
                 comments=work.comments,
                 report=work.report(),
                 issues=opened,
+                committed=committed,
             )
         answer(github, slug, target, replies)
     return target

@@ -367,7 +367,7 @@ Run the same command again whenever something changed:
 | Nothing changed | Prints the pull request URL |
 | Every check passed on Wonka's commit | Marks the draft ready for review, and merges it when `auto_merge` allows |
 | No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
-| New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies in each file comment's thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
+| New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies once in each file comment thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Names them and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
@@ -422,6 +422,8 @@ collaborators.
   `trusted_logins`, such as `@coderabbitai review`, is for those bots, and
   Wonka leaves it alone. A comment that opens with a person's mention, or
   mentions a bot later in the text, is read as usual.
+- A bot's edit to a comment Wonka already read does not make it new again; a
+  person's edit does.
 - Lessons are learned only from people's comments.
 
 A bot reviews every push and Wonka pushes in answer. So after `[github]`
@@ -441,7 +443,8 @@ thread as `[github]` `resolve_threads` says:
 | `always` | Every thread Wonka changed code for |
 | `never` | None; Wonka only replies |
 
-A thread whose comment Wonka declined stays open. Resolving needs Pull
+A thread whose comment Wonka declined stays open, and so does every thread in
+a run that pushed no new commit. Resolving needs Pull
 requests read and write access; without it Wonka prints the failure and goes
 on.
 

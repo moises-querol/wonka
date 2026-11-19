@@ -408,6 +408,18 @@ class Repository:
             arguments.append(f"--force-with-lease={branch}:{fetched}")
         self._git(*arguments, network=True)
 
+    def is_pushed(self) -> bool:
+        """Whether the fetched remote branch already holds the branch's changes.
+
+        Commits are compared by their changes, leaving out the base branch's,
+        so a branch only rebased onto or merged with the base holds nothing new.
+        """
+        remote = f"{_REMOTE_REFS}{self.current_branch()}"
+        if not self._has_reference(remote):
+            return False
+        cherry = self._git("cherry", remote, "HEAD", self._remote_base())
+        return not any(line.startswith("+") for line in cherry.splitlines())
+
     def branch_diff(self, commit: str) -> str:
         """Return what `commit` changes since its branch left the remote base branch.
 

@@ -25,6 +25,7 @@ from wonka import cli
 from wonka.apply.comments import comments_text, new_comments, triage
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Trust
+from wonka.workspace.log import AddressedComment
 
 
 def test_new_review_comments_are_addressed_and_answered_once(
@@ -300,3 +301,17 @@ def test_a_comment_is_skipped_only_when_it_opens_with_trusted_bots_alone(
     found = new_comments([comment], [], trust, True)
 
     assert found == ([comment] if read else [])
+
+
+def test_a_bots_edited_comment_stays_checked_but_a_persons_edit_is_new() -> None:
+    edited = Comment(2, "conversation", "ana", "OWNER", "Rename it, please.", "t2")
+    summary = Comment(
+        1, "conversation", "rabbit[bot]", "NONE", "Walkthrough", "t2", bot=True
+    )
+    trust = Trust(frozenset({"OWNER"}), frozenset({"rabbit[bot]"}))
+    addressed: list[AddressedComment] = [
+        {"kind": "conversation", "id": 1, "updated_at": "t1", "action": "skipped"},
+        {"kind": "conversation", "id": 2, "updated_at": "t1", "action": "addressed"},
+    ]
+
+    assert new_comments([summary, edited], addressed, trust, True) == [edited]

@@ -1011,3 +1011,20 @@ def test_a_clone_killed_at_its_limit_starts_over(
     assert len(calls) == 2
     assert repository.exists()
     assert (path / "app.py").is_file()
+
+
+@pytest.mark.parametrize("method", ["rebase", "merge"])
+def test_a_branch_only_updated_with_the_base_holds_nothing_new_to_push(
+    repository: Repository, push_to_origin: Callable[..., None], method: str
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    assert not repository.is_pushed()
+    repository.push()
+    push_to_origin("remote.py", "REMOTE = 1\n")
+    repository.fetch()
+    repository.update_onto_base(method)  # type: ignore[arg-type]
+
+    assert repository.is_pushed()
+    commit_file(repository.path, "more.py", "MORE = 1\n")
+    assert not repository.is_pushed()
