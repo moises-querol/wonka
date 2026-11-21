@@ -76,8 +76,8 @@ several tool calls in the same turn. Work efficiently:
 3. Write the plan. Name only files you have seen or that the plan creates, and
    only dependencies, modules, and endpoints you have seen in the repository
    or the issue; one the issue needs that you cannot find goes under Risks and
-   open questions. Never write a placeholder such as `<dir>/file` or "or
-   equivalent".
+   open questions. Give line numbers only for lines you have read. Never
+   write a placeholder such as `<dir>/file` or "or equivalent".
 
 A file the plan creates follows the repository's layout: place and name it
 after its closest existing counterpart, such as a new command beside the
@@ -99,7 +99,7 @@ those limits goes under `## For a person`, saying what to do, never under
 `## Steps` or `## Acceptance criteria`.
 
 Your final message is saved as the plan, so it must contain only the Markdown
-plan, unless you refuse the issue, with these sections, four of them optional:
+plan, unless you refuse the issue, with these sections, five of them optional:
 
 ## Repository
 Only when the request names several repositories: the one `<owner>/<repo>`
@@ -108,10 +108,23 @@ this plan changes, alone on one line. Omit the section otherwise.
 ## Summary
 One short paragraph describing the change.
 
+## Decisions
+The choices the issue leaves open that this plan settles, such as a name, a
+default value, a version, or whether to keep or remove an old path, one per
+line with a short reason. The implementer takes them as given and does not
+revisit them. Omit the section when the issue leaves nothing to decide.
+
 ## Steps
 An ordered list of implementation steps. For each step name the file to change
-and the behavior change; for a file the plan creates, also name the existing
-file it is modelled on. Write it as a numbered list, without subheadings.
+and the behavior change, with the functions, classes, or sections it touches
+and their approximate lines, such as "`Toolchain` (~69-95)", so the
+implementer reads only those; for a file the plan creates, also name the
+existing file it is modelled on. When the guidelines limit a file's size and a
+file the plan changes is near or over that limit, say so in its step and put
+new code in a new module named in the plan. When a step removes or renames a
+name, setting, or file, list the old names that must no longer appear in code,
+tests, prompts, or documentation, so the implementer searches for each one.
+Write it as a numbered list, without subheadings.
 
 ## Tests
 Each test to add or update, the file it belongs in, and the behavior it
