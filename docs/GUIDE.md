@@ -148,7 +148,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; each `[toolchains]` image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed; Python's image and each `[toolchains]` image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -956,8 +956,8 @@ wonka clean --purge
 ### Debug in the sandbox
 
 `wonka sandbox` opens an issue's clone in the container Wonka runs its code in,
-so you can see what a run saw. It needs a clone of the issue, and for Python,
-`[toolchains.python]` `image`. Name the issue by its URL or as `<owner>/<repository>/<number>`:
+so you can see what a run saw. It needs a clone of the issue. Name the issue by
+its URL or as `<owner>/<repository>/<number>`:
 
 ```bash
 wonka sandbox <owner>/<repository>/<number>
@@ -1006,14 +1006,10 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
 
 Wonka runs the repository's tests, the commands its guidelines name, and its
 toolchain's dependency install in a disposable Podman container, so a hostile
-issue has much less to reach. Go and Node always run there, in their own
-images. Python code runs on your machine, with your permissions, until you set
-its image; use the published one:
-
-```toml
-[toolchains.python]
-image = "ghcr.io/moises-querol/wonka-python:0.1.0"
-```
+issue has much less to reach. Every toolchain's code runs there, in its own
+image, and never on your machine: Python's is Astral's uv image, with Python,
+uv, git, make, and a C compiler. A Python install may download the Python
+version the repository asks for; its tests then run offline on it.
 
 The sandbox needs the `podman` and `passt` packages, such as
 `sudo apt-get install podman passt`: `passt` provides the `pasta` command the
@@ -1024,8 +1020,8 @@ issue label every such container carries, the narrowed install network, and
 when Wonka may remove a container left behind. `serve` and `work` remove the
 ones a killed run or a reboot left at startup, and `clean` when it runs.
 `wonka doctor` fails while any is left, naming `wonka clean`, and when `podman ps`
-fails. It only names a container of a configured image without the label,
-which may be your own; Wonka never removes one.
+fails. It only names a container of Python's or a configured image without
+the label, which may be your own; Wonka never removes one.
 
 Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
 run `git` or `gh`, and security rules steer every prompt, but a hostile issue
@@ -1048,9 +1044,6 @@ can still talk a model into breaking them. So:
   an instance role, and block the repository's code from the metadata service,
   so that code cannot pick up the host's cloud credentials.
 - **Read the lessons Wonka prints**, since they reach every later issue.
-- **Prefer `GH_TOKEN` or `GH_ENTERPRISE_TOKEN` to `gh auth login`.**
-  Credential variables are withheld from the repository's code, but files in
-  your home folder, such as a `gh` session or a GitHub App's key, are not.
 - **Install a GitHub App only where you trust Wonka**, since its key acts on
   every repository it is installed on. If the key may have leaked, delete it
   under **Private keys**.
@@ -1335,7 +1328,7 @@ Relative paths are relative to the config file.
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
-| `[toolchains.<name>]` `image` | Unset for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Unset for Python, its code runs on this machine. Name the registry, as in `docker.io/library/golang:1.24`: `wonka doctor` pulls only such a name, and a short one resolves only where Podman has an alias for it |
+| `[toolchains.<name>]` `image` | `ghcr.io/astral-sh/uv:python3.14-trixie` for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Name the registry, as in `docker.io/library/golang:1.24`: `wonka doctor` pulls only such a name, and a short one resolves only where Podman has an alias for it |
 | `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands |
 | `[repositories."<owner>/<repository>"]` `folders` | Every top-level folder | Folders, relative to the root, that may hold a toolchain besides the root's, such as `["apps/web"]`; they replace the top-level ones |
 

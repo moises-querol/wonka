@@ -12,7 +12,7 @@ from helpers import SANDBOX_IMAGE, sandbox
 from wonka import cli
 from wonka.sandbox import podman
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.toolchain import NODE_IMAGE
+from wonka.toolchain import NODE_IMAGE, PYTHON_IMAGE
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.lock import LOCK_FILE, lock_held
 
@@ -304,25 +304,25 @@ def test_an_issue_without_a_clone_stops_and_says_so(
     assert "no clone of this issue" in capsys.readouterr().err
 
 
-def test_without_an_image_it_stops_instead_of_using_this_machine(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_without_an_image_python_opens_in_astrals_uv_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clone = tmp_path / "workspace" / "acme" / "widgets" / "42" / "repo"
     clone.mkdir(parents=True)
     (clone / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    calls: list[list[str]] = []
 
-    def unexpected(arguments: list[str], **kwargs: object) -> object:
-        raise AssertionError(f"nothing may run: {arguments}")
+    def run(arguments: list[str], **kwargs: object) -> object:
+        calls.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
 
-    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(subprocess, "run", run)
 
-    with pytest.raises(SystemExit) as stopped:
-        cli.main(["sandbox", "acme/widgets/42"])
+    assert cli.main(["sandbox", "acme/widgets/42"]) == 0
 
-    assert stopped.value.code == 2
-    assert "set [toolchains.python] image" in capsys.readouterr().err
+    (arguments,) = calls
+    assert arguments[:2] == ["podman", "run"]
+    assert arguments[-2:] == [PYTHON_IMAGE, "bash"]
 
 
 def test_a_sandbox_needs_no_provider_key(

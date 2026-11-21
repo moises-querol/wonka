@@ -34,6 +34,7 @@ from wonka.apply.command import branch_name
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import Check, Comment, GitError, PullRequestFile
 from wonka.sandbox import SandboxError
+from wonka.toolchain import PYTHON_IMAGE
 from wonka.workspace.issue import IssueWorkspace
 
 
@@ -361,9 +362,9 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        environment,
-        "_on_host",
-        lambda repository, command, variables, timeout: failed_process(command),
+        environment.sandbox,
+        "run_program",
+        lambda repository, image, command, timeout, **kwargs: failed_process(command),
     )
     monkeypatch.setattr(
         apply_command,
@@ -379,7 +380,7 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
     log = read_log(plan)
     (step,) = log["code_steps"]
     assert step["step"] == "program"
-    assert step["image"] is None
+    assert step["image"] == PYTHON_IMAGE
     assert step["exit_code"] == 3
     assert step["output_tail"] == "broke\n"
     assert step["timed_out"] is False

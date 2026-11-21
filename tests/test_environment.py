@@ -12,48 +12,22 @@ import pytest
 from helpers import SANDBOX_IMAGE, podman_exits, sandbox
 
 from wonka import environment
-from wonka.environment import (
-    install_dependencies,
-    recording,
-    subprocess_environment,
-)
+from wonka.environment import install_dependencies, recording
 from wonka.redact import OUTPUT_TAIL_CHARS
 from wonka.sandbox import SandboxError, podman
-from wonka.toolchain import GO_DEFAULTS, PYTHON_DEFAULTS, Toolchain
+from wonka.toolchain import (
+    GO_DEFAULTS,
+    GO_IMAGE,
+    PYTHON_DEFAULTS,
+    PYTHON_IMAGE,
+    Toolchain,
+)
 from wonka.workspace.log import CodeStep
 
 
 def sandboxed(toolchain: Toolchain = PYTHON_DEFAULTS) -> Toolchain:
     """Return the toolchain with the test's sandbox image."""
     return replace(toolchain, image=SANDBOX_IMAGE)
-
-
-def test_subprocess_environment_drops_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    credentials = {
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "DB_PASSWORD",
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "SSH_AUTH_SOCK",
-    }
-    for name in credentials:
-        monkeypatch.setenv(name, "secret")
-    monkeypatch.setenv("VIRTUAL_ENV", "/wonka/.venv")
-    monkeypatch.setenv("WONKA_MODEL", "test-model")
-
-    result = subprocess_environment()
-
-    assert not (credentials | {"OPENAI_API_KEY"}) & {*result}
-    assert "VIRTUAL_ENV" not in result
-    assert result["WONKA_MODEL"] == "test-model"
-    assert result["PATH"]
-    assert result["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
 @pytest.fixture
@@ -68,133 +42,149 @@ def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     return calls
 
 
-def test_install_dependencies_syncs_a_locked_clone_without_credentials(
-    tmp_path: Path, uv_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+@pytest.fixture
+def clone(tmp_path: Path) -> Path:
+    """A clone in its issue's folder, with the repository's caches beside it."""
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    return clone
+
+
+def command(call: dict[str, Any], image: str = PYTHON_IMAGE) -> list[str]:
+    """Return the command a podman call runs in the container of `image`."""
+    arguments: list[str] = call["arguments"]
+    assert arguments[:2] == ["podman", "run"]
+    return arguments[arguments.index(image) + 1 :]
+
+
+def workdir(call: dict[str, Any]) -> Path:
+    """Return the folder a podman call's command runs in."""
+    arguments: list[str] = call["arguments"]
+    return Path(arguments[arguments.index("--workdir") + 1])
+
+
+def variables(call: dict[str, Any]) -> dict[str, str]:
+    """Return every variable a podman call's container starts with."""
+    arguments: list[str] = call["arguments"]
+    pairs = [arguments[i + 1] for i, value in enumerate(arguments) if value == "--env"]
+    return dict(pair.split("=", 1) for pair in pairs)
+
+
+def test_install_dependencies_syncs_a_locked_clone_in_the_built_in_image(
+    clone: Path, uv_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "uv.lock").write_text("", encoding="utf-8")
+    (clone / "uv.lock").write_text("", encoding="utf-8")
     monkeypatch.setenv("GH_TOKEN", "secret")
 
-    install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
 
     (call,) = uv_calls
-    assert call["arguments"] == ["uv", "sync", "--frozen"]
-    assert call["cwd"] == tmp_path
-    assert "GH_TOKEN" not in call["env"]
+    assert command(call) == ["uv", "sync", "--frozen"]
+    assert workdir(call) == clone
+    assert all("secret" not in argument for argument in call["arguments"])
 
 
 def test_install_dependencies_runs_the_go_install_command(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    (tmp_path / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
+    (clone / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
 
-    install_dependencies(tmp_path, (replace(GO_DEFAULTS, image=None),), 60)
+    install_dependencies(clone, (GO_DEFAULTS,), 60)
 
     (call,) = uv_calls
-    assert call["arguments"] == ["go", "mod", "download"]
+    assert command(call, GO_IMAGE) == ["go", "mod", "download"]
 
 
 def test_install_dependencies_runs_an_overridden_install_command(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     toolchain = replace(PYTHON_DEFAULTS, install="make install")
 
-    install_dependencies(tmp_path, (toolchain,), 60)
+    install_dependencies(clone, (toolchain,), 60)
 
     (call,) = uv_calls
-    assert call["arguments"] == ["make", "install"]
+    assert command(call) == ["make", "install"]
 
 
 def test_an_overridden_test_command_runs_instead_of_pytest(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     toolchain = replace(PYTHON_DEFAULTS, test="make test")
 
-    environment.run_tests(tmp_path, toolchain, "make test", 60)
+    environment.run_tests(clone, toolchain, "make test", 60)
 
     (call,) = uv_calls
-    assert call["arguments"] == ["make", "test"]
+    assert command(call) == ["make", "test"]
 
 
 def test_an_overridden_pytest_keeps_its_flags(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    python = _clone_python(tmp_path, "pytest")
+    python = _clone_python(clone, "pytest")
 
     environment.run_tests(
-        tmp_path, replace(PYTHON_DEFAULTS, test="pytest -q"), "pytest -q", 60
+        clone, replace(PYTHON_DEFAULTS, test="pytest -q"), "pytest -q", 60
     )
 
     (call,) = uv_calls
-    assert call["arguments"] == [str(python), "-m", "pytest", "-q"]
+    assert command(call) == [str(python), "-m", "pytest", "-q"]
 
 
 def test_the_baseline_runs_an_overridden_test_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    clone: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        environment.subprocess,
-        "run",
-        lambda arguments, **kwargs: subprocess.CompletedProcess(
-            arguments, 5, "exit five", ""
-        ),
-    )
+    podman_exits(monkeypatch, 5, "exit five")
 
     with pytest.raises(ValueError, match="exit five"):
         environment.check_baseline(
-            tmp_path, (replace(PYTHON_DEFAULTS, test="make test"),), 60
+            clone, (replace(PYTHON_DEFAULTS, test="make test"),), 60
         )
 
 
 def test_install_dependencies_reports_a_failed_sync(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    clone: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        environment.subprocess,
-        "run",
-        lambda arguments, **kwargs: subprocess.CompletedProcess(
-            arguments, 1, "", "no solution found"
-        ),
-    )
+    podman_exits(monkeypatch, 1, "no solution found")
 
     with pytest.raises(ValueError, match="uv sync --frozen failed: no solution found"):
-        install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
+        install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
 
 
 def test_modules_run_with_the_clone_environment_when_it_has_one(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    environment.run_module(tmp_path, PYTHON_DEFAULTS, ["ruff", "check"], 30)
-    target_python = tmp_path / ".venv" / "bin" / "python"
+    environment.run_module(clone, PYTHON_DEFAULTS, ["ruff", "check"], 30)
+    target_python = clone / ".venv" / "bin" / "python"
     target_python.parent.mkdir(parents=True)
     target_python.touch()
-    environment.run_module(tmp_path, PYTHON_DEFAULTS, ["ruff", "check"], 30)
+    environment.run_module(clone, PYTHON_DEFAULTS, ["ruff", "check"], 30)
 
-    own, target = (call["arguments"] for call in uv_calls)
-    assert own == [sys.executable, "-m", "ruff", "check"]
+    image, target = (command(call) for call in uv_calls)
+    assert image == ["python", "-m", "ruff", "check"]
     assert target == [str(target_python), "-m", "ruff", "check"]
 
 
 def test_programs_find_the_clone_environment_tools_first(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    (tmp_path / ".venv" / "bin").mkdir(parents=True)
-    (tmp_path / ".venv" / "bin" / "python").touch()
+    (clone / ".venv" / "bin").mkdir(parents=True)
+    (clone / ".venv" / "bin" / "python").touch()
 
-    environment.run_program(tmp_path, PYTHON_DEFAULTS, ["make", "lint"], 30)
+    environment.run_program(clone, PYTHON_DEFAULTS, ["make", "lint"], 30)
 
     (call,) = uv_calls
-    assert call["arguments"] == ["make", "lint"]
-    assert call["env"]["PATH"].split(":")[0] == str(tmp_path / ".venv" / "bin")
-    assert call["env"]["UV_FROZEN"] == "1"
+    assert command(call) == ["make", "lint"]
+    assert variables(call)["PATH"].split(":")[0] == str(clone / ".venv" / "bin")
+    assert variables(call)["UV_FROZEN"] == "1"
 
 
 def test_programs_receive_the_variables_of_their_toolchain(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    toolchain = replace(GO_DEFAULTS, image=None, test_variables={"GOFLAGS": "-mod=mod"})
+    toolchain = replace(GO_DEFAULTS, test_variables={"GOFLAGS": "-mod=mod"})
 
     environment.run_program(
-        tmp_path,
+        clone,
         toolchain,
         ["go", "test", "./..."],
         30,
@@ -202,7 +192,7 @@ def test_programs_receive_the_variables_of_their_toolchain(
     )
 
     (call,) = uv_calls
-    assert call["env"]["GOFLAGS"] == "-mod=mod"
+    assert variables(call)["GOFLAGS"] == "-mod=mod"
 
 
 def _clone_python(repository: Path, *packages: str) -> Path:
@@ -222,17 +212,17 @@ def _clone_python(repository: Path, *packages: str) -> Path:
     [(("xdist",), ["pytest", "-n", "auto"]), ((), ["pytest"])],
 )
 def test_run_pytest_uses_every_cpu_when_the_clone_has_xdist(
-    tmp_path: Path,
+    clone: Path,
     uv_calls: list[dict[str, Any]],
     packages: tuple[str, ...],
     arguments: list[str],
 ) -> None:
-    python = _clone_python(tmp_path, *packages)
+    python = _clone_python(clone, *packages)
 
-    environment.run_pytest(tmp_path, PYTHON_DEFAULTS, "pytest", 60)
+    environment.run_pytest(clone, PYTHON_DEFAULTS, "pytest", 60)
 
     (call,) = uv_calls
-    assert call["arguments"] == [str(python), "-m", *arguments]
+    assert command(call) == [str(python), "-m", *arguments]
 
 
 def _suite_result(
@@ -319,32 +309,31 @@ class Steps:
             self.finished.append(entry)
 
 
-def test_every_kind_of_step_is_recorded_on_the_host(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+def test_every_kind_of_step_is_recorded_in_the_built_in_image(
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     steps = Steps()
 
     with recording(steps.record):
-        install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60)
-        environment.run_module(tmp_path, PYTHON_DEFAULTS, ["pytest"], 30)
-        environment.run_program(tmp_path, PYTHON_DEFAULTS, ["make", "lint"], 30)
+        install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+        environment.run_module(clone, PYTHON_DEFAULTS, ["pytest"], 30)
+        environment.run_program(clone, PYTHON_DEFAULTS, ["make", "lint"], 30)
 
     assert [
         (step["step"], step["command"], step["image"]) for step in steps.entries
     ] == [
-        ("install", ["uv", "sync", "--frozen"], None),
-        ("module", ["pytest"], None),
-        ("program", ["make", "lint"], None),
+        ("install", ["uv", "sync", "--frozen"], PYTHON_IMAGE),
+        ("module", ["pytest"], PYTHON_IMAGE),
+        ("program", ["make", "lint"], PYTHON_IMAGE),
     ]
     assert steps.finished == steps.entries
     assert [step["exit_code"] for step in steps.entries] == [0, 0, 0]
+    assert all(command(call)[0] != sys.executable for call in uv_calls)
 
 
-def test_every_kind_of_step_is_recorded_in_the_sandbox(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+def test_every_kind_of_step_is_recorded_in_the_configured_image(
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
-    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
-    clone.mkdir(parents=True)
     sandbox()
     toolchain = sandboxed()
     steps = Steps()
@@ -444,31 +433,31 @@ def test_nothing_is_recorded_outside_a_recording_block(tmp_path: Path) -> None:
 
 
 def test_each_toolchain_installs_in_its_own_folder(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     web = replace(PYTHON_DEFAULTS, install="make install", folder="web")
 
-    install_dependencies(tmp_path, (PYTHON_DEFAULTS, web), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS, web), 60)
 
-    assert [(call["arguments"], call["cwd"]) for call in uv_calls] == [
-        (["uv", "sync", "--frozen"], tmp_path),
-        (["make", "install"], tmp_path / "web"),
+    assert [(command(call), workdir(call)) for call in uv_calls] == [
+        (["uv", "sync", "--frozen"], clone),
+        (["make", "install"], clone / "web"),
     ]
 
 
 def test_a_folders_commands_run_there_with_its_own_environment(
-    tmp_path: Path, uv_calls: list[dict[str, Any]]
+    clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     web = replace(PYTHON_DEFAULTS, folder="web")
-    python = _clone_python(tmp_path / "web", "pytest")
+    python = _clone_python(clone / "web", "pytest")
 
-    environment.run_module(tmp_path, web, ["pytest"], 30)
-    environment.run_program(tmp_path, web, ["make", "lint"], 30)
+    environment.run_module(clone, web, ["pytest"], 30)
+    environment.run_program(clone, web, ["make", "lint"], 30)
 
     module, program = uv_calls
-    assert module["arguments"] == [str(python), "-m", "pytest"]
-    assert module["cwd"] == program["cwd"] == tmp_path / "web"
-    assert program["env"]["PATH"].startswith(str(python.parent))
+    assert command(module) == [str(python), "-m", "pytest"]
+    assert workdir(module) == workdir(program) == clone / "web"
+    assert variables(program)["PATH"].startswith(str(python.parent))
 
 
 def test_the_baseline_runs_every_toolchain_with_tests_and_names_the_failing_one(

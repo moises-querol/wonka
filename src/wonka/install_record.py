@@ -84,10 +84,8 @@ def _has_result(directory: Path, toolchain: Toolchain) -> bool:
     """Whether the folder still holds what its install made."""
     if toolchain.name == NODE_DEFAULTS.name:
         return (directory / "node_modules").is_dir()
-    python = directory / ".venv" / "bin" / "python"
-    # In a container the interpreter is a link into the image, which does not
-    # resolve on this machine.
-    return python.is_file() if toolchain.image is None else os.path.lexists(python)
+    # The interpreter may link into the image, which does not resolve here.
+    return os.path.lexists(directory / ".venv" / "bin" / "python")
 
 
 def _path(repository: Path) -> Path | None:

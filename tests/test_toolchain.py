@@ -106,11 +106,13 @@ def test_go_and_node_need_no_image_setting(tmp_path: Path) -> None:
     assert only(tmp_path).image == GO_IMAGE
 
 
-def test_python_without_an_image_runs_on_the_host(tmp_path: Path) -> None:
+def test_python_without_an_image_setting_runs_in_astrals_uv_image(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     configure('[toolchains.node]\nimage = "node:24"\n')
 
-    assert only(tmp_path).image is None
+    assert only(tmp_path).image == "ghcr.io/astral-sh/uv:python3.14-trixie"
 
 
 def test_go_uses_the_go_image_and_tests_offline(tmp_path: Path) -> None:

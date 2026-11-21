@@ -19,8 +19,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from wonka.sandbox.caches import (
+    NPM_VARIABLES,
+    go_cache,
+    install_cache,
+    is_go,
+    is_node,
+    uv_pythons,
+)
 from wonka.settings import serve_workers, workspace_root
-from wonka.toolchain import GO, NODE, Toolchain
+from wonka.toolchain import Toolchain
 from wonka.workspace.lock import lock_held
 
 logger = logging.getLogger(__name__)
@@ -45,21 +53,6 @@ _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 _GO_PATHS = ("/usr/local/go/bin", "/go/bin")
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
 _SANDBOX_HOME = "/tmp"  # noqa: S108
-# The uv cache of a repository, shared by its issues inside the workspace.
-_UV_CACHE_DIRECTORY = ".uv-cache"
-# The Go module and build caches, shared the same way and writable after install.
-_GO_CACHE_DIRECTORY = ".go-cache"
-_GO_MODULE_CACHE = "mod"
-_GO_BUILD_CACHE = "build"
-# The npm cache of a repository, shared the same way.
-_NPM_CACHE_DIRECTORY = ".npm-cache"
-# npm stays quiet about its own updates and the registry's audit, which an
-# offline command could not reach anyway.
-_NPM_VARIABLES = {
-    "npm_config_update_notifier": "false",
-    "npm_config_audit": "false",
-    "npm_config_fund": "false",
-}
 # Podman's exit code when it cannot run a container at all, such as a missing
 # image, which would otherwise read as the exit code of the code under test.
 _PODMAN_ERROR_EXIT_CODE = 125
@@ -122,16 +115,6 @@ def _cpu_limit() -> int:
     return max(_MIN_CPUS, (os.cpu_count() or _MIN_CPUS) // workers)
 
 
-def _is_go(toolchain: Toolchain | None) -> bool:
-    """Whether the toolchain runs Go, whose image keeps `go` in its own folders."""
-    return toolchain is not None and toolchain.name == GO
-
-
-def _is_node(toolchain: Toolchain | None) -> bool:
-    """Whether the toolchain runs Node, whose npm needs its cache and quiet."""
-    return toolchain is not None and toolchain.name == NODE
-
-
 def _directory(repository: Path, toolchain: Toolchain | None) -> Path:
     """Return the folder of the clone a toolchain's commands run in."""
     return repository if toolchain is None else toolchain.directory(repository)
@@ -146,7 +129,7 @@ def _sandbox_variables(
     folder, when it has an environment or installed Node packages, come before
     the image's, and a Go image's own folders are added so `go` is found.
     """
-    paths = [*(_GO_PATHS if _is_go(toolchain) else ()), *_SANDBOX_PATHS]
+    paths = [*(_GO_PATHS if is_go(toolchain) else ()), *_SANDBOX_PATHS]
     if repository is not None:
         directory = _directory(repository, toolchain)
         for tools in (
@@ -180,6 +163,7 @@ def _sandbox_command(
     repository: Path | None = None,
     network: bool = False,
     caches: Sequence[Path] = (),
+    readonly: Sequence[Path] = (),
     overlay: bool = False,
     workdir: Path | None = None,
 ) -> list[str]:
@@ -221,6 +205,8 @@ def _sandbox_command(
         ]
     for cache in caches:
         arguments += ["--volume", f"{cache}:{cache}:rw"]
+    for folder in readonly:
+        arguments += ["--volume", f"{folder}:{folder}:ro"]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
     return [*arguments, image, *command]
@@ -252,8 +238,7 @@ def _podman_run(
     except FileNotFoundError as error:
         raise SandboxError(
             "podman is required to run the repository's code in its toolchain's "
-            "image: install podman, or remove [toolchains.python] image for "
-            "Python code to run on this machine."
+            "image: install podman and passt."
         ) from error
     elapsed = time.monotonic() - started
     logger.debug(
@@ -352,46 +337,6 @@ def pull(image: str) -> str:
     return f"{image} can be pulled"
 
 
-def _shared_cache(repository: Path, directory: str) -> Path:
-    """Create and return a repository's cache, next to its issues' folders."""
-    cache = repository.parent.parent / directory
-    cache.mkdir(parents=True, exist_ok=True)
-    return cache
-
-
-def _go_cache(repository: Path) -> tuple[Path, dict[str, str]]:
-    """Create and return the Go caches a repository's issues share."""
-    cache = _shared_cache(repository, _GO_CACHE_DIRECTORY)
-    module = cache / _GO_MODULE_CACHE
-    build = cache / _GO_BUILD_CACHE
-    module.mkdir(parents=True, exist_ok=True)
-    build.mkdir(parents=True, exist_ok=True)
-    return cache, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
-
-
-def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
-    """Create and return the uv cache a repository's issues share."""
-    cache = _shared_cache(repository, _UV_CACHE_DIRECTORY)
-    return cache, {"UV_CACHE_DIR": str(cache), "UV_PYTHON_DOWNLOADS": "never"}
-
-
-def _npm_cache(repository: Path) -> tuple[Path, dict[str, str]]:
-    """Create and return the npm cache a repository's issues share."""
-    cache = _shared_cache(repository, _NPM_CACHE_DIRECTORY)
-    return cache, {"npm_config_cache": str(cache), **_NPM_VARIABLES}
-
-
-def _install_cache(
-    repository: Path, toolchain: Toolchain | None
-) -> tuple[Path, dict[str, str]]:
-    """Return the cache folder to mount for an install, and its variables."""
-    if _is_go(toolchain):
-        return _go_cache(repository)
-    if _is_node(toolchain):
-        return _npm_cache(repository)
-    return _uv_cache(repository)
-
-
 def _install_command(
     repository: Path,
     image: str,
@@ -403,10 +348,10 @@ def _install_command(
 
     The cache is the repository's, next to its issues' folders, so their runs
     reuse it and it needs no folder of the host's home. A Go install fills the
-    module and build caches its offline tests then read; Python's own
-    interpreter is never downloaded.
+    module and build caches its offline tests then read; a Python install may
+    download the interpreter the repository asks for into the uv cache.
     """
-    cache, variables = _install_cache(repository, toolchain)
+    cache, variables = install_cache(repository, toolchain)
     return _sandbox_command(
         image,
         command,
@@ -441,17 +386,19 @@ def run_module(
     """Run a Python module in the image, with the folder's python when it has one.
 
     Only the folder is checked: the clone's `python` is a symlink to an
-    interpreter of the image, so it does not resolve on the host.
+    interpreter of the image or of the uv cache, so it may not resolve here.
     """
     directory = _directory(repository, toolchain)
     environment = directory / ".venv" / "bin"
     python = environment / "python" if environment.is_dir() else "python"
+    pythons, variables = uv_pythons(repository)
     command = _sandbox_command(
         image,
         [str(python), "-m", *arguments],
-        _sandbox_variables(repository, toolchain),
+        _sandbox_variables(repository, toolchain) | variables,
         timeout=timeout,
         repository=repository,
+        readonly=(pythons,) if pythons else (),
         workdir=directory,
     )
     return _podman_run(command, image, timeout)
@@ -470,16 +417,22 @@ def _program_command(
     """Return the podman command of a program, the clone's tools first.
 
     A Go toolchain also gets its shared module and build caches, since the
-    container is read-only and its tests run without a network.
+    container is read-only and its tests run without a network. Any other but
+    Node's gets the Pythons its install downloaded, read-only.
     """
     environment = _sandbox_variables(repository, toolchain) | {"UV_FROZEN": "1"}
     caches: tuple[Path, ...] = ()
-    if _is_go(toolchain):
-        cache, cache_variables = _go_cache(repository)
+    readonly: tuple[Path, ...] = ()
+    if is_go(toolchain):
+        cache, cache_variables = go_cache(repository)
         environment |= cache_variables
         caches = (cache,)
-    if _is_node(toolchain):
-        environment |= _NPM_VARIABLES
+    elif is_node(toolchain):
+        environment |= NPM_VARIABLES
+    else:
+        pythons, cache_variables = uv_pythons(repository)
+        environment |= cache_variables
+        readonly = (pythons,) if pythons else ()
     if variables:
         environment |= dict(variables)
     return _sandbox_command(
@@ -489,6 +442,7 @@ def _program_command(
         timeout=timeout,
         repository=repository,
         caches=caches,
+        readonly=readonly,
         overlay=overlay,
         workdir=_directory(repository, toolchain),
     )
@@ -567,8 +521,8 @@ def attach(
 def has_xdist(directory: Path) -> bool:
     """Whether a folder's environment has pytest-xdist, as seen from the host.
 
-    The clone's `python` links to an interpreter of the image, which the host
-    lacks, and Wonka's own interpreter never runs the tests.
+    The clone's `python` may link to an interpreter of the image, which the
+    host lacks, and Wonka's own interpreter never runs the tests.
     """
     environment = directory / ".venv"
     return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))

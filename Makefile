@@ -1,10 +1,6 @@
 .DEFAULT_GOAL := help
-# The sandbox image has it installed, and no network for uvx to fetch it.
-ZENSICAL := $(shell command -v zensical || echo uvx zensical)
-# Tagged with Wonka's version, so a report can name the image it ran on.
-PYTHON_IMAGE = ghcr.io/moises-querol/wonka-python:$(shell uv version --short)
 
-.PHONY: help install reinstall update test lint docs docs-serve image-python push-python
+.PHONY: help install reinstall update test lint docs docs-serve
 
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -28,14 +24,7 @@ lint: ## Check the code with Ruff and its types with pyright, without changing i
 	uv run pyright
 
 docs: ## Build the documentation site into site/, failing on broken links
-	$(ZENSICAL) build --clean --strict
+	uv run zensical build --clean --strict
 
 docs-serve: ## Preview the documentation site locally
-	$(ZENSICAL) serve
-
-image-python: ## Build the image that runs Python repositories' code with Podman
-	podman build -t wonka-python -f dockerfiles/python.Dockerfile dockerfiles
-
-push-python: image-python ## Build the Python image and push it to GHCR, once logged in with podman login ghcr.io
-	podman tag localhost/wonka-python $(PYTHON_IMAGE)
-	podman push $(PYTHON_IMAGE)
+	uv run zensical serve

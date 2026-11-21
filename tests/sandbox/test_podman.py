@@ -81,6 +81,12 @@ def test_the_cpu_share_comes_from_work_workers() -> None:
     assert podman._cpu_limit() == 4
 
 
+def offline_uv(repository: Path) -> list[tuple[str, str]]:
+    """Return the uv variables of a Python command after the install."""
+    pythons = repository.parent.parent / ".uv-cache" / "python"
+    return [("UV_PYTHON_DOWNLOADS", "never"), ("UV_PYTHON_INSTALL_DIR", str(pythons))]
+
+
 def sandbox_arguments(
     repository: Path,
     *command: str,
@@ -149,7 +155,8 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
             ("PYTHONDONTWRITEBYTECODE", "1"),
             ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
             ("UV_CACHE_DIR", str(cache)),
-            ("UV_PYTHON_DOWNLOADS", "never"),
+            ("UV_PYTHON_DOWNLOADS", "automatic"),
+            ("UV_PYTHON_INSTALL_DIR", str(cache / "python")),
         ],
         timeout=60,
         network=True,
@@ -210,6 +217,7 @@ def test_modules_run_in_the_sandbox_with_the_clones_own_python(
             ("PATH", f"{tmp_path / '.venv' / 'bin'}:{SANDBOX_PATH}"),
             ("PYTHONDONTWRITEBYTECODE", "1"),
             ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            *offline_uv(tmp_path),
         ],
         timeout=30,
     )
@@ -232,6 +240,7 @@ def test_modules_without_a_clone_environment_use_the_images_python(
             ("PATH", SANDBOX_PATH),
             ("PYTHONDONTWRITEBYTECODE", "1"),
             ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
+            *offline_uv(tmp_path),
         ],
         timeout=30,
     )
@@ -256,6 +265,7 @@ def test_programs_run_in_the_sandbox_with_the_clones_tools_first(
             ("PYTHONDONTWRITEBYTECODE", "1"),
             ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
             ("UV_FROZEN", "1"),
+            *offline_uv(tmp_path),
         ],
         timeout=30,
     )
@@ -511,14 +521,6 @@ def test_the_sandboxed_tests_use_xdist_only_when_the_clone_has_it(
 
     (call,) = podman_calls
     assert ("-n" in call["arguments"]) is xdist
-
-
-def test_the_sandbox_never_asks_wonkas_interpreter_about_xdist(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(environment.importlib.util, "find_spec", lambda name: object())
-
-    assert environment.has_xdist(tmp_path, PYTHON) is False
 
 
 @pytest.mark.parametrize(
