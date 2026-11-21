@@ -664,12 +664,84 @@ requests open in each repository it changes, draft or ready.
   conflicts handled, since finishing them is what frees a place.
 - `apply` ignores the limit.
 
+### On a server
+
+The repository's `deploy/` folder holds three systemd units:
+`wonka-serve.service` runs `wonka serve` and restarts it when it fails, and
+`wonka-work.timer` starts `wonka-work.service`, one `wonka work` pass, every
+10 minutes. systemd never starts a pass while the last one runs, so the timer
+needs no `flock`. They are user units, not system ones, because the sandbox is
+rootless Podman run as the user Wonka works as. They run
+`~/.local/bin/wonka` from that user's home folder and set no paths, so Wonka
+reads `~/.wonka/config.toml`, `~/.wonka/.env`, and `~/.wonka/workspace`, as it
+does by default.
+
+To install them on a Debian or Ubuntu host:
+
+1. Create a dedicated user and install git, the GitHub CLI, and the
+   sandbox's packages (see [Safety](#safety)):
+
+   ```bash
+   sudo adduser --disabled-password --gecos "" wonka
+   sudo apt-get install git gh podman passt
+   sudo loginctl enable-linger wonka
+   ```
+
+   Lingering starts the user's systemd instance at boot and keeps it running
+   without a login session.
+2. Open a shell as that user, point it at the user's systemd instance, which
+   `sudo` does not do by itself, and install uv and Wonka and set it up:
+
+   ```bash
+   sudo -iu wonka
+   export XDG_RUNTIME_DIR=/run/user/$(id -u)
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   source ~/.local/bin/env
+   uv tool install git+https://github.com/moises-querol/wonka
+   wonka setup
+   ```
+
+   Add `WONKA_WEBHOOK_SECRET` to `~/.wonka/.env` for `serve`, as
+   [Act on webhooks](#act-on-webhooks) says. The timer runs `wonka work`
+   without a repository, so set `[github]` `repositories` or `org`, as
+   [Which repositories](#which-repositories) says.
+3. Copy the units from a clone of the repository and start them:
+
+   ```bash
+   git clone https://github.com/moises-querol/wonka ~/wonka-src
+   mkdir -p ~/.config/systemd/user
+   cp ~/wonka-src/deploy/wonka-* ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now wonka-serve.service wonka-work.timer
+   ```
+
+4. Check that they run:
+
+   ```bash
+   systemctl --user status wonka-serve.service wonka-work.timer
+   curl -i http://127.0.0.1:8080/healthz
+   ```
+
+   `serve` answers `GET /healthz` on `[serve]` `address` with `200` and no
+   body while it can route deliveries and take actions, and `503` otherwise,
+   so a proxy or a monitor can also tell when to restart it. It needs no
+   signature.
+
+Read their logs with `journalctl --user -u wonka-serve` and
+`journalctl --user -u wonka-work`, and see when the next pass runs with
+`systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
+then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
+new version by itself.
+
+The units do not run `wonka clean`; run it now and then, or from cron as the
+next section shows.
+
 ### Run from cron
 
-Wrap `work` in `flock` so calls do not overlap. Cron starts in your home
-folder, where no project `.env` is found, so keep the keys in `~/.wonka/.env`,
-which is read from any folder. With `[github]` `repositories` set, one line
-covers them all:
+On a host without systemd, run `work` from cron instead. Wrap it in `flock`
+so calls do not overlap. Cron starts in your home folder, where no project
+`.env` is found, so keep the keys in `~/.wonka/.env`, which is read from any
+folder. With `[github]` `repositories` set, one line covers them all:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
@@ -734,13 +806,13 @@ How deliveries are handled:
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
 - While the model account is out of credit, as described for `work`, an
-  action is skipped rather than kept, so the cron entry below or the next
+  action is skipped rather than kept, so the next pass of `work` or the next
   delivery takes it once the account has credit.
 
-`work` keeps working unchanged, so keep a cron entry, less often, to catch
-what arrived while `serve` was down. Both take the issue's lock, so they never
-work on the same issue at once, even when either takes several issues at a
-time.
+`work` keeps working unchanged, so keep its timer or cron entry, which may then
+run less often, to catch what arrived while `serve` was down. Both take the
+issue's lock, so they never work on the same issue at once, even when either
+takes several issues at a time.
 
 ### Code in other repositories
 

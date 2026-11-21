@@ -1,0 +1,11 @@
+[Unit]
+Description=Wonka webhook server (wonka serve)
+
+[Service]
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/wonka serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

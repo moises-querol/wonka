@@ -1,0 +1,7 @@
+[Unit]
+Description=Wonka issue pass (wonka work)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/wonka work

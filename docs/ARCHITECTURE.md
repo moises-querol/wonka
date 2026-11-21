@@ -104,6 +104,7 @@ skills/             # agent skills in the Agent Skills format, and the POSIX scr
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
+deploy/             # systemd user units that run `serve` and, from a timer, `work`
 ```
 
 ## Configuration and models
@@ -648,6 +649,14 @@ take a lock, and a half-read baseline only runs the tests again. The pull
 request limit is checked when an action starts, so actions that start together
 may overshoot it.
 
+**Liveness.** A failure is caught inside the routing and worker threads, but
+anything that still ends one leaves the server answering 202 while nothing is
+routed or taken. So the queue and the receiver keep the threads they start,
+and `GET /healthz` answers 200 only while the routing thread and every worker
+thread are alive, and 503 otherwise, including before they start. Any other
+`GET` path gets 404. The units in `deploy/` restart `serve` only when it
+exits, so acting on a 503 is left to whatever watches `/healthz`.
+
 ## Supporting commands
 
 **`status`** reads only local logs, and never builds a GitHub client or a
@@ -851,9 +860,11 @@ container, never on the host. What bounds that code:
 A signed payload is still untrusted. It only chooses which issues get an
 action, and which comment to read back from GitHub to recognise a cancel. The
 action reads everything else from GitHub, so a delivery cannot put text in
-front of a model. A branch named after another repository's issue chooses it
-only when that issue's log already records the branch's repository, so a branch
-anyone with push access creates cannot lead Wonka to an issue it never took.
+front of a model. `GET /healthz` needs no signature, so its empty answer
+says only whether the threads run and reveals no configuration. A branch named
+after another repository's issue chooses it only when that issue's log already
+records the branch's repository, so a branch anyone with push access creates
+cannot lead Wonka to an issue it never took.
 
 ### Releases
 

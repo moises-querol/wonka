@@ -82,16 +82,18 @@ has none. Update it with `uv tool upgrade wonka-factory`.
 
 `wonka work` takes the next action on every open issue labelled `wonka`: it
 plans and implements new issues, and follows up on pull
-requests. Run it from cron, and add `wonka serve` to act on GitHub webhooks
-as they arrive:
+requests. `wonka serve` acts on GitHub webhooks as they arrive. Try it once by
+hand:
 
 ```bash
 wonka work <owner>/<repository>
 ```
 
-The user guide covers cron, webhooks, and spending caps. Give Wonka its own
-GitHub App or machine user, as it also explains: GitHub does not let a token's
-owner approve the pull requests Wonka opens with it.
+To keep both running, the repository ships systemd user units in `deploy/`;
+the user guide installs them on a server and covers cron instead, webhooks,
+and spending caps. Give Wonka its own GitHub App or machine user, as it also
+explains: GitHub does not let a token's owner approve the pull requests Wonka
+opens with it.
 
 ### Check it on one issue
 
