@@ -92,9 +92,9 @@ wonka work <owner>/<repository>
 
 To keep both running, the repository ships systemd user units in `deploy/`;
 the user guide installs them on a server and covers cron instead, webhooks,
-and spending caps. Give Wonka its own
-GitHub App or machine user, as it also explains: GitHub does not let a token's
-owner approve the pull requests Wonka opens with it.
+and spending caps. Give Wonka its own GitHub App or machine user, as it also
+explains: GitHub does not let a token's owner approve the pull requests Wonka
+opens with it.
 
 ### Check it on one issue
 

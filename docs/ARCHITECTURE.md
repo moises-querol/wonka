@@ -655,8 +655,8 @@ anything that still ends one leaves the server answering 202 while nothing is
 routed or taken. So the queue and the receiver keep the threads they start,
 and `GET /healthz` answers 200 only while the routing thread and every worker
 thread are alive, and 503 otherwise, including before they start. Any other
-`GET` path gets 404. The units in `deploy/` restart `serve` only when
-it exits, so acting on a 503 is left to whatever watches `/healthz`.
+`GET` path gets 404. The units in `deploy/` restart `serve` only when it
+exits, so acting on a 503 is left to whatever watches `/healthz`.
 
 ## Supporting commands
 
@@ -864,9 +864,10 @@ A signed payload is still untrusted. It only chooses which issues get an
 action, and which comment to read back from GitHub to recognise a cancel. The
 action reads everything else from GitHub, so a delivery cannot put text in
 front of a model. `GET /healthz` needs no signature, so its empty answer
-says only whether the threads run and reveals no configuration. A branch named after another repository's issue chooses it
-only when that issue's log already records the branch's repository, so a branch
-anyone with push access creates cannot lead Wonka to an issue it never took.
+says only whether the threads run and reveals no configuration. A branch named
+after another repository's issue chooses it only when that issue's log already
+records the branch's repository, so a branch anyone with push access creates
+cannot lead Wonka to an issue it never took.
 
 ### Releases
 

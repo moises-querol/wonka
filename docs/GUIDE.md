@@ -733,8 +733,7 @@ next section shows.
 On a host without systemd, run `work` from cron instead. Wrap it in `flock`
 so calls do not overlap. Cron starts in your home folder, where no project
 `.env` is found, so keep the keys in `~/.wonka/.env`, which is read from any
-folder. With `[github]` `repositories` set, one line
-covers them all:
+folder. With `[github]` `repositories` set, one line covers them all:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
@@ -803,9 +802,9 @@ How deliveries are handled:
   delivery takes it once the account has credit.
 
 `work` keeps working unchanged, so keep its timer or cron entry, which may then
-run less often, to catch what arrived while `serve` was down. Both take the issue's lock, so they never
-work on the same issue at once, even when either takes several issues at a
-time.
+run less often, to catch what arrived while `serve` was down. Both take the
+issue's lock, so they never work on the same issue at once, even when either
+takes several issues at a time.
 
 ### Code in other repositories
 
