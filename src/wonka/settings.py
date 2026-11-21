@@ -260,10 +260,7 @@ def serve_workers() -> int:
 
 
 def toolchain_image(name: str) -> str | None:
-    """Return the image `[toolchains.<name>]` sets, or None for the built-in one.
-
-    Python has no built-in image: without one, its code runs on this machine.
-    """
+    """Return the image `[toolchains.<name>]` sets, or None for the built-in one."""
     return config().toolchain_images.get(name)
 
 

@@ -3,8 +3,8 @@
 A folder's files name its toolchain: `uv.lock` means Python, `go.mod` without
 a `uv.lock` means Go, and `package-lock.json` without either means Node. The
 repository's root and each top-level folder git does not ignore may name one,
-so a Python project can keep a Node app in `web/`. `[toolchains.<name>]` sets
-a toolchain's image, which only Python may go without, and
+so a Python project can keep a Node app in `web/`. `[toolchains.<name>]`
+replaces a toolchain's built-in image, and
 `[repositories."<owner>/<repository>"]` overrides what the root's files say,
 names a toolchain for a root with none of them with `install`, `test`, and
 `image`, and with `folders` lists the folders to look in instead of the
@@ -30,6 +30,9 @@ NODE = "node"
 CUSTOM = "custom"
 # The folder of a toolchain at the repository's root.
 ROOT = "."
+# Astral's Debian image with Python and uv, git, make, and a C compiler. Its
+# install may download the Python a repository asks for into the uv cache.
+PYTHON_IMAGE = "ghcr.io/astral-sh/uv:python3.14-trixie"
 # The official image carries the Go toolchain and its C compiler for cgo code.
 # Built-in images name their registry, since a short name such as `golang` only
 # resolves where Podman's short-name aliases are installed.
@@ -69,14 +72,14 @@ class Toolchain:
     """What runs one folder's code: an image, an install, a test, and lints.
 
     Commands are written as a person writes them and split with `shlex` where
-    they run, inside `folder`, relative to the repository's root. `image` None
-    runs Python code on the host; Go and Node always run in an image. `test`
-    None means the folder has no tests to run, such as a Node app without a
-    test script. `test_variables` reach the test command only.
+    they run, inside `folder`, relative to the repository's root, in a
+    container of `image`. `test` None means the folder has no tests to run,
+    such as a Node app without a test script. `test_variables` reach the test
+    command only.
     """
 
     name: str
-    image: str | None
+    image: str
     install: str
     test: str | None
     lint: tuple[str, ...] = ()
@@ -100,7 +103,7 @@ class Toolchain:
 
 PYTHON_DEFAULTS = Toolchain(
     name=PYTHON,
-    image=None,
+    image=PYTHON_IMAGE,
     install="uv sync --frozen",
     test="pytest",
     lint=("ruff check", "ruff format"),
@@ -160,8 +163,8 @@ def resolve(repository: Path, slug: str) -> tuple[Toolchain, ...]:
     The `[repositories]` section's commands and image apply to the root's
     toolchain. Raises `ToolchainError` naming `[repositories."<slug>"]` when no
     folder names a toolchain, when the section overrides a root that has none,
-    when the section names commands but no image for them, since only Python
-    runs outside the sandbox, or when no toolchain has tests to run.
+    when the section names commands but no image for them to run in, or when
+    no toolchain has tests to run.
     """
     section = settings.repositories().get(slug, RepositorySettings())
     root = _root(repository, slug, section)
@@ -221,7 +224,8 @@ def _toolchain(
     script of its own.
     """
     if name == PYTHON:
-        defaults = replace(PYTHON_DEFAULTS, image=settings.toolchain_image(PYTHON))
+        image = settings.toolchain_image(PYTHON) or PYTHON_IMAGE
+        defaults = replace(PYTHON_DEFAULTS, image=image)
     elif name == GO:
         defaults = replace(GO_DEFAULTS, image=settings.toolchain_image(GO) or GO_IMAGE)
     else:

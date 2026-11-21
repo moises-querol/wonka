@@ -33,7 +33,7 @@ from wonka.git import (
 )
 from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
-from wonka.toolchain import PYTHON
+from wonka.toolchain import PYTHON, PYTHON_IMAGE
 
 logger = logging.getLogger(__name__)
 
@@ -196,11 +196,19 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
         checklist.add(State.PASS, "prompt overrides", f"none in {root}")
 
 
-def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
-    """Report where the repository's own code runs, and check each set image.
+def _checked_images(loaded: Config) -> dict[str, str]:
+    """Return the images doctor pulls and probes, by toolchain.
 
-    Python runs on this machine without `[toolchains.python] image`; Go and
-    Node run in their built-in images, which a run pulls when it needs them.
+    Python's is checked whether built in or set; Go's and Node's built-in
+    images only when a run needs them, which pulls them then.
+    """
+    return {PYTHON: PYTHON_IMAGE} | dict(loaded.toolchain_images)
+
+
+def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
+    """Check that podman is here, then pull and probe each toolchain's image.
+
+    Every repository's code runs in Podman, whose rootless network needs passt.
     """
     if loaded is None:
         checklist.add(
@@ -209,11 +217,16 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its [toolchains] images cannot be checked",
         )
         return
-    if PYTHON not in loaded.toolchain_images:
+    if shutil.which("podman") is None:
         checklist.add(
-            State.PASS, "sandbox", "Python code runs on the host; Go and Node in podman"
+            State.FAIL,
+            "sandbox",
+            "podman is not installed, and every repository's code runs in a "
+            "Podman container. Install podman and passt.",
         )
-    for name, image in loaded.toolchain_images.items():
+        return
+    checklist.add(State.PASS, "sandbox", "every repository's code runs in podman")
+    for name, image in _checked_images(loaded).items():
         checklist.run(
             f"{name} sandbox image",
             lambda image=image: sandbox.pull(image),
@@ -244,10 +257,10 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its sandbox containers cannot be listed",
         )
         return
-    images = tuple(loaded.toolchain_images.values())
-    # Without podman and an image of its own, only Python runs, on the host.
-    if not images and shutil.which("podman") is None:
+    # Without podman, the sandbox check already fails.
+    if shutil.which("podman") is None:
         return
+    images = tuple(_checked_images(loaded).values())
     try:
         listed = sandbox.list_containers()
     except sandbox.SandboxError as error:

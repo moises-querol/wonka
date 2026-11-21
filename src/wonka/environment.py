@@ -1,19 +1,16 @@
 """Running a cloned repository's own code: its install, tests, linter, and tools.
 
-Every process that executes code from a clone goes through here, with an
-environment that carries no credentials: on the host, or in a container of
-`wonka.sandbox` when the repository's toolchain names an image. Each one is
-reported to the recorder that `recording` sets, so a run's log shows them all.
+Every process that executes code from a clone goes through here, into a
+container of `wonka.sandbox` in its toolchain's image, which starts with no
+credentials. Each one is reported to the recorder that `recording` sets, so a
+run's log shows them all.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import logging
-import os
 import shlex
 import subprocess
-import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -21,13 +18,11 @@ from functools import partial
 from pathlib import Path
 
 from wonka import install_record, sandbox
-from wonka.redact import SECRET_SUFFIXES, log_tail
+from wonka.redact import log_tail
 from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
 from wonka.workspace.log import CodeStep
 
 logger = logging.getLogger(__name__)
-# A forwarded SSH agent signs in as the user without any key in the environment.
-_SECRET_NAMES = {"SSH_AUTH_SOCK"}
 _ERROR_TAIL_CHARS = 2000
 # pytest's exit code for a suite that has no tests yet.
 _NO_TESTS_COLLECTED = 5
@@ -50,7 +45,7 @@ def recording(recorder: StepRecorder) -> Iterator[None]:
 def _recorded(
     step: str,
     command: list[str],
-    image: str | None,
+    image: str,
     run: Callable[[], subprocess.CompletedProcess[str]],
 ) -> subprocess.CompletedProcess[str]:
     """Run one step, reporting how it ended even when it raises."""
@@ -76,40 +71,6 @@ def _recorded(
         if result.returncode:
             entry["output_tail"] = log_tail(f"{result.stdout}{result.stderr}")
     return result
-
-
-def subprocess_environment() -> dict[str, str]:
-    """Return the environment without credentials, for running repository code.
-
-    Tests and build scripts of a cloned repository are untrusted, so they must
-    not inherit the GitHub token or the model provider keys.
-    """
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if not name.endswith(SECRET_SUFFIXES) and name not in _SECRET_NAMES
-    }
-    # Wonka's own virtual environment must not leak into the target's tools.
-    environment.pop("VIRTUAL_ENV", None)
-    # Keep bytecode caches out of clones whose .gitignore does not cover them.
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    return environment
-
-
-def _on_host(
-    repository: Path, command: list[str], variables: dict[str, str], timeout: int
-) -> subprocess.CompletedProcess[str]:
-    """Run a command of a clone on this machine, with the given environment."""
-    # uv and the guidelines' tools are looked up on PATH like every tool Wonka runs.
-    return subprocess.run(  # noqa: S603
-        command,
-        cwd=repository,
-        env=variables,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
 
 
 def install_dependencies(
@@ -140,16 +101,9 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
         return
     install_record.remember(repository, toolchain, None)
     logger.info("dependencies: running %s in %s", toolchain.install, directory)
-    if image is None:
-        run = partial(_on_host, directory, command, subprocess_environment(), timeout)
-    else:
-        run = partial(sandbox.install, repository, image, command, toolchain, timeout)
+    run = partial(sandbox.install, repository, image, command, toolchain, timeout)
     try:
         result = _recorded("install", command, image, run)
-    except FileNotFoundError as error:
-        raise ValueError(
-            f"{command[0]} is required to install the repository's dependencies."
-        ) from error
     except subprocess.TimeoutExpired as error:
         raise ValueError(
             f"{toolchain.install}{toolchain.place} did not finish within "
@@ -163,39 +117,18 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
     install_record.remember(repository, toolchain, fingerprint)
 
 
-def _clone_environment(directory: Path) -> Path | None:
-    """Return a folder's own virtual environment, if it has one."""
-    environment = directory / ".venv"
-    return environment if (environment / "bin" / "python").is_file() else None
-
-
 def run_module(
     repository: Path, toolchain: Toolchain, arguments: list[str], timeout: int
 ) -> subprocess.CompletedProcess[str]:
     """Run a Python module the toolchain names, such as pytest or Ruff, in a clone.
 
     It runs in the toolchain's folder, with that folder's own virtual
-    environment when it has one, otherwise the interpreter Wonka runs on, or
-    the image's python in a sandbox.
+    environment when it has one, otherwise the image's python.
     """
     image = toolchain.image
-    directory = toolchain.directory(repository)
     # The arguments come from `tools._command`, which allows the toolchain's
     # test and lint commands only.
-    if image is None:
-        environment = _clone_environment(directory)
-        python = environment / "bin" / "python" if environment else sys.executable
-        run = partial(
-            _on_host,
-            directory,
-            [str(python), "-m", *arguments],
-            subprocess_environment(),
-            timeout,
-        )
-    else:
-        run = partial(
-            sandbox.run_module, repository, image, arguments, timeout, toolchain
-        )
+    run = partial(sandbox.run_module, repository, image, arguments, timeout, toolchain)
     return _recorded("module", arguments, image, run)
 
 
@@ -214,29 +147,16 @@ def run_program(
     test's offline settings.
     """
     image = toolchain.image
-    directory = toolchain.directory(repository)
     # The arguments come from `tools._command` or `tools._guideline_command`.
-    if image is None:
-        environment = subprocess_environment()
-        clone = _clone_environment(directory)
-        if clone:
-            environment["PATH"] = os.pathsep.join(
-                [str(clone / "bin"), environment.get("PATH", "")]
-            )
-        environment["UV_FROZEN"] = "1"
-        if variables:
-            environment |= dict(variables)
-        run = partial(_on_host, directory, arguments, environment, timeout)
-    else:
-        run = partial(
-            sandbox.run_program,
-            repository,
-            image,
-            arguments,
-            timeout,
-            toolchain=toolchain,
-            variables=variables,
-        )
+    run = partial(
+        sandbox.run_program,
+        repository,
+        image,
+        arguments,
+        timeout,
+        toolchain=toolchain,
+        variables=variables,
+    )
     return _recorded("program", arguments, image, run)
 
 
@@ -253,19 +173,13 @@ def open_sandbox(
     """Run a person's command in the container of a folder's toolchain.
 
     Returns its exit code. The container is the toolchain's, in its image,
-    working in its folder. Only the sandbox opens one, never this machine, and
-    nothing records it: it runs on the terminal, so Wonka never sees its output.
+    working in its folder. Nothing records it: it runs on the terminal, so
+    Wonka never sees its output.
     """
     toolchain = in_folder(resolve(repository, slug), folder)
-    image = toolchain.image
-    if image is None:
-        raise ValueError(
-            "Python code runs on this machine: set [toolchains.python] image in "
-            "the config file to open a sandbox."
-        )
     return sandbox.attach(
         repository,
-        image,
+        toolchain.image,
         command,
         install=install,
         write=write,
@@ -276,13 +190,7 @@ def open_sandbox(
 
 def has_xdist(repository: Path, toolchain: Toolchain) -> bool:
     """Whether the environment that runs a folder's tests has pytest-xdist."""
-    directory = toolchain.directory(repository)
-    if toolchain.image is not None:
-        return sandbox.has_xdist(directory)
-    environment = _clone_environment(directory)
-    if environment is None:
-        return importlib.util.find_spec("xdist") is not None
-    return any(environment.glob("lib/python*/site-packages/xdist/__init__.py"))
+    return sandbox.has_xdist(toolchain.directory(repository))
 
 
 def run_pytest(

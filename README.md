@@ -58,14 +58,13 @@ on. The rest of the team only uses it from GitHub.
   [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`),
-  [uv](https://docs.astral.sh/uv/getting-started/installation/), and, for any
-  repository but a Python one run on the host,
-  [Podman](https://podman.io/docs/installation).
+  [uv](https://docs.astral.sh/uv/getting-started/installation/),
+  [Podman](https://podman.io/docs/installation), and
+  [passt](https://passt.top/).
 
-Wonka runs the repository's own code in a disposable Podman container, in its
-toolchain's image. Every language but Python always does; Python code runs on
-its machine with your permissions until `[toolchains.python]` `image` is set. Read the user
-guide's safety rules before you set it.
+Wonka runs the repository's own code, in every language, in a disposable
+Podman container of its toolchain's image, never on its machine. The user
+guide's safety rules say what the container can reach.
 
 ### Install and set up
 

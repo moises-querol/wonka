@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import commit_file, git
+from helpers import git
 
 from wonka import environment, tools
 from wonka.git import Repository
@@ -352,114 +352,6 @@ def test_writing_tools_refuse_workflow_files(tmp_path: Path, tool: str) -> None:
     assert not (workflow.parent / "new.yml").exists()
 
 
-def test_run_command_keeps_the_end_of_long_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "test_sample.py").write_text(
-        "def test_fails():\n    assert 1 == 2\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(tools, "MAX_OUTPUT_CHARS", 60)
-
-    result = _tools(tmp_path)["run_command"].invoke({"command": "pytest -q"})
-
-    assert "exit code: 1" in result
-    assert "characters were left out.]" in result
-    assert "1 failed" in result
-    assert "def test_fails" not in result
-
-
-def test_run_command_runs_ruff_check_and_format(tmp_path: Path) -> None:
-    (tmp_path / "app.py").write_text("import os\nx=1\n", encoding="utf-8")
-    run_command = _tools(tmp_path)["run_command"]
-
-    check = run_command.invoke({"command": "uv run ruff check app.py"})
-    formatted = run_command.invoke({"command": "ruff format app.py"})
-
-    assert "exit code: 1" in check
-    assert "F401" in check
-    assert "exit code: 0" in formatted
-    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "import os\n\nx = 1\n"
-
-
-def test_a_formatter_leaves_files_the_work_has_not_changed_as_they_were(
-    clone: Path,
-) -> None:
-    commit_file(clone, "untouched.py", "a=1\n")
-    commit_file(clone, "edited.py", "b=1\n")
-    (clone / "edited.py").write_text("b=2\n", encoding="utf-8")
-    (clone / "new.py").write_text("c=3\n", encoding="utf-8")
-
-    result = _tools(clone)["run_command"].invoke({"command": "ruff format"})
-
-    assert (clone / "untouched.py").read_text(encoding="utf-8") == "a=1\n"
-    assert (clone / "edited.py").read_text(encoding="utf-8") == "b = 2\n"
-    assert (clone / "new.py").read_text(encoding="utf-8") == "c = 3\n"
-    assert result.endswith(
-        "The command changed files your work had not changed, so they were "
-        "restored: untouched.py"
-    )
-
-
-def test_a_test_command_cannot_leave_a_new_file_behind(clone: Path) -> None:
-    (clone / "test_sample.py").write_text(
-        "from pathlib import Path\n\n\n"
-        "def test_writes():\n"
-        "    (Path(__file__).parent / 'leftover.txt').write_text('x')\n",
-        encoding="utf-8",
-    )
-
-    result = _tools(clone)["run_command"].invoke({"command": "pytest -q"})
-
-    assert "exit code: 0" in result
-    assert not (clone / "leftover.txt").exists()
-    assert result.endswith("restored: leftover.txt")
-
-
-def test_a_guideline_command_keeps_the_files_it_changes(clone: Path) -> None:
-    (clone / "AGENTS.md").write_text("Run `sh lock.sh`.\n", encoding="utf-8")
-    (clone / "lock.sh").write_text("echo pinned > uv.lock\n", encoding="utf-8")
-
-    result = _tools(clone)["run_command"].invoke({"command": "sh lock.sh"})
-
-    assert (clone / "uv.lock").read_text(encoding="utf-8") == "pinned\n"
-    assert "restored" not in result
-
-
-def test_run_command_keeps_the_lines_a_final_tail_or_head_asks_for(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "test_sample.py").write_text(
-        "def test_fails():\n    assert 1 == 2\n", encoding="utf-8"
-    )
-    run_command = _tools(tmp_path)["run_command"]
-
-    tail = run_command.invoke({"command": "uv run pytest -q 2>&1 | tail -1"})
-    head = run_command.invoke({"command": "pytest -q 2>&1 | head -n 1"})
-
-    tail_stdout = tail.split("stdout:\n")[1].split("\nstderr:")[0]
-    head_stdout = head.split("stdout:\n")[1].split("\nstderr:")[0]
-    assert tail.startswith("exit code: 1\n")
-    assert len(tail_stdout.splitlines()) == 1
-    assert "1 failed" in tail_stdout
-    assert len(head_stdout.splitlines()) == 1
-    assert "1 failed" not in head_stdout
-
-
-def test_run_command_runs_commands_joined_by_and_until_one_fails(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
-    run_command = _tools(tmp_path)["run_command"]
-
-    passed = run_command.invoke({"command": "ruff format app.py && pytest -q"})
-    failed = run_command.invoke({"command": "ruff check app.py && ruff format app.py"})
-
-    assert passed.startswith("$ ruff format app.py\nexit code: 0")
-    assert "\n\n$ pytest -q\nexit code: 5" in passed
-    assert failed.startswith("$ ruff check app.py\nexit code: 1")
-    assert "$ ruff format" not in failed
-
-
 @pytest.mark.parametrize(
     "command",
     [
@@ -519,24 +411,6 @@ def test_guideline_commands_are_code_spans_and_code_block_lines(
         "uv run pyright",
         "tox -e lint",
     }
-
-
-def test_run_command_runs_a_guideline_command_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GH_TOKEN", "secret")
-    (tmp_path / "AGENTS.md").write_text(
-        "Run `sh check.sh` before you finish.\n", encoding="utf-8"
-    )
-    (tmp_path / "check.sh").write_text(
-        'echo "token=${GH_TOKEN:-none} frozen=$UV_FROZEN"\nexit 3\n',
-        encoding="utf-8",
-    )
-
-    result = _tools(tmp_path)["run_command"].invoke({"command": "sh  check.sh"})
-
-    assert "exit code: 3" in result
-    assert "token=none frozen=1" in result
 
 
 def test_a_guideline_added_during_a_round_permits_nothing(tmp_path: Path) -> None:
@@ -608,25 +482,6 @@ def test_a_go_toolchain_accepts_its_test_and_lint_commands(tmp_path: Path) -> No
     assert _command("golangci-lint run", go, tmp_path) == ["golangci-lint", "run"]
 
 
-def test_a_python_toolchains_overridden_test_runs_as_a_program(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ran: list[list[str]] = []
-
-    def fake_run(arguments: list[str], **kwargs: Any) -> object:
-        if arguments[0] == "git":
-            return _REAL_RUN(arguments, **kwargs)
-        ran.append(arguments)
-        return subprocess.CompletedProcess(arguments, 0, "", "")
-
-    monkeypatch.setattr(environment.subprocess, "run", fake_run)
-    tools = _tools(tmp_path, replace(PYTHON_DEFAULTS, test="make test"))
-
-    tools["run_command"].invoke({"command": "make test"})
-
-    assert ran == [["make", "test"]]
-
-
 def test_a_go_toolchain_refuses_pytest_and_ruff(tmp_path: Path) -> None:
     for command in ("pytest", "ruff check"):
         with pytest.raises(ValueError, match=r"`go test \./\.\.\.`"):
@@ -636,23 +491,6 @@ def test_a_go_toolchain_refuses_pytest_and_ruff(tmp_path: Path) -> None:
 def test_a_python_toolchain_refuses_a_go_test(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="`pytest`"):
         _command("go test ./...", PYTHON_DEFAULTS, tmp_path)
-
-
-def test_tests_run_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GH_TOKEN", "secret")
-    (tmp_path / "test_env.py").write_text(
-        "import os\n\n\ndef test_no_credentials():\n"
-        "    assert 'GH_TOKEN' not in os.environ\n"
-        "    assert 'OPENAI_API_KEY' not in os.environ\n",
-        encoding="utf-8",
-    )
-
-    assert "exit code: 0" in _tools(tmp_path)["run_command"].invoke(
-        {"command": "pytest -q"}
-    )
-    assert not (tmp_path / "__pycache__").exists()
 
 
 def test_run_command_reports_a_timeout_to_the_agent(
@@ -701,28 +539,6 @@ def test_node_without_a_lint_script_refuses_npm_run_lint(tmp_path: Path) -> None
         _command("npm run lint", NODE_DEFAULTS, tmp_path)
 
 
-def _where(folder: Path) -> None:
-    """Write a script that prints the folder it runs in."""
-    folder.mkdir(exist_ok=True)
-    (folder / "where.sh").write_text("pwd\n", encoding="utf-8")
-
-
-def test_run_command_runs_a_toolchain_command_in_the_folder_it_names(
-    tmp_path: Path,
-) -> None:
-    _where(tmp_path)
-    _where(tmp_path / "web")
-    root = Toolchain("custom", None, "", "sh where.sh")
-    web = replace(root, folder="web")
-    run_command = _tools(tmp_path, root, web)["run_command"]
-
-    at_root = run_command.invoke({"command": "sh where.sh"})
-    in_web = run_command.invoke({"command": "sh where.sh", "folder": "web"})
-
-    assert f"stdout:\n{tmp_path}\n" in at_root
-    assert f"stdout:\n{tmp_path / 'web'}\n" in in_web
-
-
 def test_run_command_refuses_a_folder_without_a_toolchain(tmp_path: Path) -> None:
     run_command = _tools(tmp_path)["run_command"]
 
@@ -741,20 +557,6 @@ def test_a_refused_command_lists_what_each_folder_permits(tmp_path: Path) -> Non
 
     assert "Only `npm test`, `npm run lint` in web/" in result
     assert "By folder: `pytest`, `ruff check`, `ruff format`; `npm test`" in result
-
-
-def test_a_guideline_command_runs_at_the_root_whatever_the_toolchains(
-    tmp_path: Path,
-) -> None:
-    _where(tmp_path)
-    (tmp_path / "AGENTS.md").write_text("Run `sh where.sh`.\n", encoding="utf-8")
-    web = Toolchain("custom", None, "", "true", folder="web")
-
-    result = _tools(tmp_path, web)["run_command"].invoke(
-        {"command": "sh where.sh", "folder": "web"}
-    )
-
-    assert f"stdout:\n{tmp_path}\n" in result
 
 
 def test_a_guideline_command_runs_with_the_tools_of_the_folder_it_names(

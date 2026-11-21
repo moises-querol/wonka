@@ -63,15 +63,30 @@ def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def no_real_gh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail any test that runs the real gh, which uses the developer's login."""
+    """Fail any test that runs the real gh, and never start a real container.
+
+    gh would use the developer's login. podman answers as one that is
+    installed, lists no container, and runs every image offline, unless a test
+    fakes it otherwise.
+    """
     real_run = process.subprocess.run
+    real_which = doctor_command.shutil.which
 
     def guarded(arguments: list[str], *args: object, **kwargs: object) -> object:
         if arguments[0] == "gh":
             raise AssertionError(f"Tests must fake gh; it ran as {arguments}.")
+        if arguments[0] == "podman":
+            listing = arguments[1:2] == ["ps"]
+            return CompletedProcess(arguments, 0, "[]" if listing else "ran\n", "")
         return real_run(arguments, *args, **kwargs)  # type: ignore[call-overload]
 
+    def which(name: str, *args: object, **kwargs: object) -> str | None:
+        if name == "podman":
+            return "/usr/bin/podman"
+        return real_which(name, *args, **kwargs)  # type: ignore[arg-type]
+
     monkeypatch.setattr(process.subprocess, "run", guarded)
+    monkeypatch.setattr(doctor_command.shutil, "which", which)
 
 
 @pytest.fixture(autouse=True)

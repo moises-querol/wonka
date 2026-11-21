@@ -299,14 +299,38 @@ def test_absent_prompt_directory_is_not_a_failure(
     assert "prompt overrides: none; directory" in capsys.readouterr().out
 
 
-def test_python_runs_on_the_host_without_an_image(
-    capsys: pytest.CaptureFixture[str],
+def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
     assert cli.main(["doctor"]) == 0
 
-    assert check_lines(capsys.readouterr().out, "sandbox") == [
-        "[PASS] sandbox: Python code runs on the host; Go and Node in podman"
+    image = "ghcr.io/astral-sh/uv:python3.14-trixie"
+    assert ["podman", "pull", "--quiet", image] in calls
+    (probe,) = [arguments for arguments in calls if arguments[1] == "run"]
+    assert "--network=none" in probe
+    assert probe[-4:-1] == [image, "python", "-c"]
+    output = capsys.readouterr().out
+    assert check_lines(output, "sandbox") == [
+        "[PASS] sandbox: every repository's code runs in podman"
     ]
+    assert check_lines(output, "python sandbox image") == [
+        f"[PASS] python sandbox image: {image} can be pulled"
+    ]
+    assert check_lines(output, "python sandbox") == [
+        "[PASS] python sandbox: runs with --network=none and cannot reach the network"
+    ]
+    assert "on the host" not in output
 
 
 def test_the_sandbox_image_runs_without_a_network(
@@ -496,14 +520,23 @@ def test_an_unlabelled_container_of_the_image_is_named_but_passes(
     assert fake_podman.removed == []
 
 
-def test_doctor_without_podman_or_an_image_asks_podman_nothing(
-    fake_podman: FakePodman, monkeypatch: pytest.MonkeyPatch
+def test_doctor_without_podman_fails_the_sandbox_check_naming_podman_and_passt(
+    fake_podman: FakePodman,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
 
-    assert cli.main(["doctor"]) == 0
+    assert cli.main(["doctor"]) == 1
 
     assert fake_podman.calls == []
+    output = capsys.readouterr().out
+    assert check_lines(output, "sandbox") == [
+        "[FAIL] sandbox: podman is not installed, and every repository's code "
+        "runs in a Podman container. Install podman and passt."
+    ]
+    assert not check_lines(output, "python sandbox")
+    assert not check_lines(output, doctor.LEFTOVER_CONTAINERS)
 
 
 @pytest.mark.parametrize(
