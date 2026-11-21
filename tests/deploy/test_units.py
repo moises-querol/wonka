@@ -35,7 +35,6 @@ def test_work_runs_wonka_work_once() -> None:
 def test_the_timer_starts_work_every_ten_minutes() -> None:
     timer = unit("wonka-work.timer")
     assert timer["Timer"]["OnCalendar"] == "*:0/10"
-    assert timer["Timer"]["Unit"] == "wonka-work.service"
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 

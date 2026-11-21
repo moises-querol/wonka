@@ -1,7 +1,5 @@
 [Unit]
 Description=Wonka issue pass (wonka work)
-After=network-online.target
-Wants=network-online.target
 
 [Service]
 Type=oneshot

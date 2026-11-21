@@ -1,10 +1,7 @@
 [Unit]
 Description=Wonka webhook server (wonka serve)
-After=network-online.target
-Wants=network-online.target
 
 [Service]
-Type=simple
 WorkingDirectory=%h
 ExecStart=%h/.local/bin/wonka serve
 Restart=on-failure

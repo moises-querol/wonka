@@ -131,7 +131,7 @@ class Receiver:
         self.router = router
         self.queue = queue
         self.deliveries: Queue[tuple[str, Payload]] = Queue()
-        self.thread: threading.Thread | None = None
+        self.thread = threading.Thread(target=self.route_forever, daemon=True)
 
     def deliver(self, event: str, signature: str, body: bytes) -> HTTPStatus:
         """Answer one delivery and leave it to the routing thread."""
@@ -166,13 +166,11 @@ class Receiver:
 
     def start(self) -> None:
         """Route the deliveries on one thread, in the order they came."""
-        self.thread = threading.Thread(target=self.route_forever, daemon=True)
         self.thread.start()
 
     def alive(self) -> bool:
         """Whether the routing thread and every worker thread still run."""
-        routing = self.thread is not None and self.thread.is_alive()
-        return routing and self.queue.alive()
+        return self.thread.is_alive() and self.queue.alive()
 
     def _route(self, event: str, payload: Payload) -> str:
         """Queue the steps one delivery calls for and say what was done."""

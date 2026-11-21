@@ -92,7 +92,6 @@ def test_healthz_answers_503_once_the_routing_thread_dies(
     receiver.queue.start(1)
     receiver.start()
     receiver.deliveries.put(("issues", {}))
-    assert receiver.thread is not None
     receiver.thread.join(5)
     assert receiver.queue.alive()
     assert get(server, "/healthz") == (503, b"")
