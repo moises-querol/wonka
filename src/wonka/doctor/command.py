@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import logging
 import os
 import shutil
 import tempfile
 from importlib.resources import files
+from urllib.parse import urlparse
 
 from langchain_core.exceptions import (
     ModelAuthenticationError,
@@ -320,9 +322,24 @@ def _role_detail(role: str, model: ModelSettings) -> str:
     variable = model.provider.api_key_env
     if variable is None:
         status = "no provider key required"
+        if _on_this_machine(model.provider.base_url):
+            status += " (local)"
     else:
         status = f"{variable} is {'set' if os.getenv(variable) else 'not set'}"
     return f"{', '.join(parts)}; {status}"
+
+
+def _on_this_machine(base_url: str | None) -> bool:
+    """Whether a provider's URL points at this machine, as Ollama's does."""
+    host = urlparse(base_url or "").hostname
+    if host is None:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _probe(model: ModelSettings) -> str:

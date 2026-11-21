@@ -83,6 +83,32 @@ def test_roles_with_their_own_settings_get_their_own_line(
     assert check_lines(output, "model roles plan, review, rebase")
 
 
+def test_a_keyless_provider_on_this_machine_is_called_local(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_profiles(
+        '[small]\nprovider = "ollama"\nmodel = "ministral-3:14b"\n'
+        '[remote]\nprovider = "vllm"\nmodel = "qwen3"\n'
+    )
+    configure(
+        '[providers.vllm]\napi = "openai-chat"\n'
+        'base_url = "http://gpu.example.com:8000/v1"\n'
+        '[roles]\ntriage = "small"\ncommit = "remote"\n'
+    )
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert check_lines(output, "model role triage") == [
+        "[PASS] model role triage: profile small (ollama:ministral-3:14b), "
+        "effort medium; no provider key required (local)"
+    ]
+    assert check_lines(output, "model role commit") == [
+        "[PASS] model role commit: profile remote (vllm:qwen3), "
+        "effort medium; no provider key required"
+    ]
+
+
 def test_doctor_passes_with_the_example_config_file(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
