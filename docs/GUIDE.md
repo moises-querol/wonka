@@ -666,11 +666,16 @@ requests open in each repository it changes, draft or ready.
 
 ### On a server
 
-The repository's `deploy/` folder holds three systemd units:
-`wonka-serve.service` runs `wonka serve` and restarts it when it fails, and
+The repository's `deploy/` folder holds five systemd units:
+`wonka-serve.service` runs `wonka serve` and restarts it when it fails,
 `wonka-work.timer` starts `wonka-work.service`, one `wonka work` pass, every
-10 minutes. systemd never starts a pass while the last one runs, so the timer
-needs no `flock`. They are user units, not system ones, because the sandbox is
+10 minutes, and `wonka-clean.timer` starts `wonka-clean.service`, one
+`wonka clean`, once a day. systemd never starts a pass while the last one
+runs, so the timers need no `flock`. `wonka clean` deletes the clones of
+finished issues so they do not fill the disk, and keeps their logs, as
+**`clean`** below describes; it skips an issue that a running `work` or
+`serve` step holds. When the host was off at midnight, the clean runs at the
+next boot. They are user units, not system ones, because the sandbox is
 rootless Podman run as the user Wonka works as. They run
 `~/.local/bin/wonka` from that user's home folder and set no paths, so Wonka
 reads `~/.wonka/config.toml`, `~/.wonka/.env`, and `~/.wonka/workspace`, as it
@@ -712,13 +717,13 @@ To install them on a Debian or Ubuntu host:
    mkdir -p ~/.config/systemd/user
    cp ~/wonka-src/deploy/wonka-* ~/.config/systemd/user/
    systemctl --user daemon-reload
-   systemctl --user enable --now wonka-serve.service wonka-work.timer
+   systemctl --user enable --now wonka-serve.service wonka-work.timer wonka-clean.timer
    ```
 
 4. Check that they run:
 
    ```bash
-   systemctl --user status wonka-serve.service wonka-work.timer
+   systemctl --user status wonka-serve.service wonka-work.timer wonka-clean.timer
    curl -i http://127.0.0.1:8080/healthz
    ```
 
@@ -728,13 +733,10 @@ To install them on a Debian or Ubuntu host:
    signature.
 
 Read their logs with `journalctl --user -u wonka-serve` and
-`journalctl --user -u wonka-work`, and see when the next pass runs with
-`systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
+`journalctl --user -u wonka-work`, and `journalctl --user -u wonka-clean`,
+and see when the next pass and clean run with `systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
 then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
 new version by itself.
-
-The units do not run `wonka clean`; run it now and then, or from cron as the
-next section shows.
 
 ### Run from cron
 
@@ -767,9 +769,11 @@ conflict is then acted on at once instead of at the next cron tick.
 
 To set it up:
 
-1. Put it behind a reverse proxy or a tunnel that GitHub can reach, such as
-   `cloudflared tunnel --url http://127.0.0.1:8080`. It listens on `[serve]`
-   `address` (`127.0.0.1:8080`) for `POST /webhook` and serves no TLS.
+1. Put it behind a reverse proxy or a tunnel that GitHub can reach at a
+   fixed HTTPS address, such as Caddy or nginx on a hostname you own, or a
+   named Cloudflare Tunnel. A tunnel whose URL changes when it restarts would
+   need the webhook updated each time. `serve` listens on `[serve]` `address`
+   (`127.0.0.1:8080`) for `POST /webhook` and serves no TLS.
 2. Set `WONKA_WEBHOOK_SECRET` in the environment or `.env` to the webhook's
    secret. `serve` will not start without it, and rejects a delivery whose
    signature does not match.

@@ -104,7 +104,7 @@ skills/             # agent skills in the Agent Skills format, and the POSIX scr
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
-deploy/             # systemd user units that run `serve` and, from a timer, `work`
+deploy/             # systemd user units that run `serve` and, from timers, `work` and `clean`
 ```
 
 ## Configuration and models
