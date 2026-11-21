@@ -715,15 +715,23 @@ To install them on a Debian or Ubuntu host:
    systemctl --user enable --now wonka-serve.service wonka-work.timer
    ```
 
+4. Check that they run:
+
+   ```bash
+   systemctl --user status wonka-serve.service wonka-work.timer
+   curl -i http://127.0.0.1:8080/healthz
+   ```
+
+   `serve` answers `GET /healthz` on `[serve]` `address` with `200` and no
+   body while it can route deliveries and take actions, and `503` otherwise,
+   so a proxy or a monitor can also tell when to restart it. It needs no
+   signature.
+
 Read their logs with `journalctl --user -u wonka-serve` and
 `journalctl --user -u wonka-work`, and see when the next pass runs with
 `systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
 then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
 new version by itself.
-
-`serve` answers `GET /healthz` with `200` and no body while it can route
-deliveries and take actions, and `503` otherwise, so a proxy or a monitor can
-tell when to restart it. It needs no signature.
 
 The units do not run `wonka clean`; run it now and then, or from cron as the
 next section shows.
