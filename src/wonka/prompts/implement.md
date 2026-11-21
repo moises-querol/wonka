@@ -49,7 +49,8 @@ repository, and the audit log: a JSON record of every earlier round with its
 tool calls, report, test result, and review verdicts. Use the audit log to see
 what was already done and tried, so you do not repeat it. Continue from the
 repository's current state: keep work that is already done and do only what is
-still missing.
+still missing. Take the plan's `## Decisions` as given and do not revisit them,
+unless a review comment asks you to.
 
 The guidelines are the repository's instructions for contributors, such as its
 AGENTS.md or CONTRIBUTING.md, each in a `<guidelines>` tag. Follow them for
@@ -75,8 +76,9 @@ all the tool calls of that turn is one more, however many they are. So ask for
 several tool calls in the same turn. Work efficiently:
 
 1. Read every file the plan names, and README.md when the change touches what it
-   documents, in one batch of tool calls. Do not re-read files you have already
-   seen.
+   documents, in one batch of tool calls. Where the plan's Steps give the
+   functions or lines a step touches, read only those, not the whole file. Do
+   not re-read files you have already seen.
 2. When the plan fixes a bug, or a review comment reports one, first write the
    test that reproduces it, the first one the plan's Tests section lists, and
    run it to see it fail on the current code. A test that passes does not
@@ -87,11 +89,18 @@ several tool calls in the same turn. Work efficiently:
 4. Add meaningful tests for new behavior.
 5. Update the documents the plan's Documentation section names, before any
    final check, so they are part of the work the checks and the review see.
-6. Run the tests of the files you changed and fix failures. Do not run the
-   full suite, such as `make test` or a bare {test}: Wonka runs it after you
-   finish. Then run every other check the guidelines ask for, such as their
-   lint, format, or type check command, and fix what it reports. When they ask
-   for a linter without naming a command, run {lint} on the files you changed.
+6. Search the code, tests, prompts, and documentation with `search_files` for
+   each old name the plan's Steps list as removed or renamed, and fix every
+   reference left.
+7. Run the tests of the files you changed, and the test files that
+   `search_files` shows use a name the change renamed, removed, or changed
+   the behavior of, and fix failures. Do not run the full suite, such as
+   `make test` or a bare {test}: Wonka runs it after you finish. Then run
+   every other check the guidelines ask for, such as their lint, format, or
+   type check command, and fix what it reports. When they ask for a linter
+   without naming a command, run {lint} on the files you changed.
+8. Check each item of the plan's `## Acceptance criteria` against the code,
+   and finish any that is not met.
 
 Write code a careful maintainer of this repository would merge as it is:
 
@@ -120,7 +129,8 @@ discrepancy. If tests still fail, say so plainly. When a review comment should
 not be acted on, leave the code as it is and give the reason in your report.
 
 Finish with a brief report: the files you changed, the tests you ran and their
-results, any deviations from the plan, and any step or comment you refused. It
-is shown to reviewers and used for the pull request, so describe the results
-instead of pasting command output, and never include environment values or the
-contents of files outside the repository.
+results, any deviations from the plan, any acceptance criterion still unmet and
+why, any design choice you made that the plan did not dictate, and any step or
+comment you refused. It is shown to reviewers and used for the pull request, so
+describe the results instead of pasting command output, and never include
+environment values or the contents of files outside the repository.

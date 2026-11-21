@@ -360,11 +360,9 @@ def test_commands_of_a_real_agent_reach_the_recorder_set_around_it(
 ) -> None:
     recorded: list[CodeStep] = []
     monkeypatch.setattr(
-        environment,
-        "_on_host",
-        lambda repository, command, variables, timeout: subprocess.CompletedProcess(
-            command, 0, "", ""
-        ),
+        environment.subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(arguments, 0, "", ""),
     )
 
     @contextmanager

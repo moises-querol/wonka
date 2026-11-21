@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -23,7 +24,6 @@ from helpers import (
 
 from wonka import cli, settings
 from wonka.apply import command as apply_command
-from wonka.environment import subprocess_environment
 from wonka.git import (
     Account,
     AppError,
@@ -409,7 +409,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
     for text in (log_text, debug):
         assert "ghs_secret" not in text
         assert "PRIVATE KEY" not in text
-    assert "GH_TOKEN" not in subprocess_environment()
+    assert "GH_TOKEN" not in os.environ
 
 
 def test_plan_reads_the_issue_and_clones_as_the_app(

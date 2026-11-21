@@ -196,6 +196,19 @@ def test_prompts_have_a_bug_reproduced_by_a_failing_test_before_the_fix() -> Non
     assert "must now pass" in implement
 
 
+def test_prompts_have_the_implementer_follow_the_plans_brief() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+    implement = " ".join(PACKAGED["implement.md"].split())
+
+    assert "## Decisions" in plan
+    assert "list the old names that must no longer appear" in plan
+    assert "Take the plan's `## Decisions` as given" in implement
+    assert "each old name the plan's Steps list as removed or renamed" in implement
+    assert "Check each item of the plan's `## Acceptance criteria`" in implement
+    assert "any acceptance criterion still unmet and why" in implement
+    assert "any design choice you made that the plan did not dictate" in implement
+
+
 def test_pull_request_prompt_leaves_the_section_to_wonka() -> None:
     prompt = " ".join(PACKAGED["pull_request.md"].split())
 

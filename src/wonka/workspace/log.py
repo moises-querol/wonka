@@ -44,13 +44,13 @@ class StepTimes(TypedDict):
 class CodeStep(StepTimes, TypedDict):
     """One process that ran the clone's code: the install, tests, or a tool.
 
-    `image` is None on the host. `error` says why a process could not run at
-    all; `output_tail` is kept only when it exits with a failure.
+    `image` is the one its container ran. `error` says why a process could not
+    run at all; `output_tail` is kept only when it exits with a failure.
     """
 
     step: str
     command: list[str]
-    image: str | None
+    image: str
     exit_code: int | None
     timed_out: bool
     output_tail: str

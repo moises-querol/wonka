@@ -12,36 +12,54 @@ from helpers import SANDBOX_IMAGE
 
 from wonka import environment
 from wonka.environment import install_dependencies, recording
-from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, Toolchain
+from wonka.toolchain import (
+    GO_DEFAULTS,
+    NODE_DEFAULTS,
+    PYTHON_DEFAULTS,
+    PYTHON_IMAGE,
+    Toolchain,
+)
 from wonka.workspace.log import CodeStep
 
 
 class Installs:
-    """A fake install on the host that makes what the real one would."""
+    """A fake install in the sandbox that makes what the real one would.
+
+    The clone's python links to an interpreter of the image, which does not
+    resolve outside the container.
+    """
 
     def __init__(self, exit_code: int = 0) -> None:
         self.exit_code = exit_code
         self.commands: list[list[str]] = []
+        self.images: list[str] = []
 
     def __call__(
-        self, arguments: list[str], **kwargs: object
+        self,
+        repository: Path,
+        image: str,
+        command: list[str],
+        toolchain: Toolchain,
+        timeout: int,
     ) -> subprocess.CompletedProcess[str]:
-        self.commands.append(arguments)
-        cwd = Path(str(kwargs["cwd"]))
+        self.commands.append(command)
+        self.images.append(image)
+        directory = toolchain.directory(repository)
         if self.exit_code == 0:
-            if arguments[0] == "npm":
-                (cwd / "node_modules").mkdir(exist_ok=True)
+            if command[0] == "npm":
+                (directory / "node_modules").mkdir(exist_ok=True)
             else:
-                python = cwd / ".venv" / "bin" / "python"
+                python = directory / ".venv" / "bin" / "python"
                 python.parent.mkdir(parents=True, exist_ok=True)
-                python.write_text("", encoding="utf-8")
-        return subprocess.CompletedProcess(arguments, self.exit_code, "", "failed")
+                python.unlink(missing_ok=True)
+                python.symlink_to("/usr/local/bin/python3.14")
+        return subprocess.CompletedProcess(command, self.exit_code, "", "failed")
 
 
 @pytest.fixture
 def installs(monkeypatch: pytest.MonkeyPatch) -> Installs:
     fake = Installs()
-    monkeypatch.setattr(environment.subprocess, "run", fake)
+    monkeypatch.setattr(environment.sandbox, "install", fake)
     return fake
 
 
@@ -88,31 +106,14 @@ def test_a_changed_file_the_install_reads_installs_again(
     assert install(clone) == ["install"]
 
 
-def test_a_changed_image_installs_again(
-    clone: Path, installs: Installs, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    install(clone)
-    (clone / ".venv" / "bin" / "python").unlink()
-    (clone / ".venv" / "bin" / "python").symlink_to("/image/only/python")
+def test_a_changed_image_installs_again(clone: Path, installs: Installs) -> None:
     sandboxed = replace(PYTHON_DEFAULTS, image=SANDBOX_IMAGE)
-    ran: list[str] = []
 
-    def sandbox_install(
-        repository: Path,
-        image: str,
-        command: list[str],
-        toolchain: Toolchain,
-        timeout: int,
-    ) -> subprocess.CompletedProcess[str]:
-        ran.append(image)
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(environment.sandbox, "install", sandbox_install)
-
+    install(clone)
     install(clone, sandboxed)
     install(clone, sandboxed)
 
-    assert ran == [SANDBOX_IMAGE]
+    assert installs.images == [PYTHON_IMAGE, SANDBOX_IMAGE]
 
 
 def test_an_environment_removed_since_installs_again(
@@ -149,7 +150,7 @@ def test_a_failed_install_is_not_taken_for_the_last_good_one(
 def test_a_node_folder_is_skipped_while_its_modules_are_there(
     clone: Path, installs: Installs
 ) -> None:
-    web = replace(NODE_DEFAULTS, image=None, folder="web")
+    web = replace(NODE_DEFAULTS, folder="web")
     (clone / "web").mkdir()
     (clone / "web" / "package-lock.json").write_text("{}", encoding="utf-8")
 
@@ -163,7 +164,7 @@ def test_a_node_folder_is_skipped_while_its_modules_are_there(
 
 @pytest.mark.parametrize(
     "toolchain",
-    [replace(GO_DEFAULTS, image=None), replace(PYTHON_DEFAULTS, install="make")],
+    [GO_DEFAULTS, replace(PYTHON_DEFAULTS, install="make")],
     ids=["go", "custom install"],
 )
 def test_an_install_that_may_read_other_files_always_runs(

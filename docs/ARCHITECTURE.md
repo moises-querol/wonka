@@ -104,7 +104,6 @@ skills/             # agent skills in the Agent Skills format, and the POSIX scr
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
 .github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
-dockerfiles/        # images for running repository code in a container
 deploy/             # systemd user units that run `serve` and, from a timer, `work`
 ```
 
@@ -804,8 +803,8 @@ enforce them, which is why the limits below exist.
 ### Code under test
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
-installs, and the guidelines' commands run the clone's code with the user's
-permissions, network and filesystem included. What bounds that code:
+installs, and the guidelines' commands run the clone's code, always in a
+container, never on the host. What bounds that code:
 
 - **Toolchain detection.** `toolchain.py` reads the clone's
   root and each top-level folder git does not ignore, or the folders
@@ -817,11 +816,10 @@ permissions, network and filesystem included. What bounds that code:
   stops the command before any model call. `apply` detects them again before
   each round's tests and installs a folder whose lock file the round added.
   GitHub's language count serves only a warning in `doctor` and planning,
-  never the detection. Only Python may have no image, and then runs on the
-  host. Every such process then starts in `environment.py`, which hands the
-  toolchain's image and folder to the `sandbox` package, so no call site can
-  fall back to the host.
-- **The container.** When the image is set, each process runs in its own
+  never the detection. Every toolchain has an image, and every such process
+  starts in `environment.py`, which hands the toolchain's image and folder to
+  the `sandbox` package, so no code path runs it on the host instead.
+- **The container.** Each process runs in its own
   disposable `podman run` container, working in the toolchain's folder. The
   clone is mounted writable at its host path, or as an overlay whose writes
   are lost for a person's `wonka sandbox` session without `--write` or
@@ -845,18 +843,17 @@ permissions, network and filesystem included. What bounds that code:
   a hostile install can reach later installs of that repository. A Go test
   reads those caches with `GOFLAGS=-mod=mod`, `GOPROXY=off`, and
   `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
-  own.
+  own. A Python install runs with `UV_PYTHON_DOWNLOADS=automatic`, so uv may
+  download the Python the repository asks for into a `python` folder of the uv
+  cache; every later command gets only that folder, read-only, with
+  `UV_PYTHON_DOWNLOADS=never`, so the clone's `.venv` still resolves and no
+  test can change an interpreter the next install reuses.
 - **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
   install's network, as a uv install can run a package's build;
   `--ignore-scripts` would break native modules. Wonka commits with
   `git add --all` and npm, unlike uv in `.venv`, writes no `.gitignore` into
   `node_modules`, so a Node folder whose `node_modules` the clone does not
   ignore stops before any model call.
-
-On the host, where only Python code without a sandbox runs, its environment
-leaves out credential variables, by the endings of their names, and the SSH
-agent socket, so that code cannot use a forwarded agent. Credentials stored in
-files are not protected.
 
 ### Webhook deliveries
 

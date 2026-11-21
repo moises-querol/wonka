@@ -44,10 +44,11 @@ dependencies = [
 [dependency-groups]
 dev = [
     "hatchling",
-    "pyright>=1.1.414",
+    "pyright[nodejs]>=1.1.414",
     "pytest>=8.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.8",
+    "zensical>=0.0.73",
 ]
 
 [project.urls]

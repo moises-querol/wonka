@@ -1,0 +1,107 @@
+"""The package caches a repository's issues share, and the variables naming them.
+
+Each cache sits next to the repository's issue folders in the workspace and
+is mounted at its host path, so it needs no folder of the host's home. An
+install fills it; its tests then read what it holds.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from wonka.toolchain import GO, NODE, Toolchain
+
+# The uv cache of a repository, shared by its issues inside the workspace.
+_UV_CACHE_DIRECTORY = ".uv-cache"
+# The Pythons uv downloads, inside that cache, which the clones' `.venv` link to.
+_UV_PYTHON_DIRECTORY = "python"
+# The Go module and build caches, shared the same way and writable after install.
+_GO_CACHE_DIRECTORY = ".go-cache"
+_GO_MODULE_CACHE = "mod"
+_GO_BUILD_CACHE = "build"
+# The npm cache of a repository, shared the same way.
+_NPM_CACHE_DIRECTORY = ".npm-cache"
+# npm stays quiet about its own updates and the registry's audit, which an
+# offline command could not reach anyway.
+NPM_VARIABLES = {
+    "npm_config_update_notifier": "false",
+    "npm_config_audit": "false",
+    "npm_config_fund": "false",
+}
+
+
+def is_go(toolchain: Toolchain | None) -> bool:
+    """Whether the toolchain runs Go, whose image keeps `go` in its own folders."""
+    return toolchain is not None and toolchain.name == GO
+
+
+def is_node(toolchain: Toolchain | None) -> bool:
+    """Whether the toolchain runs Node, whose npm needs its cache and quiet."""
+    return toolchain is not None and toolchain.name == NODE
+
+
+def _folder(repository: Path, directory: str) -> Path:
+    """Return a repository's cache, next to its issues' folders."""
+    return repository.parent.parent / directory
+
+
+def _shared(repository: Path, directory: str) -> Path:
+    """Create and return a repository's cache, next to its issues' folders."""
+    cache = _folder(repository, directory)
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache
+
+
+def go_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the Go caches a repository's issues share."""
+    cache = _shared(repository, _GO_CACHE_DIRECTORY)
+    module = cache / _GO_MODULE_CACHE
+    build = cache / _GO_BUILD_CACHE
+    module.mkdir(parents=True, exist_ok=True)
+    build.mkdir(parents=True, exist_ok=True)
+    return cache, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
+
+
+def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the uv cache of an install, which may download a Python.
+
+    uv downloads the Python the repository asks for when the image's is not
+    one, into the cache, where the tests find it again.
+    """
+    cache = _shared(repository, _UV_CACHE_DIRECTORY)
+    return cache, {
+        "UV_CACHE_DIR": str(cache),
+        "UV_PYTHON_DOWNLOADS": "automatic",
+        "UV_PYTHON_INSTALL_DIR": str(cache / _UV_PYTHON_DIRECTORY),
+    }
+
+
+def uv_pythons(repository: Path) -> tuple[Path | None, dict[str, str]]:
+    """Return the Pythons an install downloaded, to mount read-only, and variables.
+
+    The folder is None until an install downloads one. A command after the
+    install never downloads a Python, and cannot change the ones there.
+    """
+    pythons = _folder(repository, _UV_CACHE_DIRECTORY) / _UV_PYTHON_DIRECTORY
+    variables = {
+        "UV_PYTHON_DOWNLOADS": "never",
+        "UV_PYTHON_INSTALL_DIR": str(pythons),
+    }
+    return (pythons if pythons.is_dir() else None), variables
+
+
+def _npm_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the npm cache a repository's issues share."""
+    cache = _shared(repository, _NPM_CACHE_DIRECTORY)
+    return cache, {"npm_config_cache": str(cache), **NPM_VARIABLES}
+
+
+def install_cache(
+    repository: Path, toolchain: Toolchain | None
+) -> tuple[Path, dict[str, str]]:
+    """Return the cache folder to mount for an install, and its variables."""
+    if is_go(toolchain):
+        return go_cache(repository)
+    if is_node(toolchain):
+        return _npm_cache(repository)
+    return _uv_cache(repository)

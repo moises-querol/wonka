@@ -98,10 +98,9 @@ workers = 2                      # issues `wonka serve` takes steps for at once
 [toolchains]
 # The Podman image each toolchain runs the repository's tests, its commands,
 # and its install (`uv sync`, `go mod download`, `npm ci`) in, for every
-# repository of it. Python has none built in, so its code runs on this machine
-# with your permissions until its image is set; Go and Node always run in one:
+# repository of it, replacing the built-in one:
 # [toolchains.python]
-# image = "ghcr.io/moises-querol/wonka-python:0.1.0"
+# image = "ghcr.io/astral-sh/uv:python3.14-trixie"
 # [toolchains.go]
 # image = "docker.io/library/golang:1.24"
 # [toolchains.node]
