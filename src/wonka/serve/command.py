@@ -29,6 +29,7 @@ from wonka.settings import (
 from wonka.work.command import commands_step, issues_in_review, step
 
 PATH = "/webhook"
+HEALTH_PATH = "/healthz"
 
 
 class StepQueue:
@@ -51,6 +52,7 @@ class StepQueue:
         self.waiting: list[IssueReference] = []
         self.running: set[IssueReference] = set()
         self.condition = threading.Condition()
+        self.threads: list[threading.Thread] = []
 
     def add(self, reference: IssueReference) -> bool:
         """Queue an issue's next step; return False when one already waits."""
@@ -106,7 +108,13 @@ class StepQueue:
     def start(self, workers: int) -> None:
         """Take steps on `workers` threads, so that many issues run at once."""
         for _ in range(workers):
-            threading.Thread(target=self.run_forever, daemon=True).start()
+            thread = threading.Thread(target=self.run_forever, daemon=True)
+            thread.start()
+            self.threads.append(thread)
+
+    def alive(self) -> bool:
+        """Whether the workers started and every one of them still runs."""
+        return bool(self.threads) and all(t.is_alive() for t in self.threads)
 
 
 class Receiver:
@@ -123,6 +131,7 @@ class Receiver:
         self.router = router
         self.queue = queue
         self.deliveries: Queue[tuple[str, Payload]] = Queue()
+        self.thread: threading.Thread | None = None
 
     def deliver(self, event: str, signature: str, body: bytes) -> HTTPStatus:
         """Answer one delivery and leave it to the routing thread."""
@@ -157,7 +166,13 @@ class Receiver:
 
     def start(self) -> None:
         """Route the deliveries on one thread, in the order they came."""
-        threading.Thread(target=self.route_forever, daemon=True).start()
+        self.thread = threading.Thread(target=self.route_forever, daemon=True)
+        self.thread.start()
+
+    def alive(self) -> bool:
+        """Whether the routing thread and every worker thread still run."""
+        routing = self.thread is not None and self.thread.is_alive()
+        return routing and self.queue.alive()
 
     def _route(self, event: str, payload: Payload) -> str:
         """Queue the steps one delivery calls for and say what was done."""
@@ -196,6 +211,14 @@ class Receiver:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path != HEALTH_PATH:
+            self._answer(HTTPStatus.NOT_FOUND)
+        elif cast(Server, self.server).receiver.alive():
+            self._answer(HTTPStatus.OK)
+        else:
+            self._answer(HTTPStatus.SERVICE_UNAVAILABLE)
+
     def do_POST(self) -> None:
         if self.path != PATH:
             self._answer(HTTPStatus.NOT_FOUND)

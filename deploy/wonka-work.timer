@@ -1,0 +1,9 @@
+[Unit]
+Description=Run wonka work every 10 minutes
+
+[Timer]
+OnCalendar=*:0/10
+Unit=wonka-work.service
+
+[Install]
+WantedBy=timers.target
