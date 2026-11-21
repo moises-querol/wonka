@@ -207,3 +207,58 @@ def test_rewording_keeps_a_criterion_so_only_waiving_counts_as_too_large() -> No
     assert _too_large(five_waived_of_eight, 8)
     assert _too_large(_changes("waive 1: only one", 1), 1)
     assert not _too_large(_changes("waive 1: a\nadd: b", 1), 1)
+
+
+def test_a_refused_criterion_stays_and_the_pull_request_says_why(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    text = _comment_on(four, agent_runs, github, "refuse 2: the limit stops abuse")
+
+    assert text == FOUR
+    assert not amended(text)
+    posted = [body for _, body in github.replies]
+    assert any(
+        "These criteria stay, since they concern security" in body
+        and "- It has a limit Reason: the limit stops abuse" in body
+        and "Wonka will not merge" not in body
+        for body in posted
+    )
+
+
+def test_a_refused_criterion_stays_beside_one_a_comment_waives(
+    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    text = _comment_on(
+        four,
+        agent_runs,
+        github,
+        "waive 4: not documented yet\nrefuse 2: the limit stops abuse",
+        "The feature works",
+        "It has a limit",
+        "It logs",
+    )
+
+    assert acceptance_criteria(text) == [
+        "The feature works",
+        "It has a limit",
+        "It logs",
+    ]
+    assert "- Waived for maintainer: It is documented" in text
+    assert "It has a limit Reason" not in text
+    posted = [body for _, body in github.replies]
+    assert any(
+        "Wonka will not merge" in body
+        and "- It has a limit Reason: the limit stops abuse" in body
+        for body in posted
+    )
+
+
+@pytest.mark.parametrize(
+    "answer", ["waive 2: slow\nrefuse 2: secret", "refuse 2: secret\nreword 2: less"]
+)
+def test_refusing_to_change_a_criterion_wins_over_changing_it(answer: str) -> None:
+    changes = _changes(answer, 3)
+
+    assert changes.kept == {2: "secret"}
+    assert changes.waived == {}
+    assert changes.reworded == {}

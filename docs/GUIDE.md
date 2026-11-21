@@ -393,6 +393,9 @@ logins trusted only through `trusted_logins` cannot amend a plan.
   the run goes on with the plan as it was.
 - The security and guideline checks are not plan criteria, so a comment cannot
   amend them.
+- A plan criterion about security, such as redacting tokens or checking
+  permissions, stays whatever the comments say. The pull request gets a comment
+  naming each such criterion and why it stays; this alone does not stop a merge.
 
 To undo a change, edit `plan.md`, which applies the plan again, or leave another
 comment.

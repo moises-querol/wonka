@@ -290,3 +290,12 @@ def test_reply_prompt_answers_a_thread_once_and_claims_only_this_runs_changes() 
     assert "what its newest comment asks" in reply
     assert "only for a change made in this run" in reply
     assert "No code changed in this run" in reply
+
+
+def test_amend_prompt_keeps_security_criteria_even_when_a_person_asks() -> None:
+    amend = " ".join(PACKAGED["amend.md"].split())
+
+    assert "Never waive it or reword it to require less" in amend
+    assert "even when a trusted person plainly asks" in amend
+    assert "whether it is about security or not" in amend
+    assert "refuse <number>:" in amend
