@@ -10,6 +10,7 @@ import pytest
 
 from wonka.git import IssueReference
 from wonka.serve.command import Receiver, Server, StepQueue
+from wonka.serve.store import Delivery, DeliveryStore
 
 ISSUE = IssueReference("acme", "widgets", 42)
 # A thread the test ends on purpose exits through an uncaught SystemExit.
@@ -35,8 +36,8 @@ class StoppingRouter:
 
 
 @pytest.fixture
-def receiver() -> Receiver:
-    return Receiver("hush", StoppingRouter(), StepQueue(_stop, _ignore))  # type: ignore[arg-type]
+def receiver(store: DeliveryStore) -> Receiver:
+    return Receiver("hush", StoppingRouter(), StepQueue(_stop, _ignore), store)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -91,7 +92,7 @@ def test_healthz_answers_503_once_the_routing_thread_dies(
 ) -> None:
     receiver.queue.start(1)
     receiver.start()
-    receiver.deliveries.put(("issues", {}))
+    receiver.deliveries.put(Delivery("1", "issues", {}))
     receiver.thread.join(5)
     assert receiver.queue.alive()
     assert get(server, "/healthz") == (503, b"")
@@ -104,3 +105,15 @@ def test_every_other_get_is_not_found(
     receiver.queue.start(1)
     receiver.start()
     assert get(server, path)[0] == 404
+
+
+def test_healthz_answers_503_once_serve_is_shutting_down(
+    server: Server, receiver: Receiver
+) -> None:
+    receiver.queue.start(1)
+    receiver.start()
+    assert get(server, "/healthz")[0] == 200
+
+    receiver.stop()
+
+    assert get(server, "/healthz") == (503, b"")

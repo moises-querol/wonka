@@ -6,6 +6,8 @@ WorkingDirectory=%h
 ExecStart=%h/.local/bin/wonka serve
 Restart=on-failure
 RestartSec=5
+# SIGTERM only serve, so its running steps can finish; the rest at the timeout.
+KillMode=mixed
 
 [Install]
 WantedBy=default.target

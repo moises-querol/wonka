@@ -22,6 +22,8 @@ def test_serve_runs_wonka_serve_and_restarts_on_failure() -> None:
     serve = unit("wonka-serve.service")
     assert serve["Service"]["ExecStart"] == f"{WONKA} serve"
     assert serve["Service"]["Restart"] == "on-failure"
+    # A stop signals serve alone, so its running steps can finish.
+    assert serve["Service"]["KillMode"] == "mixed"
     assert serve["Install"]["WantedBy"] == "default.target"
 
 

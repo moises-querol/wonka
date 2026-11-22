@@ -8,9 +8,11 @@ from http import HTTPStatus
 import pytest
 from helpers import FakeAgentRuns, FakeGitHub, configure
 
+from wonka import settings
 from wonka.git import Check, GitError, IssueReference, PullRequest
 from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Router
+from wonka.serve.store import DeliveryStore
 
 SECRET = "hush"
 SLUG = "acme/widgets"
@@ -29,9 +31,11 @@ def _ignore(reference: IssueReference) -> None:
 
 
 @pytest.fixture
-def receiver(github: FakeGitHub) -> Receiver:
+def receiver(github: FakeGitHub, store: DeliveryStore, slept: list[float]) -> Receiver:
     router = Router(github, "wonka", "wonka/", BASE, lambda slug: [])  # type: ignore[arg-type]
-    return Receiver(SECRET, router, StepQueue(_ignore, _ignore))
+    return Receiver(
+        SECRET, router, StepQueue(_ignore, _ignore), store, sleep=slept.append
+    )
 
 
 def signature(body: bytes, secret: str = SECRET) -> str:
@@ -140,6 +144,32 @@ def test_the_latest_commit_decides_whatever_the_payload_names(
     assert len(github.created_issues) == 1
 
 
+def test_a_base_delivery_handled_again_after_a_crash_opens_no_second_issue(
+    receiver: Receiver,
+    github: FakeGitHub,
+    store: DeliveryStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed()]
+
+    def crash(identifiers: object) -> None:
+        raise SystemExit  # the process dies before the delivery is done
+
+    monkeypatch.setattr(store, "complete", crash)
+    with pytest.raises(SystemExit):
+        deliver(receiver)
+    restarted = DeliveryStore(settings.workspace_root())
+    after = Receiver(SECRET, receiver.router, StepQueue(_ignore, _ignore), restarted)
+
+    assert after.recover() == 1
+    assert after.route_next() == "no step"
+
+    assert len(github.created_issues) == 1
+    assert github.replies == []
+    assert restarted.pending() == []
+
+
 @pytest.mark.parametrize("checks", [[running()], [running(), passed()]])
 def test_a_base_branch_whose_checks_only_run_opens_nothing(
     receiver: Receiver, github: FakeGitHub, checks: list[Check]
@@ -179,10 +209,10 @@ def test_another_action_or_branch_opens_nothing(
 
 
 def test_a_base_branch_falls_back_to_the_default_branch(
-    github: FakeGitHub,
+    github: FakeGitHub, store: DeliveryStore
 ) -> None:
     router = Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
-    receiver = Receiver(SECRET, router, StepQueue(_ignore, _ignore))
+    receiver = Receiver(SECRET, router, StepQueue(_ignore, _ignore), store)
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = [failed()]
 
@@ -191,18 +221,23 @@ def test_a_base_branch_falls_back_to_the_default_branch(
     assert len(github.created_issues) == 1
 
 
-def test_checks_that_cannot_be_read_are_reported(
+def test_checks_that_cannot_be_read_are_tried_again_then_dropped(
     receiver: Receiver,
     github: FakeGitHub,
+    slept: list[float],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_error = GitError("gh failed: HTTP 403")
 
-    assert deliver(receiver) != "no step"
+    outcome = deliver(receiver)
 
-    assert "the base branch's checks could not be read" in capsys.readouterr().err
+    assert outcome.startswith("dropped delivery ")
+    assert outcome.endswith(" after 5 attempts: gh failed: HTTP 403")
+    assert slept == [2, 4, 8, 16]
+    assert capsys.readouterr().err.splitlines()[-1] == f"check_suite: {outcome}"
     assert github.created_issues == []
+    assert receiver.store.pending() == []
 
 
 def test_a_new_failing_commit_comments_on_the_open_marker_issue(

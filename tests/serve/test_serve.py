@@ -38,6 +38,7 @@ from wonka.git import (
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
+from wonka.serve.store import DeliveryStore
 from wonka.work import credit as work_credit
 from wonka.work.command import commands_step, step
 from wonka.workspace.issue import IssueWorkspace
@@ -45,6 +46,9 @@ from wonka.workspace.issue import IssueWorkspace
 SECRET = "hush"
 REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
 ISSUE = IssueReference("acme", "widgets", 42)
+PUSH = "11111111-1111-1111-1111-111111111111"
+STATUS = "22222222-2222-2222-2222-222222222222"
+LABELLED = "33333333-3333-3333-3333-333333333333"
 
 
 def _ignore(reference: IssueReference) -> None:
@@ -75,7 +79,9 @@ def steps() -> Steps:
 
 
 @pytest.fixture
-def receiver(github: FakeGitHub, steps: Steps) -> Receiver:
+def receiver(
+    github: FakeGitHub, steps: Steps, store: DeliveryStore, slept: list[float]
+) -> Receiver:
     github.open_pull_requests = [
         PullRequest(7, "https://github.com/acme/widgets/pull/7", branch="wonka/42-x"),
         PullRequest(8, "https://github.com/acme/widgets/pull/8", branch="feature/9"),
@@ -89,7 +95,9 @@ def receiver(github: FakeGitHub, steps: Steps) -> Receiver:
         return [ISSUE]
 
     router = Router(github, "wonka", "wonka/", None, in_review)  # type: ignore[arg-type]
-    return Receiver(SECRET, router, StepQueue(steps, _ignore))
+    return Receiver(
+        SECRET, router, StepQueue(steps, _ignore), store, sleep=slept.append
+    )
 
 
 def comment(number: int, label: str, action: str = "created") -> dict[str, Any]:
@@ -97,10 +105,13 @@ def comment(number: int, label: str, action: str = "created") -> dict[str, Any]:
     return {"action": action, "issue": {"number": number, "labels": [{"name": label}]}}
 
 
-def deliver(receiver: Receiver, event: str, payload: dict[str, Any]) -> str:
+def deliver(
+    receiver: Receiver, event: str, payload: dict[str, Any], delivery: str = ""
+) -> str:
     """Deliver an event, route it as the routing thread would, return its line."""
     body = json.dumps({"repository": REPOSITORY, **payload}).encode()
-    assert receiver.deliver(event, signature(body), body) == HTTPStatus.ACCEPTED
+    status = receiver.deliver(event, signature(body), body, delivery)
+    assert status == HTTPStatus.ACCEPTED
     return receiver.route_next()
 
 
@@ -483,23 +494,31 @@ def test_a_delivery_that_fails_to_route_is_printed_and_the_next_one_routes(
         router.github, "wonka", "wonka/", None, router.in_review
     )
 
-    assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == (
-        "not queued: gh failed: HTTP 502"
+    assert deliver(receiver, "push", {"ref": "refs/heads/main"}, PUSH) == (
+        f"dropped delivery {PUSH} after 5 attempts: gh failed: HTTP 502"
     )
-    assert deliver(receiver, "status", {"state": "success"}) == (
-        "not routed: unexpected"
+    assert deliver(receiver, "status", {"state": "success"}, STATUS) == (
+        f"dropped delivery {STATUS}: not routed: unexpected"
     )
     assert (
-        deliver(receiver, "issues", {"action": "labeled", "label": {"name": "wonka"}})
-        == "ignored: unreadable payload ('issue')"
+        deliver(
+            receiver,
+            "issues",
+            {"action": "labeled", "label": {"name": "wonka"}},
+            LABELLED,
+        )
+        == f"dropped delivery {LABELLED}: unreadable payload ('issue')"
     )
     assert deliver(receiver, "issue_comment", comment(42, "wonka")) == (
         "acme/widgets#42 queued"
     )
     assert waiting(receiver) == [42]
     assert capsys.readouterr().err.splitlines()[0] == (
-        "push: not queued: gh failed: HTTP 502"
+        f"push: delivery {PUSH} not routed, trying again in 2s: gh failed: HTTP 502"
     )
+    assert [delivery.event for delivery in receiver.store.pending()] == [
+        "issue_comment"
+    ]
 
 
 def test_deliveries_are_routed_in_the_order_they_came(

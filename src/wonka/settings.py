@@ -259,6 +259,11 @@ def serve_workers() -> int:
     return config().serve.workers
 
 
+def serve_shutdown_seconds() -> int:
+    """Return how long running steps get to finish once `wonka serve` stops."""
+    return config().serve.shutdown_seconds
+
+
 def toolchain_image(name: str) -> str | None:
     """Return the image `[toolchains.<name>]` sets, or None for the built-in one."""
     return config().toolchain_images.get(name)

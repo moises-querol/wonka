@@ -618,8 +618,36 @@ signature, before anything else is read, and parses the JSON, then hands the
 delivery to the routing thread: it answers 401 for a missing or wrong
 signature, 400 for a body that is not JSON, and 202 for everything else,
 without calling GitHub or reading a workspace. The routing thread takes the
-deliveries one at a time in the order they came; a failure there, such as an
-unreadable payload or a GitHub error, is printed and never stops the thread.
+deliveries one at a time in the order they came; a failure there is printed
+and never stops the thread. A `GitError` is retried with a doubling delay a
+fixed number of times, then the delivery is dropped; an unreadable payload or
+any other failure drops it at once. A base-branch delivery whose checks cannot
+be read is retried too, but one whose report to the marker issue fails is not,
+since what it wrote before the failure would be written twice.
+
+**Delivery store.** Before the 202, the request thread writes the delivery
+(its event and payload) to `serve_deliveries/pending/` under the workspace
+root, one file per delivery, named by a received-order number and its
+`X-GitHub-Delivery` id, written to a temporary file, synced, and renamed into
+place. The folder's name has an underscore, which no GitHub owner has, so it
+never mistakes an issue folder. An id that is not a GUID is replaced by its
+hash, so a header never names a path. Each waiting action in the queue
+remembers the deliveries that wait on it; when a delivery's last action
+finishes, or right after routing when it queued none, its file is removed and
+its id joins `completed.json`, the last thousand finished ids. A delivery
+whose id is stored or finished starts nothing. At start, `serve` puts the
+stored deliveries on the routing queue, in order, before it listens, so an
+action a crash cut short is routed and started again; it resumes from the
+issue's log as a `work` step does. Only one `serve` may use a workspace.
+
+**Shutdown.** `SIGTERM` and `SIGINT` set the receiver stopping: new
+deliveries get 503 and store nothing, the routing thread stops, and workers
+take no new action. `server.shutdown()` runs on its own thread, since it
+deadlocks on the thread that serves. The main thread then waits up to
+`[serve]` `shutdown_seconds` for the running actions and exits 0; an action
+still running is abandoned with its daemon thread, and its deliveries stay
+stored. `wonka-serve.service` sets `KillMode=mixed`, so systemd's `SIGTERM`
+reaches only `serve` and not the sandbox and tools its actions run.
 
 The router works out which issues the event concerns, using as little of the
 payload as it can: a label, a comment, a pull request's branch, a finished
@@ -641,7 +669,8 @@ runs twice at once. Each action is one issue of `work`, and any failure is
 printed, so the server goes on.
 
 A cancel jumps the queue: it removes the issue's waiting action and
-acknowledges the hold, without starting a run. A running action notices the
+acknowledges the hold, without starting a run. The deliveries that waited on
+the removed action then wait on the acknowledgement. A running action notices the
 cancel by itself.
 
 Issues that change one repository share its lessons and baseline. Lesson writes
@@ -653,7 +682,8 @@ may overshoot it.
 anything that still ends one leaves the server answering 202 while nothing is
 routed or taken. So the queue and the receiver keep the threads they start,
 and `GET /healthz` answers 200 only while the routing thread and every worker
-thread are alive, and 503 otherwise, including before they start. Any other
+thread are alive and `serve` is not shutting down, and 503 otherwise,
+including before they start. Any other
 `GET` path gets 404. The units in `deploy/` restart `serve` only when it
 exits, so acting on a 503 is left to whatever watches `/healthz`.
 
@@ -860,7 +890,8 @@ container, never on the host. What bounds that code:
 A signed payload is still untrusted. It only chooses which issues get an
 action, and which comment to read back from GitHub to recognise a cancel. The
 action reads everything else from GitHub, so a delivery cannot put text in
-front of a model. `GET /healthz` needs no signature, so its empty answer
+front of a model. A stored delivery read back after a restart is just as
+untrusted. `GET /healthz` needs no signature, so its empty answer
 says only whether the threads run and reveals no configuration. A branch named
 after another repository's issue chooses it only when that issue's log already
 records the branch's repository, so a branch anyone with push access creates
