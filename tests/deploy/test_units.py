@@ -38,7 +38,23 @@ def test_the_timer_starts_work_every_ten_minutes() -> None:
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 
-@pytest.mark.parametrize("name", ["wonka-serve.service", "wonka-work.service"])
+def test_clean_runs_wonka_clean_once() -> None:
+    clean = unit("wonka-clean.service")
+    assert clean["Service"]["ExecStart"] == f"{WONKA} clean"
+    assert clean["Service"]["Type"] == "oneshot"
+    assert "Restart" not in clean["Service"]
+
+
+def test_the_clean_timer_starts_clean_daily_and_catches_up() -> None:
+    timer = unit("wonka-clean.timer")
+    assert timer["Timer"]["OnCalendar"] == "daily"
+    assert timer["Timer"]["Persistent"] == "true"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+@pytest.mark.parametrize(
+    "name", ["wonka-serve.service", "wonka-work.service", "wonka-clean.service"]
+)
 def test_services_run_from_home_with_wonka_defaults(name: str) -> None:
     service = unit(name)["Service"]
     assert service["WorkingDirectory"] == "%h"
