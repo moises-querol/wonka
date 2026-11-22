@@ -14,7 +14,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
 from wonka import cli
-from wonka.config import load_config
+from wonka.config_file import load_config
 from wonka.git import GitError, GitHubHost
 from wonka.models import builtin_providers
 from wonka.setup import command as setup

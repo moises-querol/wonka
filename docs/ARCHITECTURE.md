@@ -73,7 +73,8 @@ tidy, configure, and check an installation.
 src/wonka/          # the package
   cli.py            # the command-line interface
   settings.py       # settings shared by the commands, read from the config file
-  config.py         # the config file and its profiles folder
+  config.py         # the settings the config file gives: roles, profiles, sections
+  config_file.py    # reading the config file and its profiles folder
   models.py         # model providers and settings, and the chat models from them
   reasoning_details.py  # the streamed reasoning OpenRouter wants back
   agent.py          # the agent runner, its step and time limits, and single calls

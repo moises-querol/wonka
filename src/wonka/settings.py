@@ -23,8 +23,8 @@ from wonka.config import (
     DraftMode,
     RepositorySettings,
     ResolveThreads,
-    load_config,
 )
+from wonka.config_file import load_config
 from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
 from wonka.models import ModelSettings
 

@@ -24,7 +24,7 @@ from langchain_core.exceptions import (
 )
 
 from wonka import cli, environment
-from wonka.config import load_config
+from wonka.config_file import load_config
 from wonka.doctor import command as doctor
 from wonka.git import GitError
 from wonka.models import ModelFactory
