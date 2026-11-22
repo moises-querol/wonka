@@ -218,6 +218,35 @@ def test_edit_comment_patches_the_issue_comment(gh: FakeGh) -> None:
     assert json.loads(gh.inputs[0] or "") == {"body": "@status"}
 
 
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [
+        ("conversation", "repos/acme/widgets/issues/comments/9/reactions"),
+        ("review_comment", "repos/acme/widgets/pulls/comments/9/reactions"),
+    ],
+)
+def test_add_reaction_posts_a_thumbs_up_where_the_kind_of_comment_takes_it(
+    gh: FakeGh, kind: str, path: str
+) -> None:
+    gh.responses = {path: "{}"}
+    comment = Comment(9, kind, "maintainer", "OWNER", "@wonka", "")
+
+    GitHub(ACCOUNT).add_reaction("acme/widgets", comment)
+
+    (call,) = gh.calls
+    assert call[call.index("--method") + 1] == "POST"
+    assert path in call
+    assert json.loads(gh.inputs[0] or "") == {"content": "+1"}
+
+
+def test_add_reaction_skips_a_review_summary(gh: FakeGh) -> None:
+    comment = Comment(9, "review", "maintainer", "OWNER", "@wonka", "")
+
+    GitHub(ACCOUNT).add_reaction("acme/widgets", comment)
+
+    assert gh.calls == []
+
+
 def test_remove_label_deletes_it_by_its_encoded_name(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/issues/42/labels/needs%20wonka": "[]"}
 

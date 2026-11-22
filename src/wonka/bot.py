@@ -79,6 +79,17 @@ def addressed_to_bots(body: str, logins: frozenset[str]) -> bool:
     return bool(mentioned) and mentioned <= bots
 
 
+def mentions(body: str, name: str) -> bool:
+    """Whether a comment @mentions the account `name` anywhere, ignoring case.
+
+    A mention leaves out a bot's `[bot]` suffix, and `@wonka` is not a mention
+    of `wonka` inside `@wonkatron`, `@acme/wonka`, or `@wonka/team`.
+    """
+    login = re.escape(name.removesuffix("[bot]"))
+    pattern = rf"(?<![\w/-])@{login}(?:\[bot\])?(?![\w/-])"
+    return re.search(pattern, body, re.IGNORECASE) is not None
+
+
 def is_trusted_command(comment: Comment, trust: Trust) -> bool:
     """Whether a person whose role is trusted wrote a `/wonka` command.
 

@@ -279,6 +279,13 @@ class HandledCommand(TypedDict):
     outcome: Literal["done", "refused"]
 
 
+class ReactedComment(TypedDict):
+    """A comment mentioning Wonka that it reacted to, so it reacts once."""
+
+    kind: str
+    id: int
+
+
 class LogFields(TypedDict, total=False):
     """The top-level state of an issue that a command may change."""
 
@@ -307,6 +314,7 @@ class LogFields(TypedDict, total=False):
     cancelled: bool
     notice: str
     commands: list[HandledCommand]
+    reacted_mentions: list[ReactedComment]
     merged: MergedProfile
     issue_closed: bool
     closed_as_done: str

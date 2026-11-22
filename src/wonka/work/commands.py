@@ -3,7 +3,9 @@
 A command is a conversation comment whose first line starts with `/wonka`,
 by an author whose role `[github]` `trusted_associations` trusts. Logins
 trusted only through `trusted_logins`, such as review bots, cannot command.
-Each command is acted on once; its comment is recorded in the log.
+Each command is acted on once; its comment is recorded in the log. Wonka
+reacts with a thumbs-up to each command, and once to each trusted comment that
+@mentions its account, so the author sees it was read.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from wonka.workspace.log import (
     FINISHED,
     HandledCommand,
     LogFields,
+    ReactedComment,
     handled_commands,
     has_open_pull_request,
 )
@@ -113,7 +116,8 @@ def _record(
 def _read(
     github: GitHub, reference: IssueReference, log: IssueLog, trust: Trust
 ) -> list[Command]:
-    """Read the commands not handled yet, on the issue and its pull requests.
+    """Read the commands not handled yet, on the issue and its pull requests,
+    and react to the comments new since last time that mention Wonka.
 
     A pull request a fresh plan superseded is read too while it is open, so a
     person can go on steering the issue from it; once merged or closed, it is
@@ -139,6 +143,7 @@ def _read(
         for number in numbers
         for comment in github.pull_request_comments(slug, number)
     ]
+    _react_to_mentions(github, log, trust, found)
     handled = handled_commands(log.data)
     return sorted(
         (
@@ -149,6 +154,45 @@ def _read(
         ),
         key=lambda command: command.comment.id,
     )
+
+
+def _react(github: GitHub, command: Command) -> None:
+    """Show with a thumbs-up that Wonka read the comment; a failure is printed."""
+    bot.post(
+        "react to a comment",
+        lambda: github.add_reaction(command.slug, command.comment),
+    )
+
+
+def _react_to_mentions(
+    github: GitHub, log: IssueLog, trust: Trust, found: list[Command]
+) -> None:
+    """React once to each trusted comment that @mentions Wonka's account.
+
+    Commands get their reaction as they are carried out instead. Each comment
+    reacted to is recorded in the log, so no later step reacts again.
+    """
+    name = github.account.name()
+    reacted = {
+        (entry["kind"], entry["id"]) for entry in log.data.get("reacted_mentions", [])
+    }
+    new = [
+        command
+        for command in found
+        if trust.trusts(command.comment)
+        and bot.REPLY_MARKER not in command.comment.body
+        and not bot.is_trusted_command(command.comment, trust)
+        and (command.comment.kind, command.comment.id) not in reacted
+        and bot.mentions(command.comment.body, name)
+    ]
+    if not new:
+        return
+    for command in new:
+        _react(github, command)
+    entries: list[ReactedComment] = [
+        {"kind": command.comment.kind, "id": command.comment.id} for command in new
+    ]
+    log.set(reacted_mentions=[*log.data.get("reacted_mentions", []), *entries])
 
 
 class _Commander:
@@ -174,6 +218,7 @@ class _Commander:
         )
 
     def run(self, command: Command, *, superseded: bool = False) -> None:
+        _react(self.github, command)
         if command.comment.kind != "conversation":
             logger.debug("command: %d is not in a conversation", command.comment.id)
             self.reply(command, MISPLACED)

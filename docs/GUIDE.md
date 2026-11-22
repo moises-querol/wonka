@@ -618,8 +618,12 @@ issue or in its pull request's conversation:
 - **Who may command.** Only the repository roles in `[github]`
   `trusted_associations`; logins trusted only through `trusted_logins`, such
   as review bots, cannot.
-- **Refusals.** Wonka posts no reaction or reply when it carries out a
-  command; when it refuses one, it replies saying why.
+- **Acknowledgement.** Wonka reacts with a 👍 to each command, and once to
+  each comment by a trusted author that @mentions its account, on the issue
+  or in its pull request; a review summary cannot take a reaction. The
+  reaction only shows the comment was read and changes nothing Wonka does.
+- **Refusals.** Wonka posts no reply when it carries out a command; when it
+  refuses one, it replies saying why.
 - **When.** Commands are handled at the next `work` call or webhook delivery;
   a running apply also checks for cancellation.
 - **Where.** A `/wonka` line in a comment on a file or in a review summary is

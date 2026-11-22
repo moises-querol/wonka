@@ -349,6 +349,7 @@ class FakeGitHub:
         self.pull_requests_by_commit: dict[str, list[PullRequest]] = {}
         self.reviews_posted: list[tuple[int, str, list[tuple[str, int, str]]]] = []
         self.review_comment_edits: list[tuple[int, str]] = []
+        self.reactions: list[tuple[str, int, str]] = []
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -556,6 +557,11 @@ class FakeGitHub:
             Comment(comment_id, "conversation", "wonka[bot]", "NONE", body, "")
         )
         return comment_id
+
+    def add_reaction(self, slug: str, comment: Comment, content: str = "+1") -> None:
+        if "reaction" in self.write_failures:
+            raise self.write_failures["reaction"]
+        self.reactions.append((comment.kind, comment.id, content))
 
     def edit_comment(self, slug: str, comment_id: int, body: str) -> None:
         if "edit" in self.write_failures:
