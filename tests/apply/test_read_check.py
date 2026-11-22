@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fake_github import FakeGitHub
+from fake_github import PASSED, FakeGitHub
 from helpers import (
     BRANCH,
     FakeAgentRuns,
@@ -19,7 +19,6 @@ from wonka import cli
 from wonka.apply.read_check import STILL_OPEN, changed_parts, hide, words
 from wonka.bot import IDENTITY
 from wonka.git import (
-    Check,
     Comment,
     GitError,
     GitHub,
@@ -27,8 +26,6 @@ from wonka.git import (
     UserAccount,
 )
 from wonka.git import github as github_module
-
-PASSED = Check(1, "tests", "completed", "success", actions=True)
 
 
 @pytest.fixture

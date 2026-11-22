@@ -6,7 +6,15 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fake_github import FakeGitHub
+from fake_github import (
+    FAILED,
+    FAILED_STATUS,
+    PASSED,
+    PASSED_STATUS,
+    RUNNING,
+    SKIPPED,
+    FakeGitHub,
+)
 from helpers import (
     BRANCH,
     FakeAgentRuns,
@@ -24,36 +32,6 @@ from wonka import cli
 from wonka.bot import IDENTITY
 from wonka.git import Check, Comment, GitHub, PullRequest, PullRequestFile, UserAccount
 from wonka.git import github as github_module
-
-PASSED = Check(1, "tests", "completed", "success", actions=True)
-
-
-SKIPPED = Check(2, "docs", "completed", "skipped")
-
-
-FAILED = Check(3, "lint", "completed", "failure", actions=True)
-
-
-RUNNING = Check(4, "build", "in_progress", None)
-
-
-PASSED_STATUS = Check(
-    5,
-    "ci/external",
-    "completed",
-    "success",
-    html_url="https://ci.example.com/statuses/5",
-)
-
-
-FAILED_STATUS = Check(
-    6,
-    "ci/external",
-    "completed",
-    "failure",
-    summary="Build failed",
-    html_url="https://ci.example.com/statuses/6",
-)
 
 
 @pytest.fixture

@@ -24,6 +24,36 @@ from wonka.git import (
     UserAccount,
 )
 
+PASSED = Check(1, "tests", "completed", "success", actions=True)
+
+
+SKIPPED = Check(2, "docs", "completed", "skipped")
+
+
+FAILED = Check(3, "lint", "completed", "failure", actions=True)
+
+
+RUNNING = Check(4, "build", "in_progress", None)
+
+
+PASSED_STATUS = Check(
+    5,
+    "ci/external",
+    "completed",
+    "success",
+    html_url="https://ci.example.com/statuses/5",
+)
+
+
+FAILED_STATUS = Check(
+    6,
+    "ci/external",
+    "completed",
+    "failure",
+    summary="Build failed",
+    html_url="https://ci.example.com/statuses/6",
+)
+
 
 class FakeGH:
     """Stand-in for `process.run` and `process.attached` in setup tests.

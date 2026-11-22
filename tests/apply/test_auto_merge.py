@@ -8,7 +8,7 @@ from subprocess import CompletedProcess
 from typing import Any
 
 import pytest
-from fake_github import FakeGitHub
+from fake_github import FAILED, FAILED_STATUS, PASSED, PASSED_STATUS, FakeGitHub
 from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
@@ -25,27 +25,9 @@ from helpers import (
 
 from wonka import cli
 from wonka.apply.command import plan_hash
-from wonka.git import Check, Comment, GitError, PullRequestFile
+from wonka.git import Comment, GitError, PullRequestFile
 from wonka.plan.sections import AMENDED
 from wonka.profiles import merged_profile
-
-PASSED = Check(1, "tests", "completed", "success", actions=True)
-FAILED = Check(3, "lint", "completed", "failure", actions=True)
-PASSED_STATUS = Check(
-    5,
-    "ci/external",
-    "completed",
-    "success",
-    html_url="https://ci.example.com/statuses/5",
-)
-FAILED_STATUS = Check(
-    6,
-    "ci/external",
-    "completed",
-    "failure",
-    summary="Build failed",
-    html_url="https://ci.example.com/statuses/6",
-)
 
 
 def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
