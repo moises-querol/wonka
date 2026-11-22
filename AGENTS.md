@@ -20,7 +20,7 @@ change, and never run the whole `make test`:
 - Add meaningful tests for new features.
 - Fix a bug test first: write a test that reproduces it and see it fail, then
   fix the code and see the same test pass.
-- Keep a module under about 500 lines. Split it by concern before it grows
+- Keep a module under about 800 lines. Split it by concern before it grows
   past that, and split its test file the same way.
 
 # Commits
