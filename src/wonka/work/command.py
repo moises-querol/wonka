@@ -9,12 +9,10 @@ import os
 import queue
 import sys
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from itertools import groupby, takewhile
-from typing import Literal, TextIO
+from typing import Literal
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -53,6 +51,7 @@ from wonka.settings import (
 from wonka.targets import branch_issue, candidate_repositories, changes, new_issue_log
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
+from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_tokens_spent
@@ -574,98 +573,6 @@ def _labelled_issues(
             print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
             failures += 1
     return listed, failures
-
-
-_current_issue = threading.local()
-
-
-def _issue_prefix() -> str:
-    """Return the issue this worker thread works on, ready to print in front."""
-    reference = getattr(_current_issue, "reference", None)
-    return f"{reference.slug}#{reference.number}: " if reference is not None else ""
-
-
-def _set_current_issue(reference: IssueReference | None) -> None:
-    _current_issue.reference = reference
-
-
-class _PrefixedOutput:
-    """Write each line with the issue the current worker thread works on."""
-
-    def __init__(self, stream: TextIO) -> None:
-        self.stream = stream
-        self._lock = threading.Lock()
-        self._at_line_start = True
-
-    def write(self, text: str) -> int:
-        with self._lock:
-            for number, part in enumerate(text.split("\n")):
-                if number:
-                    self.stream.write("\n")
-                    self._at_line_start = True
-                self._write(part)
-        return len(text)
-
-    def _write(self, part: str) -> None:
-        """Write one line's text, in front of it the issue the thread works on."""
-        if not part:
-            return
-        if self._at_line_start:
-            self.stream.write(_issue_prefix())
-            self._at_line_start = False
-        self.stream.write(part)
-
-    def flush(self) -> None:
-        self.stream.flush()
-
-    def isatty(self) -> bool:
-        return self.stream.isatty()
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self.stream, name)
-
-
-class _IssuePrefixFilter(logging.Filter):
-    """Put the issue a worker thread works on in front of each log message."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        prefix = _issue_prefix()
-        if prefix:
-            record.msg = f"{prefix}{record.msg}"
-        return True
-
-
-def _stdout_handler() -> logging.StreamHandler | None:
-    """Return the handler that writes Wonka's steps to stdout, if any."""
-    return next(
-        (
-            handler
-            for handler in logging.getLogger("wonka").handlers
-            if isinstance(handler, logging.StreamHandler)
-            and handler.stream is sys.stdout
-        ),
-        None,
-    )
-
-
-@contextmanager
-def _prefixed_by_issue(workers: int) -> Iterator[None]:
-    """Prefix each line with the issue it concerns when several run at once."""
-    if workers < 2:
-        yield
-        return
-    stream = sys.stdout
-    handler = _stdout_handler()
-    prefix_filter = _IssuePrefixFilter()
-    sys.stdout = _PrefixedOutput(stream)
-    if handler is not None:
-        handler.addFilter(prefix_filter)
-    try:
-        yield
-    finally:
-        sys.stdout = stream
-        if handler is not None:
-            handler.removeFilter(prefix_filter)
 
 
 def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
