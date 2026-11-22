@@ -10,16 +10,16 @@ from wonka.git.account import (
     UnreachableError,
     UserAccount,
 )
-from wonka.git.github import (
+from wonka.git.github import FINAL_STATUS_STATES, GitHub, NotFoundError
+from wonka.git.host import GITHUB_COM, GitHubHost
+from wonka.git.process import GitError, default_branch, is_passing, remote_has_branch
+from wonka.git.records import (
     ASSOCIATIONS,
-    FINAL_STATUS_STATES,
     Check,
     Comment,
-    GitHub,
     Issue,
     IssueReference,
     LabelledIssue,
-    NotFoundError,
     PullRequest,
     PullRequestFile,
     RepositoryReference,
@@ -27,8 +27,6 @@ from wonka.git.github import (
     Trust,
     is_slug,
 )
-from wonka.git.host import GITHUB_COM, GitHubHost
-from wonka.git.process import GitError, default_branch, is_passing, remote_has_branch
 from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
 
 __all__ = [

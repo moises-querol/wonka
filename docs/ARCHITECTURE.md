@@ -96,7 +96,13 @@ src/wonka/          # the package
   bot.py            # the name Wonka gives to what it does automatically
   spinner.py        # a spinner that shows a model request is still running
   plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
-  git/              # git and gh: clones, GitHub API, identity
+  git/              # git and gh: clones, GitHub API, identity:
+    process.py      #   the subprocess runner shared by the git and gh wrappers
+    repository.py   #   local git operations on one clone
+    host.py         #   the one GitHub web and API host Wonka uses
+    account.py      #   who Wonka acts as: the user of `gh`, or a GitHub App
+    records.py      #   repository and issue references, and the records read from GitHub
+    github.py       #   issues, comments, and pull requests through `gh api`
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
   prompts/          # packaged prompts and the fencing of untrusted text

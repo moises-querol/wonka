@@ -9,19 +9,23 @@ import re
 import urllib.parse
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Literal, cast
 
 from wonka.git.account import Account
-from wonka.git.host import GITHUB_COM, GitHubHost
+from wonka.git.host import GitHubHost
 from wonka.git.process import GitError, retried, run
+from wonka.git.records import (
+    Check,
+    Comment,
+    Issue,
+    IssueReference,
+    LabelledIssue,
+    PullRequest,
+    PullRequestFile,
+    ReviewThread,
+)
 
-# The repository roles that may be trusted; anyone has a wider role, such as
-# CONTRIBUTOR, on a public repository.
-ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
-_FAILED_CONCLUSIONS = {"failure", "timed_out"}
-# Conclusions that leave nothing to fix.
-_PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
 # States a commit status can finish in; `pending` and `queued` cannot.
 FINAL_STATUS_STATES = frozenset({"success", "failure", "error"})
 _STATUS_CONCLUSIONS = {
@@ -37,240 +41,10 @@ MAX_LOG_CHARS = 4000
 # A JSON object from GitHub's API, read field by field where it is parsed.
 JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
-_SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
-# Names that would lead a path out of its folder, which no repository has.
-_DOTS = {".", ".."}
 
 
 class NotFoundError(GitError):
     """GitHub answered 404: what the request names does not exist, or is hidden."""
-
-
-def is_slug(text: str) -> bool:
-    """Whether text names a repository as `<owner>/<repository>`."""
-    match = _SLUG.fullmatch(text)
-    return match is not None and not {match["owner"], match["repository"]} & _DOTS
-
-
-@dataclass(frozen=True)
-class RepositoryReference:
-    """A repository on the configured host, accepted with or without .git."""
-
-    owner: str
-    repository: str
-    host: GitHubHost = GITHUB_COM
-
-    @classmethod
-    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
-        match = re.fullmatch(
-            re.escape(host.web_url)
-            + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)(?:\.git)?/?",
-            url.strip(),
-        )
-        if not match or {match["owner"], match["repository"]} & _DOTS:
-            raise ValueError(
-                f"Not a GitHub repository URL on {host.hostname}: {url}. Expected "
-                f"{host.web_url}/<owner>/<repository> or an issue URL."
-            )
-        return cls(match["owner"], match["repository"], host)
-
-    @classmethod
-    def from_slug(cls, slug: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
-        """Name a repository given as `<owner>/<repository>`."""
-        if not is_slug(slug):
-            raise ValueError(
-                f"Not a repository: {slug}. Expected <owner>/<repository>."
-            )
-        owner, repository = slug.split("/")
-        return cls(owner, repository, host)
-
-    @property
-    def slug(self) -> str:
-        return f"{self.owner}/{self.repository}"
-
-    @property
-    def clone_url(self) -> str:
-        return f"{self.host.web_url}/{self.slug}.git"
-
-
-@dataclass(frozen=True)
-class IssueReference:
-    """The repository and number a GitHub issue URL points to."""
-
-    owner: str
-    repository: str
-    number: int
-    host: GitHubHost = GITHUB_COM
-
-    @classmethod
-    def from_slug(cls, slug: str, number: int, host: GitHubHost) -> IssueReference:
-        """Name issue `number` of a repository given as `<owner>/<repository>`."""
-        owner, repository = slug.split("/")
-        return cls(owner, repository, number, host)
-
-    @classmethod
-    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> IssueReference:
-        match = re.fullmatch(
-            re.escape(host.web_url)
-            + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
-            + r"/issues/(?P<number>\d+)(?:[/?#].*)?",
-            url.strip(),
-        )
-        if not match or {match["owner"], match["repository"]} & _DOTS:
-            raise ValueError(
-                f"Not a GitHub issue URL on {host.hostname}: {url}. Expected "
-                f"{host.web_url}/<owner>/<repository>/issues/<number>."
-            )
-        return cls(match["owner"], match["repository"], int(match["number"]), host)
-
-    @property
-    def slug(self) -> str:
-        return f"{self.owner}/{self.repository}"
-
-    @property
-    def url(self) -> str:
-        return f"{self.host.web_url}/{self.slug}/issues/{self.number}"
-
-    @property
-    def clone_url(self) -> str:
-        return f"{self.host.web_url}/{self.slug}.git"
-
-
-@dataclass(frozen=True)
-class LabelledIssue:
-    """An issue from a labelled listing and its total blocker count."""
-
-    reference: IssueReference
-    total_blocked_by: int = 0
-    created_at: str = ""
-    title: str = ""
-
-
-@dataclass(frozen=True)
-class Comment:
-    """A comment on an issue or pull request.
-
-    `kind` is `conversation`, `review_comment` (attached to a file), or
-    `review`. Identifiers are unique only within one kind. `in_reply_to` is
-    the first comment of the thread a reply on a file belongs to. `state` is
-    the review summary's `CHANGES_REQUESTED`, `APPROVED`, `COMMENTED`, or
-    `DISMISSED`, and empty for the other kinds.
-    """
-
-    id: int
-    kind: str
-    author: str
-    association: str
-    body: str
-    updated_at: str
-    path: str | None = None
-    line: int | None = None
-    bot: bool = False
-    in_reply_to: int | None = None
-    state: str = ""
-
-
-@dataclass(frozen=True)
-class Trust:
-    """Whose comments are read: repository roles, and logins whatever their role.
-
-    `logins` are in lower case, since GitHub logins ignore case.
-    """
-
-    associations: frozenset[str] = frozenset(ASSOCIATIONS)
-    logins: frozenset[str] = frozenset()
-
-    def trusts(self, comment: Comment) -> bool:
-        return (
-            comment.association in self.associations
-            or comment.author.lower() in self.logins
-        )
-
-
-@dataclass(frozen=True)
-class ReviewThread:
-    """A thread of comments on a file of a pull request.
-
-    `bot` says whether a bot started it, and `comments` holds the ids of the
-    comments in it.
-    """
-
-    id: str
-    resolved: bool
-    bot: bool
-    comments: frozenset[int]
-
-
-@dataclass(frozen=True)
-class Issue:
-    reference: IssueReference
-    title: str
-    body: str
-    comments: tuple[Comment, ...]
-    labels: tuple[str, ...] = ()
-    open: bool = True
-
-
-@dataclass(frozen=True)
-class PullRequest:
-    """An open pull request; `head_commit` is the commit its checks ran on.
-
-    `node_id` is its GraphQL id, which changing its draft state needs, and
-    `branch` the name of its head branch.
-    """
-
-    number: int
-    url: str
-    head_commit: str = ""
-    draft: bool = False
-    node_id: str = ""
-    title: str = ""
-    branch: str = ""
-
-
-@dataclass(frozen=True)
-class Check:
-    """The latest run of one check on a commit, such as a CI job.
-
-    `status` is `queued`, `in_progress`, or `completed`; `conclusion` is set
-    once it completed. `actions` says whether GitHub Actions ran it, which is
-    what makes its log readable.
-    """
-
-    id: int
-    name: str
-    status: str
-    conclusion: str | None
-    summary: str = ""
-    actions: bool = False
-    log: str = ""
-    html_url: str = ""
-
-    @property
-    def failed(self) -> bool:
-        return self.conclusion in _FAILED_CONCLUSIONS
-
-    @property
-    def pending(self) -> bool:
-        return self.status != "completed"
-
-    @property
-    def passed(self) -> bool:
-        return not self.pending and self.conclusion in _PASSED_CONCLUSIONS
-
-
-@dataclass(frozen=True)
-class PullRequestFile:
-    """One file a pull request changed, with its line counts from GitHub.
-
-    `status` is `added`, `modified`, `removed`, `renamed`, `copied`,
-    `changed`, or `unchanged`.
-    """
-
-    path: str
-    status: str
-    additions: int
-    deletions: int
 
 
 def _comment(payload: JsonObject, kind: str) -> Comment:
