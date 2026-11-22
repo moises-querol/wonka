@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import get_args
 
 from wonka import settings
-from wonka.config import AppCredentials, Config, DraftMode, load_config
+from wonka.config import AppCredentials, Config, DraftMode
+from wonka.config_file import load_config
 from wonka.doctor import command as doctor
 from wonka.doctor.checklist import Checklist
 from wonka.git import GITHUB_COM, GitError, GitHubHost, process

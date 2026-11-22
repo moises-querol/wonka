@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from helpers import FakeGitHub, config_file, configure, notices
 
-from wonka.config import ConfigError
+from wonka.config_file import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError
 from wonka.settings import status_label_prefix
 from wonka.work.status import Situation, publish

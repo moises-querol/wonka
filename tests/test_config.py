@@ -15,13 +15,12 @@ from wonka.config import (
     ApplySettings,
     BudgetSettings,
     Config,
-    ConfigError,
     GitHubSettings,
     Paths,
     RepositorySettings,
     ServeSettings,
-    load_config,
 )
+from wonka.config_file import ConfigError, load_config
 from wonka.git import Trust
 from wonka.models import ModelSettings, Provider, builtin_providers
 

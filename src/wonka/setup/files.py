@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
-from wonka.config import Config, load_config
+from wonka.config import Config
+from wonka.config_file import load_config
 from wonka.models import Provider
 
 CONFIG_EXAMPLE = "config.example.toml"

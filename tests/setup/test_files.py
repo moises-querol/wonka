@@ -12,7 +12,7 @@ import pytest
 from answers import lines, scripted
 
 from wonka import cli
-from wonka.config import load_config
+from wonka.config_file import load_config
 from wonka.setup import files
 
 
