@@ -6,6 +6,7 @@ from subprocess import CompletedProcess
 from typing import cast
 
 import pytest
+from fake_github import FakeGitHub, notices
 from helpers import (
     ALREADY_DONE_PLAN,
     PERSON_ONLY_PLAN,
@@ -14,12 +15,10 @@ from helpers import (
     SMALLER_PLAN,
     SPLIT_PLAN,
     FakeAgentRuns,
-    FakeGitHub,
     configure,
     failed,
     fenced,
     git,
-    notices,
     read_log,
     spent,
     spent_error,

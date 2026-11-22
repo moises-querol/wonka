@@ -5,10 +5,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     FakeAgentRuns,
-    FakeGitHub,
     configure,
     git,
     publish_first,

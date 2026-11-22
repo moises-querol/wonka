@@ -7,8 +7,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -21,28 +20,23 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, models, prompts, settings
 from wonka.apply.review import SECURITY_CRITERION
-from wonka.bot import IDENTITY
-from wonka.git import (
-    GITHUB_COM,
-    Check,
-    Comment,
-    GitError,
-    Issue,
-    IssueReference,
-    LabelledIssue,
-    NotFoundError,
-    PullRequest,
-    PullRequestFile,
-    ReviewThread,
-    UserAccount,
-)
 from wonka.sandbox.podman import ISSUE_LABEL
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
+
+
 BRANCH = "wonka/42-add-a-feature"
+
+
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
+
+
 SANDBOX_IMAGE = "localhost/wonka-python"
+
+
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
+
+
 Step = Callable[[dict[str, BaseTool]], str | AIMessage | None]
 
 
@@ -140,18 +134,30 @@ class FakeModel:
 PLAN_SECTIONS = (
     "\n## Steps\n1. Add it.\n\n## Acceptance criteria\n- The feature works\n"
 )
+
+
 PLAN = f"# Plan\n{PLAN_SECTIONS}"
+
+
 SMALLER_PLAN = f"# Smaller plan\n{PLAN_SECTIONS}"
+
+
 SPLIT = (
     "## Split\n\n### Add the parser\nRepository: acme/widgets\nScope: Parse it.\n"
     "Acceptance criteria:\n- It parses.\nAgreements: None\n\n"
     "### Add the command\nRepository: acme/widgets\nScope: Print it.\n"
     "Acceptance criteria:\n- It prints.\nAgreements: None\nAfter: Add the parser\n"
 )
+
+
 SPLIT_PLAN = f"# Plan\n\nOne change.\n\n{SPLIT}"
+
+
 PERSON_ONLY_PLAN = (
     "## Summary\nAdd the packages.\n\n## For a person\n- Run `uv add httpx`.\n"
 )
+
+
 ALREADY_DONE_PLAN = "## Already done\n- `merge.py` dedupes predictions.\n"
 
 
@@ -220,434 +226,6 @@ def commit_file(repository: Path, name: str, content: str) -> None:
     git(repository, "commit", "--message", f"Add {name}")
 
 
-class FakeGH:
-    """Stand-in for `process.run` and `process.attached` in setup tests.
-
-    `auth_status` answers `gh auth status` (a failure means no login),
-    `logins` records `gh auth login` calls, and `labels` records
-    `gh label create` calls; a name in `existing_labels` makes one fail with
-    GitHub's "already exists" message, and an `(label, repository)` pair in
-    `errors` fails with that error's message. `gh repo list` names
-    `repositories`.
-    """
-
-    def __init__(self) -> None:
-        self.auth_status: Exception | None = None
-        self.logins: list[list[str]] = []
-        self.labels: list[list[str]] = []
-        self.existing_labels: set[str] = set()
-        self.calls: list[list[str]] = []
-        self.errors: dict[tuple[str, ...], Exception] = {}
-        self.repositories: list[str] = []
-
-    def attached(self, arguments: list[str]) -> int:
-        self.calls.append(arguments)
-        if arguments[:3] == ["gh", "auth", "login"]:
-            self.logins.append(arguments)
-            return 0
-        raise AssertionError(f"unexpected command: {arguments}")
-
-    def run(self, arguments: list[str], **kwargs: object) -> str:
-        self.calls.append(arguments)
-        if arguments[:3] == ["gh", "auth", "status"]:
-            if isinstance(self.auth_status, Exception):
-                raise self.auth_status
-            return "logged in"
-        if arguments[:3] == ["gh", "label", "create"]:
-            self.labels.append(arguments)
-            name = arguments[3]
-            slug = arguments[arguments.index("--repo") + 1]
-            failure = self.errors.get((name, slug))
-            if isinstance(failure, Exception):
-                raise failure
-            if name in self.existing_labels:
-                raise GitError(f"gh failed: label already exists: {name}")
-            return ""
-        if arguments[:3] == ["gh", "repo", "list"]:
-            return "\n".join(self.repositories)
-        if arguments[:2] == ["gh", "api"]:
-            # `GitHub.current_user` asks for the login behind the `gh` session.
-            return '{"login": "octocat"}'
-        if arguments[1:] == ["--version"]:
-            # The doctor's local checks ask each tool for its version.
-            return f"{arguments[0]} version 1.2.3\n"
-        raise AssertionError(f"unexpected command: {arguments}")
-
-
-class FakeGitHub:
-    def __init__(self) -> None:
-        self.account = UserAccount(IDENTITY)
-        self.host = GITHUB_COM
-        self.pull_request: PullRequest | None = None
-        self.comments: list[Comment] = []
-        self.created: list[dict[str, Any]] = []
-        self.replies: list[tuple[int, str]] = []
-        self.check_runs: list[Check] = []
-        self.check_statuses: list[Check] = []
-        self.logs: dict[int, str] = {}
-        self.requested_logs: list[int] = []
-        self.checked_commits: list[str] = []
-        self.checks_error: GitError | None = None
-        self.labelled: list[LabelledIssue] = []
-        self.by_repository: dict[str, list[LabelledIssue]] = {}
-        self.searched: list[tuple[str, str]] = []
-        self.listing_errors: dict[str, Exception] = {}
-        self.search_error: Exception | None = None
-        self.listed: list[tuple[str, str]] = []
-        self.blocking_issues: dict[int, list[IssueReference]] = {}
-        self.blocking_error: GitError | None = None
-        self.blocking_lookups: list[IssueReference] = []
-        self.drafts: list[bool] = []
-        self.merges: list[tuple[int, str, str]] = []
-        self.merge_error: GitError | None = None
-        self.review_summaries: list[Comment] = []
-        self.pull_request_states: dict[int, str] = {}
-        self.state_errors: dict[int, Exception] = {}
-        self.state_lookups: list[tuple[str, int]] = []
-        self.current_login = "octocat"
-        self.diagnostic_issue = Issue(
-            IssueReference.parse(ISSUE_URL),
-            "Add a feature",
-            "Please add the feature.",
-            (),
-        )
-        self.open_pull_requests: list[PullRequest] = []
-        self.pull_requests_by_repository: dict[str, list[PullRequest]] = {}
-        self.repository_contents: dict[tuple[str, str, str], bytes] = {}
-        # Bytes of code per language, as GitHub counts them.
-        self.repository_languages: dict[str, int] = {}
-        # Extra paths of the branch's tree, beyond `repository_contents`.
-        self.tree_paths: list[str] = []
-        self.read_failures: dict[str, Exception] = {}
-        self.content_reads: list[tuple[str, str, str]] = []
-        self.removed_labels: list[tuple[int, str]] = []
-        self.closed: list[int] = []
-        self.added_labels: list[tuple[int, str]] = []
-        self.thread_replies: list[tuple[int, int, str]] = []
-        self.on_issue: list[Comment] = []
-        self.on_pull_request: list[Comment] = []
-        self.posted: dict[int, tuple[int, str]] = {}
-        self.edits: list[tuple[int, str]] = []
-        self.threads: list[ReviewThread] = []
-        self.resolved: list[str] = []
-        self.write_failures: dict[str, GitError] = {}
-        self.label_error: GitError | None = None
-        self.pull_request_file_list: tuple[PullRequestFile, ...] = ()
-        self.file_lookups: list[tuple[str, int]] = []
-        self.file_error: Exception | None = None
-        self.latest_commit_sha = "a" * 40
-        self.latest_commit_error: GitError | None = None
-        self.latest_commits: list[tuple[str, str]] = []
-        self.checks_by_commit: dict[str, list[Check]] = {}
-        self.statuses_by_commit: dict[str, list[Check]] = {}
-        self.created_issues: list[dict[str, Any]] = []
-        self.issues: dict[int, Issue] = {}
-        self.issue_labels: dict[int, set[str]] = {}
-        self.comments_on_number: dict[int, list[Comment]] = {}
-        self.closed_issue_numbers: list[int] = []
-        self.closed_labelled: list[LabelledIssue] = []
-        self.pull_requests_by_commit: dict[str, list[PullRequest]] = {}
-        self.reviews_posted: list[tuple[int, str, list[tuple[str, int, str]]]] = []
-        self.review_comment_edits: list[tuple[int, str]] = []
-        self.reactions: list[tuple[str, int, str]] = []
-
-    def current_user(self) -> str:
-        if "identity" in self.read_failures:
-            raise self.read_failures["identity"]
-        return self.current_login
-
-    def issue_details(self, reference: IssueReference) -> Issue:
-        if "issue" in self.read_failures:
-            raise self.read_failures["issue"]
-        issue = self.issues.get(reference.number, self.diagnostic_issue)
-        labels = self.issue_labels.get(reference.number)
-        return (
-            replace(issue, labels=tuple(sorted(labels)))
-            if labels is not None
-            else issue
-        )
-
-    def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
-        if "comments" in self.read_failures:
-            raise self.read_failures["comments"]
-        posted = (
-            self.comments_on_number.get(reference.number, [])
-            if reference.number in self.issues
-            else []
-        )
-        requests = [*self.open_pull_requests]
-        if self.pull_request is not None:
-            requests.append(self.pull_request)
-        if any(request.number == reference.number for request in requests):
-            return (
-                *(
-                    comment
-                    for comment in (*self.comments, *self.on_pull_request)
-                    if comment.kind == "conversation"
-                ),
-                *posted,
-            )
-        return (*self.comments, *self.on_issue, *posted)
-
-    def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
-        if "pull_requests" in self.read_failures:
-            raise self.read_failures["pull_requests"]
-        return tuple(
-            self.pull_requests_by_repository.get(slug, self.open_pull_requests)
-        )
-
-    def contents(self, slug: str, path: str, branch: str) -> bytes:
-        self.content_reads.append((slug, path, branch))
-        if "contents" in self.read_failures:
-            raise self.read_failures["contents"]
-        try:
-            return self.repository_contents[(slug, path, branch)]
-        except KeyError:
-            raise NotFoundError(f"gh failed: HTTP 404: {path} not found") from None
-
-    def languages(self, slug: str) -> dict[str, int]:
-        if "languages" in self.read_failures:
-            raise self.read_failures["languages"]
-        return dict(self.repository_languages)
-
-    def tree(self, slug: str, branch: str) -> tuple[str, ...]:
-        if "tree" in self.read_failures:
-            raise self.read_failures["tree"]
-        files = [
-            path
-            for (owner, path, ref) in self.repository_contents
-            if owner == slug and ref == branch
-        ]
-        return (*files, *self.tree_paths)
-
-    def labelled_issues(
-        self, slug: str, label: str, state: str = "open"
-    ) -> tuple[LabelledIssue, ...]:
-        self.listed.append((slug, label))
-        if slug in self.listing_errors:
-            raise self.listing_errors[slug]
-        open_issues = self.by_repository.get(slug, self.labelled)
-        if state == "closed":
-            return tuple(self.closed_labelled)
-        if state == "all":
-            return (*open_issues, *self.closed_labelled)
-        return tuple(open_issues)
-
-    def organisation_issues(
-        self, organisation: str, label: str
-    ) -> tuple[LabelledIssue, ...]:
-        self.searched.append((organisation, label))
-        if self.search_error:
-            raise self.search_error
-        return tuple(self.labelled)
-
-    def open_blocking_issues(
-        self, reference: IssueReference
-    ) -> tuple[IssueReference, ...]:
-        self.blocking_lookups.append(reference)
-        if self.blocking_error:
-            raise self.blocking_error
-        return tuple(self.blocking_issues.get(reference.number, []))
-
-    def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
-        found = self.pull_request
-        return found if found and found.branch in ("", branch) else None
-
-    def pull_requests_for_commit(self, slug: str, sha: str) -> tuple[PullRequest, ...]:
-        return tuple(self.pull_requests_by_commit.get(sha, []))
-
-    def create_issue(self, slug: str, title: str, body: str) -> IssueReference:
-        number = max((*self.issues, 99)) + 1
-        reference = IssueReference.from_slug(slug, number, self.host)
-        self.created_issues.append(
-            {"slug": slug, "title": title, "body": body, "reference": reference}
-        )
-        self.issues[number] = Issue(reference, title, body, (), ())
-        self.labelled.append(LabelledIssue(reference, title=title))
-        return reference
-
-    def close_issue(self, slug: str, number: int) -> None:
-        self.closed_issue_numbers.append(number)
-        closing = [issue for issue in self.labelled if issue.reference.number == number]
-        self.labelled = [
-            issue for issue in self.labelled if issue.reference.number != number
-        ]
-        self.closed_labelled.extend(closing)
-
-    def latest_commit(self, slug: str, branch: str) -> str:
-        self.latest_commits.append((slug, branch))
-        if self.latest_commit_error:
-            raise self.latest_commit_error
-        return self.latest_commit_sha
-
-    def close_pull_request(self, slug: str, number: int) -> None:
-        if "close" in self.write_failures:
-            raise self.write_failures["close"]
-        self.closed.append(number)
-
-    def add_label(self, slug: str, number: int, label: str) -> None:
-        if self.label_error:
-            raise self.label_error
-        self.added_labels.append((number, label))
-
-    def remove_label(self, slug: str, number: int, label: str) -> None:
-        if self.label_error:
-            raise self.label_error
-        self.removed_labels.append((number, label))
-
-    def create_pull_request(self, slug: str, **fields: object) -> PullRequest:
-        self.created.append({"slug": slug, **fields})
-        # The first pull request is #7, as PULL_REQUEST_URL says; later ones count up.
-        number = 6 + len(self.created)
-        self.pull_request = PullRequest(
-            number,
-            PULL_REQUEST_URL.replace("/7", f"/{number}"),
-            draft=bool(fields["draft"]),
-            node_id=f"PR_{number}",
-            title=str(fields["title"]),
-            branch=str(fields["branch"]),
-        )
-        return self.pull_request
-
-    def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
-        assert pull_request.node_id == "PR_7"
-        self.drafts.append(draft)
-        assert self.pull_request is not None
-        self.pull_request = replace(self.pull_request, draft=draft)
-
-    def read_pull_request(self, slug: str, number: int) -> PullRequest:
-        found = [item for item in self.open_pull_requests if item.number == number]
-        if not found:
-            raise GitError(f"gh failed: HTTP 404: pull request {number}")
-        return found[0]
-
-    def pull_request_state(self, slug: str, number: int) -> str:
-        self.state_lookups.append((slug, number))
-        if number in self.state_errors:
-            raise self.state_errors[number]
-        return self.pull_request_states.get(number, "open")
-
-    def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
-        self.file_lookups.append((slug, number))
-        if self.file_error:
-            raise self.file_error
-        return self.pull_request_file_list
-
-    def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
-        return (*self.comments, *self.on_pull_request)
-
-    def reviews(self, slug: str, number: int) -> tuple[Comment, ...]:
-        return tuple(self.review_summaries)
-
-    def merge_pull_request(
-        self, slug: str, number: int, title: str, head_commit: str
-    ) -> None:
-        # Every attempt is recorded, so a test sees a refused merge not retried.
-        self.merges.append((number, title, head_commit))
-        if self.merge_error:
-            raise self.merge_error
-
-    def add_comment(self, slug: str, number: int, body: str) -> int:
-        if "comment" in self.write_failures:
-            raise self.write_failures["comment"]
-        self.replies.append((number, body))
-        comment_id = 9000 + len(self.posted)
-        self.posted[comment_id] = (number, body)
-        self.comments_on_number.setdefault(number, []).append(
-            Comment(comment_id, "conversation", "wonka[bot]", "NONE", body, "")
-        )
-        return comment_id
-
-    def add_reaction(self, slug: str, comment: Comment, content: str = "+1") -> None:
-        if "reaction" in self.write_failures:
-            raise self.write_failures["reaction"]
-        self.reactions.append((comment.kind, comment.id, content))
-
-    def edit_comment(self, slug: str, comment_id: int, body: str) -> None:
-        if "edit" in self.write_failures:
-            raise self.write_failures["edit"]
-        assert comment_id in self.posted
-        self.edits.append((comment_id, body))
-
-    def status(self) -> str:
-        """The latest text of Wonka's status comment."""
-        (comment_id,) = [
-            identifier
-            for identifier, (_, body) in self.posted.items()
-            if "<!-- wonka:status -->" in body
-        ]
-        edits = [body for identifier, body in self.edits if identifier == comment_id]
-        return edits[-1] if edits else self.posted[comment_id][1]
-
-    def reply_in_thread(
-        self, slug: str, number: int, comment_id: int, body: str
-    ) -> None:
-        if "thread_reply" in self.write_failures:
-            raise self.write_failures["thread_reply"]
-        self.thread_replies.append((number, comment_id, body))
-
-    def add_review(
-        self,
-        slug: str,
-        number: int,
-        commit: str,
-        comments: Sequence[tuple[str, int, str]],
-    ) -> tuple[Comment, ...]:
-        """Post the comments as the gh token's owner, as a user account does."""
-        if "review" in self.write_failures:
-            raise self.write_failures["review"]
-        self.reviews_posted.append((number, commit, list(comments)))
-        posted = tuple(
-            Comment(
-                5000 + len(self.on_pull_request) + index,
-                "review_comment",
-                self.current_login,
-                "OWNER",
-                body,
-                "",
-                path=path,
-                line=line,
-            )
-            for index, (path, line, body) in enumerate(comments)
-        )
-        self.on_pull_request.extend(posted)
-        return posted
-
-    def edit_review_comment(self, slug: str, comment_id: int, body: str) -> None:
-        self.review_comment_edits.append((comment_id, body))
-
-    def review_threads(self, slug: str, number: int) -> tuple[ReviewThread, ...]:
-        if "threads" in self.write_failures:
-            raise self.write_failures["threads"]
-        return tuple(self.threads)
-
-    def resolve_thread(self, slug: str, thread: ReviewThread) -> None:
-        if "resolve" in self.write_failures:
-            raise self.write_failures["resolve"]
-        self.resolved.append(thread.id)
-
-    def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
-        self.checked_commits.append(commit)
-        if self.checks_error:
-            raise self.checks_error
-        if "checks" in self.read_failures:
-            raise self.read_failures["checks"]
-        runs = self.checks_by_commit.get(commit, self.check_runs)
-        statuses = self.statuses_by_commit.get(commit, self.check_statuses)
-        return (*runs, *statuses)
-
-    def check_log(self, slug: str, check: Check) -> str:
-        self.requested_logs.append(check.id)
-        if check.id not in self.logs:
-            raise GitError("gh failed: HTTP 404: Not Found")
-        return self.logs[check.id]
-
-    def checks_ran_on(self, commit: str) -> None:
-        """Say which commit the pull request's checks ran on."""
-        assert self.pull_request is not None
-        self.pull_request = replace(self.pull_request, head_commit=commit)
-
-
 def writes(
     name: str, content: str = "VALUE = 1\n", report: str = "Changed files."
 ) -> Step:
@@ -701,15 +279,6 @@ def check_lines(output: str, name: str) -> list[str]:
 def printed(output: str) -> list[str]:
     """Return the lines of a command's stdout that are not logged steps."""
     return [line for line in output.splitlines() if not _STEP.fullmatch(line)]
-
-
-def notices(github: FakeGitHub) -> list[str]:
-    """Return the comments Wonka posted that are not its status comment."""
-    return [
-        body
-        for _, body in github.posted.values()
-        if "<!-- wonka:status -->" not in body
-    ]
 
 
 def read_log(plan: Path) -> Any:
@@ -809,40 +378,3 @@ def spent(tools: object) -> str:
     error = spent_error()
     setattr(error, models._SPENT_MODEL, settings.model_settings()["implement"].label)
     raise error
-
-
-class FakeGh:
-    """Answer `gh api` calls from canned responses keyed by request path."""
-
-    def __init__(self, responses: dict[str, str]) -> None:
-        self.responses = responses
-        self.calls: list[list[str]] = []
-        self.environments: list[dict[str, str]] = []
-        self.inputs: list[str | None] = []
-
-    def __call__(
-        self,
-        arguments: list[str],
-        *,
-        timeout: int,
-        environment: dict[str, str],
-        stdin: str | None = None,
-    ) -> str:
-        self.calls.append(arguments)
-        self.environments.append(environment)
-        self.inputs.append(stdin)
-        for path, response in self.responses.items():
-            if path in arguments:
-                return response
-        raise AssertionError(f"Unexpected gh call: {arguments}")
-
-
-def api_comment(identifier: int, body: str, **extra: object) -> dict[str, Any]:
-    return {
-        "id": identifier,
-        "user": {"login": "maintainer"},
-        "author_association": "OWNER",
-        "body": body,
-        "updated_at": "2026-10-14T10:00:00Z",
-        **extra,
-    }

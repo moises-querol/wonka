@@ -5,16 +5,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import (
-    PLAN,
-    FakeAgentRuns,
-    FakeGitHub,
-    configure,
-    git,
-    read_log,
-    verdict,
-    writes,
-)
+from fake_github import FakeGitHub
+from helpers import PLAN, FakeAgentRuns, configure, git, read_log, verdict, writes
 from langchain_core.tools import BaseTool
 
 from wonka import cli

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from helpers import FakeGitHub
+from fake_github import FakeGitHub
 
 from wonka.apply.cancel import cancel_check
 from wonka.git import Comment, IssueReference, Trust

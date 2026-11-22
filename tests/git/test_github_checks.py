@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from helpers import FakeGh
+from fake_github import FakeGh
 
 from wonka.bot import IDENTITY
 from wonka.git import (

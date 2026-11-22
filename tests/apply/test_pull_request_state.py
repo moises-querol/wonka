@@ -5,12 +5,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     ISSUE_URL,
     PULL_REQUEST_URL,
     FakeAgentRuns,
-    FakeGitHub,
     git,
     printed,
     publish_first,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import FakeGH
+from fake_github import FakeGH
 
 
 @pytest.fixture(autouse=True)

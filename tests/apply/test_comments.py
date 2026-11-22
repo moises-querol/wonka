@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
-    FakeGitHub,
     assert_timed_in_order,
     configure,
     fenced,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from helpers import FakeGh, api_comment
+from fake_github import FakeGh, api_comment
 
 from wonka.bot import IDENTITY
 from wonka.git import (

@@ -4,13 +4,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import (
-    FakeGitHub,
-    FakePodman,
-    configure,
-    container,
-    printed,
-)
+from fake_github import FakeGitHub
+from helpers import FakePodman, configure, container, printed
 
 from wonka import cli
 from wonka.git import (

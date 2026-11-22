@@ -5,13 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import (
-    ISSUE_URL,
-    FakeAgentRuns,
-    FakeGitHub,
-    check_lines,
-    configure,
-)
+from fake_github import FakeGitHub
+from helpers import ISSUE_URL, FakeAgentRuns, check_lines, configure
 
 from wonka import cli
 from wonka.doctor import command as doctor

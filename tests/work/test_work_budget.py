@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     SPLIT_PLAN,
     FakeAgentRuns,
-    FakeGitHub,
     configure,
     printed,
     read_log,

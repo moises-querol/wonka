@@ -9,16 +9,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import (
-    ISSUE_URL,
-    FakeAgentRuns,
-    FakeGH,
-    FakeGitHub,
-    FakePodman,
-    commit_file,
-    configure,
-    git,
-)
+from fake_github import FakeGH, FakeGitHub
+from helpers import ISSUE_URL, FakeAgentRuns, FakePodman, commit_file, configure, git
 
 from wonka import agent, cli, environment
 from wonka import settings as settings_module
@@ -138,6 +130,11 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
 def home_config(tmp_path: Path) -> Path:
     """The `~/.wonka/config.toml` that `wonka setup` writes."""
     return tmp_path / "home" / ".wonka" / "config.toml"
+
+
+@pytest.fixture
+def config_file() -> Path:
+    return Path(os.environ["WONKA_CONFIG"])
 
 
 @pytest.fixture

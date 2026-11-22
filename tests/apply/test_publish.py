@@ -5,15 +5,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from helpers import (
-    ISSUE_URL,
-    FakeAgentRuns,
-    FakeGitHub,
-    fenced,
-    read_log,
-    verdict,
-    writes,
-)
+from fake_github import FakeGitHub
+from helpers import ISSUE_URL, FakeAgentRuns, fenced, read_log, verdict, writes
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
