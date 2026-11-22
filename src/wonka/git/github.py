@@ -34,6 +34,11 @@ _STATUS_CONCLUSIONS = {
     "error": "failure",
 }
 _ACTIONS_APP = "github-actions"
+# Where each kind of comment takes reactions; a review summary takes none.
+_REACTION_ENDPOINTS = {
+    "conversation": "issues/comments",
+    "review_comment": "pulls/comments",
+}
 _REPEATABLE_METHODS = {"GET", "PATCH", "DELETE"}
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
@@ -451,6 +456,21 @@ class GitHub:
             "PATCH",
             f"repos/{slug}/issues/comments/{comment_id}",
             fields={"body": body},
+        )
+
+    def add_reaction(self, slug: str, comment: Comment, content: str = "+1") -> None:
+        """React to a comment; a review summary cannot take a reaction, so it
+        gets none. GitHub keeps one of each reaction, so a repeat changes nothing.
+        """
+        endpoint = _REACTION_ENDPOINTS.get(comment.kind)
+        if endpoint is None:
+            return
+        self._api(
+            slug,
+            "--method",
+            "POST",
+            f"repos/{slug}/{endpoint}/{comment.id}/reactions",
+            fields={"content": content},
         )
 
     def add_label(self, slug: str, number: int, label: str) -> None:
