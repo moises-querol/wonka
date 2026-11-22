@@ -124,7 +124,7 @@ again to have Wonka address your comments.
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once; `--yolo` merges every green pull request |
-| `wonka serve` | Acts on GitHub webhook deliveries as they arrive |
+| `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |

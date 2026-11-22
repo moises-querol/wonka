@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import threading
 from collections.abc import Callable
@@ -16,20 +17,28 @@ from typing import cast
 from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.serve.base import base_delivery, marker_label
-from wonka.serve.events import Payload, Router, signed
+from wonka.serve.events import Router, signed
+from wonka.serve.store import Delivery, DeliveryStore, delivery_id
 from wonka.settings import (
     base_branch,
     github_account,
     label,
     prefix,
     serve_address,
+    serve_shutdown_seconds,
     serve_workers,
     status_label_prefix,
+    workspace_root,
 )
 from wonka.work.command import commands_step, issues_in_review, step
 
 PATH = "/webhook"
 HEALTH_PATH = "/healthz"
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+# A routing call that fails is tried this many times in all, the delay
+# between two attempts doubling from the first.
+ROUTE_ATTEMPTS = 5
+ROUTE_DELAY_SECONDS = 2.0
 
 
 class StepQueue:
@@ -39,6 +48,9 @@ class StepQueue:
     starts one step; one added while its step runs gets exactly one more.
     Steps of different issues may run at once, but never two of one issue:
     a worker skips an issue whose step is running.
+
+    Each waiting step remembers the deliveries that wait on it, and once every
+    step a delivery waits on has finished, `finished` gets its id.
     """
 
     def __init__(
@@ -48,49 +60,112 @@ class StepQueue:
     ) -> None:
         self.take = take
         self.commands = commands
+        self.finished: Callable[[list[str]], object] = lambda deliveries: None
         self.controls: list[IssueReference] = []
         self.waiting: list[IssueReference] = []
         self.running: set[IssueReference] = set()
+        # The deliveries waiting on each queued step, keyed by whether it is
+        # a command acknowledgement and by its issue; and on how many steps.
+        self.holds: dict[tuple[bool, IssueReference], list[str]] = {}
+        self.counts: dict[str, int] = {}
+        self.stopping = False
         self.condition = threading.Condition()
         self.threads: list[threading.Thread] = []
 
-    def add(self, reference: IssueReference) -> bool:
+    def add(self, reference: IssueReference, delivery: str | None = None) -> bool:
         """Queue an issue's next step; return False when one already waits."""
         with self.condition:
-            if reference in self.waiting:
-                return False
-            self.waiting.append(reference)
-            self.condition.notify_all()
-            return True
+            added = reference not in self.waiting
+            if added:
+                self.waiting.append(reference)
+                self.condition.notify_all()
+            self._hold(False, reference, delivery)
+            return added
 
-    def cancel(self, reference: IssueReference) -> None:
+    def cancel(self, reference: IssueReference, delivery: str | None = None) -> None:
         """Remove waiting work and schedule only command acknowledgements."""
         with self.condition:
             if reference in self.waiting:
                 self.waiting.remove(reference)
+            # Deliveries that waited on the removed step wait on its stand-in.
+            moved = self.holds.pop((False, reference), [])
+            self.holds.setdefault((True, reference), []).extend(moved)
             if reference not in self.controls:
                 self.controls.append(reference)
+            self._hold(True, reference, delivery)
             self.condition.notify_all()
 
-    def _pick(self) -> tuple[IssueReference, Callable[[IssueReference], object]] | None:
+    def queue(
+        self,
+        delivery: str,
+        references: list[IssueReference],
+        cancelled: list[IssueReference],
+    ) -> list[str]:
+        """Queue one delivery's steps at once; return what was done for each."""
+        with self.condition:
+            for reference in cancelled:
+                self.cancel(reference, delivery)
+            return [
+                "cancelled"
+                if reference in cancelled
+                else "queued"
+                if self.add(reference, delivery)
+                else "already waiting"
+                for reference in references
+            ]
+
+    def _hold(
+        self, control: bool, reference: IssueReference, delivery: str | None
+    ) -> None:
+        if delivery is None or delivery in self.holds.get((control, reference), []):
+            return
+        self.holds.setdefault((control, reference), []).append(delivery)
+        self.counts[delivery] = self.counts.get(delivery, 0) + 1
+
+    def _release(self, deliveries: list[str]) -> list[str]:
+        """Count one finished step off each delivery; return those now done."""
+        done = []
+        for delivery in deliveries:
+            self.counts[delivery] -= 1
+            if not self.counts[delivery]:
+                del self.counts[delivery]
+                done.append(delivery)
+        return done
+
+    def _pick(
+        self,
+    ) -> tuple[IssueReference, Callable[[IssueReference], object], bool] | None:
         """Take the first issue not running, command acknowledgements first."""
-        for queue, take in ((self.controls, self.commands), (self.waiting, self.take)):
+        for queue, take, control in (
+            (self.controls, self.commands, True),
+            (self.waiting, self.take, False),
+        ):
             for reference in queue:
                 if reference not in self.running:
                     queue.remove(reference)
-                    return reference, take
+                    return reference, take, control
         return None
 
     def run_next(self) -> None:
-        """Wait for the next issue and take its step; a failure is printed."""
+        """Wait for the next issue and take its step; a failure is printed.
+
+        Once the queue stops, no new step is taken.
+        """
         with self.condition:
-            while (picked := self._pick()) is None:
+            picked = None
+            while not self.stopping and (picked := self._pick()) is None:
                 self.condition.wait()
-            reference, take = picked
+            if picked is None:
+                return
+            reference, take, control = picked
+            held = self.holds.pop((control, reference), [])
             self.running.add(reference)
+        ended = False  # an exit that ends the thread leaves its deliveries stored
         try:
             take(reference)
+            ended = True
         except Exception as error:  # a failed step must not stop the server
+            ended = True
             print(
                 f"{reference.url}: the step failed: {error or type(error).__name__}",
                 file=sys.stderr,
@@ -99,10 +174,13 @@ class StepQueue:
         finally:
             with self.condition:
                 self.running.discard(reference)
+                done = self._release(held) if ended else []
                 self.condition.notify_all()
+        if done:
+            self.finished(done)
 
     def run_forever(self) -> None:
-        while True:
+        while not self.stopping:
             self.run_next()
 
     def start(self, workers: int) -> None:
@@ -112,29 +190,58 @@ class StepQueue:
             thread.start()
             self.threads.append(thread)
 
+    def stop(self) -> None:
+        """Take no new step; the steps running go on."""
+        with self.condition:
+            self.stopping = True
+            self.condition.notify_all()
+
+    def drain(self, seconds: float) -> bool:
+        """Wait up to `seconds` for the running steps; whether they all finished."""
+        with self.condition:
+            return self.condition.wait_for(lambda: not self.running, seconds)
+
     def alive(self) -> bool:
         """Whether the workers started and every one of them still runs."""
         return bool(self.threads) and all(t.is_alive() for t in self.threads)
 
 
 class Receiver:
-    """Answers each delivery at once, then routes it on one routing thread.
+    """Stores each delivery and answers, then routes it on one routing thread.
 
     GitHub drops a delivery it waits more than ten seconds for, and routing
     may call GitHub several times, so the request thread only checks the
-    signature and the JSON before it answers; the routing thread takes the
-    deliveries in the order they came and queues the steps they call for.
+    signature and the JSON and stores the delivery before it answers; the
+    routing thread takes the deliveries in the order they came and queues
+    the steps they call for. A delivery leaves the store once those finish.
     """
 
-    def __init__(self, secret: str, router: Router, queue: StepQueue) -> None:
+    def __init__(
+        self,
+        secret: str,
+        router: Router,
+        queue: StepQueue,
+        store: DeliveryStore,
+        sleep: Callable[[float], object] | None = None,
+    ) -> None:
         self.secret = secret
         self.router = router
         self.queue = queue
-        self.deliveries: Queue[tuple[str, Payload]] = Queue()
+        self.store = store
+        queue.finished = store.complete
+        self.stopping = threading.Event()
+        # Waiting between attempts ends early once the server stops.
+        self.sleep = sleep or self.stopping.wait
+        self.deliveries: Queue[Delivery | None] = Queue()
         self.thread = threading.Thread(target=self.route_forever, daemon=True)
 
-    def deliver(self, event: str, signature: str, body: bytes) -> HTTPStatus:
-        """Answer one delivery and leave it to the routing thread."""
+    def deliver(
+        self, event: str, signature: str, body: bytes, delivery: str = ""
+    ) -> HTTPStatus:
+        """Store one delivery, answer it, and leave it to the routing thread."""
+        if self.stopping.is_set():
+            self.report(event, "refused: the server is shutting down")
+            return HTTPStatus.SERVICE_UNAVAILABLE
         if not signed(self.secret, body, signature):
             self.report(event, "refused: missing or wrong signature")
             return HTTPStatus.UNAUTHORIZED
@@ -143,38 +250,96 @@ class Receiver:
         except ValueError as error:
             self.report(event, f"ignored: unreadable payload ({error})")
             return HTTPStatus.BAD_REQUEST
-        self.deliveries.put((event, payload))
+        try:
+            stored = self.store.add(delivery, event, payload)
+        except OSError as error:
+            self.report(event, f"refused: the delivery could not be stored ({error})")
+            return HTTPStatus.INTERNAL_SERVER_ERROR
+        if stored is None:
+            self.report(event, f"ignored: delivery {delivery_id(delivery)} came before")
+        else:
+            self.deliveries.put(stored)
         return HTTPStatus.ACCEPTED
 
+    def recover(self) -> int:
+        """Queue the stored deliveries a previous run left, before any new one."""
+        pending = self.store.pending()
+        for delivery in pending:
+            self.deliveries.put(delivery)
+        if pending:
+            print(
+                f"Routing {len(pending)} stored deliveries again",
+                file=sys.stderr,
+                flush=True,
+            )
+        return len(pending)
+
     def route_next(self) -> str:
-        """Wait for the next delivery, route it, and print and return its line."""
-        event, payload = self.deliveries.get()
-        try:
-            outcome = self._route(event, payload)
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
-            outcome = f"ignored: unreadable payload ({error})"
-        except GitError as error:
-            outcome = f"not queued: {error}"
-        except Exception as error:  # a failed delivery must not stop routing
-            outcome = f"not routed: {error or type(error).__name__}"
-        self.report(event, outcome)
+        """Wait for the next delivery, route it, and print and return its line.
+
+        A `GitError` is tried again after a growing delay, up to
+        `ROUTE_ATTEMPTS` times; then, or at once for a payload that lacks what
+        routing reads, the delivery is dropped. Once the server stops, the
+        delivery is left in the store for the next start.
+        """
+        delivery = self.deliveries.get()
+        if delivery is None or self.stopping.is_set():
+            return "stopped"
+        name = f"delivery {delivery.id}"
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                outcome, held = self._route(delivery)
+            except (KeyError, TypeError, ValueError, AttributeError) as error:
+                outcome, held = f"dropped {name}: unreadable payload ({error})", False
+            except GitError as error:
+                if attempt < ROUTE_ATTEMPTS:
+                    delay = ROUTE_DELAY_SECONDS * 2 ** (attempt - 1)
+                    self.report(
+                        delivery.event,
+                        f"{name} not routed, trying again in {delay:g}s: {error}",
+                    )
+                    self.sleep(delay)
+                    if self.stopping.is_set():
+                        return "stopped"
+                    continue
+                outcome = f"dropped {name} after {attempt} attempts: {error}"
+                held = False
+            except Exception as error:  # a failed delivery must not stop routing
+                reason = error or type(error).__name__
+                outcome, held = f"dropped {name}: not routed: {reason}", False
+            break
+        if not held:
+            self.store.complete([delivery.id])
+        self.report(delivery.event, outcome)
         return outcome
 
     def route_forever(self) -> None:
-        while True:
+        while not self.stopping.is_set():
             self.route_next()
 
     def start(self) -> None:
         """Route the deliveries on one thread, in the order they came."""
         self.thread.start()
 
-    def alive(self) -> bool:
-        """Whether the routing thread and every worker thread still run."""
-        return self.thread.is_alive() and self.queue.alive()
+    def stop(self) -> None:
+        """Refuse new deliveries, stop routing, and take no new step."""
+        self.stopping.set()
+        self.queue.stop()
+        self.deliveries.put(None)
 
-    def _route(self, event: str, payload: Payload) -> str:
-        """Queue the steps one delivery calls for and say what was done."""
-        references = self.router.route(event, payload)
+    def alive(self) -> bool:
+        """Whether serve is not stopping and every one of its threads runs."""
+        return (
+            not self.stopping.is_set() and self.thread.is_alive() and self.queue.alive()
+        )
+
+    def _route(self, delivery: Delivery) -> tuple[str, bool]:
+        """Queue the steps a delivery calls for; say what was done and whether
+        the delivery waits on a step."""
+        event, payload = delivery.event, delivery.payload
+        references = list(dict.fromkeys(self.router.route(event, payload)))
         cancelled = [
             reference
             for reference in references
@@ -188,20 +353,12 @@ class Receiver:
                 marker_label(status_label_prefix()),
                 self.router.label,
             )
-            return "no step" if outcome is None else outcome
-        for reference in cancelled:
-            self.queue.cancel(reference)
+            return ("no step" if outcome is None else outcome), False
+        outcomes = self.queue.queue(delivery.id, references, cancelled)
         return ", ".join(
-            f"{reference.slug}#{reference.number} "
-            + (
-                "cancelled"
-                if reference in cancelled
-                else "queued"
-                if self.queue.add(reference)
-                else "already waiting"
-            )
-            for reference in references
-        )
+            f"{reference.slug}#{reference.number} {outcome}"
+            for reference, outcome in zip(references, outcomes, strict=True)
+        ), True
 
     @staticmethod
     def report(event: str, outcome: str) -> None:
@@ -226,6 +383,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.headers.get("X-GitHub-Event", ""),
             self.headers.get("X-Hub-Signature-256", ""),
             self.rfile.read(length),
+            self.headers.get("X-GitHub-Delivery", ""),
         )
         self._answer(status)
 
@@ -268,12 +426,35 @@ def run(args: argparse.Namespace) -> int:
         lambda reference: step(github, reference),
         lambda reference: commands_step(github, reference),
     )
+    receiver = Receiver(secret, router, queue, DeliveryStore(workspace_root()))
+    receiver.recover()
     queue.start(serve_workers())
-    receiver = Receiver(secret, router, queue)
     receiver.start()
     host, port = serve_address()
     server = Server((host, port), receiver)
+
+    def stop(signum: int, frame: object) -> None:
+        """Stop taking work, and end `serve_forever` from another thread."""
+        if receiver.stopping.is_set():
+            return
+        print("Shutting down", file=sys.stderr, flush=True)
+        receiver.stop()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    handlers = {name: signal.signal(name, stop) for name in _STOP_SIGNALS}
     print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
-    with server:
-        server.serve_forever()
+    try:
+        with server:
+            server.serve_forever()
+    finally:
+        for name, handler in handlers.items():
+            signal.signal(name, handler)
+        receiver.stop()
+    if not queue.drain(serve_shutdown_seconds()):
+        print(
+            f"Stopped with {len(queue.running)} steps still running; the "
+            "deliveries they came from stay stored for the next start",
+            file=sys.stderr,
+            flush=True,
+        )
     return 0

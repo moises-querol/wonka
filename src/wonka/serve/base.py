@@ -40,7 +40,8 @@ def base_delivery(
     """Report a completed base-branch suite or a final status; return what to print.
 
     Returns None when the delivery is not a completed suite or a final status
-    on the base branch, has no checks, or has nothing new to say.
+    on the base branch, has no checks, or has nothing new to say. Raises
+    `GitError` when the branch's checks cannot be read.
     """
     branch = base or _default_branch(payload)
     if not branch or not (
@@ -50,16 +51,14 @@ def base_delivery(
     slug = payload_slug(payload)
     if slug is None:
         return None
-    try:
-        commit = github.latest_commit(slug, branch)
-        checks = [
-            check
-            for check in github.checks(slug, commit)
-            if not is_skipped_check(check.name)
-        ]
-    except GitError as error:
-        logger.debug("base: could not read the base branch's checks: %s", error)
-        return f"the base branch's checks could not be read: {error}"
+    # A failed read raises, so the delivery is tried again; a failed report is
+    # not, since what it wrote before it failed would be written twice.
+    commit = github.latest_commit(slug, branch)
+    checks = [
+        check
+        for check in github.checks(slug, commit)
+        if not is_skipped_check(check.name)
+    ]
     if not checks:
         return None
     failed = [check for check in checks if check.failed]

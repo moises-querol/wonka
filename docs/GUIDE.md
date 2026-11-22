@@ -729,6 +729,7 @@ To install them on a Debian or Ubuntu host:
 
    `serve` answers `GET /healthz` on `[serve]` `address` with `200` and no
    body while it can route deliveries and take actions, and `503` otherwise,
+   including while it shuts down,
    so a proxy or a monitor can also tell when to restart it. It needs no
    signature.
 
@@ -799,6 +800,16 @@ How deliveries are handled:
   routed to its issues afterwards in the order they came. GitHub's delivery
   log therefore shows a delivery as accepted even when routing it fails
   later; that failure is only in `serve`'s line on stderr.
+- Before answering, `serve` stores the delivery in the workspace's
+  `serve_deliveries/` folder, and keeps it there until the actions it called
+  for finish. When `serve` starts, it routes the stored deliveries again, in
+  the order they came and before any new one, so a restart or a crash loses
+  none, and an action a crash cut short starts again.
+- A delivery GitHub sends again, with an `X-GitHub-Delivery` id `serve`
+  already stored or finished, starts nothing.
+- When GitHub fails to answer while a delivery is routed, `serve` tries again
+  after 2, 4, 8, and 16 seconds, then drops the delivery with a line naming
+  its id. A delivery that lacks what routing reads is dropped at once.
 - Up to `[serve]` `workers` issues (2) are acted on at once, never one issue
   twice at once.
 - Deliveries for an issue that is already waiting are merged, so a burst of
@@ -809,6 +820,12 @@ How deliveries are handled:
   commit and reports what it finds in the `wk-base-broken` marker issue.
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
+- On `SIGTERM` or `SIGINT`, such as `systemctl --user stop wonka-serve`,
+  `serve` answers new deliveries and `GET /healthz` with `503`, starts no new
+  action, and gives the running ones `[serve]` `shutdown_seconds` (60) to
+  finish before it exits. Deliveries not finished stay stored for the next
+  start. Keep the limit below systemd's `TimeoutStopSec` (90 seconds by
+  default), after which systemd kills the service.
 - While the model account is out of credit, as described for `work`, an
   action is skipped rather than kept, so the next pass of `work` or the next
   delivery takes it once the account has credit.
@@ -1402,6 +1419,7 @@ Relative paths are relative to the config file.
 | --- | --- | --- |
 | `[serve]` `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
+| `[serve]` `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 | `[toolchains.<name>]` `image` | `ghcr.io/astral-sh/uv:python3.14-trixie` for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Name the registry, as in `docker.io/library/golang:1.24`: `wonka doctor` pulls only such a name, and a short one resolves only where Podman has an alias for it |

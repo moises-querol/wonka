@@ -19,6 +19,7 @@ from wonka.config import (
     GitHubSettings,
     Paths,
     RepositorySettings,
+    ServeSettings,
     load_config,
 )
 from wonka.git import Trust
@@ -782,6 +783,7 @@ def test_profiles_are_read_without_a_config_file(tmp_path: Path) -> None:
             for v in ("0", "-1", "1.5", '"many"', "true")
         ],
         ("serve", "workers", "0"),
+        *[("serve", "shutdown_seconds", v) for v in ("0", "-5", '"soon"', "true")],
     ],
 )
 def test_every_limit_rejects_invalid_toml_values(
@@ -795,6 +797,17 @@ def test_every_limit_rejects_invalid_toml_values(
     error = str(raised.value)
     assert str(config_file) in error
     assert f"[{section}] needs `{setting}` as a positive integer." in error
+
+
+def test_serve_reads_its_shutdown_limit_beside_its_address(
+    config_file: Path,
+) -> None:
+    config_file.write_text(
+        '[serve]\naddress = "10.0.0.5:9000"\nshutdown_seconds = 30\n',
+        encoding="utf-8",
+    )
+
+    assert settings.config().serve == ServeSettings("10.0.0.5", 9000, 2, 30)
 
 
 @pytest.mark.parametrize("command", ["plan", "apply", "work"])

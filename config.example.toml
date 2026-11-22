@@ -94,6 +94,7 @@ max_opened_issues = 3            # bug or question issues the agent may open per
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
 workers = 2                      # issues `wonka serve` takes steps for at once
+shutdown_seconds = 60            # how long running steps get to finish on SIGTERM
 
 [toolchains]
 # The Podman image each toolchain runs the repository's tests, its commands,
