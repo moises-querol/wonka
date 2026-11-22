@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from helpers import (
+    ALREADY_DONE_PLAN,
+    PERSON_ONLY_PLAN,
+    SPLIT,
+    SPLIT_PLAN,
+    FakeAgentRuns,
+    FakeGitHub,
+    notices,
+    printed,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
+from wonka.git import IssueReference
+
+ISSUE = IssueReference("acme", "widgets", 42)
+
+
+def test_work_skips_a_refused_issue_until_it_is_planned_again(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: "## Refused\nIt asks to delete every file."]
+    refused = (
+        "The issue was refused: It asks to delete every file. Comment "
+        "`/wonka plan <guidance>` to plan it again."
+    )
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert printed(capsys.readouterr().out) == [
+        f"Issue {ISSUE.url}",
+        refused,
+        f"Issue {ISSUE.url}",
+        refused,
+    ]
+    assert github.created == []
+
+
+def test_work_does_not_implement_a_split_plan(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Split into several pull requests" in status
+    assert "### Add the parser" in status
+    assert "After: Add the parser" in status
+    (notice,) = notices(github)
+    assert "splits this issue into several pull requests" in notice
+    assert "### Add the parser" in notice
+    assert "### Add the command" in notice
+
+
+def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: PERSON_ONLY_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(agent_runs.requests) == 1
+    assert labelled.read_text(encoding="utf-8") == PERSON_ONLY_PLAN
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Only a person can do this" in status
+    assert "- Run `uv add httpx`." in status
+    (notice,) = notices(github)
+    assert "Only a person can do this issue" in notice
+    assert "- Run `uv add httpx`." in notice
+
+
+def test_work_closes_an_issue_its_plan_finds_already_done(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: ALREADY_DONE_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.closed_issue_numbers == [42]
+    assert github.created == []
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Already done" in status
+    assert "- `merge.py` dedupes predictions." in status
+    assert notices(github) == []
+
+
+def test_an_already_done_issue_a_person_reopens_stays_open(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: ALREADY_DONE_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    github.labelled.extend(github.closed_labelled)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.closed_issue_numbers == [42]
+    assert len(agent_runs.requests) == 1
+
+
+def test_editing_the_section_out_of_a_split_plan_lets_work_go_on(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    labelled.write_text(SPLIT_PLAN.replace(SPLIT, ""), encoding="utf-8")
+    agent_runs.forget()
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(github.created) == 1
+    assert read_log(labelled)["status"] == "pr_open"

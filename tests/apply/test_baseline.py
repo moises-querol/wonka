@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+from helpers import (
+    FakeAgentRuns,
+    FakeGitHub,
+    configure,
+    failed,
+    git,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli, environment
+from wonka.apply import command as apply_command
+
+
+def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
+    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[object] = []
+    monkeypatch.setattr(
+        apply_command,
+        "install_dependencies",
+        lambda repository, toolchains, timeout: events.append(repository),
+    )
+    monkeypatch.setattr(
+        apply_command,
+        "check_baseline",
+        lambda repository, toolchains, timeout: events.append("baseline"),
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    cli.main(["apply", str(plan)])
+
+    assert events == [plan.parent / "repo", "baseline"]
+
+
+def test_a_call_with_nothing_to_do_installs_nothing(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    publish_first(plan, agent_runs)
+    installed: list[Path] = []
+    monkeypatch.setattr(
+        apply_command,
+        "install_dependencies",
+        lambda repository, toolchains, timeout: installed.append(repository),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Nothing to do. Pull request:" in capsys.readouterr().out
+    assert installed == []
+    assert len(read_log(plan)["runs"]) == 1
+
+
+def test_a_repository_with_no_lock_file_stops_before_any_model_call(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin("uv.lock", None)
+    agent_runs.model.calls.clear()
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    assert '[repositories."acme/widgets"]' in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert read_log(plan)["runs"] == []
+
+
+def test_commands_without_an_image_stop_before_any_model_call(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin("uv.lock", None)
+    configure('[repositories."acme/widgets"]\ninstall = "make"\ntest = "make test"\n')
+    agent_runs.model.calls.clear()
+
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(plan)])
+
+    assert "set image there too" in capsys.readouterr().err
+    assert agent_runs.requests == []
+    assert agent_runs.model.calls == []
+    assert read_log(plan)["runs"] == []
+
+
+def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        environment,
+        "run_pytest",
+        lambda repository, toolchain, test, timeout: failed("1 failed"),
+    )
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["apply", str(plan)])
+
+    assert "fail before any change" in capsys.readouterr().err
+    assert agent_runs.requests == []
+    log = read_log(plan)
+    assert log["runs"] == []
+    assert log["last_step"]["step"] == "baseline"
+    assert "1 failed" in log["last_step"]["error"]
+
+
+def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(
+    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    record = plan.parent.parent / "baseline"
+    assert record.read_text() == git(origin, "rev-parse", "main^{tree}") + "\n"
+
+
+@pytest.mark.parametrize("same_tree", [True, False])
+def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    origin: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    same_tree: bool,
+) -> None:
+    tree = git(origin, "rev-parse", "main^{tree}")
+    passed = tree if same_tree else "0" * len(tree)
+    (plan.parent.parent / "baseline").write_text(f"{passed}\n")
+    monkeypatch.setattr(
+        environment,
+        "run_pytest",
+        lambda repository, toolchain, test, timeout: failed("1 failed"),
+    )
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    if same_tree:
+        assert cli.main(["apply", str(plan)]) == 0
+        assert "baseline" not in read_log(plan)["runs"][0]
+    else:
+        with pytest.raises(SystemExit, match="2"):
+            cli.main(["apply", str(plan)])
+        assert "fail before any change" in capsys.readouterr().err
+        assert agent_runs.requests == []
+
+
+def test_work_in_progress_is_not_tested_as_a_baseline(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure("[apply]\nmax_rounds = 1\n")
+    suite_results.append(failed("not yet"))
+    agent_runs.script = [writes("feature.py")]
+    assert cli.main(["apply", str(plan)]) == 1
+    monkeypatch.setattr(
+        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
+    )
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+
+def test_an_issue_marked_base_broken_skips_the_baseline(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.issue_labels[42] = {"wk-base-broken"}
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "baseline" not in read_log(plan)["runs"][0]
+
+
+def test_an_issue_without_the_marker_runs_the_baseline(
+    plan: Path, agent_runs: FakeAgentRuns
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert read_log(plan)["runs"][0]["baseline"]

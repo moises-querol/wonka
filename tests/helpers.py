@@ -142,6 +142,17 @@ PLAN_SECTIONS = (
 )
 PLAN = f"# Plan\n{PLAN_SECTIONS}"
 SMALLER_PLAN = f"# Smaller plan\n{PLAN_SECTIONS}"
+SPLIT = (
+    "## Split\n\n### Add the parser\nRepository: acme/widgets\nScope: Parse it.\n"
+    "Acceptance criteria:\n- It parses.\nAgreements: None\n\n"
+    "### Add the command\nRepository: acme/widgets\nScope: Print it.\n"
+    "Acceptance criteria:\n- It prints.\nAgreements: None\nAfter: Add the parser\n"
+)
+SPLIT_PLAN = f"# Plan\n\nOne change.\n\n{SPLIT}"
+PERSON_ONLY_PLAN = (
+    "## Summary\nAdd the packages.\n\n## For a person\n- Run `uv add httpx`.\n"
+)
+ALREADY_DONE_PLAN = "## Already done\n- `merge.py` dedupes predictions.\n"
 
 
 class FakeAgentRuns:
@@ -792,3 +803,40 @@ def spent(tools: object) -> str:
     error = spent_error()
     setattr(error, models._SPENT_MODEL, settings.model_settings()["implement"].label)
     raise error
+
+
+class FakeGh:
+    """Answer `gh api` calls from canned responses keyed by request path."""
+
+    def __init__(self, responses: dict[str, str]) -> None:
+        self.responses = responses
+        self.calls: list[list[str]] = []
+        self.environments: list[dict[str, str]] = []
+        self.inputs: list[str | None] = []
+
+    def __call__(
+        self,
+        arguments: list[str],
+        *,
+        timeout: int,
+        environment: dict[str, str],
+        stdin: str | None = None,
+    ) -> str:
+        self.calls.append(arguments)
+        self.environments.append(environment)
+        self.inputs.append(stdin)
+        for path, response in self.responses.items():
+            if path in arguments:
+                return response
+        raise AssertionError(f"Unexpected gh call: {arguments}")
+
+
+def api_comment(identifier: int, body: str, **extra: object) -> dict[str, Any]:
+    return {
+        "id": identifier,
+        "user": {"login": "maintainer"},
+        "author_association": "OWNER",
+        "body": body,
+        "updated_at": "2026-10-14T10:00:00Z",
+        **extra,
+    }
