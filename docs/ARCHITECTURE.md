@@ -96,7 +96,13 @@ src/wonka/          # the package
   retry.py          # how long to wait before retrying a third party
   bot.py            # the name Wonka gives to what it does automatically
   spinner.py        # a spinner that shows a model request is still running
-  plan/ apply/ work/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  plan/ apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  work/             # the `work` command:
+    command.py      #   picking each labelled issue and taking its next step
+    output.py       #   the issue in front of each line when several run at once
+    commands.py     #   the `/wonka` commands in an issue's comments
+    credit.py       #   the pause while a model account is out of credit
+    status.py       #   the status comment on an issue
   git/              # git and gh: clones, GitHub API, identity:
     process.py      #   the subprocess runner shared by the git and gh wrappers
     repository.py   #   local git operations on one clone
