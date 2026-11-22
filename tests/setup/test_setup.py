@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from answers import lines, scripted
-from helpers import FakeGH, printed
+from fake_github import FakeGH
+from helpers import printed
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 

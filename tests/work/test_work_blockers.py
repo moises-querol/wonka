@@ -3,15 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import (
-    PLAN,
-    FakeAgentRuns,
-    FakeGitHub,
-    read_log,
-    steps,
-    verdict,
-    writes,
-)
+from fake_github import FakeGitHub
+from helpers import PLAN, FakeAgentRuns, read_log, steps, verdict, writes
 
 from wonka import cli
 from wonka.git import (

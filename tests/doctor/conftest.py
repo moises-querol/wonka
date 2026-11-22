@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from helpers import FakeGitHub
+from fake_github import FakeGitHub
 
 from wonka.doctor import command as doctor
 from wonka.doctor import repository

@@ -4,11 +4,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
-    FakeGitHub,
     configure,
     git,
     publish_first,

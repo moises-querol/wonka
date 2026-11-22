@@ -4,9 +4,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
-    FakeGitHub,
     FakePodman,
     check_lines,
     config_file,

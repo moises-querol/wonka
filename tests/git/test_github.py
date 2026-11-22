@@ -4,7 +4,7 @@ import base64
 import json
 
 import pytest
-from helpers import FakeGh
+from fake_github import FakeGh
 
 from wonka.bot import IDENTITY
 from wonka.git import (

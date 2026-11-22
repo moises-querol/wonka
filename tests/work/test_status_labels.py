@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import FakeGitHub, config_file, configure, notices
+from fake_github import FakeGitHub, notices
+from helpers import config_file, configure
 
 from wonka.config_file import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError

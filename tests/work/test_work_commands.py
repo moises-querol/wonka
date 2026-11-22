@@ -4,15 +4,14 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
+from fake_github import FakeGitHub, notices
 from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
-    FakeGitHub,
     Step,
     configure,
     failed,
     git,
-    notices,
     read_log,
     verdict,
     writes,

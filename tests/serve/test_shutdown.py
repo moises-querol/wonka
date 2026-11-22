@@ -12,7 +12,8 @@ from http import HTTPStatus
 from typing import Any
 
 import pytest
-from helpers import FakeGitHub, configure
+from fake_github import FakeGitHub
+from helpers import configure
 
 from wonka import cli, settings
 from wonka.git import IssueReference

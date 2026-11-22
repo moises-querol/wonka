@@ -6,7 +6,8 @@ import json
 from http import HTTPStatus
 
 import pytest
-from helpers import FakeAgentRuns, FakeGitHub, configure
+from fake_github import FakeGitHub
+from helpers import FakeAgentRuns, configure
 
 from wonka import settings
 from wonka.git import Check, GitError, IssueReference, PullRequest

@@ -4,7 +4,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import FakeAgentRuns, FakeGitHub, configure, read_log, verdict, writes
+from fake_github import FakeGitHub
+from helpers import FakeAgentRuns, configure, read_log, verdict, writes
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER

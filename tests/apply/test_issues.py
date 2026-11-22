@@ -4,15 +4,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import (
-    FakeAgentRuns,
-    FakeGitHub,
-    configure,
-    publish_first,
-    read_log,
-    verdict,
-    writes,
-)
+from fake_github import FakeGitHub
+from helpers import FakeAgentRuns, configure, publish_first, read_log, verdict, writes
 from langchain.tools import BaseTool
 
 from wonka import cli

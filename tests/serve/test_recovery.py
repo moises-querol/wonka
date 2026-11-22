@@ -10,7 +10,7 @@ from http import HTTPStatus
 from typing import Any
 
 import pytest
-from helpers import FakeGitHub
+from fake_github import FakeGitHub
 
 from wonka import settings
 from wonka.git import GitError, IssueReference

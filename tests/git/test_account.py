@@ -11,16 +11,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from helpers import (
-    ISSUE_URL,
-    FakeAgentRuns,
-    FakeGitHub,
-    configure,
-    git,
-    read_log,
-    verdict,
-    writes,
-)
+from fake_github import FakeGitHub
+from helpers import ISSUE_URL, FakeAgentRuns, configure, git, read_log, verdict, writes
 
 from wonka import cli, settings
 from wonka.apply import command as apply_command

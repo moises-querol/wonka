@@ -6,10 +6,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from helpers import (
-    FakeGitHub,
-    configure,
-)
+from fake_github import FakeGitHub
+from helpers import configure
 
 from wonka.git import (
     IssueReference,

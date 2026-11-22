@@ -6,9 +6,9 @@ from subprocess import CompletedProcess
 from typing import Any
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
-    FakeGitHub,
     Step,
     assert_timed_in_order,
     configure,

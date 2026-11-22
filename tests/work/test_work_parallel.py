@@ -4,12 +4,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from helpers import (
-    FakeAgentRuns,
-    FakeGitHub,
-    printed,
-    steps,
-)
+from fake_github import FakeGitHub
+from helpers import FakeAgentRuns, printed, steps
 from langchain_core.exceptions import ModelAuthenticationError
 
 from wonka import cli

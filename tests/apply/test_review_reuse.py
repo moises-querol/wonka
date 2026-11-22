@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     FakeAgentRuns,
-    FakeGitHub,
     Step,
     commit_file,
     git,

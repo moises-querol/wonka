@@ -3,13 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from helpers import (
-    BRANCH,
-    FakeAgentRuns,
-    FakeGitHub,
-    git,
-    read_log,
-)
+from fake_github import FakeGitHub
+from helpers import BRANCH, FakeAgentRuns, git, read_log
 
 from wonka import cli
 from wonka.workspace.issue import IssueWorkspace

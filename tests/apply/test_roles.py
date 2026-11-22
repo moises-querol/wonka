@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
-    FakeGitHub,
     assert_timed_in_order,
     configure,
     read_log,
