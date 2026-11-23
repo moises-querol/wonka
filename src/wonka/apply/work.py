@@ -94,6 +94,11 @@ class Work:
         return guidelines_section(self.repository)
 
     @property
+    def written_guidelines(self) -> str:
+        """The guidelines without the skill index, which says nothing on commits."""
+        return guidelines_section(self.repository, skills=False)
+
+    @property
     def lessons(self) -> Lessons:
         return Lessons(self.workspace.lessons(self.log.code_slug))
 

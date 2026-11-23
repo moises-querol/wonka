@@ -25,6 +25,8 @@ _GUIDELINE_FILES = (
     "docs/CONTRIBUTING.md",
     ".github/copilot-instructions.md",
 )
+# Folders whose subfolders each hold an Agent Skill, with its SKILL.md.
+_SKILL_FOLDERS = (".agents/skills", ".claude/skills")
 _REMOTE_REFS = "refs/remotes/origin/"
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
@@ -580,6 +582,22 @@ class Repository:
             (name, path.read_text(encoding="utf-8", errors="replace"))
             for name in _GUIDELINE_FILES
             if (path := self.path / name).is_file() and not path.is_symlink()
+        ]
+
+    def skill_files(self) -> list[tuple[str, str]]:
+        """Return the SKILL.md of each skill folder that has one, as path and text.
+
+        A link is skipped, and so is a file that a linked folder puts outside
+        the clone.
+        """
+        root = self.path.resolve()
+        return [
+            (path.relative_to(self.path).as_posix(), path.read_text("utf-8", "replace"))
+            for folder in _SKILL_FOLDERS
+            for path in sorted((self.path / folder).glob("*/SKILL.md"))
+            if path.is_file()
+            and not path.is_symlink()
+            and path.resolve().is_relative_to(root)
         ]
 
     def uncommitted_files(self) -> list[str]:

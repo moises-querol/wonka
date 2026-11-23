@@ -159,6 +159,8 @@ see which version is installed.
   when they change the same repository.
 - **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
   files, and writes code, tests, docs, and commit messages the way they ask.
+  Its agents also use the Agent Skills in `.agents/skills/` or
+  `.claude/skills/`, and may run the commands their `allowed-tools` permit.
 - **Picks a model for each job.** Planning, coding, review, and the small
   tasks such as commit messages can each run on their own model and provider,
   so a strong model plans while a cheaper one writes commit messages.

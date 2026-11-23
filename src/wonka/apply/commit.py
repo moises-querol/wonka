@@ -68,7 +68,7 @@ def commit_message(work: Work, kind: str, report: str) -> str:
     base = work.repository.base_branch()
     purpose, fallback = (text.replace("{base}", base) for text in _COMMITS[kind])
     issue = work.log.data["issue"]
-    guidelines = work.guidelines
+    guidelines = work.written_guidelines
     request = "\n\n".join(
         [
             f"Write the message of a commit that {purpose}, for issue "
