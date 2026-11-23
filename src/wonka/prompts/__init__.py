@@ -25,6 +25,7 @@ Tag = Literal[
     "template",
     "lessons",
     "guidelines",
+    "skills",
     "conflicts",
     "transcript",
     "failure",

@@ -19,6 +19,7 @@ from wonka.environment import run_module, run_program
 from wonka.git import GitError, Repository
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
+from wonka.skills import SkillCommands, permits, repository_skills, skill_commands
 from wonka.toolchain import PYTHON, ROOT, Toolchain, in_folder
 
 EXCLUDED_PARTS = {
@@ -42,8 +43,8 @@ RUFF_FLAGS = {
     "check": {"--fix", "--diff", "--statistics"},
     "format": {"--check", "--diff"},
 }
-# Programs a guideline command may not start: Wonka runs every Git and GitHub
-# operation itself.
+# Programs a guideline or skill command may not start: Wonka runs every Git
+# and GitHub operation itself.
 RESERVED_PROGRAMS = {"git", "gh"}
 # Limits on what one tool call returns, so a large file, a long listing, or a
 # verbose test run cannot fill the agent's context.
@@ -189,18 +190,35 @@ def _command(command: str, toolchain: Toolchain, repository: Path) -> list[str]:
         return ["ruff", *_ruff_arguments(arguments[1:], directory)]
     raise ValueError(
         f"Only {_permitted(toolchain)}, and commands written in the "
-        "repository's guidelines are permitted."
+        "repository's guidelines or allowed by its skills are permitted."
     )
 
 
-def _guideline_command(command: str, commands: frozenset[str]) -> list[str] | None:
-    """Return the arguments of a command the guidelines name, or None for another."""
-    if normalized_command(command) not in commands:
+def _guideline_command(
+    command: str, commands: frozenset[str], skills: SkillCommands | None = None
+) -> list[str] | None:
+    """Return the arguments of a command the guidelines or skills name.
+
+    Returns None for another. A skill's prefix matches only a command without
+    shell syntax, so `&&` cannot add a command the prefix does not cover.
+    """
+    normalized = normalized_command(command)
+    if normalized not in commands and not (
+        skills and permits(skills, normalized) and _is_single(command)
+    ):
         return None
     arguments = shlex.split(command)
     if arguments[0] in RESERVED_PROGRAMS:
         raise ValueError("Git and GitHub commands are run by Wonka, not by agents.")
     return arguments
+
+
+def _is_single(command: str) -> bool:
+    """Whether a command has no shell syntax, so it runs as one program."""
+    try:
+        return _without_shell(command)[0] == [command]
+    except ValueError:
+        return False
 
 
 def _all_lines(text: str) -> str:
@@ -513,14 +531,15 @@ def repository_tools(
 ) -> list[BaseTool]:
     """Return the tools that inspect, change, and check a repository.
 
-    The guidelines' commands are read now, so an edit to the guidelines cannot
-    permit a command for the agent that made it. They run at the root, in the
-    environment of the folder's toolchain, so `make web-test` reaches the npm
-    of `web`'s; at the root, that is the root toolchain's, or the first one's
-    when the root has none.
+    The guidelines' and skills' commands are read now, so an edit to the
+    guidelines or a skill cannot permit a command for the agent that made it.
+    They run at the root, in the environment of the folder's toolchain, so
+    `make web-test` reaches the npm of `web`'s; at the root, that is the root
+    toolchain's, or the first one's when the root has none.
     """
     clone = Repository(repository)
-    commands = guideline_commands(clone)
+    skills = skill_commands(repository_skills(clone))
+    commands = guideline_commands(clone) | skills.exact
 
     def _runner(command: str, folder: str) -> tuple[_Run, bool]:
         """Return the call that runs one permitted command, or refuse it.
@@ -528,7 +547,7 @@ def repository_tools(
         Also returns whether the command is a toolchain's test or lint
         command, which checks the work and so must leave no other file changed.
         """
-        arguments = _guideline_command(command, commands)
+        arguments = _guideline_command(command, commands, skills)
         if arguments is not None:
             source = toolchains[0] if folder == ROOT else in_folder(toolchains, folder)
             guided = replace(source, folder=ROOT)
@@ -561,20 +580,21 @@ def repository_tools(
 
     @agent_tool
     def run_command(command: str, folder: str = ROOT) -> str:
-        """Run a toolchain test or lint command, or one the guidelines name.
+        """Run a toolchain test or lint command, or one the guidelines or skills name.
 
         A toolchain command runs in `folder`, the folder of the repository its
         toolchain belongs to, such as `web`; the root is `.`. A guideline
-        command must be written as the guidelines write it and runs at the
-        root, with the tools of `folder`'s toolchain: pass `web` to run a
-        root target such as `make web-test` that needs `web`'s tools.
+        command must be written as the guidelines write it, and a skill's as
+        its `allowed-tools` permits it. Both run at the root, with the tools
+        of `folder`'s toolchain: pass `web` to run a root target such as
+        `make web-test` that needs `web`'s tools.
         Commands joined by `&&` run in order until one fails, and a final
         `| tail -N` or `| head -N` keeps that many lines of each output.
         A test or lint command, such as a formatter, cannot change a file your
         work has not changed: such a file is restored, and the output says so.
         Returns the output; long output is cut to its end.
         """
-        if _guideline_command(command, commands) is not None:
+        if _guideline_command(command, commands, skills) is not None:
             parts, keep = [command], _all_lines
         else:
             parts, keep = _without_shell(command)

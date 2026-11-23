@@ -391,7 +391,8 @@ def test_run_command_refuses_everything_but_pytest_ruff_and_guideline_commands(
 ) -> None:
     assert _tools(tmp_path)["run_command"].invoke({"command": command}) == (
         "Error: Only `pytest`, `ruff check`, `ruff format`, and commands "
-        "written in the repository's guidelines are permitted."
+        "written in the repository's guidelines or allowed by its skills are "
+        "permitted."
     )
 
 

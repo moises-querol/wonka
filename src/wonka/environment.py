@@ -139,7 +139,7 @@ def run_program(
     timeout: int,
     variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command the toolchain or the clone's guidelines name, inside it.
+    """Run a command the toolchain, or the clone's guidelines or skills, name.
 
     It runs in the toolchain's folder, whose virtual environment comes first on
     PATH, so its tools are found, and uv installs its lock file as committed

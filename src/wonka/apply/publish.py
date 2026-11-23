@@ -115,7 +115,7 @@ def commit_work(
                 report=work.report(),
                 changed_files=repository.changed_files(),
                 template=repository.pull_request_template(),
-                guidelines=work.guidelines,
+                guidelines=work.written_guidelines,
             )
         target = PullRequestText(title, body)
     else:
