@@ -9,7 +9,15 @@ from fake_github import FakeGitHub
 from helpers import FakeAgentRuns, configure
 
 from wonka import settings
-from wonka.git import Check, GitError, PullRequest
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    Issue,
+    IssueReference,
+    LabelledIssue,
+    PullRequest,
+)
 from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Router
 from wonka.serve.store import DeliveryStore
@@ -366,4 +374,88 @@ def test_a_pending_status_on_the_base_branch_opens_nothing(
 
     assert deliver_status(receiver, state="pending") == "no step"
 
+    assert github.created_issues == []
+
+
+def reads(github: FakeGitHub) -> list[str]:
+    """Every marker-issue read so far: listings, details, and comments."""
+    return [
+        *(f"listing {label}" for _, label in github.listed),
+        *(f"details {number}" for number in github.detail_reads),
+        *(f"comments {number}" for number in github.comment_reads),
+    ]
+
+
+def closed_marker(github: FakeGitHub, number: int, body: str, *comments: str) -> None:
+    """Add a closed marker issue with a body and, if any, comments of Wonka's."""
+    reference = IssueReference.from_slug(SLUG, number, github.host)
+    github.issues[number] = Issue(reference, "The base branch fails", body, (), ())
+    github.comments_on_number[number] = [
+        Comment(8000 + index, "conversation", "wonka[bot]", "NONE", text, "")
+        for index, text in enumerate(comments)
+    ]
+    github.closed_labelled.append(LabelledIssue(reference))
+
+
+def test_a_repeat_failure_named_in_the_open_issue_body_takes_one_listing(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed()]
+    assert deliver(receiver) != "no step"
+    before = len(reads(github))
+
+    assert deliver(receiver) == "no step"
+
+    assert reads(github)[before:] == [f"listing {MARKER}"]
+
+
+def test_a_repeat_failure_named_in_an_open_issue_comment_reads_its_comments(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed()]
+    assert deliver(receiver) != "no step"
+    (created,) = github.created_issues
+    github.latest_commit_sha = ANOTHER
+    github.checks_by_commit[ANOTHER] = [failed()]
+    assert deliver(receiver) != "no step"
+    before = len(reads(github))
+
+    assert deliver(receiver) == "no step"
+
+    number = created["reference"].number
+    assert reads(github)[before:] == [f"listing {MARKER}", f"comments {number}"]
+    assert len(github.replies) == 1
+
+
+def test_a_new_failure_reads_comments_only_of_marker_issues_that_have_any(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    green = "The base branch passes every check again at commit " + ANOTHER
+    closed_marker(github, 3, f"fails its checks: {ANOTHER}.", green)
+    closed_marker(github, 5, f"fails its checks: {ANOTHER}.")
+    closed_marker(github, 8, f"fails its checks: {ANOTHER}.", green, green)
+    github.latest_commit_sha = THIRD
+    github.checks_by_commit[THIRD] = [failed()]
+
+    assert deliver(receiver) != "no step"
+
+    assert reads(github) == [f"listing {MARKER}", "comments 8", "comments 3"]
+    assert github.detail_reads == []
+    assert len(github.created_issues) == 1
+
+
+def test_a_failure_reported_in_a_closed_issue_comment_stops_at_that_issue(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    still = f"The base branch `{BASE}` still fails its checks at commit {THIRD}."
+    closed_marker(github, 3, f"fails its checks: {ANOTHER}.", "unrelated")
+    closed_marker(github, 8, f"fails its checks: {ANOTHER}.", still)
+    github.latest_commit_sha = THIRD
+    github.checks_by_commit[THIRD] = [failed()]
+
+    assert deliver(receiver) == "no step"
+
+    assert reads(github) == [f"listing {MARKER}", "comments 8"]
     assert github.created_issues == []

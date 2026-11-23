@@ -343,3 +343,30 @@ def test_labelled_issues_can_include_every_state(gh: FakeGh) -> None:
 
     assert issues == (LabelledIssue(IssueReference("acme", "widgets", 3)),)
     assert "state=all" in gh.calls[0]
+
+
+def test_labelled_issues_read_the_body_state_and_comment_count(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues": json.dumps(
+            [
+                {
+                    "html_url": "https://github.com/acme/widgets/issues/3",
+                    "body": "Fails at commit a",
+                    "state": "closed",
+                    "comments": 2,
+                },
+                {"html_url": "https://github.com/acme/widgets/issues/4", "body": None},
+            ]
+        )
+    }
+
+    closed, unknown = GitHub(ACCOUNT).labelled_issues(
+        "acme/widgets", "wonka", state="all"
+    )
+
+    assert (closed.body, closed.open, closed.comments) == (
+        "Fails at commit a",
+        False,
+        2,
+    )
+    assert (unknown.body, unknown.open, unknown.comments) == ("", True, 0)
