@@ -81,8 +81,7 @@ def test_the_guidelines_section_fences_each_file_and_says_when_it_is_cut(
     section = guidelines_section(Repository(tmp_path))
     assert section.count("q") == MAX_GUIDELINES_CHARS - len("Use tabs.")
     assert section.endswith(
-        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} "
-        "characters."
+        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} characters."
     )
 
 
@@ -102,8 +101,7 @@ def test_the_skill_index_follows_the_guidelines_within_their_limit(
     section = guidelines_section(Repository(tmp_path))
     assert "<skills>\n- release \n</skills>" in section
     assert section.endswith(
-        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} "
-        "characters."
+        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} characters."
     )
 
 
