@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from wonka.skills import frontmatter
+
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 INSTALL = SKILLS / "install.sh"
 CREATE_ISSUES = SKILLS / "plan-to-issues" / "scripts" / "create_issues.py"
@@ -25,18 +27,6 @@ FIELDS = {
     "metadata",
     "allowed-tools",
 }
-
-
-def _frontmatter(text: str) -> dict[str, str]:
-    """Read the top-level `key: value` lines of a SKILL.md front matter."""
-    assert text.startswith("---\n"), "SKILL.md must start with front matter"
-    block = text[4 : text.index("\n---\n", 4)]
-    fields: dict[str, str] = {}
-    for line in block.splitlines():
-        if line and not line.startswith(" "):
-            key, _, value = line.partition(":")
-            fields[key.strip()] = value.strip()
-    return fields
 
 
 def _skills() -> list[Path]:
@@ -60,7 +50,7 @@ def test_wonka_ships_skills() -> None:
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
 def test_each_skill_follows_the_agent_skills_format(skill: Path) -> None:
-    fields = _frontmatter((skill / "SKILL.md").read_text(encoding="utf-8"))
+    fields = frontmatter((skill / "SKILL.md").read_text(encoding="utf-8"))
 
     assert set(fields) <= FIELDS
     assert fields["name"] == skill.name
