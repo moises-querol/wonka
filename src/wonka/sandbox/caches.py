@@ -76,10 +76,10 @@ def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
     }
 
 
-def uv_pythons(repository: Path) -> tuple[Path | None, dict[str, str]]:
+def uv_pythons(repository: Path) -> tuple[tuple[Path, ...], dict[str, str]]:
     """Return the Pythons an install downloaded, to mount read-only, and variables.
 
-    The folder is None until an install downloads one. A command after the
+    The folders are none until an install downloads one. A command after the
     install never downloads a Python, and cannot change the ones there.
     """
     pythons = _folder(repository, _UV_CACHE_DIRECTORY) / _UV_PYTHON_DIRECTORY
@@ -87,7 +87,7 @@ def uv_pythons(repository: Path) -> tuple[Path | None, dict[str, str]]:
         "UV_PYTHON_DOWNLOADS": "never",
         "UV_PYTHON_INSTALL_DIR": str(pythons),
     }
-    return (pythons if pythons.is_dir() else None), variables
+    return ((pythons,) if pythons.is_dir() else ()), variables
 
 
 def _npm_cache(repository: Path) -> tuple[Path, dict[str, str]]:
