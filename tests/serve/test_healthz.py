@@ -7,20 +7,16 @@ import threading
 from collections.abc import Iterator
 
 import pytest
+from deliveries import ISSUE, SECRET, _ignore, serving
 
 from wonka.git import IssueReference
 from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.store import Delivery, DeliveryStore
 
-ISSUE = IssueReference("acme", "widgets", 42)
 # A thread the test ends on purpose exits through an uncaught SystemExit.
 thread_exits = pytest.mark.filterwarnings(
     "ignore::pytest.PytestUnhandledThreadExceptionWarning"
 )
-
-
-def _ignore(reference: IssueReference) -> None:
-    """Stand in for a step the test does not look at."""
 
 
 def _stop(reference: IssueReference) -> None:
@@ -37,16 +33,13 @@ class StoppingRouter:
 
 @pytest.fixture
 def receiver(store: DeliveryStore) -> Receiver:
-    return Receiver("hush", StoppingRouter(), StepQueue(_stop, _ignore), store)  # type: ignore[arg-type]
+    return Receiver(SECRET, StoppingRouter(), StepQueue(_stop, _ignore), store)  # type: ignore[arg-type]
 
 
 @pytest.fixture
 def server(receiver: Receiver) -> Iterator[Server]:
-    server = Server(("127.0.0.1", 0), receiver)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield server
-    server.shutdown()
-    server.server_close()
+    with serving(receiver) as server:
+        yield server
 
 
 def get(server: Server, path: str) -> tuple[int, bytes]:

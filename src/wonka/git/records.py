@@ -110,12 +110,15 @@ class IssueReference:
 
 @dataclass(frozen=True)
 class LabelledIssue:
-    """An issue from a labelled listing and its total blocker count."""
+    """An issue from a labelled listing: its blocker count, body, state, comments."""
 
     reference: IssueReference
     total_blocked_by: int = 0
     created_at: str = ""
     title: str = ""
+    body: str = ""
+    open: bool = True
+    comments: int = 0
 
 
 @dataclass(frozen=True)

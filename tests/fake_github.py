@@ -178,6 +178,9 @@ class FakeGitHub:
         self.created_issues: list[dict[str, Any]] = []
         self.issues: dict[int, Issue] = {}
         self.issue_labels: dict[int, set[str]] = {}
+        # Issue numbers whose details or comments were read, one per call.
+        self.detail_reads: list[int] = []
+        self.comment_reads: list[int] = []
         self.comments_on_number: dict[int, list[Comment]] = {}
         self.closed_issue_numbers: list[int] = []
         self.closed_labelled: list[LabelledIssue] = []
@@ -192,6 +195,7 @@ class FakeGitHub:
         return self.current_login
 
     def issue_details(self, reference: IssueReference) -> Issue:
+        self.detail_reads.append(reference.number)
         if "issue" in self.read_failures:
             raise self.read_failures["issue"]
         issue = self.issues.get(reference.number, self.diagnostic_issue)
@@ -203,8 +207,12 @@ class FakeGitHub:
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
+        self.comment_reads.append(reference.number)
         if "comments" in self.read_failures:
             raise self.read_failures["comments"]
+        return self._comments_on(reference)
+
+    def _comments_on(self, reference: IssueReference) -> tuple[Comment, ...]:
         posted = (
             self.comments_on_number.get(reference.number, [])
             if reference.number in self.issues
@@ -261,12 +269,26 @@ class FakeGitHub:
         self.listed.append((slug, label))
         if slug in self.listing_errors:
             raise self.listing_errors[slug]
-        open_issues = self.by_repository.get(slug, self.labelled)
+        open_issues = [
+            self._listed(issue, True)
+            for issue in self.by_repository.get(slug, self.labelled)
+        ]
+        closed = [self._listed(issue, False) for issue in self.closed_labelled]
         if state == "closed":
-            return tuple(self.closed_labelled)
+            return tuple(closed)
         if state == "all":
-            return (*open_issues, *self.closed_labelled)
+            return (*open_issues, *closed)
         return tuple(open_issues)
+
+    def _listed(self, issue: LabelledIssue, is_open: bool) -> LabelledIssue:
+        """Describe an issue as a listing does: its body, state, comment count."""
+        number = issue.reference.number
+        return replace(
+            issue,
+            body=self.issues.get(number, self.diagnostic_issue).body,
+            open=is_open,
+            comments=len(self._comments_on(issue.reference)),
+        )
 
     def organisation_issues(
         self, organisation: str, label: str

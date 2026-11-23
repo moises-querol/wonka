@@ -398,7 +398,7 @@ def run_module(
         _sandbox_variables(repository, toolchain) | variables,
         timeout=timeout,
         repository=repository,
-        readonly=(pythons,) if pythons else (),
+        readonly=pythons,
         workdir=directory,
     )
     return _podman_run(command, image, timeout)
@@ -430,9 +430,8 @@ def _program_command(
     elif is_node(toolchain):
         environment |= NPM_VARIABLES
     else:
-        pythons, cache_variables = uv_pythons(repository)
+        readonly, cache_variables = uv_pythons(repository)
         environment |= cache_variables
-        readonly = (pythons,) if pythons else ()
     if variables:
         environment |= dict(variables)
     return _sandbox_command(

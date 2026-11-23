@@ -74,8 +74,9 @@ def _labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
     return LabelledIssue(
         IssueReference.parse(str(payload["html_url"]), host),
         int(summary.get("total_blocked_by", 0)),
-        str(payload.get("created_at") or ""),
-        str(payload.get("title") or ""),
+        *(str(payload.get(key) or "") for key in ("created_at", "title", "body")),
+        open=payload.get("state", "open") == "open",
+        comments=int(payload.get("comments") or 0),
     )
 
 

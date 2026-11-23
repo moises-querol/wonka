@@ -3,7 +3,6 @@ from __future__ import annotations
 import http.client
 import json
 import subprocess
-import threading
 from http import HTTPStatus
 from typing import Any
 
@@ -16,8 +15,10 @@ from deliveries import (
     SECRET,
     STATUS,
     Steps,
+    Unreachable,
     comment,
     deliver,
+    serving,
     signature,
     waiting,
 )
@@ -27,7 +28,7 @@ from helpers import FakePodman, configure, container, printed
 from wonka import cli, settings
 from wonka.git import GitError, GitHubHost, IssueReference
 from wonka.serve import command as serve_command
-from wonka.serve.command import Receiver, Server
+from wonka.serve.command import Receiver
 from wonka.serve.events import Router
 
 
@@ -367,13 +368,6 @@ def test_an_unreadable_payload_is_refused(receiver: Receiver) -> None:
     assert waiting(receiver) == []
 
 
-class Unreachable:
-    """A router that fails the test if the request thread routes a delivery."""
-
-    def __getattr__(self, name: str) -> object:
-        raise AssertionError(f"the request thread used the router's {name}")
-
-
 def test_a_delivery_is_answered_before_it_is_routed(
     receiver: Receiver, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -455,9 +449,6 @@ def test_deliveries_are_routed_in_the_order_they_came(
 def test_the_server_answers_a_signed_delivery_on_the_loopback(
     receiver: Receiver,
 ) -> None:
-    server = Server(("127.0.0.1", 0), receiver)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
     body = json.dumps(
         {
             "repository": REPOSITORY,
@@ -466,20 +457,19 @@ def test_the_server_answers_a_signed_delivery_on_the_loopback(
             "issue": {"number": 42},
         }
     ).encode()
-    port = server.server_address[1]
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request(
-            "POST",
-            "/webhook",
-            body,
-            {"X-GitHub-Event": "issues", "X-Hub-Signature-256": signature(body)},
-        )
-        assert connection.getresponse().status == 202
-    finally:
-        connection.close()
-        server.shutdown()
-        server.server_close()
+    with serving(receiver) as server:
+        port = server.server_address[1]
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request(
+                "POST",
+                "/webhook",
+                body,
+                {"X-GitHub-Event": "issues", "X-Hub-Signature-256": signature(body)},
+            )
+            assert connection.getresponse().status == 202
+        finally:
+            connection.close()
 
     assert waiting(receiver) == []
     receiver.route_next()

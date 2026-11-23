@@ -46,6 +46,13 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def replace_file(path: Path, text: str) -> None:
+    """Replace a file in one step, so readers never see a partial one."""
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
 def _number(mapping: dict[str, object], key: str) -> int:
     """The integer under `key`, or 0 when it is missing or not a number."""
     value = mapping.get(key)
@@ -233,9 +240,7 @@ class IssueWorkspace:
         """
         if touch or "updated_at" not in log:
             log["updated_at"] = _now()
-        temporary = self.log.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(self.log)
+        replace_file(self.log, json.dumps(log, indent=2) + "\n")
 
 
 class IssueLog:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from wonka.redact import OUTPUT_TAIL_CHARS, log_tail, redact
@@ -72,3 +74,23 @@ def test_the_cut_cannot_leave_half_a_secret() -> None:
     text = "password=" + "s" * OUTPUT_TAIL_CHARS
 
     assert "s" * 8 not in log_tail(text)
+
+
+def test_a_long_unbroken_line_is_redacted_in_linear_time() -> None:
+    # A minified bundle or a base64 blob: one run of word characters with no
+    # credential name in it took seconds once, growing with its square.
+    start = time.perf_counter()
+    redact("a" * 50_000)
+    redact("token" * 10_000)
+    assert time.perf_counter() - start < 1
+
+
+def test_a_credential_name_ending_a_long_run_is_still_found() -> None:
+    redacted = redact("x" * 20_000 + "_api_key=hunter2xyz rest")
+
+    assert "hunter2xyz" not in redacted
+    assert redacted.endswith("_api_key=<redacted> rest")
+
+
+def test_a_credential_name_inside_a_run_keeps_the_whole_run_as_its_name() -> None:
+    assert redact("a.my-token_v2: hunter2xyz") == "a.my-token_v2: <redacted>"

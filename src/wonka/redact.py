@@ -11,9 +11,12 @@ OUTPUT_TAIL_CHARS = 4000
 _REDACTED = "<redacted>"
 # Shorter values of those variables would match ordinary words in the output.
 _MIN_SECRET_CHARS = 8
+# A whole run of name characters with a credential word in it. The run is
+# matched only from its start, looked into once, and taken without
+# backtracking, so a long unbroken line costs linear time, not quadratic.
 _CREDENTIAL_NAME = (
-    r"[\w.-]*(?:passw(?:or)?d|pwd|secret|token|api[_-]?key|access[_-]?key"
-    r"|private[_-]?key|credential)[\w.-]*"
+    r"(?<![\w.-])(?=[\w.-]*?(?:passw(?:or)?d|pwd|secret|token|api[_-]?key"
+    r"|access[_-]?key|private[_-]?key|credential))[\w.-]*+"
 )
 _PATTERNS = (
     # A whole private key, or the start of one the output cut off.

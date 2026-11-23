@@ -8,7 +8,7 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
-from wonka.workspace.issue import IssueWorkspace, tokens
+from wonka.workspace.issue import IssueWorkspace, replace_file, tokens
 
 
 def _today() -> str:
@@ -37,12 +37,7 @@ def _daily_total(path: Path) -> int:
 
 def _write_daily_total(path: Path, total: int) -> None:
     """Replace a budget file in one step so readers never see a partial file."""
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(
-        json.dumps({"day": _today(), "tokens": total}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
+    replace_file(path, json.dumps({"day": _today(), "tokens": total}, indent=2) + "\n")
 
 
 def daily_tokens_spent(workspace: IssueWorkspace, slug: str) -> int:

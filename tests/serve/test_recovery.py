@@ -3,13 +3,12 @@ after a restart; one GitHub sends again starts no second step."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 from http import HTTPStatus
 from typing import Any
 
 import pytest
+from deliveries import ISSUE, REPOSITORY, SECRET, Unreachable, signature
 from fake_github import FakeGitHub
 
 from wonka import settings
@@ -18,9 +17,6 @@ from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Payload, Router
 from wonka.serve.store import Delivery, DeliveryStore
 
-SECRET = "hush"
-REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
-ISSUE = IssueReference("acme", "widgets", 42)
 OTHER = IssueReference("acme", "widgets", 43)
 IDS = [f"{n:08d}-0000-4000-8000-000000000000" for n in range(1, 10)]
 
@@ -85,10 +81,6 @@ def body(payload: dict[str, Any]) -> bytes:
     return json.dumps({"repository": REPOSITORY, **payload}).encode()
 
 
-def signature(data: bytes) -> str:
-    return "sha256=" + hmac.new(SECRET.encode(), data, hashlib.sha256).hexdigest()
-
-
 def send(receiver: Receiver, delivery: str, payload: dict[str, Any]) -> HTTPStatus:
     data = body(payload)
     return receiver.deliver("issues", signature(data), data, delivery)
@@ -105,13 +97,6 @@ def labelled(number: int = 42, **extra: object) -> dict[str, Any]:
 
 def stored(receiver: Receiver) -> list[str]:
     return [delivery.id for delivery in receiver.store.pending()]
-
-
-class Unreachable:
-    """A router that fails the test if the request thread routes a delivery."""
-
-    def __getattr__(self, name: str) -> object:
-        raise AssertionError(f"the request thread used the router's {name}")
 
 
 def test_a_delivery_is_on_disk_before_it_is_answered(receiver: Receiver) -> None:

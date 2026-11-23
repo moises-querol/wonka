@@ -14,7 +14,14 @@ import re
 from collections.abc import Sequence
 
 from wonka import bot
-from wonka.git import Check, GitError, GitHub, IssueReference, PullRequest
+from wonka.git import (
+    Check,
+    GitError,
+    GitHub,
+    IssueReference,
+    LabelledIssue,
+    PullRequest,
+)
 from wonka.serve.events import Payload, final_status_branches, payload_slug
 from wonka.settings import is_skipped_check
 
@@ -82,9 +89,12 @@ def _report_failure(
     marker: str,
 ) -> str | None:
     """Comment on or open the marker issue for a base branch that still fails."""
-    if commit in _reported_commits(github, slug, marker):
+    # One listing of every marker issue serves both the reported check and the
+    # open issue; the listing sorts by number, as `_open_marker` does.
+    issues = github.labelled_issues(slug, marker, state="all")
+    if _was_reported(github, issues, commit):
         return None
-    open_issue = _open_marker(github, slug, marker)
+    open_issue = next((issue.reference for issue in issues if issue.open), None)
     if open_issue is not None:
         github.add_comment(
             slug,
@@ -125,16 +135,31 @@ def _report_green(
     return f"{open_issue.url}: the base branch passes at {commit}, so it is closed"
 
 
-def _reported_commits(github: GitHub, slug: str, marker: str) -> set[str]:
-    """Return every commit reported as failing in a marker issue, open or closed."""
-    commits: set[str] = set()
-    for issue in github.labelled_issues(slug, marker, state="all"):
-        details = github.issue_details(issue.reference)
-        texts = [details.body]
-        texts.extend(comment.body for comment in github.issue_comments(issue.reference))
-        for text in texts:
-            commits.update(_REPORTED.findall(text))
-    return commits
+def _was_reported(github: GitHub, issues: Sequence[LabelledIssue], commit: str) -> bool:
+    """Tell whether a marker issue, open or closed, reported the commit as failing.
+
+    Bodies come with the listing, so they are read first; then the comments of
+    the open issues, then those of the closed ones, newest first, skipping any
+    issue without comments.
+    """
+    if any(_names_failing(issue.body, commit) for issue in issues):
+        return True
+    closed = sorted(
+        (issue for issue in issues if not issue.open),
+        key=lambda issue: issue.reference.number,
+        reverse=True,
+    )
+    for issue in [*(issue for issue in issues if issue.open), *closed]:
+        if issue.comments and any(
+            _names_failing(comment.body, commit)
+            for comment in github.issue_comments(issue.reference)
+        ):
+            return True
+    return False
+
+
+def _names_failing(text: str, commit: str) -> bool:
+    return commit in _REPORTED.findall(text)
 
 
 def _open_marker(github: GitHub, slug: str, marker: str) -> IssueReference | None:
