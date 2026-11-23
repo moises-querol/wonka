@@ -91,6 +91,7 @@ src/wonka/          # the package
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
+  skills.py         # the repository's Agent Skills: their index and the commands they permit
   lessons.py        # lessons Wonka learned on a repository
   redact.py         # short, secret-free logs of a command's output
   retry.py          # how long to wait before retrying a third party
@@ -295,9 +296,11 @@ size limit the oldest rounds are dropped, and the latest is always kept.
    work in progress. When the issue may change several repositories, it
    clones each into the issue folder's `candidates/<owner>/<repo>` instead.
 2. A read-only planning agent explores the clone, given the prompt, the issue,
-   the guidelines, and the lessons. No other repository text is sent up front.
+   the guidelines, the index of the repository's skills (each one's name and
+   description), and the lessons. No other repository text is sent up front:
+   the agent reads a skill's `SKILL.md` with its tools when it needs it.
    With several clones, its tools read each under its `<owner>/<repo>/` path,
-   and it gets each repository's guidelines and lessons.
+   and it gets each repository's guidelines, skill index, and lessons.
 3. The agent's final message is saved as the plan. It follows fixed sections,
    including the acceptance criteria the review later judges, limited in number
    since the review judges each one. A plan with no steps or no criteria is
@@ -826,12 +829,18 @@ enforce them, which is why the limits below exist.
   differ from the last commit. Wonka compares `git status` before and after it, puts back
   any other file the command changed, such as one a formatter run on the
   whole repository rewrote, deletes any file it created, and tells the agent
-  which. A guideline command keeps its changes, since one may update a lock
+  which. A guideline or skill command keeps its changes, since one may update a lock
   file or generate code.
 - Agents may also run a command the guidelines write as code, except `git` and
   `gh`, at the root in the root toolchain's environment. The list is read before the agent starts, so an agent cannot permit a
   command by editing the guidelines in the same round, and locked dependencies
   stay as they are.
+- A skill's `allowed-tools` permits commands the same way and with the same
+  limits: `Bash(<command>)` that command, and `Bash(<prefix>:*)` any command
+  whose words start with the prefix's and that has no shell syntax, so `&&`
+  cannot add another. Other entries permit nothing. Skills are read from the
+  clone with the guidelines, before the agent starts; a `SKILL.md` that is a
+  link, or that a linked folder puts outside the clone, is skipped.
 - The implementation agent's `open_issue` tool only records an issue in the
   run's log. Wonka opens it after the rounds, on the clone's own repository,
   with the credentials redacted from its body. A run opens a limited number,
@@ -846,7 +855,7 @@ enforce them, which is why the limits below exist.
 ### Code under test
 
 The tool limits bound the agents, not the repository's code. Tests, dependency
-installs, and the guidelines' commands run the clone's code, always in a
+installs, and the guidelines' and skills' commands run the clone's code, always in a
 container, never on the host. What bounds that code:
 
 - **Toolchain detection.** `toolchain.py` reads the clone's

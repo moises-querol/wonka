@@ -66,11 +66,22 @@ Wonka follows the repository's guidelines:
   or in `docs/`;
 - `.github/copilot-instructions.md`.
 
-Every agent gets them, up to 20,000 characters in all.
+It also uses the repository's Agent Skills (<https://agentskills.io>): each
+folder under `.agents/skills/` or `.claude/skills/` with a `SKILL.md` whose
+`name` is the folder's and that has a `description`. A `SKILL.md` that is a
+link is left out, and under both folders a skill's `.agents/skills/` copy wins.
+
+Every agent gets the guidelines and an index of the skills, each one's name
+and description, up to 20,000 characters in all; the section says when it is
+cut. An agent reads a skill's `SKILL.md` and files when its task needs them.
 
 - Plans, code, and documentation follow their rules, and the review checks
   every change against them.
 - The agents run the checks they name, such as `make lint`.
+- A skill's `allowed-tools` lets agents run what its `Bash(<command>)` entries
+  name, and with `Bash(<prefix>:*)`, any command that starts with the prefix's
+  words. Its other entries, such as `Read`, are ignored. No configuration turns
+  skills off: they are trusted as much as the `AGENTS.md`.
 - Commit messages and pull request titles follow their format, else
   Conventional Commits, and end with the issue number, such as `(#42)`.
 
@@ -1101,8 +1112,8 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
 
 ## Safety
 
-Wonka runs the repository's tests, the commands its guidelines name, and its
-toolchain's dependency install in a disposable Podman container, so a hostile
+Wonka runs the repository's tests, the commands its guidelines and skills
+name, and its toolchain's dependency install in a disposable Podman container, so a hostile
 issue has much less to reach. Every toolchain's code runs there, in its own
 image, and never on your machine: Python's is Astral's uv image, with Python,
 uv, git, make, and a C compiler. A Python install may download the Python
@@ -1121,7 +1132,8 @@ fails. It only names a container of Python's or a configured image without
 the label, which may be your own; Wonka never removes one.
 
 Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
-run `git` or `gh`, and security rules steer every prompt, but a hostile issue
+run `git` or `gh`, even when a guideline or skill names them, and security
+rules steer every prompt, but a hostile issue
 can still talk a model into breaking them. So:
 
 - **Cap what it can spend.** Wonka has no spending limit of its own, so give
@@ -1447,7 +1459,7 @@ A repository can have several: a Python API at the root with a Node app in
 `web/` gets both. Each installs and runs its tests in its own folder and its
 own image, and a round passes only when every toolchain's tests pass. Agents
 name the folder of each test or lint command they run, while a command the
-guidelines write runs at the root, in the image of the folder the agent
+guidelines or skills permit runs at the root, in the image of the folder the agent
 names, so `make web-test` can reach the npm of `web/`'s image. A folder
 whose lock file a round adds is installed before that round's tests.
 
@@ -1489,7 +1501,9 @@ logs the same warning.
 
 The toolchains also decide which commands agents may run: each one's test
 command and lint commands in its folder, alongside the commands the guidelines
-write as code.
+write as code and those the skills' `allowed-tools` permit. Both are read
+when an agent starts, so a guideline or skill an agent writes permits it
+nothing.
 
 ### Prompts
 
