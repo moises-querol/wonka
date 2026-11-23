@@ -30,6 +30,7 @@ from wonka.git import Comment, Repository
 from wonka.guidelines import MAX_GUIDELINES_CHARS, guidelines_section
 
 AGENTS = "Commit messages: `[widgets] <summary>`.\nEvery change needs a test."
+SKILL = "---\nname: release\ndescription: Cut a release.\n---\nRun `make release`.\n"
 
 
 def guidelines_verdict(met: bool = True) -> Step:
@@ -76,11 +77,33 @@ def test_the_guidelines_section_fences_each_file_and_says_when_it_is_cut(
         '<guidelines path="AGENTS.md">\nUse tabs.\n</guidelines>'
     )
 
-    (tmp_path / "CONTRIBUTING.md").write_text("x" * MAX_GUIDELINES_CHARS)
+    (tmp_path / "CONTRIBUTING.md").write_text("q" * MAX_GUIDELINES_CHARS)
     section = guidelines_section(Repository(tmp_path))
-    assert section.count("x") == MAX_GUIDELINES_CHARS - len("Use tabs.")
+    assert section.count("q") == MAX_GUIDELINES_CHARS - len("Use tabs.")
     assert section.endswith(
-        f"The guidelines were cut at {MAX_GUIDELINES_CHARS} characters."
+        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} "
+        "characters."
+    )
+
+
+def test_the_skill_index_follows_the_guidelines_within_their_limit(
+    tmp_path: Path,
+) -> None:
+    skill = tmp_path / ".agents" / "skills" / "release"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(SKILL, encoding="utf-8")
+    assert guidelines_section(Repository(tmp_path)).endswith(
+        "with your reading tools.\n<skills>\n"
+        "- release (.agents/skills/release/SKILL.md): Cut a release.\n</skills>"
+    )
+    assert guidelines_section(Repository(tmp_path), skills=False) == ""
+
+    (tmp_path / "AGENTS.md").write_text("x" * (MAX_GUIDELINES_CHARS - 10))
+    section = guidelines_section(Repository(tmp_path))
+    assert "<skills>\n- release \n</skills>" in section
+    assert section.endswith(
+        f"The guidelines and skill index were cut at {MAX_GUIDELINES_CHARS} "
+        "characters."
     )
 
 
@@ -113,6 +136,35 @@ def test_every_agent_receives_the_guidelines_and_the_review_checks_them(
     }
     _, pull_request_request = agent_runs.model.calls[0]
     assert fenced(pull_request_request, "guidelines") == AGENTS
+
+
+def test_the_plan_implement_and_review_agents_get_the_skill_index(
+    planned_issue: str,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    guided: None,
+    push_to_origin: Callable[..., None],
+    tmp_path: Path,
+) -> None:
+    push_to_origin(".claude/skills/release/SKILL.md", SKILL)
+    assert cli.main(["plan", planned_issue]) == 0
+    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    agent_runs.script = [
+        writes("feature.py"),
+        guidelines_verdict(),
+        lambda tools: "Clean.",
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    planning, implementation, review, _ = agent_runs.requests
+    for request in (planning, implementation, review):
+        assert fenced(request, "skills") == (
+            "- release (.claude/skills/release/SKILL.md): Cut a release."
+        )
+    _, pull_request_request = agent_runs.model.calls[0]
+    assert "<skills>" not in pull_request_request
 
 
 def test_lessons_are_learned_against_the_guidelines(
