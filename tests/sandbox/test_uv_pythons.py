@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import podman_variables as variables
 
 from wonka import environment
 from wonka.environment import install_dependencies
@@ -34,12 +35,6 @@ def podman_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     monkeypatch.setattr(environment.subprocess, "run", fake_run)
     return calls
-
-
-def variables(arguments: list[str]) -> dict[str, str]:
-    """Return every variable a podman call's container starts with."""
-    pairs = [arguments[i + 1] for i, value in enumerate(arguments) if value == "--env"]
-    return dict(pair.split("=", 1) for pair in pairs)
 
 
 def volumes(arguments: list[str]) -> list[str]:

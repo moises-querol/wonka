@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, podman_exits, sandbox
+from helpers import SANDBOX_IMAGE, podman_exits, podman_variables, sandbox
 
 from wonka import environment
 from wonka.environment import install_dependencies, recording
@@ -65,9 +65,7 @@ def workdir(call: dict[str, Any]) -> Path:
 
 def variables(call: dict[str, Any]) -> dict[str, str]:
     """Return every variable a podman call's container starts with."""
-    arguments: list[str] = call["arguments"]
-    pairs = [arguments[i + 1] for i, value in enumerate(arguments) if value == "--env"]
-    return dict(pair.split("=", 1) for pair in pairs)
+    return podman_variables(call["arguments"])
 
 
 def test_install_dependencies_syncs_a_locked_clone_in_the_built_in_image(

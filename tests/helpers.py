@@ -76,6 +76,12 @@ def podman_exits(
     )
 
 
+def podman_variables(arguments: list[str]) -> dict[str, str]:
+    """Return every variable a podman call's container starts with."""
+    pairs = [arguments[i + 1] for i, value in enumerate(arguments) if value == "--env"]
+    return dict(pair.split("=", 1) for pair in pairs)
+
+
 class FakeModel:
     """Chat model for plain calls and doctor's explicitly bound-tool probes."""
 
