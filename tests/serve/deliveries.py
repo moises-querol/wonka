@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any
 
 from wonka.git import IssueReference
-from wonka.serve.command import Receiver
+from wonka.serve.command import Receiver, Server
 
 SECRET = "hush"
 
@@ -31,6 +34,32 @@ LABELLED = "33333333-3333-3333-3333-333333333333"
 
 def _ignore(reference: IssueReference) -> None:
     """Stand in for the command acknowledgements a test does not look at."""
+
+
+class Unreachable:
+    """A router that fails the test if the request thread routes a delivery."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"the request thread used the router's {name}")
+
+
+@contextmanager
+def serving(receiver: Receiver) -> Iterator[Server]:
+    """Serve on a free loopback port until the block ends.
+
+    The serving thread looks for a shutdown every few milliseconds, not every
+    half second as by default, so stopping it does not hold up the test.
+    """
+    server = Server(("127.0.0.1", 0), receiver)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def signature(body: bytes, secret: str = SECRET) -> str:

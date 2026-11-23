@@ -1,21 +1,19 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 from http import HTTPStatus
 
 import pytest
+from deliveries import REPOSITORY, SECRET, _ignore, signature
 from fake_github import FakeGitHub
 from helpers import FakeAgentRuns, configure
 
 from wonka import settings
-from wonka.git import Check, GitError, IssueReference, PullRequest
+from wonka.git import Check, GitError, PullRequest
 from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Router
 from wonka.serve.store import DeliveryStore
 
-SECRET = "hush"
 SLUG = "acme/widgets"
 BASE = "main"
 COMMIT = "a" * 40
@@ -24,11 +22,6 @@ THIRD = "c" * 40
 RUN_URL = "https://github.com/acme/widgets/actions/runs/1"
 PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
 MARKER = "wk-base-broken"
-REPOSITORY = {"full_name": SLUG, "default_branch": BASE}
-
-
-def _ignore(reference: IssueReference) -> None:
-    """Stand in for the commands a base-branch delivery never queues."""
 
 
 @pytest.fixture
@@ -37,11 +30,6 @@ def receiver(github: FakeGitHub, store: DeliveryStore, slept: list[float]) -> Re
     return Receiver(
         SECRET, router, StepQueue(_ignore, _ignore), store, sleep=slept.append
     )
-
-
-def signature(body: bytes, secret: str = SECRET) -> str:
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return f"sha256={digest}"
 
 
 def deliver(

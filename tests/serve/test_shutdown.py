@@ -3,8 +3,6 @@ running steps `[serve] shutdown_seconds` before it exits 0."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import signal
 import threading
@@ -12,6 +10,7 @@ from http import HTTPStatus
 from typing import Any
 
 import pytest
+from deliveries import ISSUE, REPOSITORY, SECRET, _ignore, signature
 from fake_github import FakeGitHub
 from helpers import configure
 
@@ -22,25 +21,18 @@ from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Router
 from wonka.serve.store import DeliveryStore
 
-SECRET = "hush"
-ISSUE = IssueReference("acme", "widgets", 42)
 DELIVERY = "72d3162e-cc78-11e3-81ab-4c9367dc0958"
 LABELLED = {
-    "repository": {"full_name": "acme/widgets", "default_branch": "main"},
+    "repository": REPOSITORY,
     "action": "labeled",
     "label": {"name": "wonka"},
     "issue": {"number": 42},
 }
 
 
-def _ignore(reference: IssueReference) -> None:
-    """Stand in for a step the test does not look at."""
-
-
 def signed_body() -> tuple[bytes, str]:
     body = json.dumps(LABELLED).encode()
-    digest = hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
-    return body, f"sha256={digest}"
+    return body, signature(body)
 
 
 def test_a_shutting_down_server_refuses_deliveries_and_stores_none(
