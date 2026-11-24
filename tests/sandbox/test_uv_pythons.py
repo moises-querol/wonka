@@ -63,7 +63,8 @@ def test_the_install_may_download_a_python_into_the_shared_uv_cache(
 def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
     clone: Path, podman_calls: list[list[str]]
 ) -> None:
-    pythons = clone.parent.parent / ".uv-cache" / "python"
+    cache = clone.parent.parent / ".uv-cache"
+    pythons = cache / "python"
 
     install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
     environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
@@ -74,8 +75,8 @@ def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
         assert "--network=none" in call
         assert variables(call)["UV_PYTHON_DOWNLOADS"] == "never"
         assert variables(call)["UV_PYTHON_INSTALL_DIR"] == str(pythons)
-        assert f"{pythons}:{pythons}:ro" in volumes(call)
-        assert not [volume for volume in volumes(call) if ".uv-cache:" in volume]
+        assert f"{cache}:{cache}:ro" in volumes(call)
+        assert not [volume for volume in volumes(call) if ".uv-cache/" in volume]
 
 
 def test_tests_mount_no_pythons_before_an_install_downloads_one(

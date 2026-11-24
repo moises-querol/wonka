@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from wonka import confined
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 
 _LOCAL_REFS = "refs/heads/"
@@ -330,20 +331,17 @@ class Repository:
         return [
             name
             for name in files
-            if (self.path / name).is_file()
-            and _CONFLICT_MARKER.search(
-                (self.path / name).read_text(encoding="utf-8", errors="replace")
-            )
+            if (text := confined.read_text(self.path, name)) is not None
+            and _CONFLICT_MARKER.search(text)
         ]
 
     def conflict_hunks(self, files: Sequence[str]) -> str:
         """Return each conflict in files, with the lines around it and their range."""
         hunks = []
         for name in files:
-            path = self.path / name
-            if not path.is_file():
+            text = confined.read_text(self.path, name)
+            if text is None:
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
             lines = text.split("\n")
             hunks += [
                 f"{name}, lines {first + 1} to {last}:\n" + "\n".join(lines[first:last])
@@ -561,12 +559,15 @@ class Repository:
         )
 
     def pull_request_template(self) -> str | None:
-        """Return the repository's pull request template, when it has one."""
+        """Return the repository's pull request template, when it has one.
+
+        A link, or a template under a linked folder, is skipped.
+        """
         for folder in _TEMPLATE_FOLDERS:
             for name in _TEMPLATE_NAMES:
-                path = self.path / folder / name
-                if path.is_file() and not path.is_symlink():
-                    return path.read_text(encoding="utf-8")
+                text = confined.read_text(self.path, Path(folder, name))
+                if text is not None:
+                    return text
         return None
 
     def has_workflows(self) -> bool:
@@ -576,28 +577,31 @@ class Repository:
     def guidelines(self) -> list[tuple[str, str]]:
         """Return the repository's guideline files that exist, as path and text.
 
-        A link is skipped, so a guideline cannot point outside the clone.
+        A link, or a file under a linked folder, is skipped, so a guideline
+        cannot point outside the clone.
         """
         return [
-            (name, path.read_text(encoding="utf-8", errors="replace"))
+            (name, text)
             for name in _GUIDELINE_FILES
-            if (path := self.path / name).is_file() and not path.is_symlink()
+            if (text := confined.read_text(self.path, name)) is not None
         ]
 
     def skill_files(self) -> list[tuple[str, str]]:
         """Return the SKILL.md of each skill folder that has one, as path and text.
 
-        A link is skipped, and so is a file that a linked folder puts outside
-        the clone.
+        A link, or a file under a linked folder, is skipped, even one that
+        stays inside the clone.
         """
-        root = self.path.resolve()
         return [
-            (path.relative_to(self.path).as_posix(), path.read_text("utf-8", "replace"))
+            (path, text)
             for folder in _SKILL_FOLDERS
-            for path in sorted((self.path / folder).glob("*/SKILL.md"))
-            if path.is_file()
-            and not path.is_symlink()
-            and path.resolve().is_relative_to(root)
+            for name in confined.folder_names(self.path, folder)
+            if (
+                text := confined.read_text(
+                    self.path, path := f"{folder}/{name}/SKILL.md"
+                )
+            )
+            is not None
         ]
 
     def uncommitted_files(self) -> list[str]:
