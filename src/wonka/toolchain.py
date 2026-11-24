@@ -1,7 +1,8 @@
 """The image and commands that install, test, and lint a repository's code.
 
 A folder's files name its toolchain: `uv.lock` means Python, `go.mod` without
-a `uv.lock` means Go, and `package-lock.json` without either means Node. The
+a `uv.lock` means Go, `Cargo.lock` without either means Rust, and
+`package-lock.json` without any of them means Node. The
 repository's root and each top-level folder git does not ignore may name one,
 so a Python project can keep a Node app in `web/`. A toolchain's image is the
 one `[toolchains.<name>]` names, in the config Wonka ships or the user's, with
@@ -17,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import tomllib
 from collections.abc import (
     Callable,
     Collection,
@@ -35,6 +37,7 @@ from wonka.git.process import execute
 PYTHON = "python"
 GO = "go"
 NODE = "node"
+RUST = "rust"
 # A repository with neither file, whose section names its commands.
 CUSTOM = "custom"
 # The folder of a toolchain at the repository's root.
@@ -51,6 +54,14 @@ GO_TEST_VARIABLES = {
 # Under CI, test runners such as Jest and Vitest run once instead of watching.
 NODE_TEST_VARIABLES = {"CI": "true"}
 NODE_LOCK = "package-lock.json"
+RUST_LOCK = "Cargo.lock"
+RUST_MANIFEST = "Cargo.toml"
+# The folder cargo builds into, beside a crate's Cargo.toml and Cargo.lock.
+RUST_TARGET = "target"
+# The files that name a Rust folder's version, the first one found deciding.
+RUST_VERSION_FILES = ("rust-toolchain.toml", "rust-toolchain")
+# A stable channel of one minor version, such as `1.85` or `1.85.0`.
+_RUST_CHANNEL = re.compile(r"(1\.\d+)(?:\.\d+)?")
 NODE_PACKAGE = "package.json"
 # The files that name a Node folder's version, before package.json's engines.
 NODE_VERSION_FILES = (".nvmrc", ".node-version")
@@ -60,9 +71,22 @@ _GO_DIRECTIVE = re.compile(r"^go\s+(1\.\d+)", re.MULTILINE)
 # One Node major version, such as `22`, `v22.3.0`, `22.x`, or `^22`.
 _NODE_MAJOR = re.compile(r"[\^~]?v?(\d+)(?:\.(?:\d+|x|\*))*")
 # The file that names each toolchain, in the order that decides between them.
-LOCK_FILES = (("uv.lock", PYTHON), ("go.mod", GO), (NODE_LOCK, NODE))
+LOCK_FILES = (
+    ("uv.lock", PYTHON),
+    ("go.mod", GO),
+    (RUST_LOCK, RUST),
+    (NODE_LOCK, NODE),
+)
+# The lock files as a message lists them.
+_LOCK_NAMES = "uv.lock, go.mod, Cargo.lock, or package-lock.json"
 # The languages GitHub names that each toolchain runs.
-LANGUAGES = {"Python": PYTHON, "Go": GO, "JavaScript": NODE, "TypeScript": NODE}
+LANGUAGES = {
+    "Python": PYTHON,
+    "Go": GO,
+    "Rust": RUST,
+    "JavaScript": NODE,
+    "TypeScript": NODE,
+}
 # The share of a repository's code a language needs for its missing toolchain
 # to be worth a warning.
 UNCOVERED_SHARE = 0.1
@@ -135,7 +159,19 @@ NODE_DEFAULTS = Toolchain(
     test="npm test",
     test_variables=NODE_TEST_VARIABLES,
 )
-_DEFAULTS = {PYTHON: PYTHON_DEFAULTS, GO: GO_DEFAULTS, NODE: NODE_DEFAULTS}
+# No lint by default: the official Rust image has neither clippy nor rustfmt.
+RUST_DEFAULTS = Toolchain(
+    name=RUST,
+    image="",
+    install="cargo fetch --locked",
+    test="cargo test --workspace --locked",
+)
+_DEFAULTS = {
+    PYTHON: PYTHON_DEFAULTS,
+    GO: GO_DEFAULTS,
+    RUST: RUST_DEFAULTS,
+    NODE: NODE_DEFAULTS,
+}
 
 
 def kind(names: Container[str]) -> str | None:
@@ -216,10 +252,12 @@ def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain
             section.test,
             lint=section.lint or (),
         )
+    if (repository / RUST_MANIFEST).is_file():
+        raise ToolchainError(undetected(slug, has_package=False, has_crate=True))
     if section.image or section.install or section.test or section.lint:
         raise ToolchainError(
             f'[repositories."{slug}"] overrides the toolchain at the root of '
-            f"{slug}, which has none of uv.lock, go.mod, or {NODE_LOCK}. Set "
+            f"{slug}, which has none of {_LOCK_NAMES}. Set "
             "install, test, and image there to name one, or remove them."
         )
     return None
@@ -247,6 +285,8 @@ def _toolchain(
     image = toolchain_image(name, folder_reader(directory), slug, override)
     if (directory / NODE_PACKAGE).is_file():
         _check_node_modules_ignored(repository, slug, folder)
+    if name == RUST:
+        _check_target_ignored(repository, slug, folder)
     return replace(defaults, image=image, folder=folder)
 
 
@@ -302,10 +342,40 @@ def _node_major(value: str) -> str | None:
     return found[1] if found else None
 
 
+def rust_version(read: Reader) -> str | None:
+    """Return `1.X` from the `channel` of a folder's rust-toolchain file, or None.
+
+    `rust-toolchain.toml` comes before `rust-toolchain`, which may also hold
+    the channel alone. A channel other than a stable `1.X` or `1.X.Y`, such as
+    `stable` or `nightly-2025-01-01`, names none.
+    """
+    for name in RUST_VERSION_FILES:
+        text = read(name)
+        if text is not None:
+            return _rust_channel(text)
+    return None
+
+
+def _rust_channel(text: str) -> str | None:
+    """Return the minor version a rust-toolchain file's channel names, if any."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        channel: object = next(iter(text.split()), "")
+    else:
+        table = data.get("toolchain")
+        channel = table.get("channel") if isinstance(table, dict) else None
+    if not isinstance(channel, str):
+        return None
+    found = _RUST_CHANNEL.fullmatch(channel.strip())
+    return found[1] if found else None
+
+
 # How each toolchain reads the version a folder declares; one without a reader
 # always runs its `default_version`.
 VERSION_READERS: Mapping[str, Callable[[Reader], str | None]] = {
     GO: go_version,
+    RUST: rust_version,
     NODE: node_version,
 }
 
@@ -392,12 +462,19 @@ def _ignored(repository: Path, folders: Sequence[str]) -> set[str]:
     return {line.strip().rstrip("/") for line in result.stdout.splitlines()}
 
 
-def undetected(slug: str, *, has_package: bool) -> str:
+def undetected(slug: str, *, has_package: bool, has_crate: bool = False) -> str:
     """Say why no toolchain was detected, and what names one.
 
-    `has_package` says the repository has a package.json without its lock file.
+    `has_package` says the repository has a package.json without its lock
+    file, and `has_crate` a Cargo.toml without its own.
     """
     section = f'[repositories."{slug}"]'
+    if has_crate:
+        return (
+            f"{slug} has a {RUST_MANIFEST} but no {RUST_LOCK}, so Wonka cannot "
+            f"install its crates as locked. Commit {RUST_LOCK}, or set install, "
+            f"test, and image in {section}."
+        )
     if has_package:
         return (
             f"{slug} has a {NODE_PACKAGE} but no {NODE_LOCK}, so Wonka cannot "
@@ -405,7 +482,7 @@ def undetected(slug: str, *, has_package: bool) -> str:
             f"in {section}, such as for pnpm or Yarn."
         )
     return (
-        f"{slug} has none of uv.lock, go.mod, or {NODE_LOCK} at its root or in a "
+        f"{slug} has none of {_LOCK_NAMES} at its root or in a "
         f"top-level folder, so Wonka cannot detect its toolchain. Commit one of "
         f"them, or set install and test in {section}."
     )
@@ -458,21 +535,33 @@ def _node_defaults(
 
 
 def _check_node_modules_ignored(repository: Path, slug: str, folder: str) -> None:
-    """Stop unless git ignores node_modules, which Wonka would otherwise commit.
+    """Stop unless git ignores node_modules, which Wonka would otherwise commit."""
+    _check_ignored(repository, slug, folder, "node_modules", "the installed packages")
 
-    The trailing slash asks about a folder, so a `node_modules/` pattern matches
-    before any install has made one.
+
+def _check_target_ignored(repository: Path, slug: str, folder: str) -> None:
+    """Stop unless git ignores a Rust folder's target, which cargo never ignores."""
+    _check_ignored(repository, slug, folder, RUST_TARGET, "what cargo builds")
+
+
+def _check_ignored(
+    repository: Path, slug: str, folder: str, name: str, holding: str
+) -> None:
+    """Stop unless git ignores a folder's `name`, which Wonka would otherwise commit.
+
+    The trailing slash asks about a folder, so a `name/` pattern matches
+    before any install or build has made one.
     """
-    modules = PurePosixPath(folder, "node_modules")
+    ignored = PurePosixPath(folder, name)
     result = execute(
-        ["git", "check-ignore", "--quiet", f"{modules}/"],
+        ["git", "check-ignore", "--quiet", f"{ignored}/"],
         timeout=_IGNORE_CHECK_TIMEOUT,
         cwd=repository,
     )
     if result.returncode:
         raise ToolchainError(
-            f"{slug} does not ignore {modules}, so Wonka would commit the "
-            "installed packages. Add node_modules/ to its .gitignore."
+            f"{slug} does not ignore {ignored}, so Wonka would commit "
+            f"{holding}. Add {name}/ to its .gitignore."
         )
 
 
@@ -531,7 +620,7 @@ def uncovered_warning(slug: str, languages: Sequence[str]) -> str:
     return (
         f"{slug} is {UNCOVERED_SHARE:.0%} or more {', '.join(languages)}, but no "
         f"folder names a toolchain that runs it, so Wonka can neither install "
-        f"nor test that code. Commit its uv.lock, go.mod, or {NODE_LOCK} at the "
+        f"nor test that code. Commit its {_LOCK_NAMES} at the "
         f"root or in a top-level folder, or list a deeper folder in "
         f'[repositories."{slug}"] folders.'
     )

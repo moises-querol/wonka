@@ -22,12 +22,15 @@ from pathlib import Path
 from wonka import confined
 from wonka.sandbox.caches import (
     NPM_VARIABLES,
+    cargo_cache,
     go_cache,
     install_cache,
     is_go,
     is_node,
+    is_rust,
     uv_pythons,
 )
+from wonka.sandbox.rust import image_toolchain
 from wonka.settings import serve_workers, workspace_root
 from wonka.toolchain import Toolchain
 from wonka.workspace.lock import lock_held
@@ -52,6 +55,9 @@ _workers: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 # The official Go image keeps its toolchain and installed tools here.
 _GO_PATHS = ("/usr/local/go/bin", "/go/bin")
+# The official Rust image keeps cargo, rustc, and rustup's proxies here, in the
+# cargo home its own variables name, which a shared one replaces.
+_RUST_PATHS = ("/usr/local/cargo/bin",)
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
 _SANDBOX_HOME = "/tmp"  # noqa: S108
 # Podman's exit code when it cannot run a container at all, such as a missing
@@ -128,9 +134,14 @@ def _sandbox_variables(
 
     The host's PATH and credentials stay out; the tools of the toolchain's
     folder, when it has an environment or installed Node packages, come before
-    the image's, and a Go image's own folders are added so `go` is found.
+    the image's, and a Go or Rust image's own folders are added so `go` or
+    `cargo` is found.
     """
-    paths = [*(_GO_PATHS if is_go(toolchain) else ()), *_SANDBOX_PATHS]
+    paths = [
+        *(_GO_PATHS if is_go(toolchain) else ()),
+        *(_RUST_PATHS if is_rust(toolchain) else ()),
+        *_SANDBOX_PATHS,
+    ]
     if repository is not None:
         directory = _directory(repository, toolchain)
         for tools in (
@@ -139,7 +150,7 @@ def _sandbox_variables(
         ):
             if tools.is_dir():
                 paths.insert(0, str(tools))
-    return {
+    variables = {
         "HOME": _SANDBOX_HOME,
         "PATH": os.pathsep.join(paths),
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -147,6 +158,16 @@ def _sandbox_variables(
         # would otherwise start a worker for every CPU of the host.
         "PYTEST_XDIST_AUTO_NUM_WORKERS": str(_cpu_limit()),
     }
+    if is_rust(toolchain):
+        # The same holds for cargo's jobs, each of which takes its own memory.
+        variables["CARGO_BUILD_JOBS"] = str(_cpu_limit())
+    return variables
+
+
+def _rust_variables(image: str) -> dict[str, str]:
+    """Return the variable that keeps rustup on the image's own toolchain."""
+    toolchain = image_toolchain(image)
+    return {"RUSTUP_TOOLCHAIN": toolchain} if toolchain else {}
 
 
 def _issue_identity(repository: Path) -> str:
@@ -373,6 +394,8 @@ def _install_command(
     download the interpreter the repository asks for into the uv cache.
     """
     cache, variables = install_cache(repository, toolchain)
+    if is_rust(toolchain):
+        variables |= _rust_variables(image)
     return _sandbox_command(
         image,
         command,
@@ -438,7 +461,8 @@ def _program_command(
     """Return the podman command of a program, the clone's tools first.
 
     A Go toolchain also gets its shared module and build caches, since the
-    container is read-only and its tests run without a network. Any other but
+    container is read-only and its tests run without a network, and a Rust one
+    its shared cargo home, offline, on the image's own toolchain. Any other but
     Node's gets the Pythons its install downloaded, read-only.
     """
     environment = _sandbox_variables(repository, toolchain) | {"UV_FROZEN": "1"}
@@ -447,6 +471,11 @@ def _program_command(
     if is_go(toolchain):
         cache, cache_variables = go_cache(repository)
         environment |= cache_variables
+        caches = (cache,)
+    elif is_rust(toolchain):
+        cache, cache_variables = cargo_cache(repository)
+        environment |= cache_variables | {"CARGO_NET_OFFLINE": "true"}
+        environment |= _rust_variables(image)
         caches = (cache,)
     elif is_node(toolchain):
         environment |= NPM_VARIABLES
