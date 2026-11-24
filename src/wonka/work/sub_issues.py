@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.plan.sections import Piece, filed_pieces, pieces, with_filed_piece
 from wonka.settings import workspace_root
-from wonka.targets import issue_name, piece_issue
+from wonka.targets import issue_name, parent_plan, piece_issue
 from wonka.workspace.issue import IssueWorkspace, replace_file
 
 logger = logging.getLogger(__name__)
@@ -184,11 +184,7 @@ def sub_issues_to_take(github: GitHub, parent: LabelledIssue) -> list[LabelledIs
     its blocked-by links are in place. Each one's blockers are looked up,
     since the listing may not count them.
     """
-    workspace = IssueWorkspace.for_issue(workspace_root(), parent.reference)
-    try:
-        plan = workspace.plan.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    plan = parent_plan(parent.reference)
     filed = {reference for _, reference in _filed(plan, github)}
     if not filed:
         return []

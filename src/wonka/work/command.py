@@ -49,10 +49,10 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.targets import (
+    WorkspacePlans,
     branch_issue,
     candidate_repositories,
     changes,
-    filed_piece,
     new_issue_log,
 )
 from wonka.work.commands import take_commands
@@ -134,10 +134,11 @@ def _has_label(github: GitHub, reference: IssueReference) -> bool:
     A sub-issue Wonka filed for a piece of a split counts as labelled while
     its parent is, so taking the parent's label off stops it too.
     """
+    plans = WorkspacePlans()
     for _ in range(_MAX_PARENTS + 1):
         if label() in github.issue_details(reference).labels:
             return True
-        filed = filed_piece(reference)
+        filed = plans.filed_piece(reference)
         if filed is None:
             return False
         reference = filed.parent
@@ -580,11 +581,12 @@ def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
         for issue_slug in sorted({issue.slug for issue in in_review})
         for issue in github.labelled_issues(issue_slug, label())
     }
+    plans = WorkspacePlans()
     return sorted(
         (
             reference
             for reference in in_review
-            if reference in labelled or filed_piece(reference) is not None
+            if reference in labelled or plans.filed_piece(reference) is not None
         ),
         key=lambda reference: (reference.slug, reference.number),
     )

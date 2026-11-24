@@ -10,7 +10,8 @@ piece of a split changes the repository its piece names.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.plan.sections import Piece, filed_pieces, pieces
@@ -35,10 +36,14 @@ def target_label(slug: str) -> str:
 
 @dataclass(frozen=True)
 class FiledPiece:
-    """A piece of a split that Wonka filed as a sub-issue of `parent`."""
+    """A piece of a split that Wonka filed as a sub-issue of `parent`.
+
+    `plan` is the parent's plan the piece was found in.
+    """
 
     parent: IssueReference
     piece: Piece
+    plan: str = field(compare=False, repr=False)
 
 
 def issue_name(reference: IssueReference) -> str:
@@ -54,28 +59,59 @@ def piece_issue(piece: Piece, host: GitHubHost) -> IssueReference | None:
     return IssueReference.from_slug(slug, int(number), host)
 
 
-def filed_piece(reference: IssueReference) -> FiledPiece | None:
+class WorkspacePlans:
+    """The plans of the issue workspaces, in path order, each read at most once.
+
+    A delivery or a label check that looks up several issues reads every plan
+    once, not once per issue. A plan that cannot be read is left out.
+    """
+
+    def __init__(self) -> None:
+        self._workspaces = IssueWorkspace.all(workspace_root())
+        self._read: list[tuple[IssueWorkspace, str]] = []
+
+    def __iter__(self) -> Iterator[tuple[IssueWorkspace, str]]:
+        index = 0
+        while True:
+            if index < len(self._read):
+                yield self._read[index]
+                index += 1
+                continue
+            workspace = next(self._workspaces, None)
+            if workspace is None:
+                return
+            try:
+                plan = workspace.plan.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            self._read.append((workspace, plan))
+
+    def filed_piece(self, reference: IssueReference) -> FiledPiece | None:
+        """Return the piece the first plan naming the issue filed it as."""
+        name = issue_name(reference)
+        for workspace, plan in self:
+            if name not in plan:
+                continue
+            for piece in filed_pieces(plan):
+                if piece.issue == name:
+                    number = int(workspace.root.name)
+                    parent = IssueReference.from_slug(
+                        workspace.slug, number, reference.host
+                    )
+                    return FiledPiece(parent, piece, plan)
+        return None
+
+
+def filed_piece(
+    reference: IssueReference, plans: WorkspacePlans | None = None
+) -> FiledPiece | None:
     """Return the piece of a split Wonka filed as this issue, if it did.
 
     The plans in the workspace say so, since Wonka names each piece it files
-    after its issue there; an issue's own text could claim anything.
+    after its issue there; an issue's own text could claim anything. `plans`
+    are those already read for other issues.
     """
-    name = issue_name(reference)
-    for workspace in IssueWorkspace.all(workspace_root()):
-        try:
-            plan = workspace.plan.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        if name not in plan:
-            continue
-        for piece in filed_pieces(plan):
-            if piece.issue == name:
-                number = int(workspace.root.name)
-                parent = IssueReference.from_slug(
-                    workspace.slug, number, reference.host
-                )
-                return FiledPiece(parent, piece)
-    return None
+    return (WorkspacePlans() if plans is None else plans).filed_piece(reference)
 
 
 def candidate_repositories(issue: Issue) -> tuple[str, ...]:
@@ -154,7 +190,7 @@ def split_branch_stem(prefix: str, filed: FiledPiece) -> str:
     to one repository, each carries its number among them, in the order the
     parent's `## Split` lists them, so their branches differ.
     """
-    sharing = _sharing(parent_plan(filed.parent), filed.piece.repository)
+    sharing = _sharing(filed.plan, filed.piece.repository)
     issues = [piece.issue for piece in sharing]
     number = (
         f"{issues.index(filed.piece.issue) + 1}-"
@@ -169,12 +205,16 @@ def parent_title(filed: FiledPiece) -> str:
 
     The piece's own title stands in while the parent's log cannot be read.
     """
-    workspace = IssueWorkspace.for_issue(workspace_root(), filed.parent)
-    try:
-        log = workspace.read_log()
-    except (OSError, ValueError):
-        log = None
+    log = readable_log(filed.parent)
     return log["issue"]["title"] if log else filed.piece.title
+
+
+def readable_log(issue: IssueReference) -> Log | None:
+    """The issue's log, or None while it has none or it cannot be read."""
+    try:
+        return IssueWorkspace.for_issue(workspace_root(), issue).read_log()
+    except (OSError, ValueError):
+        return None
 
 
 def parent_plan(parent: IssueReference) -> str:
