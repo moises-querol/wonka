@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from helpers import config_file
+from helpers import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, config_file
 
 from wonka import prompts
 from wonka.apply.review import (
@@ -24,7 +24,6 @@ from wonka.plan.sections import (
     SIZES,
     SPLIT,
 )
-from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
 from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS
 
 TOOLS = {

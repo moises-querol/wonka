@@ -5,18 +5,22 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from helpers import configure, git
+from helpers import (
+    GO_DEFAULTS,
+    GO_IMAGE,
+    NODE_DEFAULTS,
+    NODE_IMAGE,
+    PYTHON_DEFAULTS,
+    PYTHON_IMAGE,
+    configure,
+    git,
+)
 
 from wonka.toolchain import (
     CUSTOM,
     GO,
-    GO_DEFAULTS,
-    GO_IMAGE,
     NODE,
-    NODE_DEFAULTS,
-    NODE_IMAGE,
     PYTHON,
-    PYTHON_DEFAULTS,
     Toolchain,
     ToolchainError,
     detect,
@@ -112,7 +116,7 @@ def test_python_without_an_image_setting_runs_in_astrals_uv_image(
     (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
     configure('[toolchains.node]\nimage = "node:24"\n')
 
-    assert only(tmp_path).image == "ghcr.io/astral-sh/uv:python3.14-trixie"
+    assert only(tmp_path).image == PYTHON_IMAGE
 
 
 def test_go_uses_the_go_image_and_tests_offline(tmp_path: Path) -> None:

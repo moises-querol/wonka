@@ -200,6 +200,8 @@ def test_a_go_repository_checks_its_go_sum(
     assert diagnostics.content_reads == [
         ("acme/widgets", "uv.lock", "main"),
         ("acme/widgets", "go.sum", "main"),
+        # The image check reads the Go version.
+        ("acme/widgets", "go.mod", "main"),
     ]
 
 
@@ -230,11 +232,46 @@ def test_a_section_that_names_the_commands_passes_without_a_lock_file(
     diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
-    configure('[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\n')
+    configure(
+        '[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\nimage = "x:1"\n'
+    )
 
     assert cli.main(["doctor", ISSUE_URL]) == 0
 
-    assert "[PASS] toolchain detected" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "[PASS] toolchain detected" in output
+    assert check_lines(output, "toolchain images") == [
+        "[PASS] toolchain images: root (custom): x:1"
+    ]
+
+
+def test_a_section_that_names_the_commands_but_no_image_fails(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    configure('[repositories."acme/widgets"]\ninstall = "a"\ntest = "b"\n')
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    (line,) = check_lines(capsys.readouterr().out, "toolchain images")
+    assert line.startswith('[FAIL] toolchain images: [repositories."acme/widgets"]')
+
+
+def test_each_folders_image_is_named_with_its_declared_version(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    contents = diagnostics.repository_contents
+    contents[("acme/widgets", "go.mod", "main")] = b"module x\n\ngo 1.25.1\n"
+    contents[("acme/widgets", "web/.nvmrc", "main")] = b"v22.3.0\n"
+    diagnostics.tree_paths = ["web/package-lock.json"]
+
+    cli.main(["doctor", ISSUE_URL])
+
+    assert check_lines(capsys.readouterr().out, "toolchain images") == [
+        "[PASS] toolchain images: root (go): docker.io/library/golang:1.25; "
+        "web/ (node): docker.io/library/node:22"
+    ]
 
 
 def test_a_node_repository_checks_its_test_script(

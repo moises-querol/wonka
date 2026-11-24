@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import git
+from helpers import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, git
 
 from wonka import environment, tools
 from wonka.git import Repository
 from wonka.guidelines import guideline_commands
-from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, Toolchain
+from wonka.toolchain import Toolchain
 from wonka.tools import _command, reading_tools, repository_tools
 
 GO = GO_DEFAULTS

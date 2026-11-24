@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, commit_file, git
+from helpers import PYTHON_DEFAULTS, PYTHON_IMAGE, SANDBOX_IMAGE, commit_file, git
 
 from wonka import environment, tools
 from wonka.git import ProtectedChangeError
-from wonka.toolchain import PYTHON_DEFAULTS, PYTHON_IMAGE, Toolchain
+from wonka.toolchain import Toolchain
 from wonka.tools import repository_tools
 
 # Git still runs for real; only the containers are faked.
@@ -111,7 +111,7 @@ def test_python_runs_in_astrals_uv_image_with_no_image_set(
 
     (ran,) = podman.ran
     assert ran.arguments[ran.arguments.index(PYTHON_IMAGE) + 1 :] == ran.command
-    assert ran.command == ["python", "-m", "pytest", "-q"]
+    assert ran.command == [str(tmp_path / ".venv/bin/python"), "-m", "pytest", "-q"]
     assert "--network=none" in ran.arguments
 
 
@@ -143,8 +143,8 @@ def test_run_command_runs_ruff_check_and_format_as_modules(
     formatted = tool.invoke({"command": "ruff format app.py"})
 
     assert [ran.command for ran in podman.ran] == [
-        ["python", "-m", "ruff", "check", "app.py"],
-        ["python", "-m", "ruff", "format", "app.py"],
+        [str(tmp_path / ".venv/bin/python"), "-m", "ruff", "check", "app.py"],
+        [str(tmp_path / ".venv/bin/python"), "-m", "ruff", "format", "app.py"],
     ]
     assert "exit code: 1" in check
     assert "F401" in check
@@ -256,7 +256,8 @@ def test_run_command_keeps_the_lines_a_final_tail_or_head_asks_for(
     tail = tool.invoke({"command": "uv run pytest -q 2>&1 | tail -1"})
     head = tool.invoke({"command": "pytest -q 2>&1 | head -n 1"})
 
-    assert [ran.command for ran in podman.ran] == [["python", "-m", "pytest", "-q"]] * 2
+    python = str(tmp_path / ".venv/bin/python")
+    assert [ran.command for ran in podman.ran] == [[python, "-m", "pytest", "-q"]] * 2
     tail_stdout = tail.split("stdout:\n")[1].split("\nstderr:")[0]
     head_stdout = head.split("stdout:\n")[1].split("\nstderr:")[0]
     assert tail.startswith("exit code: 1\n")

@@ -8,6 +8,7 @@ import pytest
 from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
+    PYTHON_DEFAULTS,
     FakeAgentRuns,
     assert_timed_in_order,
     failed,
@@ -23,7 +24,6 @@ from langchain_core.tools import BaseTool
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
 from wonka.apply.publish import REFACTOR_NOTE
-from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.workspace.audit import audit_log
 
 

@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -18,7 +19,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
-from wonka import cli, models, prompts, settings
+from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.sandbox.podman import ISSUE_LABEL
 
@@ -32,6 +33,14 @@ PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
 
 
 SANDBOX_IMAGE = "localhost/wonka-python"
+# The shipped images, for a folder that declares no version.
+PYTHON_IMAGE = "ghcr.io/astral-sh/uv:debian"
+GO_IMAGE = "docker.io/library/golang:1"
+NODE_IMAGE = "docker.io/library/node:lts"
+# Each toolchain's commands in its shipped image.
+PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE)
+GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE)
+NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE)
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")

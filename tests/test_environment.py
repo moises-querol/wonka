@@ -9,19 +9,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, podman_exits, podman_variables, sandbox
+from helpers import (
+    GO_DEFAULTS,
+    GO_IMAGE,
+    PYTHON_DEFAULTS,
+    PYTHON_IMAGE,
+    SANDBOX_IMAGE,
+    podman_exits,
+    podman_variables,
+    sandbox,
+)
 
 from wonka import environment
 from wonka.environment import install_dependencies, recording
 from wonka.redact import OUTPUT_TAIL_CHARS
 from wonka.sandbox import SandboxError, podman
-from wonka.toolchain import (
-    GO_DEFAULTS,
-    GO_IMAGE,
-    PYTHON_DEFAULTS,
-    PYTHON_IMAGE,
-    Toolchain,
-)
+from wonka.toolchain import Toolchain
 from wonka.workspace.log import CodeStep
 
 
@@ -148,18 +151,14 @@ def test_install_dependencies_reports_a_failed_sync(
         install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
 
 
-def test_modules_run_with_the_clone_environment_when_it_has_one(
+def test_modules_always_run_with_the_clone_environment(
     clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
     environment.run_module(clone, PYTHON_DEFAULTS, ["ruff", "check"], 30)
-    target_python = clone / ".venv" / "bin" / "python"
-    target_python.parent.mkdir(parents=True)
-    target_python.touch()
-    environment.run_module(clone, PYTHON_DEFAULTS, ["ruff", "check"], 30)
 
-    image, target = (command(call) for call in uv_calls)
-    assert image == ["python", "-m", "ruff", "check"]
-    assert target == [str(target_python), "-m", "ruff", "check"]
+    (call,) = uv_calls
+    target_python = clone / ".venv" / "bin" / "python"
+    assert command(call) == [str(target_python), "-m", "ruff", "check"]
 
 
 def test_programs_find_the_clone_environment_tools_first(

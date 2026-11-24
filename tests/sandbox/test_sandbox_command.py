@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, sandbox
+from helpers import NODE_IMAGE, PYTHON_IMAGE, SANDBOX_IMAGE, sandbox
 
 from wonka import cli
 from wonka.sandbox import podman
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.toolchain import NODE_IMAGE, PYTHON_IMAGE
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.lock import LOCK_FILE, lock_held
 
