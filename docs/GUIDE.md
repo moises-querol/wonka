@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 | Checks | When |
 | --- | --- |
 | `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -1264,6 +1264,7 @@ Wonka ships, with the version the repository declares in the image's tag:
 | --- | --- | --- |
 | `python` | `ghcr.io/astral-sh/uv:debian`: the current Debian with uv, git, make, and a C compiler, and no Python | None: the install downloads the Python the repository asks for, and its tests then run offline on it |
 | `go` | `docker.io/library/golang:{version}`, else `golang:1` | `1.X` from `go.mod`'s `toolchain go1.X…` line, else its `go 1.X…` directive |
+| `rust` | `docker.io/library/rust:{version}`, else `rust:1`: cargo and rustc, but neither clippy nor rustfmt | `1.X` from the `channel` of `rust-toolchain.toml`, else `rust-toolchain`, when it names `1.X` or `1.X.Y`; any other channel, such as `stable` or `nightly`, names none |
 | `node` | `docker.io/library/node:{version}`, else `node:lts` | One major version, such as `22`, `v22.3.0`, `22.x`, or `^22`, from the first of `.nvmrc`, `.node-version`, and `engines.node` in `package.json` the folder has; any other value, such as `lts/*` or `>=18`, names none |
 
 To change an image, set the key in your own `[toolchains.<name>]` table, as
@@ -1606,8 +1607,8 @@ Relative paths are relative to the config file.
 | `[serve]` `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
-| `[toolchains.<name>]` `image` | The shipped image, as [Safety](#safety) lists | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. `{version}` in it becomes the version the folder declares, else `default_version`; an image with `{version}` and no version to put there stops the run naming the table. Name the registry, as in `docker.io/library/golang:{version}`: Wonka pulls only such a name, and a short one resolves only where Podman has an alias for it |
-| `[toolchains.<name>]` `default_version` | `1` for `go`, `lts` for `node`, unset for `python` | What `{version}` becomes in a folder that declares no version |
+| `[toolchains.<name>]` `image` | The shipped image, as [Safety](#safety) lists | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. `{version}` in it becomes the version the folder declares, else `default_version`; an image with `{version}` and no version to put there stops the run naming the table. Name the registry, as in `docker.io/library/golang:{version}`: Wonka pulls only such a name, and a short one resolves only where Podman has an alias for it. Set `rust`'s to an image with clippy and rustfmt to lint Rust |
+| `[toolchains.<name>]` `default_version` | `1` for `go` and `rust`, `lts` for `node`, unset for `python` | What `{version}` becomes in a folder that declares no version |
 | `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands. `{version}` in `image` works as in `[toolchains.<name>]`, except for a root no toolchain's files name |
 | `[repositories."<owner>/<repository>"]` `folders` | Every top-level folder | Folders, relative to the root, that may hold a toolchain besides the root's, such as `["apps/web"]`; they replace the top-level ones |
 
@@ -1622,7 +1623,8 @@ each top-level folder git does not ignore:
 | --- | --- |
 | `uv.lock` | Python: `uv sync --frozen`, pytest, and Ruff |
 | `go.mod` without a `uv.lock` | Go: `go mod download` and `go test ./...`, both only in the sandbox |
-| `package-lock.json` without either | Node: `npm ci`, `npm test` with `CI=true`, and `npm run lint` when `package.json` defines it, all only in the sandbox |
+| `Cargo.lock` without either | Rust: `cargo fetch --locked` and `cargo test --workspace --locked`, both only in the sandbox |
+| `package-lock.json` without any of them | Node: `npm ci`, `npm test` with `CI=true`, and `npm run lint` when `package.json` defines it, all only in the sandbox |
 
 A repository can have several: a Python API at the root with a Node app in
 `web/` gets both. Each installs and runs its tests in its own folder and its
@@ -1638,6 +1640,17 @@ tests. It also stops when the `.gitignore` does not ignore a Node folder's
 `node_modules`, which Wonka would otherwise commit. Jest starts a worker per host CPU, since
 the container's CPU limit does not change the count it sees, so add
 `--maxWorkers` to the test script if its tests run out of memory.
+
+A Rust folder's install fetches its crates into a cargo home its repository's
+issues share; its tests and the guidelines' commands then run offline on it,
+with the image's own Rust toolchain, whatever patch version or components a
+`rust-toolchain.toml` names. `--locked` keeps `Cargo.lock` as committed. Wonka stops
+before any model call when the root has a `Cargo.toml` but no `Cargo.lock`,
+naming both and the repository's section, and when the `.gitignore` does not
+ignore a Rust folder's `target`, which agents can neither read nor write. The
+shipped image has neither clippy nor rustfmt, so Rust has no lint commands
+until the repository's section sets an image with them and
+`lint = ["cargo clippy --workspace --locked", "cargo fmt --check"]`.
 
 A repository with none of these files in any of those folders stops with a message naming
 `[repositories."<owner>/<repository>"]`, since nothing says what runs its code,
@@ -1664,7 +1677,7 @@ Its fields are `image`, `install`, `test`, `lint`, and `folders`, and any other
 one stops every command.
 
 `wonka doctor` lists each folder's toolchain and compares GitHub's count of the
-repository's languages with them: Python, Go, JavaScript, or TypeScript making
+repository's languages with them: Python, Go, Rust, JavaScript, or TypeScript making
 up a tenth of the code with no toolchain to run it is a warning, and planning
 logs the same warning.
 
