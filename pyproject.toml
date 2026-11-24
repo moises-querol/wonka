@@ -55,7 +55,8 @@ dev = [
 Homepage = "https://github.com/moises-querol/wonka"
 Repository = "https://github.com/moises-querol/wonka"
 Issues = "https://github.com/moises-querol/wonka/issues"
-Documentation = "https://github.com/moises-querol/wonka/tree/main/docs"
+Documentation = "https://moises-querol.github.io/wonka/"
+Changelog = "https://github.com/moises-querol/wonka/blob/main/CHANGELOG.md"
 
 [project.scripts]
 wonka = "wonka.cli:main"

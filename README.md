@@ -195,6 +195,12 @@ are.
   how Wonka works inside.
 - [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
   work on Wonka itself.
+- [Changelog](https://github.com/moises-querol/wonka/blob/main/CHANGELOG.md):
+  what changed in each release.
+- [Security policy](https://github.com/moises-querol/wonka/blob/main/SECURITY.md):
+  how to report a vulnerability.
+- [Code of conduct](https://github.com/moises-querol/wonka/blob/main/CODE_OF_CONDUCT.md):
+  how we treat each other here.
 
 ## License
 
