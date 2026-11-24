@@ -10,10 +10,11 @@ import urllib.parse
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
+from wonka.git import payloads as parse
 from wonka.git.account import Account
-from wonka.git.host import GitHubHost
+from wonka.git.payloads import JsonObject
 from wonka.git.process import GitError, retried, run
 from wonka.git.records import (
     Check,
@@ -26,14 +27,6 @@ from wonka.git.records import (
     ReviewThread,
 )
 
-# States a commit status can finish in; `pending` and `queued` cannot.
-FINAL_STATUS_STATES = frozenset({"success", "failure", "error"})
-_STATUS_CONCLUSIONS = {
-    "success": "success",
-    "failure": "failure",
-    "error": "failure",
-}
-_ACTIONS_APP = "github-actions"
 # Where each kind of comment takes reactions; a review summary takes none.
 _REACTION_ENDPOINTS = {
     "conversation": "issues/comments",
@@ -43,98 +36,11 @@ _REPEATABLE_METHODS = {"GET", "PATCH", "DELETE"}
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
-# A JSON object from GitHub's API, read field by field where it is parsed.
-JsonObject = dict[str, Any]
 PullRequestState = Literal["merged", "closed", "open"]
 
 
 class NotFoundError(GitError):
     """GitHub answered 404: what the request names does not exist, or is hidden."""
-
-
-def _comment(payload: JsonObject, kind: str) -> Comment:
-    user = payload.get("user") or {}
-    return Comment(
-        id=int(payload["id"]),
-        kind=kind,
-        author=str(user.get("login", "ghost")),
-        association=str(payload.get("author_association", "NONE")),
-        body=str(payload.get("body") or ""),
-        updated_at=str(payload.get("updated_at") or payload.get("submitted_at") or ""),
-        path=payload.get("path"),
-        line=payload.get("line"),
-        bot=user.get("type") == "Bot",
-        in_reply_to=payload.get("in_reply_to_id"),
-        state=str(payload.get("state") or ""),
-    )
-
-
-def _labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
-    summary = payload.get("issue_dependencies_summary") or {}
-    return LabelledIssue(
-        IssueReference.parse(str(payload["html_url"]), host),
-        int(summary.get("total_blocked_by", 0)),
-        *(str(payload.get(key) or "") for key in ("created_at", "title", "body")),
-        open=payload.get("state", "open") == "open",
-        comments=int(payload.get("comments") or 0),
-    )
-
-
-def _pull_request(payload: JsonObject) -> PullRequest:
-    return PullRequest(
-        number=int(payload["number"]),
-        url=str(payload["html_url"]),
-        head_commit=str((payload.get("head") or {}).get("sha") or ""),
-        draft=bool(payload.get("draft")),
-        node_id=str(payload.get("node_id") or ""),
-        title=str(payload.get("title") or ""),
-        branch=str((payload.get("head") or {}).get("ref") or ""),
-    )
-
-
-def _check(payload: JsonObject) -> Check:
-    output = payload.get("output") or {}
-    summary = [output.get("title"), output.get("summary")]
-    return Check(
-        id=int(payload["id"]),
-        name=str(payload["name"]),
-        status=str(payload.get("status") or ""),
-        conclusion=payload.get("conclusion"),
-        summary="\n".join(str(piece) for piece in summary if piece),
-        actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
-        html_url=str(payload.get("html_url") or ""),
-    )
-
-
-def _commit_status(payload: JsonObject) -> Check:
-    state = str(payload.get("state") or "")
-    return Check(
-        id=int(payload["id"]),
-        name=str(payload.get("context") or ""),
-        status="completed" if state in FINAL_STATUS_STATES else "in_progress",
-        conclusion=_STATUS_CONCLUSIONS.get(state),
-        summary=str(payload.get("description") or ""),
-        html_url=str(payload.get("target_url") or ""),
-    )
-
-
-def _commit_statuses(payloads: list[JsonObject]) -> tuple[Check, ...]:
-    """Keep the latest commit status of each context, GitHub's newest first."""
-    latest: dict[str, Check] = {}
-    for payload in payloads:
-        check = _commit_status(payload)
-        if check.name and check.name not in latest:
-            latest[check.name] = check
-    return tuple(latest.values())
-
-
-def _pull_request_file(payload: JsonObject) -> PullRequestFile:
-    return PullRequestFile(
-        path=str(payload["filename"]),
-        status=str(payload.get("status") or ""),
-        additions=int(payload.get("additions") or 0),
-        deletions=int(payload.get("deletions") or 0),
-    )
 
 
 def _log_excerpt(text: str) -> str:
@@ -147,43 +53,6 @@ def _log_excerpt(text: str) -> str:
     error = text.rfind(_LOG_ERROR)
     end = len(text) if error < 0 else text.find("\n", error) + 1 or len(text)
     return text[max(0, end - MAX_LOG_CHARS) : end].strip()
-
-
-def _documents(text: str) -> list[Any]:
-    """Read the JSON documents `gh api --paginate` prints one after another."""
-    decoder = json.JSONDecoder()
-    documents: list[Any] = []
-    position = 0
-    while position < len(text):
-        if text[position].isspace():
-            position += 1
-            continue
-        document, position = decoder.raw_decode(text, position)
-        documents.append(document)
-    return documents
-
-
-def _pages(text: str, key: str | None = None) -> list[JsonObject]:
-    """Join the JSON arrays `gh api --paginate` prints one after another.
-
-    With a `key`, every page is an object that holds its array under it.
-    """
-    return [item for page in _documents(text) for item in (page[key] if key else page)]
-
-
-def _review_thread(payload: JsonObject) -> ReviewThread:
-    comments = (payload.get("comments") or {}).get("nodes") or []
-    first = (comments[0].get("author") or {}) if comments else {}
-    return ReviewThread(
-        id=str(payload["id"]),
-        resolved=bool(payload.get("isResolved")),
-        bot=first.get("__typename") == "Bot",
-        comments=frozenset(
-            int(comment["databaseId"])
-            for comment in comments
-            if comment.get("databaseId") is not None
-        ),
-    )
 
 
 _REVIEW_THREADS = """
@@ -266,25 +135,25 @@ class GitHub:
 
     def pull_requests(self, slug: str) -> tuple[PullRequest, ...]:
         """List the repository's open pull requests."""
-        payloads = _pages(
+        payloads = parse.pages(
             self._api(
                 slug,
                 "--paginate",
                 f"repos/{slug}/pulls?state=open&per_page=100",
             )
         )
-        return tuple(_pull_request(payload) for payload in payloads)
+        return tuple(parse.pull_request(payload) for payload in payloads)
 
     def pull_requests_for_commit(self, slug: str, sha: str) -> tuple[PullRequest, ...]:
         """Return the pull requests GitHub associates with a commit."""
-        payloads = _pages(
+        payloads = parse.pages(
             self._api(
                 slug,
                 "--paginate",
                 f"repos/{slug}/commits/{sha}/pulls?per_page=100",
             )
         )
-        return tuple(_pull_request(payload) for payload in payloads)
+        return tuple(parse.pull_request(payload) for payload in payloads)
 
     def contents(self, slug: str, path: str, branch: str) -> bytes:
         """Read and base64-decode one file from a branch.
@@ -343,7 +212,7 @@ class GitHub:
         `state` is `open`, `closed`, or `all`. GitHub lists pull requests as
         issues too; they are left out.
         """
-        payloads = _pages(
+        payloads = parse.pages(
             self._api(
                 slug,
                 "--paginate",
@@ -359,7 +228,7 @@ class GitHub:
             )
         )
         issues = [
-            _labelled_issue(payload, self.host)
+            parse.labelled_issue(payload, self.host)
             for payload in payloads
             if "pull_request" not in payload
         ]
@@ -369,7 +238,7 @@ class GitHub:
         self, organisation: str, label: str
     ) -> tuple[LabelledIssue, ...]:
         """Search every visible repository of an organisation for open issues."""
-        payloads = _pages(
+        payloads = parse.pages(
             self._api(
                 organisation,
                 "--paginate",
@@ -384,7 +253,7 @@ class GitHub:
             "items",
         )
         return tuple(
-            _labelled_issue(payload, self.host)
+            parse.labelled_issue(payload, self.host)
             for payload in payloads
             if "pull_request" not in payload
         )
@@ -396,7 +265,7 @@ class GitHub:
         path = (
             f"repos/{reference.slug}/issues/{reference.number}/dependencies/blocked_by"
         )
-        payloads = _pages(
+        payloads = parse.pages(
             self._api(
                 reference.slug,
                 "--paginate",
@@ -557,7 +426,7 @@ class GitHub:
         REST does not show threads, so this goes through GraphQL.
         """
         owner, name = slug.split("/", 1)
-        pages = _documents(
+        pages = parse.documents(
             self._api(
                 slug,
                 "graphql",
@@ -573,7 +442,7 @@ class GitHub:
             )
         )
         return tuple(
-            _review_thread(thread)
+            parse.review_thread(thread)
             for page in pages
             for thread in page["data"]["repository"]["pullRequest"]["reviewThreads"][
                 "nodes"
@@ -595,7 +464,7 @@ class GitHub:
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         """Return the open pull request for a branch of the repository, if any."""
         owner = slug.split("/", 1)[0]
-        found = _pages(
+        found = parse.pages(
             self._api(
                 slug,
                 "--method",
@@ -607,11 +476,11 @@ class GitHub:
                 "state=open",
             )
         )
-        return _pull_request(found[0]) if found else None
+        return parse.pull_request(found[0]) if found else None
 
     def read_pull_request(self, slug: str, number: int) -> PullRequest:
         """Read one pull request, open or not."""
-        return _pull_request(self._pull_request_payload(slug, number))
+        return parse.pull_request(self._pull_request_payload(slug, number))
 
     def pull_request_state(self, slug: str, number: int) -> PullRequestState:
         """Return whether a pull request is open, closed, or merged."""
@@ -623,8 +492,8 @@ class GitHub:
     def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
         """Read every file the pull request changed, with its line counts."""
         path = f"repos/{slug}/pulls/{number}/files?per_page=100"
-        payloads = _pages(self._api(slug, "--paginate", path))
-        return tuple(_pull_request_file(payload) for payload in payloads)
+        payloads = parse.pages(self._api(slug, "--paginate", path))
+        return tuple(parse.pull_request_file(payload) for payload in payloads)
 
     def create_pull_request(
         self,
@@ -652,7 +521,7 @@ class GitHub:
                 },
             )
         )
-        return _pull_request(payload)
+        return parse.pull_request(payload)
 
     def close_pull_request(self, slug: str, number: int) -> None:
         """Close a pull request without merging it."""
@@ -731,7 +600,7 @@ class GitHub:
 
         A status carries no Actions log, so `actions` stays False for it.
         """
-        check_runs = _pages(
+        check_runs = parse.pages(
             self._api(
                 slug,
                 "--paginate",
@@ -739,7 +608,7 @@ class GitHub:
             ),
             "check_runs",
         )
-        statuses = _pages(
+        statuses = parse.pages(
             self._api(
                 slug,
                 "--paginate",
@@ -747,8 +616,8 @@ class GitHub:
             )
         )
         return (
-            *(_check(payload) for payload in check_runs),
-            *_commit_statuses(statuses),
+            *(parse.check(payload) for payload in check_runs),
+            *parse.commit_statuses(statuses),
         )
 
     def check_log(self, slug: str, check: Check) -> str:
@@ -763,8 +632,8 @@ class GitHub:
         )
 
     def _comments(self, slug: str, path: str, kind: str) -> tuple[Comment, ...]:
-        payloads = _pages(self._api(slug, "--paginate", f"{path}?per_page=100"))
-        return tuple(_comment(payload, kind) for payload in payloads)
+        payloads = parse.pages(self._api(slug, "--paginate", f"{path}?per_page=100"))
+        return tuple(parse.comment(payload, kind) for payload in payloads)
 
     def _api(self, slug: str, *arguments: str, fields: JsonObject | None = None) -> str:
         """Run `gh api` with the account's credentials for a repository.

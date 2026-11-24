@@ -111,7 +111,8 @@ src/wonka/          # the package
     host.py         #   the one GitHub web and API host Wonka uses
     account.py      #   who Wonka acts as: the user of `gh`, or a GitHub App
     records.py      #   repository and issue references, and the records read from GitHub
-    github.py       #   issues, comments, and pull requests through `gh api`
+    payloads.py     #   those records read from the JSON GitHub's API answers with
+    github.py       #   issues, sub-issues, comments, and pull requests through `gh api`
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
   prompts/          # packaged prompts and the fencing of untrusted text
