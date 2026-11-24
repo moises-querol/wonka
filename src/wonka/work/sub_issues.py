@@ -60,12 +60,13 @@ def file_pieces(
         plan = with_filed_piece(plan, piece.title, issue_name(filed))
         replace_file(workspace.plan, plan)
         print(f"Filed {filed.url} for the piece {piece.title!r}.")
-    linked = {issue.reference for issue in github.sub_issues(parent)}
+    listed = github.sub_issues(parent)
+    linked = {issue.reference for issue in listed}
     found = _filed(plan, github)
-    for piece, reference in found:
-        if reference not in linked:
-            _link(github, parent, reference, piece, found)
-    return sub_issues(github, parent, plan)
+    missing = [(piece, issue) for piece, issue in found if issue not in linked]
+    for piece, reference in missing:
+        _link(github, parent, reference, piece, found)
+    return sub_issues(github, parent, plan, None if missing else listed)
 
 
 def _filed(plan: str, github: GitHub) -> list[tuple[Piece, IssueReference]]:
@@ -99,9 +100,19 @@ def _link(
     print(f"Linked {reference.url} as a sub-issue of {parent.url}.")
 
 
-def sub_issues(github: GitHub, parent: IssueReference, plan: str) -> list[SubIssue]:
-    """Return each piece of the plan's split with what is known of its issue."""
-    listed = {issue.reference: issue.open for issue in github.sub_issues(parent)}
+def sub_issues(
+    github: GitHub,
+    parent: IssueReference,
+    plan: str,
+    listed: Sequence[LabelledIssue] | None = None,
+) -> list[SubIssue]:
+    """Return each piece of the plan's split with what is known of its issue.
+
+    `listed` are the parent's sub-issues, when they were just read.
+    """
+    if listed is None:
+        listed = github.sub_issues(parent)
+    states = {issue.reference: issue.open for issue in listed}
     found: list[SubIssue] = []
     for piece in pieces(plan):
         reference = piece_issue(piece, github.host)
@@ -114,7 +125,7 @@ def sub_issues(github: GitHub, parent: IssueReference, plan: str) -> list[SubIss
             SubIssue(
                 piece,
                 reference,
-                listed.get(reference),
+                states.get(reference),
                 recorded["url"] if recorded else None,
             )
         )
