@@ -339,17 +339,25 @@ class FakePodman:
     """Stand-in for `subprocess.run` while `wonka.sandbox` asks about containers.
 
     `containers` is the JSON listing `podman ps` returns, `listing_fails`
-    makes that call fail, and every call is recorded in `calls`. Podman
-    starting a container is no part of what this fake answers.
+    makes that call fail, and every call is recorded in `calls`. `images` are
+    the names `podman images` lists, and a pull of one in `pull_fails` fails.
+    Podman starting a container is no part of what this fake answers.
     """
 
     def __init__(self) -> None:
         self.containers: list[dict[str, object]] = []
         self.listing_fails = False
+        self.images: list[str] = []
+        self.pull_fails: set[str] = set()
         self.calls: list[list[str]] = []
 
     def run(self, arguments: list[str], **kwargs: object) -> CompletedProcess[str]:
         self.calls.append(arguments)
+        if arguments[1:2] == ["images"]:
+            listing = [{"Names": [name]} for name in self.images] + [{"Names": None}]
+            return CompletedProcess(arguments, 0, json.dumps(listing), "")
+        if arguments[1:2] == ["pull"] and arguments[-1] in self.pull_fails:
+            return CompletedProcess(arguments, 125, "", "manifest unknown")
         if arguments[1:2] != ["ps"]:
             return CompletedProcess(arguments, 0, "", "")
         return CompletedProcess(
@@ -363,6 +371,11 @@ class FakePodman:
     def listings(self) -> list[list[str]]:
         """The `podman ps` calls the fake answered."""
         return [call for call in self.calls if call[1:2] == ["ps"]]
+
+    @property
+    def pulled(self) -> list[str]:
+        """The images the fake was asked to pull."""
+        return [call[-1] for call in self.calls if call[1:2] == ["pull"]]
 
     @property
     def removed(self) -> list[str]:
