@@ -10,7 +10,7 @@ issue, pull request, or discussion about it.
 Include what an attacker can do, the steps to reproduce it, and the Wonka
 version (`wonka --version`). Use synthetic files and test accounts; never send
 real credentials or tokens. The maintainers aim to answer within a week, and
-credit you in the changelog when the fix is released unless you ask not to be.
+credit you in the release notes when the fix is released unless you ask not to be.
 
 ## Supported versions
 

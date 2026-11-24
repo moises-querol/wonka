@@ -9,5 +9,5 @@ tests, and opens a pull request for you to review.
 - **[FAQ](FAQ.md):** what to do when something goes wrong.
 - **[Architecture](ARCHITECTURE.md):** how Wonka works inside.
 
-The source, issues, changelog, and security policy are on
+The source, issues, and security policy are on
 [GitHub](https://github.com/moises-querol/wonka).

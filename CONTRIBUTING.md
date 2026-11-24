@@ -38,10 +38,7 @@ Wonka is published to PyPI as `wonka-factory`; the import package and the
 command stay `wonka`. To release:
 
 1. Bump the version, such as `uv version --bump patch` (or `minor`, `major`).
-2. In `CHANGELOG.md`, move the entries under `Unreleased` to a new
-   `## [<version>] - <YYYY-MM-DD>` section, and update the comparison links at
-   the bottom.
-3. Commit, tag `v<version>`, and push the tag:
+2. Commit, tag `v<version>`, and push the tag:
 
    ```bash
    git commit -am "chore: release $(uv version --short)"
@@ -49,7 +46,7 @@ command stay `wonka`. To release:
    git push origin main "v$(uv version --short)"
    ```
 
-4. `.github/workflows/publish.yml` builds the distributions, uploads them to
+3. `.github/workflows/publish.yml` builds the distributions, uploads them to
    TestPyPI, and waits. Approve the `pypi` deployment on the run's page to
    upload the same files to PyPI.
 
