@@ -167,7 +167,10 @@ def _open_log(
     The repositories its changes may go to are chosen then, from its labels;
     with several, its plan names the one it changes.
     """
-    if workspace.read_log() is None:
+    data = workspace.read_log()
+    if data is not None and "issue" in data:
+        return IssueLog(workspace, data)
+    if data is None:
         workspace.write_log(new_issue_log(github.issue_details(reference)))
     return IssueLog.load(workspace)
 
