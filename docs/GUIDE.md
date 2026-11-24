@@ -1166,6 +1166,7 @@ need neither Wonka nor its Python packages.
 
 | Skill | What it does |
 | --- | --- |
+| `new-project` | Creates a repository for Wonka in an organization where you may create repositories and Wonka's GitHub App is installed, with `AGENTS.md`, `CONTRIBUTING.md`, a `Makefile`, CI, the `wonka` and `question` labels and the first milestone's dependencies, then hands over to `plan-to-issues`; it creates nothing until you approve |
 | `open-issue` | Opens a GitHub issue labelled `bug` or `question` for a problem to look at later, following the repository's issue template, after checking for an open duplicate |
 | `plan-to-issues` | Turns a project idea into `docs/architecture.md` and GitHub issues grouped into milestones, each an MVP that works end to end, with "blocked by" links so Wonka can work independent issues in parallel; it shows the plan and creates nothing until you approve |
 
@@ -1186,8 +1187,10 @@ and `tar`, or from a clone of Wonka with `sh skills/install.sh`.
 - **Remove one** by deleting its folder.
 
 The skills run `gh` for GitHub, with your own login; `plan-to-issues` also
-runs `python3`, standard library only. An agent that cannot run commands gives
-you the finished text, and for `open-issue` a link to open it yourself.
+runs `python3`, standard library only, and `new-project` runs `git` and the
+new project's own tools, such as `uv` for Python. An agent that cannot run
+commands gives you the finished text, and for `open-issue` a link to open it
+yourself.
 
 ## Configuration
 
