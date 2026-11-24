@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fake_github import FakeGitHub, notices
+from helpers import SPLIT_PLAN, FakeAgentRuns, printed, read_log
+
+from wonka import cli
+from wonka.git import Comment, GitError, IssueReference
+from wonka.settings import workspace_root
+from wonka.work import command as work_command
+from wonka.workspace.issue import IssueWorkspace
+from wonka.workspace.log import new_log
+
+ISSUE = IssueReference("acme", "widgets", 42)
+PARSER = IssueReference("acme", "widgets", 100)
+COMMAND = IssueReference("acme", "widgets", 101)
+
+
+def _split(agent_runs: FakeAgentRuns) -> int:
+    """Plan issue 42 as a split into the parser and the command, after it."""
+    agent_runs.script = [lambda tools: SPLIT_PLAN]
+    return cli.main(["work", "acme/widgets"])
+
+
+def test_a_split_plan_files_each_piece_as_an_unlabelled_sub_issue(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    assert _split(agent_runs) == 0
+
+    parser, command = github.created_issues
+    assert [parser["title"], command["title"]] == ["Add the parser", "Add the command"]
+    assert parser["slug"] == command["slug"] == "acme/widgets"
+    assert parser["body"] == (
+        "Repository: acme/widgets\nScope: Parse it.\nAcceptance criteria:\n"
+        "- It parses.\nAgreements: None\n\nPart of acme/widgets#42"
+    )
+    assert command["body"].endswith("After: Add the parser\n\nPart of acme/widgets#42")
+    assert [number for number, _ in github.added_labels] == []
+    assert github.sub_issue_links == {42: [100, 101]}
+    assert github.blocked_by_links == {101: [100]}
+    plan = labelled.read_text(encoding="utf-8")
+    assert "### Add the parser (acme/widgets#100)\n" in plan
+    assert "### Add the command (acme/widgets#101)\n" in plan
+    assert read_log(labelled)["runs"] == []
+    status = github.status()
+    assert "### Wonka: Split into sub-issues" in status
+    assert f"| {PARSER.url} Add the parser | acme/widgets | open | none yet |" in status
+    assert notices(github) == []
+
+
+def test_an_interrupted_filing_files_only_the_pieces_not_filed_yet(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create = github.create_issue
+
+    def once(slug: str, title: str, body: str) -> IssueReference:
+        if github.created_issues:
+            raise GitError("gh failed: HTTP 502")
+        return create(slug, title, body)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "create_issue", once)
+        assert _split(agent_runs) == 1
+
+    plan = labelled.read_text(encoding="utf-8")
+    assert "### Add the parser (acme/widgets#100)\n" in plan
+    assert "### Add the command\n" in plan
+    assert github.sub_issue_links == {}
+    link = github.add_sub_issue
+
+    def fail_on_command(parent: IssueReference, sub_issue_id: int) -> None:
+        if sub_issue_id == github.issue_id(COMMAND):
+            raise GitError("gh failed: HTTP 502")
+        link(parent, sub_issue_id)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "add_sub_issue", fail_on_command)
+        assert cli.main(["work", "acme/widgets"]) == 1
+
+    assert [issue["title"] for issue in github.created_issues] == [
+        "Add the parser",
+        "Add the command",
+    ]
+    assert github.sub_issue_links == {42: [100]}
+    assert github.blocked_by_links == {101: [100]}
+
+    # The blocked-by link already there is not added again; the parser, a
+    # sub-issue since the last call, is planned.
+    agent_runs.script = [lambda tools: "## Refused\nNot now.\n"]
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert len(github.created_issues) == 2
+    assert github.sub_issue_links == {42: [100, 101]}
+    assert github.blocked_by_links == {101: [100]}
+    assert len(agent_runs.requests) == 2
+
+
+def test_the_sub_issues_are_worked_on_once_their_blockers_close(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _split(agent_runs)
+    capsys.readouterr()
+    agent_runs.script = [lambda tools: "## Refused\nNot now.\n"]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    # The parser is planned as a labelled issue would be; the command waits.
+    assert len(agent_runs.requests) == 2
+    parser = IssueWorkspace.for_issue(workspace_root(), PARSER)
+    assert parser.plan.read_text(encoding="utf-8") == "## Refused\nNot now.\n"
+    log = parser.read_log()
+    assert log is not None
+    assert log["repository"] == "acme/widgets"
+    output = printed(capsys.readouterr().out)
+    assert f"Issue {COMMAND.url}" in output
+    assert "Issue is blocked by: #100" in output
+    assert IssueWorkspace.for_issue(workspace_root(), COMMAND).read_log() is None
+
+
+def test_taking_the_label_off_the_parent_stops_its_sub_issues(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _split(agent_runs)
+    github.issue_labels[42] = set()
+    capsys.readouterr()
+
+    assert work_command.step(github, PARSER) is False  # type: ignore[arg-type]
+
+    assert "Skipped: the issue has no 'wonka' label." in capsys.readouterr().out
+    assert len(agent_runs.requests) == 1
+
+
+def test_the_parent_lists_its_sub_issues_and_closes_once_all_are_closed(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _split(agent_runs)
+    workspace = IssueWorkspace.for_issue(workspace_root(), PARSER)
+    workspace.root.mkdir(parents=True)
+    log = new_log("acme/widgets", {"url": PARSER.url, "number": 100, "title": "x"})
+    log["pull_request"] = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
+    workspace.write_log(log)
+    github.closed_issue_numbers.append(100)
+
+    work_command.step(github, ISSUE)  # type: ignore[arg-type]
+
+    status = github.status()
+    assert (
+        f"| {PARSER.url} Add the parser | acme/widgets | closed | "
+        "https://github.com/acme/widgets/pull/7 |"
+    ) in status
+    assert f"| {COMMAND.url} Add the command | acme/widgets | open |" in status
+    assert 42 not in github.closed_issue_numbers
+    github.closed_issue_numbers.append(101)
+
+    work_command.step(github, ISSUE)  # type: ignore[arg-type]
+
+    assert 42 in github.closed_issue_numbers
+    assert "### Wonka: Done: every sub-issue is closed" in github.status()
+
+
+def test_planning_a_parent_again_is_refused_once_a_piece_is_filed(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _split(agent_runs)
+    plan = labelled.read_text(encoding="utf-8")
+    github.on_issue = [
+        Comment(301, "conversation", "maintainer", "OWNER", "/wonka plan One.", "t")
+    ]
+
+    work_command.step(github, ISSUE)  # type: ignore[arg-type]
+
+    assert labelled.read_text(encoding="utf-8") == plan
+    assert len(agent_runs.requests) == 1
+    log = read_log(labelled)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (301, "refused")
+    ]
+    (reply,) = [body for body in notices(github) if "filed as sub-issues" in body]
+    assert "- acme/widgets#100: Add the parser" in reply
+    assert "- acme/widgets#101: Add the command" in reply
