@@ -24,7 +24,6 @@ from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.store import open_store
 from wonka.workspace.issue import IssueWorkspace
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
@@ -304,10 +303,12 @@ def printed(output: str) -> list[str]:
 def issue_at(folder: Path) -> IssueWorkspace:
     """The issue whose folder is `<workspace>/<owner>/<repository>/<number>`."""
     reference = IssueReference(
-        folder.parent.parent.name, folder.parent.name, int(folder.name)
+        folder.parent.parent.name,
+        folder.parent.name,
+        int(folder.name),
+        settings.github_host(),
     )
-    store = open_store(folder.parents[2], settings.github_host())
-    return IssueWorkspace(folder, reference, store)
+    return IssueWorkspace.for_issue(folder.parents[2], reference)
 
 
 @dataclass(frozen=True)
