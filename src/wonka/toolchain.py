@@ -3,8 +3,9 @@
 A folder's files name its toolchain: `uv.lock` means Python, `go.mod` without
 a `uv.lock` means Go, and `package-lock.json` without either means Node. The
 repository's root and each top-level folder git does not ignore may name one,
-so a Python project can keep a Node app in `web/`. `[toolchains.<name>]`
-replaces a toolchain's built-in image, and
+so a Python project can keep a Node app in `web/`. A toolchain's image is the
+one `[toolchains.<name>]` names, in the config Wonka ships or the user's, with
+`{version}` replaced by the version the folder declares; and
 `[repositories."<owner>/<repository>"]` overrides what the root's files say,
 names a toolchain for a root with none of them with `install`, `test`, and
 `image`, and with `folders` lists the folders to look in instead of the
@@ -14,8 +15,16 @@ top-level ones.
 from __future__ import annotations
 
 import json
+import re
 import shlex
-from collections.abc import Collection, Container, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Container,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
@@ -30,13 +39,8 @@ NODE = "node"
 CUSTOM = "custom"
 # The folder of a toolchain at the repository's root.
 ROOT = "."
-# Astral's Debian image with Python and uv, git, make, and a C compiler. Its
-# install may download the Python a repository asks for into the uv cache.
-PYTHON_IMAGE = "ghcr.io/astral-sh/uv:python3.14-trixie"
-# The official image carries the Go toolchain and its C compiler for cgo code.
-# Built-in images name their registry, since a short name such as `golang` only
-# resolves where Podman's short-name aliases are installed.
-GO_IMAGE = "docker.io/library/golang:1.24"
+# Where an image takes the version the folder declares.
+VERSION = "{version}"
 # A Go test runs offline against the modules the install downloaded; it never
 # fetches a toolchain of its own.
 GO_TEST_VARIABLES = {
@@ -44,13 +48,17 @@ GO_TEST_VARIABLES = {
     "GOPROXY": "off",
     "GOTOOLCHAIN": "local",
 }
-# The official image of the active Node LTS, with npm, git, make, and the C
-# compiler that native modules build with.
-NODE_IMAGE = "docker.io/library/node:26"
 # Under CI, test runners such as Jest and Vitest run once instead of watching.
 NODE_TEST_VARIABLES = {"CI": "true"}
 NODE_LOCK = "package-lock.json"
 NODE_PACKAGE = "package.json"
+# The files that name a Node folder's version, before package.json's engines.
+NODE_VERSION_FILES = (".nvmrc", ".node-version")
+# go.mod's `toolchain go1.X…` line, and its `go 1.X…` directive.
+_GO_TOOLCHAIN = re.compile(r"^toolchain\s+go(1\.\d+)", re.MULTILINE)
+_GO_DIRECTIVE = re.compile(r"^go\s+(1\.\d+)", re.MULTILINE)
+# One Node major version, such as `22`, `v22.3.0`, `22.x`, or `^22`.
+_NODE_MAJOR = re.compile(r"[\^~]?v?(\d+)(?:\.(?:\d+|x|\*))*")
 # The file that names each toolchain, in the order that decides between them.
 LOCK_FILES = (("uv.lock", PYTHON), ("go.mod", GO), (NODE_LOCK, NODE))
 # The languages GitHub names that each toolchain runs.
@@ -65,6 +73,10 @@ _IGNORE_CHECK_TIMEOUT = 60
 
 class ToolchainError(ValueError):
     """No toolchain can be resolved for a repository, naming the setting to fix."""
+
+
+# A file of one folder by its name: its text, or None when it has none.
+Reader = Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -101,27 +113,29 @@ class Toolchain:
         return repository / self.folder
 
 
+# Each toolchain's commands; its image comes from `[toolchains.<name>]`.
 PYTHON_DEFAULTS = Toolchain(
     name=PYTHON,
-    image=PYTHON_IMAGE,
+    image="",
     install="uv sync --frozen",
     test="pytest",
     lint=("ruff check", "ruff format"),
 )
 GO_DEFAULTS = Toolchain(
     name=GO,
-    image=GO_IMAGE,
+    image="",
     install="go mod download",
     test="go test ./...",
     test_variables=GO_TEST_VARIABLES,
 )
 NODE_DEFAULTS = Toolchain(
     name=NODE,
-    image=NODE_IMAGE,
+    image="",
     install="npm ci",
     test="npm test",
     test_variables=NODE_TEST_VARIABLES,
 )
+_DEFAULTS = {PYTHON: PYTHON_DEFAULTS, GO: GO_DEFAULTS, NODE: NODE_DEFAULTS}
 
 
 def kind(names: Container[str]) -> str | None:
@@ -185,7 +199,7 @@ def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain
     """Return the root's toolchain with the section's overrides, or None."""
     name = detect(repository)
     if name is not None:
-        toolchain = _toolchain(repository, slug, ROOT, name, section.test)
+        toolchain = _toolchain(repository, slug, ROOT, name, section)
         return _apply_overrides(toolchain, section)
     if names_commands(section):
         if section.image is None:
@@ -197,7 +211,7 @@ def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain
             _check_node_modules_ignored(repository, slug, ROOT)
         return Toolchain(
             CUSTOM,
-            section.image,
+            custom_image(slug, section.image),
             section.install or "",
             section.test,
             lint=section.lint or (),
@@ -216,23 +230,131 @@ def _toolchain(
     slug: str,
     folder: str,
     name: str,
-    test: str | None = None,
+    section: RepositorySettings | None = None,
 ) -> Toolchain:
-    """Return the defaults of the toolchain `name` for one folder.
+    """Return the defaults of the toolchain `name` for one folder, in its image.
 
-    `test` is the section's test command, which spares a Node root a test
-    script of its own.
+    `section` is the root's `[repositories]` section: its image wins over the
+    toolchain's, and its test command spares a Node root a test script.
     """
-    if name == PYTHON:
-        image = settings.toolchain_image(PYTHON) or PYTHON_IMAGE
-        defaults = replace(PYTHON_DEFAULTS, image=image)
-    elif name == GO:
-        defaults = replace(GO_DEFAULTS, image=settings.toolchain_image(GO) or GO_IMAGE)
+    directory = repository / folder
+    if name == NODE:
+        test = section.test if section else None
+        defaults = _node_defaults(directory, slug, folder, test)
     else:
-        defaults = _node_defaults(repository / folder, slug, folder, test)
-    if (repository / folder / NODE_PACKAGE).is_file():
+        defaults = _DEFAULTS[name]
+    override = section.image if section else None
+    image = toolchain_image(name, folder_reader(directory), slug, override)
+    if (directory / NODE_PACKAGE).is_file():
         _check_node_modules_ignored(repository, slug, folder)
-    return replace(defaults, folder=folder)
+    return replace(defaults, image=image, folder=folder)
+
+
+def folder_reader(directory: Path) -> Reader:
+    """Return a reader of one folder's files in a clone."""
+
+    def read(name: str) -> str | None:
+        file = directory / name
+        return (
+            file.read_text(encoding="utf-8", errors="replace")
+            if file.is_file()
+            else None
+        )
+
+    return read
+
+
+def go_version(read: Reader) -> str | None:
+    """Return `1.X` from go.mod's `toolchain go1.X…` line, else its `go 1.X…`."""
+    text = read("go.mod")
+    if text is None:
+        return None
+    found = _GO_TOOLCHAIN.search(text) or _GO_DIRECTIVE.search(text)
+    return found[1] if found else None
+
+
+def node_version(read: Reader) -> str | None:
+    """Return the Node major version a folder names, or None for none.
+
+    The first of `.nvmrc`, `.node-version`, and `engines.node` in package.json
+    that the folder has decides; a value other than one major version, such as
+    `lts/*` or `>=18`, names none.
+    """
+    for name in NODE_VERSION_FILES:
+        text = read(name)
+        if text is not None:
+            return _node_major(next(iter(text.split()), ""))
+    package = read(NODE_PACKAGE)
+    if package is None:
+        return None
+    try:
+        data = json.loads(package)
+    except json.JSONDecodeError:
+        return None
+    engines = data.get("engines") if isinstance(data, dict) else None
+    wanted = engines.get("node") if isinstance(engines, dict) else None
+    return _node_major(wanted) if isinstance(wanted, str) else None
+
+
+def _node_major(value: str) -> str | None:
+    """Return the major version a value names, if it names exactly one."""
+    found = _NODE_MAJOR.fullmatch(value.strip())
+    return found[1] if found else None
+
+
+# How each toolchain reads the version a folder declares; one without a reader
+# always runs its `default_version`.
+VERSION_READERS: Mapping[str, Callable[[Reader], str | None]] = {
+    GO: go_version,
+    NODE: node_version,
+}
+
+
+def declared_version(name: str, read: Reader) -> str | None:
+    """Return the version of toolchain `name` a folder declares, or None."""
+    reader = VERSION_READERS.get(name)
+    return reader(read) if reader else None
+
+
+def toolchain_image(
+    name: str, read: Reader, slug: str, override: str | None = None
+) -> str:
+    """Return the image a folder of toolchain `name` runs in.
+
+    `override` is the root's `[repositories]` image, which wins over the
+    user's `[toolchains.<name>]` keys, which win over the shipped ones.
+    `{version}` in either becomes the folder's declared version, or else the
+    toolchain's `default_version`.
+    """
+    configured = settings.toolchain_image(name)
+    version = declared_version(name, read) or configured.default_version
+    table = f"[toolchains.{name}]"
+    if override is not None:
+        return fill_version(override, version, f'[repositories."{slug}"]', table)
+    return fill_version(configured.image, version, table, table)
+
+
+def custom_image(slug: str, image: str) -> str:
+    """Return the image of a root no toolchain's files name, which has no version."""
+    where = f'[repositories."{slug}"]'
+    if VERSION in image:
+        raise ToolchainError(
+            f"{where} image {image!r} has {VERSION}, but {slug}'s root names no "
+            "toolchain whose version could go there. Name the image's tag."
+        )
+    return image
+
+
+def fill_version(image: str, version: str | None, where: str, table: str) -> str:
+    """Put the version in an image's `{version}`, or raise naming the table."""
+    if VERSION not in image:
+        return image
+    if version is None:
+        raise ToolchainError(
+            f"{where} image {image!r} has {VERSION}, but the folder declares no "
+            f"version and {table} sets no default_version. Set one there."
+        )
+    return image.replace(VERSION, version)
 
 
 def _folder_kinds(repository: Path, section: RepositorySettings) -> dict[str, str]:
@@ -327,11 +449,9 @@ def _node_defaults(
         where = "" if folder == ROOT else f" in {folder}/"
         raise ToolchainError(f"{slug}{where}: {error}") from error
     lint = (_NODE_LINT,) if scripts.get("lint") else ()
-    image = settings.toolchain_image(NODE) or NODE_IMAGE
     has_test = test is not None or bool(scripts.get("test"))
     return replace(
         NODE_DEFAULTS,
-        image=image,
         lint=lint,
         test=NODE_DEFAULTS.test if has_test else None,
     )
@@ -362,10 +482,12 @@ def names_commands(section: RepositorySettings) -> bool:
 
 
 def _apply_overrides(defaults: Toolchain, section: RepositorySettings) -> Toolchain:
-    """Return the defaults with every field the repository's section sets."""
+    """Return the defaults with every command the repository's section sets.
+
+    Its image is already the defaults', since `_toolchain` fills its version.
+    """
     return replace(
         defaults,
-        image=section.image or defaults.image,
         install=section.install or defaults.install,
         test=section.test or defaults.test,
         lint=defaults.lint if section.lint is None else section.lint,

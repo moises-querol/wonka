@@ -10,6 +10,7 @@ import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast, get_args
 
@@ -28,6 +29,7 @@ from wonka.config import (
     RepositorySettings,
     ResolveThreads,
     ServeSettings,
+    ToolchainImage,
 )
 from wonka.git import ASSOCIATIONS, GitHubHost, UpdateMethod, is_slug
 from wonka.models import APIS, EFFORTS, Provider, builtin_providers
@@ -92,9 +94,10 @@ _APPLY_FIELDS = {
 }
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
-# The detected toolchains, each with an image `[toolchains.<name>]` may set.
-TOOLCHAINS = ("python", "go", "node")
-_TOOLCHAIN_FIELDS = {"image"}
+# The config Wonka ships, whose `[toolchains.<name>]` tables name each detected
+# toolchain's image; the file's own tables replace the keys they set.
+DEFAULTS = Path(__file__).with_name("defaults.toml")
+_TOOLCHAIN_FIELDS = {"image", "default_version"}
 _REPOSITORY_FIELDS = {"image", "install", "test", "lint", "folders"}
 _CHOICES = {
     "draft": DraftMode,
@@ -128,6 +131,16 @@ def load_config(path: Path, required: bool) -> Config:
         providers[name] = parser.provider(providers.get(name), name, table)
     profiles = _profiles(path.parent / "profiles", providers)
     return parser.parse(data, Config(providers=providers, profiles=profiles))
+
+
+@cache
+def shipped_toolchains() -> Mapping[str, Mapping[str, object]]:
+    """Return the `[toolchains.<name>]` tables of the config Wonka ships."""
+    parser = _Parser(DEFAULTS)
+    tables = parser.tables("toolchains", _read_toml(DEFAULTS))
+    for name, table in tables.items():
+        parser.fields(f"[toolchains.{name}]", table, _TOOLCHAIN_FIELDS)
+    return tables
 
 
 def _profiles(folder: Path, providers: Mapping[str, Provider]) -> dict[str, Profile]:
@@ -174,7 +187,7 @@ class _Parser:
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
             repositories=self.repositories(data),
-            toolchain_images=self.toolchain_images(data),
+            toolchains=self.toolchains(data),
         )
 
     def provider(
@@ -478,18 +491,26 @@ class _Parser:
             for slug, table in self.tables("repositories", data).items()
         }
 
-    def toolchain_images(self, data: dict[str, object]) -> dict[str, str]:
-        """Read the image each toolchain runs in instead of its built-in one."""
-        images: dict[str, str] = {}
-        for name, table in self.tables("toolchains", data).items():
+    def toolchains(self, data: dict[str, object]) -> dict[str, ToolchainImage]:
+        """Read each toolchain's image: the shipped table with the keys set here."""
+        shipped = shipped_toolchains()
+        given = self.tables("toolchains", data)
+        for name, table in given.items():
             where = f"[toolchains.{name}]"
-            if name not in TOOLCHAINS:
-                raise self.fail(f"{where}: use one of {', '.join(TOOLCHAINS)}.")
+            if name not in shipped:
+                raise self.fail(f"{where}: use one of {', '.join(shipped)}.")
             self.fields(where, table, _TOOLCHAIN_FIELDS)
-            image = self.string(where, "image", table)
-            if image is not None:
-                images[name] = image
-        return images
+            for key in table:
+                self.required(where, key, table[key])
+        toolchains = {}
+        for name, defaults in shipped.items():
+            where = f"[toolchains.{name}]"
+            table = {**defaults, **given.get(name, {})}
+            toolchains[name] = ToolchainImage(
+                image=self.required(where, "image", table.get("image")),
+                default_version=self.string(where, "default_version", table),
+            )
+        return toolchains
 
     def repository(self, slug: str, table: dict[str, object]) -> RepositorySettings:
         where = f'[repositories."{slug}"]'

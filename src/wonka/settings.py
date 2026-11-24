@@ -23,6 +23,7 @@ from wonka.config import (
     DraftMode,
     RepositorySettings,
     ResolveThreads,
+    ToolchainImage,
 )
 from wonka.config_file import load_config
 from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
@@ -264,9 +265,25 @@ def serve_shutdown_seconds() -> int:
     return config().serve.shutdown_seconds
 
 
-def toolchain_image(name: str) -> str | None:
-    """Return the image `[toolchains.<name>]` sets, or None for the built-in one."""
-    return config().toolchain_images.get(name)
+def toolchain_image(name: str) -> ToolchainImage:
+    """Return the image of `[toolchains.<name>]`, with the keys the file sets.
+
+    The shipped defaults give every key the file leaves out.
+    """
+    return config().toolchains[name]
+
+
+def configured_images() -> list[str]:
+    """Return every image the config names: each toolchain's and repository's.
+
+    An image may still hold `{version}` in its tag.
+    """
+    loaded = config()
+    toolchains = [toolchain.image for toolchain in loaded.toolchains.values()]
+    repositories = [
+        section.image for section in loaded.repositories.values() if section.image
+    ]
+    return [*toolchains, *repositories]
 
 
 def workspace_root() -> Path:

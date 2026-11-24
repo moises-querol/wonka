@@ -173,6 +173,18 @@ class RepositorySettings:
     folders: tuple[str, ...] | None = None
 
 
+@dataclass(frozen=True)
+class ToolchainImage:
+    """The image a toolchain runs in, as `[toolchains.<name>]` names it.
+
+    `{version}` in `image` stands for the version a folder declares, or else
+    `default_version`; None means there is no version to fall back on.
+    """
+
+    image: str
+    default_version: str | None = None
+
+
 def _home_path(name: str) -> Path:
     return Path("~/.wonka", name).expanduser().resolve()
 
@@ -201,7 +213,8 @@ class Config:
 
     `roles` maps a role, or `default` for the roles not listed, to the
     profile it runs; `max_agent_steps` maps a role, or `default`, to the step
-    limit the file sets for it.
+    limit the file sets for it. `toolchains` holds each toolchain's image, the
+    shipped defaults with the keys the file sets.
     """
 
     providers: Mapping[str, Provider] = field(default_factory=builtin_providers)
@@ -214,7 +227,7 @@ class Config:
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
-    toolchain_images: Mapping[str, str] = field(default_factory=dict)
+    toolchains: Mapping[str, ToolchainImage] = field(default_factory=dict)
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.

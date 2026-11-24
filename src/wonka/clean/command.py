@@ -10,7 +10,7 @@ from wonka import sandbox
 from wonka.apply.learn import learn_merged
 from wonka.git import AppError, GitError, GitHub
 from wonka.profiles import read_merged_profile
-from wonka.settings import github_account, workspace_root
+from wonka.settings import configured_images, github_account, workspace_root
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import FINISHED, Log
 
@@ -71,6 +71,10 @@ def run(args: argparse.Namespace) -> int:
     pull request's merged profile, read from its files on GitHub; unfinished
     work that was merged is learned from first. A read or a lesson that fails
     is printed and keeps the clone for the next call.
+
+    Last, every tag of a configured or shipped image found on this machine is
+    pulled again, so floating tags get upstream fixes; a pull that fails is
+    printed and the clean goes on.
     """
     sandbox.remove_leftover_containers()
     deleted = 0
@@ -102,4 +106,5 @@ def run(args: argparse.Namespace) -> int:
         deleted += 1
     if not deleted:
         print("Nothing to delete.")
+    sandbox.refresh(configured_images())
     return 0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from wonka.sandbox.images import refresh
 from wonka.sandbox.podman import (
     ListedContainer,
     SandboxError,
@@ -28,6 +29,7 @@ __all__ = [
     "list_containers",
     "probe",
     "pull",
+    "refresh",
     "remove_leftover_containers",
     "run_module",
     "run_program",

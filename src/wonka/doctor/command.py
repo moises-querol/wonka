@@ -35,7 +35,7 @@ from wonka.git import (
 )
 from wonka.models import ModelFactory, ModelSettings
 from wonka.prompts import SECURITY
-from wonka.toolchain import PYTHON, PYTHON_IMAGE
+from wonka.toolchain import PYTHON, ToolchainError, fill_version
 
 logger = logging.getLogger(__name__)
 
@@ -199,12 +199,14 @@ def _prompts(checklist: Checklist, loaded: Config | None) -> None:
 
 
 def _checked_images(loaded: Config) -> dict[str, str]:
-    """Return the images doctor pulls and probes, by toolchain.
+    """Return the images doctor pulls and probes, by toolchain: Python's.
 
-    Python's is checked whether built in or set; Go's and Node's built-in
-    images only when a run needs them, which pulls them then.
+    The other toolchains' images take the version a repository declares, so a
+    run pulls them; `wonka doctor <url>` names the ones a repository resolves to.
     """
-    return {PYTHON: PYTHON_IMAGE} | dict(loaded.toolchain_images)
+    python = loaded.toolchains[PYTHON]
+    where = f"[toolchains.{PYTHON}]"
+    return {PYTHON: fill_version(python.image, python.default_version, where, where)}
 
 
 def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
@@ -228,7 +230,12 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         )
         return
     checklist.add(State.PASS, "sandbox", "every repository's code runs in podman")
-    for name, image in _checked_images(loaded).items():
+    try:
+        images = _checked_images(loaded)
+    except ToolchainError as error:
+        checklist.add(State.FAIL, f"{PYTHON} sandbox image", str(error))
+        return
+    for name, image in images.items():
         checklist.run(
             f"{name} sandbox image",
             lambda image=image: sandbox.pull(image),
@@ -262,7 +269,11 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
     # Without podman, the sandbox check already fails.
     if shutil.which("podman") is None:
         return
-    images = tuple(_checked_images(loaded).values())
+    try:
+        images = tuple(_checked_images(loaded).values())
+    except ToolchainError:
+        # The sandbox check already fails on it.
+        images = ()
     try:
         listed = sandbox.list_containers()
     except sandbox.SandboxError as error:
