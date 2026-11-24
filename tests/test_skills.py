@@ -45,7 +45,30 @@ def _install(*targets: Path) -> list[str]:
 
 
 def test_wonka_ships_skills() -> None:
-    assert [skill.name for skill in _skills()] == ["open-issue", "plan-to-issues"]
+    assert [skill.name for skill in _skills()] == [
+        "new-project",
+        "open-issue",
+        "plan-to-issues",
+    ]
+
+
+def test_new_project_checks_the_owner_and_hands_over_to_plan_to_issues() -> None:
+    text = (SKILLS / "new-project" / "SKILL.md").read_text(encoding="utf-8")
+
+    for command in (
+        "gh api user/memberships/orgs",
+        "members_can_create_repositories",
+        "gh api orgs/<org>/installations",
+        "gh repo create <org>/<name>",
+        "gh label create wonka",
+        "gh label create question",
+    ):
+        assert command in text
+    assert "Never\n  fall back to the user's personal account" in text
+    assert "create nothing yet" in text
+    assert "`plan-to-issues`" in text
+    assert "first milestone needs no `build:`" in text
+    assert "## Without a shell or a logged-in `gh`" in text
 
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
