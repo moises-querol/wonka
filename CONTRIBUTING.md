@@ -48,7 +48,9 @@ command stay `wonka`. To release:
 
 3. `.github/workflows/publish.yml` builds the distributions, uploads them to
    TestPyPI, and waits. Approve the `pypi` deployment on the run's page to
-   upload the same files to PyPI.
+   upload the same files to PyPI. The run then builds the container image
+   from that wheel and pushes `ghcr.io/moises-querol/wonka:<version>` and
+   `:latest`.
 
 A tag that does not match the version in `pyproject.toml` fails the build
 and publishes nothing.
@@ -67,7 +69,9 @@ Only a maintainer can do this, in the PyPI, TestPyPI, and GitHub settings:
    releases.
 
 The first upload turns each pending publisher into the project's trusted
-publisher. No PyPI token is stored anywhere.
+publisher. No PyPI token is stored anywhere. The image pushes with the run's
+own `GITHUB_TOKEN`; its first push creates the `wonka` package on GHCR,
+private until a maintainer makes it public in the package's settings.
 
 ## Agent skills
 

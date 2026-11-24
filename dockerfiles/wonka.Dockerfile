@@ -6,6 +6,9 @@
 # through the host user's Podman socket that CONTAINER_HOST names.
 FROM docker.io/library/python:3.13-slim-trixie
 
+LABEL org.opencontainers.image.source=https://github.com/moises-querol/wonka
+
+ARG DEBIAN_FRONTEND=noninteractive
 COPY --from=ghcr.io/astral-sh/uv:0.11.23 /uv /uvx /usr/local/bin/
 
 # Debian's gh lags far behind, so it comes from GitHub's own repository.
