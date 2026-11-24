@@ -734,3 +734,67 @@ def test_a_python_image_with_no_version_to_fill_fails_naming_the_table(
     (line,) = check_lines(capsys.readouterr().out, "python sandbox image")
     assert line.startswith("[FAIL] python sandbox image: [toolchains.python] image")
     assert "default_version" in line
+
+
+def test_doctor_in_a_container_checks_the_sandbox_through_container_host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marker = tmp_path / ".containerenv"
+    marker.touch()
+    monkeypatch.setattr(doctor, "CONTAINER_MARKERS", (marker,))
+    socket = "unix:///run/user/1000/podman/podman.sock"
+    monkeypatch.setenv("CONTAINER_HOST", socket)
+    calls: list[list[str]] = []
+    sockets: list[str | None] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        sockets.append(doctor.os.environ.get("CONTAINER_HOST"))
+        listing = arguments[1:3] == ["ps", "-a"]
+        return subprocess.CompletedProcess(
+            arguments, 0, "[]" if listing else "ran\n", ""
+        )
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+
+    assert cli.main(["doctor"]) == 0
+
+    output = capsys.readouterr().out
+    assert check_lines(output, "sandbox") == [
+        f"[PASS] sandbox: every repository's code runs in podman through "
+        f"CONTAINER_HOST {socket}"
+    ]
+    assert check_lines(output, "python sandbox")[0].startswith("[PASS]")
+    assert check_lines(output, doctor.LEFTOVER_CONTAINERS)[0].startswith("[PASS]")
+    assert [arguments[1] for arguments in calls] == ["pull", "run", "ps"]
+    assert sockets == [socket] * 3
+
+
+@pytest.mark.parametrize("marker", [".containerenv", ".dockerenv"])
+def test_doctor_in_a_container_without_container_host_fails_naming_it(
+    marker: str,
+    tmp_path: Path,
+    fake_podman: FakePodman,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / marker).touch()
+    monkeypatch.setattr(
+        doctor,
+        "CONTAINER_MARKERS",
+        (tmp_path / ".containerenv", tmp_path / ".dockerenv"),
+    )
+
+    assert cli.main(["doctor"]) == 1
+
+    assert fake_podman.calls == []
+    output = capsys.readouterr().out
+    assert check_lines(output, "sandbox") == [
+        "[FAIL] sandbox: Wonka runs in a container and CONTAINER_HOST is not "
+        "set, so podman cannot start a sandbox next to it. Mount the host "
+        "user's Podman socket and set CONTAINER_HOST to it."
+    ]
+    assert not check_lines(output, "python sandbox")
+    assert not check_lines(output, doctor.LEFTOVER_CONTAINERS)
