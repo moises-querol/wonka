@@ -98,6 +98,7 @@ def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
         "python": ToolchainImage("ghcr.io/astral-sh/uv:debian"),
         "go": ToolchainImage("docker.io/library/golang:{version}", "1"),
         "node": ToolchainImage("docker.io/library/node:{version}", "lts"),
+        "rust": ToolchainImage("docker.io/library/rust:{version}", "1"),
     }
 
 
