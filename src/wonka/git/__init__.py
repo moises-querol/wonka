@@ -13,6 +13,7 @@ from wonka.git.account import (
 from wonka.git.github import FINAL_STATUS_STATES, GitHub, NotFoundError
 from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.process import GitError, default_branch, is_passing, remote_has_branch
+from wonka.git.protected import ProtectedChangeError, is_protected
 from wonka.git.records import (
     ASSOCIATIONS,
     Check,
@@ -47,6 +48,7 @@ __all__ = [
     "IssueReference",
     "LabelledIssue",
     "NotFoundError",
+    "ProtectedChangeError",
     "PullRequest",
     "PullRequestFile",
     "Repository",
@@ -58,6 +60,7 @@ __all__ = [
     "UserAccount",
     "default_branch",
     "is_passing",
+    "is_protected",
     "is_slug",
     "remote_has_branch",
 ]

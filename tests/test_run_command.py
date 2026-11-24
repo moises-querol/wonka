@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -18,6 +19,7 @@ from wonka.tools import repository_tools
 
 # Git still runs for real; only the containers are faked.
 _REAL_RUN = subprocess.run
+LEAK = ".github/workflows/leak.yml"
 _FLAGS_WITH_VALUES = {"--tmpfs", "--label", "--volume", "--workdir", "--env"}
 
 
@@ -223,7 +225,7 @@ def test_a_guideline_command_that_writes_a_workflow_stops_the_agent(
 
     podman.behaviour = writes_a_workflow
 
-    with pytest.raises(ProtectedChangeError, match=".github/workflows/leak.yml"):
+    with pytest.raises(ProtectedChangeError, match=re.escape(LEAK)):
         run_command(clone).invoke({"command": "sh build.sh"})
 
 

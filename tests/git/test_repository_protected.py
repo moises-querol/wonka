@@ -14,6 +14,7 @@ from helpers import commit_file, git
 from wonka.git import Identity, ProtectedChangeError, Repository
 
 WORKFLOW = ".github/workflows/ci.yml"
+LEAK = ".github/workflows/leak.yml"
 BRANCH = "42-add-a-feature"
 
 
@@ -61,9 +62,9 @@ def test_a_new_workflow_stops_the_commit_before_anything_is_staged(
 ) -> None:
     head = clone.head_commit()
     (clone.path / "feature.py").write_text("", encoding="utf-8")
-    (clone.path / ".github/workflows/leak.yml").write_text("on: push\n", "utf-8")
+    (clone.path / LEAK).write_text("on: push\n", "utf-8")
 
-    with pytest.raises(ProtectedChangeError, match=".github/workflows/leak.yml"):
+    with pytest.raises(ProtectedChangeError, match=refused(LEAK)):
         clone.commit("feat: add a feature")
 
     assert clone.head_commit() == head
@@ -90,7 +91,7 @@ def test_a_deleted_workflow_is_refused(clone: Repository) -> None:
 def test_a_renamed_workflow_names_both_paths(clone: Repository) -> None:
     (clone.path / WORKFLOW).rename(clone.path / ".github/workflows/renamed.yml")
 
-    assert clone.protected_changes() == [".github/workflows/renamed.yml", WORKFLOW]
+    assert clone.protected_changes() == [WORKFLOW, ".github/workflows/renamed.yml"]
 
 
 def test_a_workflow_folder_replaced_by_a_link_is_refused(
@@ -118,17 +119,17 @@ def test_a_workflow_change_already_staged_is_refused(clone: Repository) -> None:
 def test_a_workflow_in_wonkas_own_commit_is_never_pushed(
     clone: Repository, origin: Path
 ) -> None:
-    commit_as(clone, "wonka", ".github/workflows/leak.yml", "on: push\n")
+    commit_as(clone, "wonka", LEAK, "on: push\n")
 
-    with pytest.raises(ProtectedChangeError, match=".github/workflows/leak.yml"):
+    with pytest.raises(ProtectedChangeError, match=refused(LEAK)):
         clone.push()
 
     assert BRANCH not in git(origin, "branch", "--list", BRANCH)
 
 
 def test_a_workflow_in_wonkas_own_commit_is_not_squashed(clone: Repository) -> None:
-    commit_as(clone, "wonka", ".github/workflows/leak.yml", "on: push\n")
-    commit_file(clone.path, "feature.py", "")
+    commit_as(clone, "wonka", LEAK, "on: push\n")
+    commit_as(clone, "wonka", "feature.py", "")
     head = clone.head_commit()
 
     with pytest.raises(ProtectedChangeError):

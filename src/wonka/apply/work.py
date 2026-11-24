@@ -111,7 +111,8 @@ class Work:
         """Install the toolchains of folders not installed yet, or `every` one.
 
         A round may add a folder's lock file, whose toolchain then needs its
-        install before its tests run.
+        install before its tests run. An install that changes a protected path
+        raises `ProtectedChangeError`.
         """
         toolchains = [
             toolchain
@@ -119,6 +120,7 @@ class Work:
             if every or toolchain.folder not in self.installed
         ]
         install_dependencies(self.repository.path, toolchains, command_timeout())
+        self.repository.check_protected(committed=False)
         self.installed.update(toolchain.folder for toolchain in toolchains)
 
     def history(self) -> str:

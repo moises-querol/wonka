@@ -24,7 +24,9 @@ def write_workflow(repository: Path) -> None:
 
 
 def published_branches(origin: Path) -> list[str]:
-    return git(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+    return git(
+        origin, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+    ).split()
 
 
 def test_a_test_run_that_writes_a_workflow_stops_the_issue_unpublished(

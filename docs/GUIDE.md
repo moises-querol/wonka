@@ -1132,6 +1132,15 @@ ones a killed run or a reboot left at startup, and `clean` when it runs.
 fails. It only names a container of Python's or a configured image without
 the label, which may be your own; Wonka never removes one.
 
+Wonka never stages, commits or pushes a change under `.github/workflows`, even
+one the repository's own code made during an install, a test run, or a
+guideline command. An issue whose clone holds one stops with an error naming
+the clone and each file, and every later run of it stops the same way until you
+act: find what wrote the file, then undo the change in the clone with git
+(`git -C <clone> status` shows it), or delete the issue's folder and branch to
+start over. A workflow change you keep with `wonka sandbox --write` stops the
+issue too.
+
 Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
 run `git` or `gh`, even when a guideline or skill names them, and security
 rules steer every prompt, but a hostile issue
