@@ -922,6 +922,15 @@ What happens where:
   the pull request, its CI checks, and the lessons.
 - The pull request names the issue as `acme/tracker#42`, in its title and in
   its `Closes` line.
+- **For the sub-issues of a split:** each branch is named after the parent,
+  `wonka/<parent owner>/<parent repository>/<parent number>-<slug>`, with the
+  parent's title as the slug, so the branches of one split share a name in
+  every repository. Pieces that go to the same repository carry their number
+  in the `## Split`'s order: `42-1-<slug>`, `42-2-<slug>`, … A repository with
+  one piece gets no number.
+- A sub-issue's pull request says `Closes <sub-issue>` and `Part of <parent>`,
+  never closing the parent, and lists the pull requests the other pieces
+  already have.
 - Wonka's GitHub login or App needs access to both repositories, and `wonka
   serve` needs the webhook on both. Run `wonka doctor <url>` for each.
 

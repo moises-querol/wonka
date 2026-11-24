@@ -606,6 +606,24 @@ request already holds. A branch in another repository than its issue's is named
 after the issue's repository, so it never collides with that repository's own
 branches.
 
+**A split's branches** are named after the parent, so one split reads as one
+change across repositories (`branch_naming` in `targets.py`):
+- A sub-issue's branch always names the parent's repository, even in that
+  repository, so it never reads as the parent's own branch there.
+- Pieces sharing a repository carry their number among them, in the
+  `## Split`'s order, before the slug, so a slug ending in a number is not
+  read as one.
+- `branch_issue` reads such a branch as the parent, then the parent's
+  `plan.md` gives the sub-issue: the piece filed for the delivery's
+  repository, picked by the piece number when several share it. A parent
+  that filed nothing there keeps the branch as its own.
+- Webhooks, the open pull request limit and `clean` therefore count each pull
+  request against its own sub-issue; `clean` reads it from the sub-issue's
+  log, which is its own workspace.
+- A sub-issue's pull request is written from its own plan. `apply/split_links.py`
+  rewrites any closing keyword for the parent as `Part of <parent>` and lists
+  the pull requests its siblings' logs record.
+
 **Skipping.** An issue waits while a blocker is open, and when the open pull
 request limit is reached. Blockers are read only for issues GitHub says have
 some, to save requests. The `[github]` `label` is re-read right before each

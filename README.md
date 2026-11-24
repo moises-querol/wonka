@@ -146,7 +146,8 @@ see which version is installed.
   request targets.
 - **Splits large issues.** An issue that needs several pull requests, such as
   one across repositories, becomes sub-issues that Wonka files, works on, and
-  lists on the issue, which it closes once they are all closed.
+  lists on the issue, which it closes once they are all closed. Their pull
+  requests share the issue's branch name and link one another.
 - **Files what it cannot solve.** A problem outside the plan, a question
   only you can answer, or anything you ask in a comment to track for later
   becomes a `bug` or `question` issue, linked from the pull request.
