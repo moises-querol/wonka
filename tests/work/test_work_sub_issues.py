@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub, notices
 from helpers import SPLIT_PLAN, FakeAgentRuns, printed, read_log
+from split_fixtures import write_log
 
 from wonka import cli
 from wonka.git import Comment, GitError, IssueReference
 from wonka.settings import workspace_root
 from wonka.work import command as work_command
 from wonka.workspace.issue import IssueWorkspace
-from wonka.workspace.log import new_log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 PARSER = IssueReference("acme", "widgets", 100)
@@ -145,11 +145,8 @@ def test_the_parent_lists_its_sub_issues_and_closes_once_all_are_closed(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _split(agent_runs)
-    workspace = IssueWorkspace.for_issue(workspace_root(), PARSER)
-    workspace.root.mkdir(parents=True)
-    log = new_log("acme/widgets", {"url": PARSER.url, "number": 100, "title": "x"})
-    log["pull_request"] = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
-    workspace.write_log(log)
+    pull_request = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
+    write_log(PARSER, "acme/widgets", pull_request=pull_request)
     github.closed_issue_numbers.append(100)
 
     work_command.step(github, ISSUE)  # type: ignore[arg-type]
