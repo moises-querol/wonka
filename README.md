@@ -80,9 +80,9 @@ has none. Update it with `uv tool upgrade wonka-factory`.
 
 ### Turn it on for the team
 
-`wonka work` takes the next action on every open issue labelled `wonka`: it
-plans and implements new issues, and follows up on pull
-requests. `wonka serve` acts on GitHub webhooks as they arrive. Try it once by
+`wonka work` takes the next action on every open issue labelled `wonka`, and
+on the sub-issues it filed for them: it plans and implements new issues, and
+follows up on pull requests. `wonka serve` acts on GitHub webhooks as they arrive. Try it once by
 hand:
 
 ```bash
@@ -123,7 +123,7 @@ again to have Wonka address your comments.
 | `wonka doctor [<url>]` | Checks the setup and repository access |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
-| `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka`, up to `N` at once; `--yolo` merges every green pull request |
+| `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
 | `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
@@ -144,6 +144,9 @@ see which version is installed.
   updates the plan's acceptance criteria when you overrule one,
   fixes failed CI checks, and resolves conflicts with the branch the pull
   request targets.
+- **Splits large issues.** An issue that needs several pull requests, such as
+  one across repositories, becomes sub-issues that Wonka files, works on, and
+  lists on the issue, which it closes once they are all closed.
 - **Files what it cannot solve.** A problem outside the plan, a question
   only you can answer, or anything you ask in a comment to track for later
   becomes a `bug` or `question` issue, linked from the pull request.
