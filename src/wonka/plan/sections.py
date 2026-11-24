@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict
 
 # The first line of a plan that refuses its issue instead of planning it.
@@ -41,6 +41,8 @@ _FIELD = re.compile(
     r"\**\s*:\s*\**\s*(?P<text>.*)",
     re.IGNORECASE,
 )
+# A piece's title once Wonka filed it, as in `Add the setting (acme/tracker#43)`.
+_FILED = re.compile(r"(?P<title>.*?)\s*\((?P<issue>[\w.-]+/[\w.-]+#\d+)\)")
 
 
 def refusal(plan: str) -> str | None:
@@ -96,7 +98,9 @@ class Piece:
     """One pull request of a split: where it goes, what it does, and its order.
 
     `agreements` are what it must agree on with the other pieces, and `after`
-    the titles of the pieces that must merge first.
+    the titles of the pieces that must merge first. `issue` is the
+    `<owner>/<repo>#<number>` its heading names once Wonka filed it, and
+    `text` the lines under its heading.
     """
 
     title: str
@@ -105,6 +109,8 @@ class Piece:
     criteria: tuple[str, ...]
     agreements: tuple[str, ...]
     after: tuple[str, ...]
+    issue: str | None = None
+    text: str = field(default="", compare=False)
 
 
 def _plain_value(text: str) -> str:
@@ -112,8 +118,10 @@ def _plain_value(text: str) -> str:
     return text.strip().strip("`*_ \t")
 
 
-def _piece(title: str, lines: list[str]) -> Piece:
+def _piece(heading: str, lines: list[str]) -> Piece:
     """Read one `### <title>` subsection of a split into a piece."""
+    filed = _FILED.fullmatch(heading)
+    title = filed["title"] if filed else heading
     fields: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in lines:
@@ -142,6 +150,8 @@ def _piece(title: str, lines: list[str]) -> Piece:
         criteria=listed("acceptance criteria"),
         agreements=listed("agreements"),
         after=tuple(_plain_value(part) for part in after if _plain_value(part)),
+        issue=filed["issue"] if filed else None,
+        text="\n".join(lines).strip(),
     )
 
 
@@ -151,11 +161,7 @@ def pieces(plan: str) -> list[Piece]:
     A plan without the section, or one written as `## Too large`, has none.
     """
     lines = plan_section(plan, SPLIT.removeprefix("## ")) or []
-    titles = {
-        number: heading["title"]
-        for number, line in enumerate(lines)
-        if (heading := _HEADING.fullmatch(line)) and len(heading["level"]) == 3
-    }
+    titles = _piece_headings(lines)
     if not titles:
         return []
     ends = [*list(titles)[1:], len(lines)]
@@ -164,6 +170,37 @@ def pieces(plan: str) -> list[Piece]:
         for (start, title), end in zip(titles.items(), ends, strict=True)
         if title
     ]
+
+
+def _piece_headings(lines: list[str]) -> dict[int, str]:
+    """Return the title of each `###` heading among the lines, by line number."""
+    return {
+        number: heading["title"]
+        for number, line in enumerate(lines)
+        if (heading := _HEADING.fullmatch(line)) and len(heading["level"]) == 3
+    }
+
+
+def with_filed_piece(plan: str, title: str, issue: str) -> str:
+    """Return the plan with the split's piece `title` named after its issue.
+
+    Its heading becomes `### <title> (<owner>/<repo>#<number>)`, which is how
+    the plan records that the piece was filed, so it is never filed twice.
+    """
+    lines = plan.splitlines()
+    section = _section(lines, SPLIT.removeprefix("## "))
+    if section is None:
+        raise ValueError("The plan has no split to name an issue in.")
+    for number, heading in _piece_headings(lines[section.start : section.stop]).items():
+        if heading == title:
+            lines[section.start + number] = f"### {title} ({issue})"
+            return "\n".join(lines) + ("\n" if plan.endswith("\n") else "")
+    raise ValueError(f"The plan's split has no unfiled piece {title!r}.")
+
+
+def filed_pieces(plan: str) -> list[Piece]:
+    """Return the pieces of the plan's split that Wonka filed as issues."""
+    return [piece for piece in pieces(plan) if piece.issue]
 
 
 def split_problems(plan: str, allowed: Sequence[str]) -> list[str]:
@@ -187,6 +224,11 @@ def split_problems(plan: str, allowed: Sequence[str]) -> list[str]:
             )
         if not piece.criteria:
             problems.append(f"the piece {piece.title!r} has no acceptance criteria")
+        if piece.issue:
+            problems.append(
+                f"the piece {piece.title!r} names the issue {piece.issue}, which "
+                "only Wonka does once it files the piece"
+            )
     return problems
 
 

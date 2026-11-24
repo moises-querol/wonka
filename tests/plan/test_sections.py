@@ -8,6 +8,7 @@ from wonka.plan.sections import (
     already_done,
     carried_out,
     category,
+    filed_pieces,
     for_a_person,
     missing_sections,
     person_only,
@@ -18,6 +19,7 @@ from wonka.plan.sections import (
     split_for_a_person,
     split_problems,
     steps,
+    with_filed_piece,
 )
 
 PLAN = """\
@@ -161,6 +163,45 @@ def test_split_reads_each_piece_with_its_fields() -> None:
     assert split(SPLIT) is not None
     assert split(SPLIT).startswith("### Add the parser")  # type: ignore[union-attr]
     assert missing_sections(SPLIT) == []
+
+
+def test_a_piece_keeps_its_text_for_the_issue_filed_from_it() -> None:
+    first, second = pieces(SPLIT)
+
+    assert first.text.startswith("**Repository:** `acme/widgets`")
+    assert first.text.endswith("- The format is version 2.")
+    assert second.text.endswith("After: Add the parser, Add the docs")
+    assert first.issue is None
+
+
+def test_a_filed_piece_is_named_after_its_issue_and_keeps_its_title() -> None:
+    plan = with_filed_piece(SPLIT, "Add the command", "acme/tracker#43")
+
+    assert "### Add the command (acme/tracker#43)\n" in plan
+    assert plan.endswith("## Risks\n- None.\n")
+    found = pieces(plan)
+    assert [piece.title for piece in found] == ["Add the parser", "Add the command"]
+    assert [piece.issue for piece in found] == [None, "acme/tracker#43"]
+    assert [piece.title for piece in filed_pieces(plan)] == ["Add the command"]
+    assert found[1].after == ("Add the parser", "Add the docs")
+
+
+def test_a_piece_is_named_after_one_issue_only() -> None:
+    plan = with_filed_piece(SPLIT, "Add the parser", "acme/tracker#43")
+
+    with pytest.raises(ValueError, match="no unfiled piece 'Add the parser'"):
+        with_filed_piece(plan, "Add the parser", "acme/tracker#44")
+    with pytest.raises(ValueError, match="no split"):
+        with_filed_piece("## Steps\n- Do it.\n", "Add the parser", "acme/x#1")
+
+
+def test_a_new_split_cannot_name_issues_of_its_own() -> None:
+    plan = with_filed_piece(SPLIT, "Add the parser", "acme/tracker#43")
+
+    assert split_problems(plan, ["acme/widgets", "acme/gadgets"]) == [
+        "the piece 'Add the parser' names the issue acme/tracker#43, which only "
+        "Wonka does once it files the piece"
+    ]
 
 
 def test_an_older_too_large_plan_is_still_a_split_without_pieces() -> None:
