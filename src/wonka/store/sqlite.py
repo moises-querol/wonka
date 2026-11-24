@@ -40,10 +40,13 @@ IssueText = Literal["log", "plan"]
 _REPOSITORY = (
     "repositories.host = ? AND repositories.owner = ? AND repositories.name = ?"
 )
-_ISSUE = (
-    "FROM issues JOIN repositories ON repositories.id = issues.repository_id "
-    f"WHERE {_REPOSITORY} AND issues.number = ?"
-)
+# Each table of per-repository rows joined to its repository, so a query
+# picks a repository's rows with `_REPOSITORY`.
+_BY_REPOSITORY = {
+    table: f"{table} JOIN repositories ON repositories.id = {table}.repository_id"
+    for table in ("issues", "lessons", "baselines", "budgets")
+}
+_ISSUE = f"FROM {_BY_REPOSITORY['issues']} WHERE {_REPOSITORY} AND issues.number = ?"
 _ISSUE_ID = f"SELECT issues.id {_ISSUE}"
 _READ_ISSUE: dict[IssueText, str] = {
     column: f"SELECT issues.{column} {_ISSUE}" for column in ("log", "plan")
@@ -63,8 +66,8 @@ _SAVE_ISSUE: dict[IssueText, str] = {
 }
 _LESSONS = (
     "SELECT lessons.id, lessons.lesson, lessons.origin, sources.owner, "  # noqa: S608
-    "sources.name, source.number, lessons.source_url FROM lessons "
-    "JOIN repositories ON repositories.id = lessons.repository_id "
+    "sources.name, source.number, lessons.source_url "
+    f"FROM {_BY_REPOSITORY['lessons']} "
     "LEFT JOIN issues AS source ON source.id = lessons.source_issue_id "
     "LEFT JOIN repositories AS sources ON sources.id = source.repository_id "
     f"WHERE {_REPOSITORY} AND lessons.kind = ? AND lessons.status = ? "
@@ -258,9 +261,8 @@ class SQLiteStore(Store):
     def issues(self) -> list[tuple[str, int]]:
         with self._reading() as connection:
             rows = connection.execute(
-                "SELECT repositories.owner || '/' || repositories.name, "
-                "issues.number FROM issues JOIN repositories "
-                "ON repositories.id = issues.repository_id "
+                "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
+                f"issues.number FROM {_BY_REPOSITORY['issues']} "
                 "WHERE repositories.host = ? "
                 "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
                 "ORDER BY 1, issues.number",
@@ -521,8 +523,7 @@ class SQLiteStore(Store):
     def baseline(self, slug: str) -> str | None:
         with self._reading() as connection:
             row = connection.execute(
-                "SELECT baselines.tree FROM baselines JOIN repositories "  # noqa: S608
-                "ON repositories.id = baselines.repository_id "
+                f"SELECT baselines.tree FROM {_BY_REPOSITORY['baselines']} "  # noqa: S608
                 f"WHERE {_REPOSITORY}",
                 self._names(slug),
             ).fetchone()
@@ -541,8 +542,7 @@ class SQLiteStore(Store):
     def daily_tokens(self, slug: str, day: date) -> int:
         with self._reading() as connection:
             row = connection.execute(
-                "SELECT budgets.tokens FROM budgets JOIN repositories "  # noqa: S608
-                "ON repositories.id = budgets.repository_id "
+                f"SELECT budgets.tokens FROM {_BY_REPOSITORY['budgets']} "  # noqa: S608
                 f"WHERE {_REPOSITORY} AND budgets.day = ?",
                 (*self._names(slug), day.isoformat()),
             ).fetchone()
