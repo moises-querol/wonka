@@ -64,8 +64,9 @@ def file_pieces(
     linked = {issue.reference for issue in listed}
     found = _filed(plan, github)
     missing = [(piece, issue) for piece, issue in found if issue not in linked]
+    ids: dict[IssueReference, int] = {}
     for piece, reference in missing:
-        _link(github, parent, reference, piece, found)
+        _link(github, parent, reference, piece, found, ids)
     return sub_issues(github, parent, plan, None if missing else listed)
 
 
@@ -83,20 +84,28 @@ def _link(
     reference: IssueReference,
     piece: Piece,
     filed: Sequence[tuple[Piece, IssueReference]],
+    ids: dict[IssueReference, int],
 ) -> None:
     """Mark the piece blocked by those it comes after, then make it a sub-issue.
 
     `After:` names pieces by title; a name that is no piece of the split
-    blocks nothing. A link already there is not added again.
+    blocks nothing. A link already there is not added again. `ids` holds the
+    issue ids already looked up, so each is asked of GitHub once.
     """
+
+    def issue_id(issue: IssueReference) -> int:
+        if issue not in ids:
+            ids[issue] = github.issue_id(issue)
+        return ids[issue]
+
     by_title = {other.title: issue for other, issue in filed}
     blockers = [by_title[title] for title in piece.after if title in by_title]
     if blockers:
         present = {issue.reference for issue in github.blocked_by(reference)}
         for blocker in blockers:
             if blocker not in present:
-                github.add_blocked_by(reference, github.issue_id(blocker))
-    github.add_sub_issue(parent, github.issue_id(reference))
+                github.add_blocked_by(reference, issue_id(blocker))
+    github.add_sub_issue(parent, issue_id(reference))
     print(f"Linked {reference.url} as a sub-issue of {parent.url}.")
 
 
