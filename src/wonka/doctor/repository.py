@@ -28,6 +28,9 @@ from wonka.toolchain import (
     NODE_PACKAGE,
     PYTHON,
     ROOT,
+    RUST,
+    RUST_LOCK,
+    RUST_MANIFEST,
     Reader,
     ToolchainError,
     custom_image,
@@ -354,10 +357,12 @@ _PYTHON_LOCK_PRESENT = _present_check(_PYTHON_LOCK)
 _PYTEST_CHECK = f"{_PYTHON_LOCK} includes pytest"
 _GO_LOCK_PRESENT = _present_check(_GO_LOCK)
 _NODE_LOCK_PRESENT = _present_check(NODE_LOCK)
+_RUST_LOCK_PRESENT = _present_check(RUST_LOCK)
 _LOCK_CHECK_NAMES = (
     _PYTHON_LOCK_PRESENT,
     _PYTEST_CHECK,
     _GO_LOCK_PRESENT,
+    _RUST_LOCK_PRESENT,
     _NODE_LOCK_PRESENT,
     _TEST_SCRIPT_CHECK,
 )
@@ -387,6 +392,7 @@ def _lock_checks(
 
     `uv.lock` means Python and must include pytest; `go.sum` means Go and must
     be readable, though a Go module without dependencies has only its `go.mod`;
+    `Cargo.lock` means Rust, and a `Cargo.toml` without it fails;
     `package-lock.json` means Node, whose package.json must define the test
     script `npm test` runs unless another folder's toolchain has tests. With
     none of them, the repository's section must name its commands, or
@@ -405,6 +411,8 @@ def _lock_checks(
     for name in (_GO_LOCK, _GO_MODULE):
         if _base_file(checklist, github, slug, name, branch).found:
             return GO
+    if _base_file(checklist, github, slug, RUST_LOCK, branch).found:
+        return RUST
     section = settings.repositories().get(slug, RepositorySettings())
     node_lock = _base_file(checklist, github, slug, NODE_LOCK, branch)
     if node_lock.found:
@@ -420,6 +428,13 @@ def _lock_checks(
     if names_commands(section):
         checklist.add(State.PASS, _TOOLCHAIN_CHECK, f'named in [repositories."{slug}"]')
         return CUSTOM
+    if _base_file(checklist, github, slug, RUST_MANIFEST, branch).found:
+        checklist.add(
+            State.FAIL,
+            _TOOLCHAIN_CHECK,
+            undetected(slug, has_package=False, has_crate=True),
+        )
+        return None
     if folders:
         listed = ", ".join(f"{folder}/" for folder in folders)
         checklist.add(State.PASS, _TOOLCHAIN_CHECK, f"none at the root; in {listed}")
