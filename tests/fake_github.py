@@ -17,6 +17,7 @@ from wonka.git import (
     Issue,
     IssueReference,
     LabelledIssue,
+    MergeQueueState,
     NotFoundError,
     PullRequest,
     PullRequestFile,
@@ -135,6 +136,14 @@ class FakeGitHub:
         self.drafts: list[bool] = []
         self.merges: list[tuple[int, str, str]] = []
         self.merge_error: GitError | None = None
+        # Base branches with a merge queue, and what the queue does.
+        self.queue_branches: set[str] = set()
+        self.queue_lookup_error: GitError | None = None
+        self.queued: list[tuple[int, str]] = []
+        self.enqueue_error: GitError | None = None
+        self.queue_state = MergeQueueState(queued=True, draft=False, removal=None)
+        self.queue_state_error: GitError | None = None
+        self.queue_state_lookups: list[int] = []
         self.review_summaries: list[Comment] = []
         self.pull_request_states: dict[int, str] = {}
         self.state_errors: dict[int, Exception] = {}
@@ -465,6 +474,22 @@ class FakeGitHub:
         self.merges.append((number, title, head_commit))
         if self.merge_error:
             raise self.merge_error
+
+    def has_merge_queue(self, slug: str, branch: str) -> bool:
+        if self.queue_lookup_error:
+            raise self.queue_lookup_error
+        return branch in self.queue_branches
+
+    def enqueue_pull_request(self, slug: str, pull_request: PullRequest) -> None:
+        self.queued.append((pull_request.number, pull_request.head_commit))
+        if self.enqueue_error:
+            raise self.enqueue_error
+
+    def merge_queue_state(self, slug: str, number: int) -> MergeQueueState:
+        self.queue_state_lookups.append(number)
+        if self.queue_state_error:
+            raise self.queue_state_error
+        return self.queue_state
 
     def add_comment(self, slug: str, number: int, body: str) -> int:
         if "comment" in self.write_failures:
