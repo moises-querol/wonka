@@ -416,8 +416,7 @@ def test_a_refusal_to_queue_is_printed_with_githubs_message_and_not_retried(
 
     assert (
         "GitHub refused to add the pull request to the merge queue: gh failed: "
-        "GraphQL: Pull request is not in a mergeable state"
-        in capsys.readouterr().err
+        "GraphQL: Pull request is not in a mergeable state" in capsys.readouterr().err
     )
     log = read_log(plan)
     assert log["merge_refused"] is True
