@@ -160,8 +160,8 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed; Python's image and each `[toolchains]` image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder; and a warning for a language no toolchain runs | With a URL |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -1116,7 +1116,8 @@ it lists the issue with its last status, such as `pr_open`.
 
 **`clean`** keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone. It
-also clears the leftover sandbox containers, as [Safety](#safety) describes.
+also clears the leftover sandbox containers and pulls the toolchain images
+again, as [Safety](#safety) describes.
 Before it deletes the clone of unfinished work whose pull request merged, it
 learns implement lessons from it with the `lessons` role's model; when that
 fails, the clone stays and the next `clean` tries again. A pull request it
@@ -1182,9 +1183,22 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
 Wonka runs the repository's tests, the commands its guidelines and skills
 name, and its toolchain's dependency install in a disposable Podman container, so a hostile
 issue has much less to reach. Every toolchain's code runs there, in its own
-image, and never on your machine: Python's is Astral's uv image, with Python,
-uv, git, make, and a C compiler. A Python install may download the Python
-version the repository asks for; its tests then run offline on it.
+image, and never on your machine. No image is named in Wonka's code: each
+comes from the `[toolchains.<name>]` tables of the `defaults.toml` that
+Wonka ships, with the version the repository declares in the image's tag:
+
+| Toolchain | Shipped image | Version from |
+| --- | --- | --- |
+| `python` | `ghcr.io/astral-sh/uv:debian`: the current Debian with uv, git, make, and a C compiler, and no Python | None: the install downloads the Python the repository asks for, and its tests then run offline on it |
+| `go` | `docker.io/library/golang:{version}`, else `golang:1` | `1.X` from `go.mod`'s `toolchain go1.X…` line, else its `go 1.X…` directive |
+| `node` | `docker.io/library/node:{version}`, else `node:lts` | One major version, such as `22`, `v22.3.0`, `22.x`, or `^22`, from the first of `.nvmrc`, `.node-version`, and `engines.node` in `package.json` the folder has; any other value, such as `lts/*` or `>=18`, names none |
+
+To change an image, set the key in your own `[toolchains.<name>]` table, as
+[Settings](#settings) lists; it replaces only that key. `node:lts` moves to a
+new major version each October, so a repository that must not move pins its
+version in `.nvmrc`. Podman keeps the copy of a tag it pulled first, so
+`wonka clean` pulls every tag of each configured or shipped image found on
+this machine again, printing any pull that fails and cleaning on.
 
 The sandbox needs the `podman` and `passt` packages, such as
 `sudo apt-get install podman passt`: `passt` provides the `pasta` command the
@@ -1519,8 +1533,9 @@ Relative paths are relative to the config file.
 | `[serve]` `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
-| `[toolchains.<name>]` `image` | `ghcr.io/astral-sh/uv:python3.14-trixie` for `python`, `docker.io/library/golang:1.24` for `go`, `docker.io/library/node:26` for `node` | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. Name the registry, as in `docker.io/library/golang:1.24`: `wonka doctor` pulls only such a name, and a short one resolves only where Podman has an alias for it |
-| `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands |
+| `[toolchains.<name>]` `image` | The shipped image, as [Safety](#safety) lists | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. `{version}` in it becomes the version the folder declares, else `default_version`; an image with `{version}` and no version to put there stops the run naming the table. Name the registry, as in `docker.io/library/golang:{version}`: Wonka pulls only such a name, and a short one resolves only where Podman has an alias for it |
+| `[toolchains.<name>]` `default_version` | `1` for `go`, `lts` for `node`, unset for `python` | What `{version}` becomes in a folder that declares no version |
+| `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands. `{version}` in `image` works as in `[toolchains.<name>]`, except for a root no toolchain's files name |
 | `[repositories."<owner>/<repository>"]` `folders` | Every top-level folder | Folders, relative to the root, that may hold a toolchain besides the root's, such as `["apps/web"]`; they replace the top-level ones |
 
 ### Toolchains

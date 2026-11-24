@@ -117,6 +117,7 @@ src/wonka/          # the package
     merging.py      #   merging pull requests, directly or through a merge queue
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
+  defaults.toml     # the shipped config: each toolchain's image and default version
   prompts/          # packaged prompts and the fencing of untrusted text
 skills/             # agent skills in the Agent Skills format, and the POSIX script that installs them
 tests/              # the tests, in the same folders as the package they cover
@@ -133,6 +134,15 @@ the file decides which branches Wonka force-pushes. It is checked completely
 when it is loaded, so a mistake stops a command before anything is cloned, and
 the rest of Wonka can trust its values. A test keeps the example config equal
 to the code's defaults.
+
+**Shipped defaults.** No image or registry is named in Wonka's code, and a
+test fails on a module that names one. The package ships `defaults.toml`,
+whose `[toolchains.<name>]` tables name each toolchain's image and default
+version, and the config file is read over it: each key a user's table sets
+replaces the shipped one. Updating an image is then a config change, never a
+release, and a new toolchain needs a table there. An image's `{version}` is
+filled where a folder's toolchain is resolved, from the version its files
+declare, so the config keeps the template.
 
 Before any work, a command loads the environment, the config file, and the
 profiles folder beside it, and checks that the keys of the models it will use are set.
@@ -933,13 +943,23 @@ container, never on the host. What bounds that code:
   root and each top-level folder git does not ignore, or the folders
   `[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`, or
   `package-lock.json`, and returns one toolchain per folder that has one: its
-  image and the install, test, and lint commands that run it, in that folder,
-  with `[toolchains.<name>]` replacing a built-in image and the repository's
-  section overriding the root's; a clone with no toolchain, or none with tests,
+  image and the install, test, and lint commands that run it, in that folder;
+  a clone with no toolchain, or none with tests,
   stops the command before any model call. `apply` detects them again before
   each round's tests and installs a folder whose lock file the round added.
   GitHub's language count serves only a warning in `doctor` and planning,
-  never the detection. Every toolchain has an image, and every such process
+  never the detection.
+- **The image.** The root's `[repositories]` `image` wins over the
+  `[toolchains.<name>]` keys of the config file, which win over the shipped
+  ones. Its `{version}` becomes the version the folder's files declare, as
+  the toolchain's version reader finds it (`go.mod` for Go; `.nvmrc`,
+  `.node-version`, or `engines.node` for Node; none for Python), or else
+  `default_version`.
+  Python's image has no Python, so a module always runs with the folder's
+  `.venv/bin/python`, which links to the interpreter the install downloaded.
+  The run log records the image of every step. `wonka clean` pulls each local
+  tag of a configured or shipped image's repository again, since Podman keeps
+  the copy of a tag it pulled first. Every toolchain has an image, and every such process
   starts in `environment.py`, which hands the toolchain's image and folder to
   the `sandbox` package, so no code path runs it on the host instead.
 - **The container.** Each process runs in its own
