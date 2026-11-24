@@ -114,6 +114,7 @@ src/wonka/          # the package
     records.py      #   repository and issue references, and the records read from GitHub
     payloads.py     #   those records read from the JSON GitHub's API answers with
     github.py       #   issues, sub-issues, comments, and pull requests through `gh api`
+    merging.py      #   merging pull requests, directly or through a merge queue
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
   prompts/          # packaged prompts and the fencing of untrusted text
