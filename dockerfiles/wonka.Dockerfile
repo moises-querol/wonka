@@ -25,6 +25,12 @@ RUN uv pip install --system --no-cache /tmp/dist/*.whl && rm -rf /tmp/dist
 
 RUN useradd --create-home wonka
 USER wonka
-ENV PYTHONUNBUFFERED=1
+# HOME is the host's, where only ~/.wonka is mounted, so podman, gh, and uv
+# keep their own files under /tmp, which any user may write.
+ENV PYTHONUNBUFFERED=1 \
+    XDG_CONFIG_HOME=/tmp/xdg/config \
+    XDG_CACHE_HOME=/tmp/xdg/cache \
+    XDG_DATA_HOME=/tmp/xdg/data \
+    XDG_STATE_HOME=/tmp/xdg/state
 
 ENTRYPOINT ["wonka"]
