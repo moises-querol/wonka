@@ -14,11 +14,12 @@ from wonka.agent import complete
 from wonka.apply.commit import commit_message, unfenced, usable_subject
 from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.replies import answer, reply_texts
+from wonka.apply.split_links import SplitLinks, split_links, with_split_links
 from wonka.apply.work import Work
-from wonka.git import GitHub, PullRequest
+from wonka.git import GitHub, IssueReference, PullRequest
 from wonka.models import ModelFactory
 from wonka.plan.sections import for_a_person, split_for_a_person
-from wonka.settings import draft_mode
+from wonka.settings import draft_mode, github_host
 from wonka.workspace.log import IssueDetails
 
 logger = logging.getLogger(__name__)
@@ -49,20 +50,29 @@ def pull_request_text(
     changed_files: Sequence[str],
     template: str | None,
     guidelines: str,
+    links: SplitLinks | None = None,
 ) -> tuple[str, str, dict[str, object]]:
     """Write the pull request's title and body; return them with token usage.
 
     The title follows the repository's guidelines, or Conventional Commits
     without them, and is also used for the commit. The body always links the
     issue, as `mention` names it, so merging closes it. A `## For a person`
-    section the writer added is dropped: publishing adds the plan's own.
+    section the writer added is dropped: publishing adds the plan's own. The
+    issue of a split's piece, given its `links`, is part of its parent, which
+    the body names and never closes, and lists its siblings' pull requests.
     """
+    part_of = (
+        [f"Issue {mention} is one piece of the split of issue {links.parent}."]
+        if links
+        else []
+    )
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("pull_request.md"),
         request="\n\n".join(
             [
                 f"Issue {mention}:\n" + prompts.fence("issue_title", issue["title"]),
+                *part_of,
                 prompts.fence("plan", plan),
                 "Implementation report:\n" + prompts.fence("report", report),
                 "Changed files:\n" + prompts.file_list(changed_files),
@@ -82,7 +92,15 @@ def pull_request_text(
     body, _ = split_for_a_person(body)
     if not _closes(mention, body):
         body = f"{body}\n\nCloses {mention}".strip()
+    if links:
+        body = with_split_links(body, links)
     return title, body, usage
+
+
+def _issue(work: Work) -> IssueReference:
+    """The issue the work is for."""
+    number = work.log.data["issue"]["number"]
+    return IssueReference.from_slug(work.workspace.slug, number, github_host())
 
 
 @dataclass(frozen=True)
@@ -116,6 +134,7 @@ def commit_work(
                 changed_files=repository.changed_files(),
                 template=repository.pull_request_template(),
                 guidelines=work.written_guidelines,
+                links=split_links(_issue(work), work.log.code_slug),
             )
         target = PullRequestText(title, body)
     else:
