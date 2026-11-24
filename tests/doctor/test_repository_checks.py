@@ -11,6 +11,7 @@ from helpers import ISSUE_URL, FakeAgentRuns, check_lines, configure
 from wonka import cli
 from wonka.doctor import command as doctor
 from wonka.doctor import repository
+from wonka.doctor.checklist import Checklist, State
 from wonka.git import AppError, GitError, GitHubApp
 
 
@@ -27,6 +28,10 @@ def test_issue_repository_checks_are_read_only_and_aggregate_results(
     assert "[PASS] issue comments read" in output
     assert "[PASS] repository clone access" in output
     assert "[PASS] pull requests read" in output
+    assert (
+        "[PASS] issue, sub-issue, and blocked-by creation: the token's user has "
+        "push, triage" in output
+    )
     assert "[PASS] check runs read" in output
     assert "[PASS] uv.lock present" in output
     assert "[PASS] uv.lock includes pytest" in output
@@ -350,3 +355,61 @@ def test_enterprise_repository_urls_and_ls_remote_environment(
         ("https://ghe.example.com/acme/widgets.git", {"GH_HOST": "ghe.example.com"})
     ]
     assert "read issue #42" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("settings", "state", "detail"),
+    [
+        (
+            {"has_issues": False, "permissions": {"push": True}},
+            "FAIL",
+            "acme/widgets has issues turned off",
+        ),
+        (
+            {"has_issues": True, "permissions": {"pull": True}},
+            "FAIL",
+            "has only pull access to acme/widgets; give it at least the triage role",
+        ),
+        ({"has_issues": True}, "NOT VERIFIED", "did not show the token's role"),
+    ],
+)
+def test_doctor_says_what_filing_sub_issues_is_missing(
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    settings: dict[str, object],
+    state: str,
+    detail: str,
+) -> None:
+    diagnostics.repository_settings = settings
+
+    cli.main(["doctor", ISSUE_URL])
+
+    (line,) = check_lines(
+        capsys.readouterr().out, "issue, sub-issue, and blocked-by creation"
+    )
+    assert line.startswith(f"[{state}]")
+    assert detail in line
+
+
+@pytest.mark.parametrize(
+    ("granted", "state"),
+    [("write", State.PASS), ("read", State.FAIL), (None, State.FAIL)],
+)
+def test_doctor_checks_the_app_may_write_issues(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    granted: str | None,
+    state: State,
+) -> None:
+    app = object.__new__(GitHubApp)
+    permissions = {"issues": granted} if granted else {}
+    monkeypatch.setattr(app, "permissions", lambda slug: permissions)
+    github.account = app  # type: ignore[assignment]
+    checklist = Checklist()
+
+    repository._issue_writes(checklist, github, "acme/widgets")  # type: ignore[arg-type]
+
+    (result,) = checklist.results
+    assert result.state is state
+    if state is State.FAIL:
+        assert "grant Issues: read and write" in result.detail

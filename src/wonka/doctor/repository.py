@@ -13,6 +13,7 @@ from wonka.git import (
     AppError,
     GitError,
     GitHub,
+    GitHubApp,
     IssueReference,
     NotFoundError,
     RepositoryReference,
@@ -132,6 +133,7 @@ def _repository_reads(
         lambda: f"read {len(github.pull_requests(slug))} open pull requests",
         "Grant pull requests read access on this repository.",
     )
+    _issue_writes(checklist, github, slug)
     if branch is None:
         for name in ("check runs read", *_LOCK_CHECK_NAMES, *_FOLDER_CHECK_NAMES):
             checklist.add(
@@ -150,6 +152,65 @@ def _repository_reads(
     if folders is not None:
         kinds = {*folders.values(), *([root] if root else [])}
         _languages_check(checklist, github, slug, kinds)
+
+
+_ISSUE_WRITES_CHECK = "issue, sub-issue, and blocked-by creation"
+# The repository roles that may add sub-issues and blocked-by links.
+_LINKING_ROLES = frozenset({"triage", "push", "maintain", "admin"})
+
+
+def _issue_writes(checklist: Checklist, github: GitHub, slug: str) -> None:
+    """Check that Wonka may file a split's pieces as linked sub-issues here.
+
+    Nothing is written: the repository's settings and the token's grants say
+    whether issues, sub-issues, and blocked-by links can be created.
+    """
+    try:
+        has_issues, roles = github.repository_access(slug)
+        granted = (
+            github.account.permissions(slug).get("issues")
+            if isinstance(github.account, GitHubApp)
+            else None
+        )
+    except (GitError, AppError) as error:
+        checklist.add(State.FAIL, _ISSUE_WRITES_CHECK, f"{error}")
+        return
+    if not has_issues:
+        checklist.add(
+            State.FAIL,
+            _ISSUE_WRITES_CHECK,
+            f"{slug} has issues turned off; turn them on in its settings so "
+            "Wonka can file a split's pieces there.",
+        )
+    elif isinstance(github.account, GitHubApp):
+        if granted == "write":
+            checklist.add(State.PASS, _ISSUE_WRITES_CHECK, "the App may write issues")
+        else:
+            checklist.add(
+                State.FAIL,
+                _ISSUE_WRITES_CHECK,
+                f"the App's installation grants Issues: {granted or 'no access'}; "
+                "grant Issues: read and write to create issues, sub-issues, and "
+                "blocked-by links.",
+            )
+    elif roles & _LINKING_ROLES:
+        held = ", ".join(sorted(roles & _LINKING_ROLES))
+        checklist.add(State.PASS, _ISSUE_WRITES_CHECK, f"the token's user has {held}")
+    elif roles:
+        checklist.add(
+            State.FAIL,
+            _ISSUE_WRITES_CHECK,
+            f"the token's user has only {', '.join(sorted(roles))} access to "
+            f"{slug}; give it at least the triage role to add sub-issues and "
+            "blocked-by links.",
+        )
+    else:
+        checklist.add(
+            State.NOT_VERIFIED,
+            _ISSUE_WRITES_CHECK,
+            "GitHub did not show the token's role; it needs Issues read and "
+            "write, and at least the triage role.",
+        )
 
 
 _FOLDERS_CHECK = "toolchain folders"
@@ -343,6 +404,7 @@ def _repository_check_names(
         "repository clone access",
         *base,
         "pull requests read",
+        _ISSUE_WRITES_CHECK,
         "check runs read",
         *_LOCK_CHECK_NAMES,
         *_FOLDER_CHECK_NAMES,

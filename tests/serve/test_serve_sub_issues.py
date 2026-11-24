@@ -98,8 +98,12 @@ def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     for reference in (ISSUE, PARSER):
         workspace = IssueWorkspace.for_issue(workspace_root(), reference)
         workspace.root.mkdir(parents=True, exist_ok=True)
-        details = {"url": reference.url, "number": reference.number, "title": "x"}
-        workspace.write_log(new_log("acme/widgets", details))
+        workspace.write_log(
+            new_log(
+                "acme/widgets",
+                {"url": reference.url, "number": reference.number, "title": "x"},
+            )
+        )
     github.labelled = [LabelledIssue(ISSUE)]
     github.open_pull_requests = [
         PullRequest(7, "https://github.com/acme/widgets/pull/7", branch="wonka/42-x"),
