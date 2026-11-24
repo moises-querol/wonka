@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from wonka.git import IssueReference
-from wonka.lessons import MAX_LESSONS, WINDOW, Lessons, render
+from wonka.lessons import MAX_LESSONS, WINDOW, Lessons, lesson_lines, render
 from wonka.store import Lesson, open_store
 from wonka.workspace.log import LessonKind
 
@@ -225,3 +225,9 @@ def test_an_added_lesson_keeps_its_source_issue_and_url(lessons: Lessons) -> Non
     assert lessons.store.lessons(SLUG, "review") == [
         Lesson("- Always check the docs.", "learned", other, url)
     ]
+
+
+def test_lesson_lines_keep_only_the_lessons_of_a_text() -> None:
+    text = "# Implement\n\n  - Always a. (#3)\nnot a lesson\n- Never b.\n- Maybe c.\n"
+
+    assert lesson_lines(text) == ["- Always a. (#3)", "- Never b."]

@@ -48,6 +48,13 @@ def render(lesson: Lesson, slug: str) -> str:
     return f"{lesson.text} ({mention})"
 
 
+def lesson_lines(text: str) -> list[str]:
+    """The lessons among the lines of a text, such as a lessons file of a
+    Wonka before the store; its other lines are ignored."""
+    lines = (line.strip() for line in text.splitlines())
+    return [line for line in lines if _LESSON.fullmatch(line)]
+
+
 def _well_formed(lesson: str) -> bool:
     return bool(_LESSON.fullmatch(lesson)) and len(lesson) <= MAX_LESSON_CHARS
 
