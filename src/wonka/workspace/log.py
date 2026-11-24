@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
 from wonka.config import SettingSource
@@ -369,6 +369,14 @@ class Log(LogFields):
     repository: str
     issue: IssueDetails
     runs: list[Run]
+
+
+def unread_version(log: Mapping[str, object]) -> str | None:
+    """Why this Wonka cannot read a log of another version, or None if it can."""
+    version = log.get("version")
+    if version == LOG_VERSION:
+        return None
+    return f"has log version {version}; this Wonka reads version {LOG_VERSION}"
 
 
 def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> Log:

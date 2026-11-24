@@ -15,7 +15,6 @@ from wonka.git import GitHubHost, IssueReference
 from wonka.redact import log_tail
 from wonka.store import Store, open_store
 from wonka.workspace.log import (
-    LOG_VERSION,
     UPDATED,
     CodeStep,
     LastStep,
@@ -25,6 +24,7 @@ from wonka.workspace.log import (
     Round,
     Run,
     StepTimes,
+    unread_version,
 )
 
 # The statuses of an issue no call is working on.
@@ -134,11 +134,8 @@ class IssueWorkspace:
         data = self.store.log(self.issue)
         if data is None:
             return None
-        if data.get("version") != LOG_VERSION:
-            raise ValueError(
-                f"The log of {self.slug}#{self.issue.number} has log version "
-                f"{data.get('version')}; this Wonka reads version {LOG_VERSION}."
-            )
+        if (problem := unread_version(data)) is not None:
+            raise ValueError(f"The log of {self.slug}#{self.issue.number} {problem}.")
         return cast(Log, data)
 
     def write_log(self, log: Log, *, touch: bool = True) -> None:
