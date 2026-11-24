@@ -1,7 +1,8 @@
 name: Publish
 
 # Pushing a tag v<version> releases that version: build once, upload it to
-# TestPyPI, then, once a reviewer approves the pypi environment, to PyPI.
+# TestPyPI, then, once a reviewer approves the pypi environment, to PyPI, and
+# then publish the container image built from that same wheel.
 on:
   push:
     tags:
@@ -67,3 +68,41 @@ jobs:
           name: distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-images:
+    # Runs once PyPI has the release, from the very wheel uploaded there.
+    needs: publish-to-pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/moises-querol/wonka
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist/
+      - name: Build the image
+        run: |
+          docker build -f dockerfiles/wonka.Dockerfile \
+            -t "$IMAGE:${TAG#v}" -t "$IMAGE:latest" dist/
+      - name: Check that the image runs the tag's version
+        run: |
+          printed="$(docker run --rm "$IMAGE:${TAG#v}" --version)"
+          if [ "$printed" != "wonka ${TAG#v}" ]; then
+            echo "The image prints \"$printed\", not wonka ${TAG#v}." >&2
+            exit 1
+          fi
+      - name: Log in to the GitHub Container Registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push the image
+        run: |
+          docker push "$IMAGE:${TAG#v}"
+          docker push "$IMAGE:latest"

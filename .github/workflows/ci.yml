@@ -41,3 +41,26 @@ jobs:
           wheel=$(ls dist/*.whl)
           uv run --isolated --no-project --with "$wheel" wonka --version
           uv run --isolated --no-project --with "$wheel" wonka --help
+
+  image:
+    # Builds the container image from the wheel as a release would, and runs
+    # each tool in it. It never logs in to a registry or pushes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.11"
+      - name: Build the wheel
+        run: uv build --no-sources --wheel
+      - name: Build the image
+        run: docker build -f dockerfiles/wonka.Dockerfile -t wonka dist/
+      - name: Run each tool in the image
+        run: |
+          docker run --rm wonka --version
+          docker run --rm --entrypoint git wonka --version
+          docker run --rm --entrypoint gh wonka --version
+          docker run --rm --entrypoint uv wonka --version
+          docker run --rm --entrypoint podman wonka --version
