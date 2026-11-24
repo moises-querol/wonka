@@ -21,6 +21,7 @@ from wonka.agent import (
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.issues import issue_tool
+from wonka.apply.merge_queue import describe
 from wonka.apply.rebase import reviewed_update
 from wonka.apply.review import MAX_DIFF_CHARS, judged, review, tree_section, words
 from wonka.apply.work import Work
@@ -36,6 +37,8 @@ from wonka.workspace.log import Criterion, Review, Round, Run, Tests
 STEP_LIMIT = "The round ended at its step or time limit."
 # The `input` of the round that checks resolved conflicts with no agent.
 CONFLICTS_CHECK = "conflicts_check"
+# The `input` of the round that checks work the merge queue removed, with no agent.
+MERGE_QUEUE_CHECK = "merge_queue_check"
 # How many reviewed rounds of a run may leave one criterion unmet.
 MAX_UNMET_ROUNDS = 3
 _NO_REPORT = (
@@ -71,6 +74,14 @@ _REASONS = {
         "then failed. Fix what resolving them broke, so the work still does "
         "what the plan says, and change nothing else."
     ),
+    "merge_queue": (
+        "The plan is implemented and its pull request was in the base branch's "
+        "merge queue, which ran its checks on the pull request merged into the "
+        "latest base branch and removed it for the reason below. The branch was "
+        "just brought up to date with the base branch, and the last round in the "
+        "audit log shows what then failed. Fix that, so the work passes merged "
+        "into the base branch, and change nothing else."
+    ),
     "test_failures": (
         "The full test suite fails after the previous round. Fix the failures; "
         "their output is in the last round of the audit log."
@@ -103,6 +114,9 @@ def _request(work: Work, reason: str) -> str:
             "CI checks that fail on the pull request, to fix as well:\n"
             f"{checks_text(work.checks)}"
         )
+    removal = work.log.data["runs"][-1].get("merge_queue_removal")
+    if removal:
+        pieces.append(f"The merge queue removed the pull request: {describe(removal)}.")
     changed_files = work.repository.changed_files()
     if changed_files:
         pieces.append(
@@ -394,12 +408,20 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     agent works in and that does not count against the limit: the agents are
     needed only if the update broke something. Work that already passed review
     is reviewed only on what the update changed, as `reviewed_update` says.
+    Work the merge queue removed gets the same first round, reviewed as
+    `_earlier_review` says, so the agents run only when it fails on the
+    updated base branch.
     """
-    if trigger == "conflicts":
+    if trigger in ("conflicts", "merge_queue"):
         work.check_cancelled()
         work.check_budget()
-        checked = work.log.begin_round(CONFLICTS_CHECK)
-        reviewed, update = reviewed_update(work) or (None, None)
+        if trigger == "conflicts":
+            checked = work.log.begin_round(CONFLICTS_CHECK)
+            earlier = reviewed_update(work)
+        else:
+            checked = work.log.begin_round(MERGE_QUEUE_CHECK)
+            earlier = _earlier_review(work, work.repository.working_tree())
+        reviewed, update = earlier or (None, None)
         tests, unmet = test_and_review(work, checked, reviewed, update)
         if _failure(tests, unmet) is None:
             return None

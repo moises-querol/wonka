@@ -246,3 +246,28 @@ class PullRequestFile:
     status: str
     additions: int
     deletions: int
+
+
+@dataclass(frozen=True)
+class QueueRemoval:
+    """GitHub's merge queue taking a pull request out without merging it.
+
+    `reason` is GitHub's own word for why, such as `merge_conflict`,
+    `failed_checks`, or `manual`; `by_person` says a person removed it.
+    """
+
+    reason: str
+    by_person: bool
+
+
+@dataclass(frozen=True)
+class MergeQueueState:
+    """Where a pull request stands with its base branch's merge queue.
+
+    `removal` is the queue's latest removal of it, when that came after it
+    last joined, and None while it waits in the queue or never left it.
+    """
+
+    queued: bool
+    draft: bool
+    removal: QueueRemoval | None

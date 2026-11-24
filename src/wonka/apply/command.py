@@ -26,6 +26,7 @@ from wonka.apply.draft import (
 )
 from wonka.apply.issues import open_requested
 from wonka.apply.learn import learn, learn_merged
+from wonka.apply.merge_queue import pending_fix, take_fix, waits_in_queue
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.read_check import follow, is_open, plant
 from wonka.apply.rebase import resolve_conflicts
@@ -221,7 +222,9 @@ def _trigger(
     """Decide why this call has work to do, or return None when it has none.
 
     `/wonka apply` since the last run resumes the work even when its pull
-    request is open with nothing new on it.
+    request is open with nothing new on it. A conflict or failed checks that
+    took it out of the merge queue come before comments and checks, which
+    the same run addresses too.
     """
     runs = log.data.get("runs")
     if not runs or not deciding_runs(runs):
@@ -235,6 +238,8 @@ def _trigger(
         or runs[-1]["outcome"] == BUDGET
     ):
         return "resume"
+    if pending_fix(log):
+        return "conflicts" if conflicted else "merge_queue"
     if comments:
         return "pr_comments"
     if checks:
@@ -322,8 +327,12 @@ def _report_idle(
     if release(github, repository, slug, pull_request, log, passed):
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
         print(f"{evidence}; marked the pull request ready for review.")
-    if merge(github, repository, slug, pull_request, log, passed, plan):
+    merged = merge(github, repository, slug, pull_request, log, passed, plan)
+    if merged == "merged":
         print(f"Merged the pull request: {url}")
+        return
+    if merged == "queued":
+        print(f"Added the pull request to the merge queue: {url}")
         return
     if blocked and pull_request and awaits_green(log, pull_request):
         print(f"Not marking the pull request ready or merging: {blocked}.")
@@ -335,11 +344,12 @@ def _finished(
 ) -> bool:
     """Check a recorded pull request before touching the clone.
 
-    Return whether the issue is finished. Unfinished work that was merged is
-    learned from first, and the issue is closed if GitHub left it open. A
-    merge is recorded together with the pull request's merged profile or not
-    at all, so a files read that fails is printed and leaves the record for a
-    later call to retry.
+    Return whether the issue is finished, or its pull request waits in the
+    merge queue, as `waits_in_queue` says. Unfinished work that was merged,
+    through the queue or not, is learned from first, and the issue is closed
+    if GitHub left it open. A merge is recorded together with the pull
+    request's merged profile or not at all, so a files read that fails is
+    printed and leaves the record for a later call to retry.
     """
     recorded = log.data.get("pull_request")
     if not recorded:
@@ -358,7 +368,7 @@ def _finished(
         if state == "open":
             if log.data.get("status") == "closed":
                 log.set(status="pr_open")
-            return False
+            return waits_in_queue(github, log)
         profile = read_merged_profile(
             github, log.code_slug, recorded["number"], workspace.root
         )
@@ -573,6 +583,9 @@ def _apply_run(
     run["model_calls"] = comments.model_calls
     if ci.failed:
         run["ci_failures"] = [check.name for check in ci.failed]
+    removal = take_fix(log)
+    if removal:
+        run["merge_queue_removal"] = removal
     log.set(plan_sha256=plan_sha256)
     work = Work(
         repository=repository,
@@ -612,10 +625,14 @@ def _apply_run(
             return 1
         with log.step("commit"):
             target = commit_work(work, pull_request, trigger)
-        # A run that addresses review comments, CI failures, or conflicts must
-        # change nothing else, and unfinished work is not cleaned up.
+        # A run that addresses review comments, CI failures, conflicts, or a
+        # removal from the merge queue must change nothing else, and
+        # unfinished work is not cleaned up.
         refactored = not (
-            unfinished or comments.actionable or ci.failed or trigger == "conflicts"
+            unfinished
+            or comments.actionable
+            or ci.failed
+            or trigger in ("conflicts", "merge_queue")
         ) and refactor(work)
         log.set(status="publishing")
         pull_request = publish(
