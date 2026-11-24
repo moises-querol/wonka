@@ -243,3 +243,14 @@ def test_without_a_template_a_body_keeps_the_default_headings(
     tmp_path: Path, kind: str
 ) -> None:
     assert required_headings(tmp_path, kind) == list(DEFAULT_HEADINGS[kind])
+
+
+def test_a_template_under_a_linked_folder_is_not_read(tmp_path: Path) -> None:
+    outside = tmp_path / "host-only-fixture"
+    (outside / "ISSUE_TEMPLATE").mkdir(parents=True)
+    (outside / "ISSUE_TEMPLATE" / "bug.md").write_text(BUG_TEMPLATE, encoding="utf-8")
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    (clone / ".github").symlink_to(outside)
+
+    assert required_headings(clone, "bug") == list(DEFAULT_HEADINGS["bug"])

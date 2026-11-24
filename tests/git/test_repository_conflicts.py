@@ -249,3 +249,16 @@ def test_opening_a_clone_aborts_a_merge_left_in_it(
 
     assert opened.head_commit() == before
     assert not (repository.path / ".git" / "MERGE_HEAD").exists()
+
+
+def test_conflicts_are_not_read_through_a_linked_folder(tmp_path: Path) -> None:
+    outside = tmp_path / "host-only-fixture"
+    outside.mkdir()
+    (outside / "app.py").write_text("<<<<<<< HEAD\nsecret\n>>>>>>> x\n")
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    (clone / "linked").symlink_to(outside)
+    repository = Repository(clone)
+
+    assert repository.conflict_markers(["linked/app.py"]) == []
+    assert repository.conflict_hunks(["linked/app.py"]) == ""

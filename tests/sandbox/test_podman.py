@@ -592,3 +592,17 @@ def test_a_folders_toolchain_works_in_its_folder_with_its_tools_first(
         timeout=30,
         workdir=clone / "web",
     )
+
+
+def test_a_linked_git_folder_stops_the_command_before_podman_runs(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (clone / ".git").symlink_to(tmp_path / "outside")
+
+    with pytest.raises(SandboxError, match=r"\.git"):
+        environment.run_program(clone, PYTHON, ["make", "lint"], 30)
+
+    assert podman_calls == []

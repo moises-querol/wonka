@@ -177,3 +177,30 @@ def test_missing_program_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(GitError, match="git is not installed"):
         process.run(["git", "--version"], timeout=5)
+
+
+def linked_github_folder(tmp_path: Path) -> Path:
+    """Return a clone whose `.github` links to a folder outside it."""
+    outside = tmp_path / "host-only-fixture"
+    outside.mkdir()
+    (outside / "CONTRIBUTING.md").write_text("outside text", encoding="utf-8")
+    (outside / "pull_request_template.md").write_text("outside", encoding="utf-8")
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    (clone / ".github").symlink_to(outside)
+    return clone
+
+
+def test_guidelines_skip_a_file_under_a_linked_folder(tmp_path: Path) -> None:
+    clone = linked_github_folder(tmp_path)
+    (clone / "AGENTS.md").write_text("Run make test.", encoding="utf-8")
+
+    assert Repository(clone).guidelines() == [("AGENTS.md", "Run make test.")]
+
+
+def test_pull_request_template_skips_a_linked_folder(tmp_path: Path) -> None:
+    clone = linked_github_folder(tmp_path)
+    (clone / "docs").mkdir()
+    (clone / "docs" / "pull_request_template.md").write_text("## Docs")
+
+    assert Repository(clone).pull_request_template() == "## Docs"
