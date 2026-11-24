@@ -366,6 +366,7 @@ clone then give the reason for a run, the first of these that applies:
 | The plan changed since the last run | Applies the new plan |
 | The last run did not finish, the clone has uncommitted work, or a `/wonka apply` came since the last run | Resumes |
 | New comments ask for something | Addresses them |
+| The merge queue took it out for a conflict or failed checks | Resolves the conflicts if the branch has any, otherwise tests the updated branch and fixes it only if that fails |
 | Checks failed on the latest commit | Fixes them, once per commit |
 | The branch conflicts with its base | Resolves the conflicts |
 | None of these | No run: marks a green draft ready, may merge it, and exits |
@@ -529,6 +530,21 @@ later call that finds the pull request ready and green, under the conditions
 the user guide lists. In `yolo` mode, size limits and `## For a person` restrictions are bypassed. The merge is pinned to the commit whose checks passed, so
 GitHub refuses it once the branch has moved. A refusal is remembered, and no
 later call tries again.
+
+A base branch whose ruleset requires a merge queue cannot be merged into
+directly, so Wonka asks GitHub's GraphQL API whether it has one
+(`mergeQueue`), and if so adds the pull request with `enqueuePullRequest`,
+pinned to the checked head. Joining the queue is not merging: the queue checks
+the pull request merged into the latest base branch, on a temporary branch,
+and may take it out again. The log keeps the heads queued and each removal.
+While the log says queued, a call reads `mergeQueueEntry` before touching the
+clone and ends there if it still waits; a merge is noticed, as any outside
+merge, by the pull request's state. A removal is read from the latest
+`RemovedFromMergeQueueEvent`: a person's (`manual`, or a user as actor) is
+theirs, a conflict or failed checks becomes the reason of the next run, which
+first tests the updated branch with no agent, and anything else queues the
+same head again, at most twice per head. A host that cannot say whether the
+branch has a queue gets the direct merge.
 
 With the read check on, a green pull request also waits, as a draft, for a
 trusted reply holding a word Wonka hid in its review comments. The word

@@ -387,6 +387,30 @@ A merge GitHub refuses, such as one a branch protection rule blocks or one
 whose branch moved since its checks passed, leaves the pull request open and
 ends the command successfully; Wonka does not try that merge again.
 
+#### Through a merge queue
+
+When the base branch requires a merge queue, Wonka adds the pull request to
+the queue where it would have merged it, under the same conditions, and the
+queue merges it with the method it is set to. A branch without a queue is
+squash-merged as above.
+
+- Wonka records the pull request as queued, and as merged only on a later
+  call that finds GitHub reports it merged; that call closes the issue too.
+- While it waits in the queue, Wonka starts no run for it and does not add
+  it again; each call prints that it waits.
+- A draft is never queued, and one a person turns into a draft while queued
+  is left to them.
+- When the queue takes it out, Wonka prints and records the reason GitHub
+  gives. After a conflict or failed checks, the next run is told the reason,
+  tests the branch brought up to date with the base branch, fixes what fails,
+  and the new commit is queued. When it finds nothing to fix, or the queue
+  took it out for another reason, such as a timeout, the same commit is
+  queued again.
+- Each head commit is queued at most twice; after that, and whenever a
+  person took it out of the queue, it is left to a person.
+- GitHub refusing to queue it is printed with GitHub's message, and, like a
+  refused merge, not tried again.
+
 ## Follow up on a pull request
 
 Wonka does not stay running. Each call of `apply` looks at what changed and
@@ -407,6 +431,8 @@ Run the same command again whenever something changed:
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited `plan.md` | Applies the plan again on top of the existing work |
+| The pull request waits in the merge queue | Prints that it waits, and does nothing |
+| The merge queue took the pull request out | Prints why, then fixes and requeues it, as Merging small pull requests explains |
 | The pull request is merged | Closes the issue if it is still open, prints the merged status and URL, and stops successfully |
 | The pull request was closed without merging | Says how to recover, as the FAQ shows, and stops successfully |
 
@@ -1473,7 +1499,7 @@ Relative paths are relative to the config file.
 | `[github]` `base_branch` | Unset | Branch Wonka's work starts from and its pull requests target, such as `develop`; unset, the repository's default branch |
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
-| `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
+| `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges, or adds to the merge queue where the base branch requires one: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `read_check` | `false` | Keep a green pull request a draft, and unmerged, until a trusted person replies with the word hidden in Wonka's review comments; Read check explains the rule |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
