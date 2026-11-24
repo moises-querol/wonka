@@ -47,26 +47,26 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert github.created == []
 
 
-def test_work_does_not_implement_a_split_plan(
+def test_work_leaves_an_older_split_it_cannot_file_to_a_person(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
     agent_runs.script = [lambda tools: SPLIT_PLAN]
+    assert cli.main(["work", "acme/widgets"]) == 0
+    # A plan written before `## Split` lists its pieces without headings.
+    labelled.write_text("## Too large\n- Add the parser.\n", encoding="utf-8")
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert len(agent_runs.requests) == 1
-    assert github.created == []
+    assert len(github.created_issues) == 2
     assert read_log(labelled)["runs"] == []
     status = github.status()
     assert "### Wonka: Split into several pull requests" in status
-    assert "### Add the parser" in status
-    assert "After: Add the parser" in status
-    (notice,) = notices(github)
-    assert "splits this issue into several pull requests" in notice
-    assert "### Add the parser" in notice
-    assert "### Add the command" in notice
+    assert "- Add the parser." in status
+    (notice,) = [body for body in notices(github) if "cannot file" in body]
+    assert "- Add the parser." in notice
 
 
 def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(

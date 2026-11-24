@@ -442,14 +442,12 @@ def test_a_new_plan_with_nothing_to_code_goes_on_with_the_open_pull_request(
     assert len(github.created) == 1
 
 
-@pytest.mark.parametrize("plan", ["refused", "split"])
-def test_a_refused_or_split_new_plan_keeps_the_open_pull_request(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+def test_a_refused_new_plan_keeps_the_open_pull_request(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _publishes(agent_runs)
     cli.main(["work", "acme/widgets"])
-    new_plan = "## Refused\nOut of scope.\n" if plan == "refused" else SPLIT_PLAN
-    _plans_again(github, agent_runs, 101, new_plan)
+    _plans_again(github, agent_runs, 101, "## Refused\nOut of scope.\n")
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -509,13 +507,19 @@ def test_a_new_plan_with_nothing_to_code_takes_back_the_superseded_pull_request(
     assert github.closed_issue_numbers == []
 
 
-def test_planning_again_replaces_a_split_plan(
+def test_planning_again_replaces_a_split_plan_none_of_whose_pieces_is_filed(
     labelled: Path,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def refuse(slug: str, title: str, body: str) -> IssueReference:
+        raise GitError("gh failed: HTTP 502")
+
     agent_runs.script = [lambda tools: SPLIT_PLAN]
-    assert cli.main(["work", "acme/widgets"]) == 0
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "create_issue", refuse)
+        assert cli.main(["work", "acme/widgets"]) == 1
     github.on_issue = [_person(101, "/wonka plan Keep it to one pull request.")]
     agent_runs.forget()
     agent_runs.script = [
@@ -528,4 +532,5 @@ def test_planning_again_replaces_a_split_plan(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert len(github.created) == 1
+    assert github.created_issues == []
     assert "## Split" not in labelled.read_text(encoding="utf-8")

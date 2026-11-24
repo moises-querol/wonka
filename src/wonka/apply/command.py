@@ -672,8 +672,9 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
     pieces = split(plan)
     if pieces is not None:
         print(
-            "The plan splits the issue into these pull requests. File them as "
-            f"issues, or replace the `{SPLIT}` section of {plan_path} with an "
+            "The plan splits the issue into these pull requests, which `wonka "
+            f"work` files as sub-issues of it. Replace the `{SPLIT}` section "
+            f"of {plan_path} with an "
             f"implementation plan to implement it as one:\n{pieces}",
             file=sys.stderr,
         )

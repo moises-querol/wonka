@@ -3,14 +3,17 @@
 An issue changes its own repository unless `[github]` `code_repositories`
 lists others. Its log records the repositories it may change the first time
 Wonka takes it, so a later label does not move work already started; with
-several, the plan names the one it changes.
+several, the plan names the one it changes. A sub-issue Wonka filed for a
+piece of a split changes the repository its piece names.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
+from wonka.plan.sections import Piece, filed_pieces
 from wonka.settings import code_repositories, label, workspace_root
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import IssueDetails, Log, new_log
@@ -27,14 +30,63 @@ def target_label(slug: str) -> str:
     return f"{label()}:{slug}"
 
 
+@dataclass(frozen=True)
+class FiledPiece:
+    """A piece of a split that Wonka filed as a sub-issue of `parent`."""
+
+    parent: IssueReference
+    piece: Piece
+
+
+def issue_name(reference: IssueReference) -> str:
+    """The `<owner>/<repository>#<number>` a filed piece's heading names."""
+    return f"{reference.slug}#{reference.number}"
+
+
+def piece_issue(piece: Piece, host: GitHubHost) -> IssueReference | None:
+    """Return the issue a piece was filed as, or None before it was."""
+    if not piece.issue:
+        return None
+    slug, _, number = piece.issue.partition("#")
+    return IssueReference.from_slug(slug, int(number), host)
+
+
+def filed_piece(reference: IssueReference) -> FiledPiece | None:
+    """Return the piece of a split Wonka filed as this issue, if it did.
+
+    The plans in the workspace say so, since Wonka names each piece it files
+    after its issue there; an issue's own text could claim anything.
+    """
+    name = issue_name(reference)
+    for workspace in IssueWorkspace.all(workspace_root()):
+        try:
+            plan = workspace.plan.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if name not in plan:
+            continue
+        for piece in filed_pieces(plan):
+            if piece.issue == name:
+                number = int(workspace.root.name)
+                parent = IssueReference.from_slug(
+                    workspace.slug, number, reference.host
+                )
+                return FiledPiece(parent, piece)
+    return None
+
+
 def candidate_repositories(issue: Issue) -> tuple[str, ...]:
     """Return the `<owner>/<repository>`s the issue's changes may go to.
 
-    Without `[github]` `code_repositories`, that is the issue's own
-    repository. With them, the labels `<label>:<owner>/<repository>` name
-    some of them; an issue without one may change any listed repository.
-    The plan names the one it changes when there are several.
+    A sub-issue Wonka filed changes the repository its piece names. Without
+    `[github]` `code_repositories`, that is the issue's own repository. With
+    them, the labels `<label>:<owner>/<repository>` name some of them; an
+    issue without one may change any listed repository. The plan names the
+    one it changes when there are several.
     """
+    filed = filed_piece(issue.reference)
+    if filed is not None:
+        return (filed.piece.repository,)
     allowed = code_repositories()
     if not allowed:
         return (issue.reference.slug,)

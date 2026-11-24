@@ -30,7 +30,7 @@ from wonka.git import (
 )
 from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
-from wonka.plan.sections import already_done, person_only, refusal, split
+from wonka.plan.sections import already_done, person_only, pieces, refusal, split
 from wonka.sandbox import podman
 from wonka.settings import (
     auto_merge,
@@ -48,11 +48,18 @@ from wonka.settings import (
     trust,
     workspace_root,
 )
-from wonka.targets import branch_issue, candidate_repositories, changes, new_issue_log
+from wonka.targets import (
+    branch_issue,
+    candidate_repositories,
+    changes,
+    filed_piece,
+    new_issue_log,
+)
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
+from wonka.work.sub_issues import all_closed, file_pieces, with_sub_issues
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -76,6 +83,9 @@ _UNAVAILABLE_RUNS = 5
 # Issues yolo mode runs at once without --workers: one per CPU would start
 # dozens of agents on a large host, past provider rate limits and token budgets.
 MAX_YOLO_WORKERS = 4
+# How many parents up a sub-issue's label is looked for, as a split's pieces
+# may be split again.
+_MAX_PARENTS = 5
 
 
 def _unfinished(log: Log) -> int:
@@ -119,8 +129,19 @@ def _gave_up(log: Log, plan: str) -> bool:
 
 
 def _has_label(github: GitHub, reference: IssueReference) -> bool:
-    """Whether the issue still carries the label, as it did when it was listed."""
-    return label() in github.issue_details(reference).labels
+    """Whether the issue still carries the label, as it did when it was listed.
+
+    A sub-issue Wonka filed for a piece of a split counts as labelled while
+    its parent is, so taking the parent's label off stops it too.
+    """
+    for _ in range(_MAX_PARENTS + 1):
+        if label() in github.issue_details(reference).labels:
+            return True
+        filed = filed_piece(reference)
+        if filed is None:
+            return False
+        reference = filed.parent
+    return False
 
 
 def _lost_label(github: GitHub, reference: IssueReference) -> bool:
@@ -145,7 +166,10 @@ def _open_log(
 
 
 def _next_step(
-    reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
+    github: GitHub,
+    reference: IssueReference,
+    workspace: IssueWorkspace,
+    log: IssueLog,
 ) -> tuple[Situation, int]:
     """Take the issue's next step, as its log says: plan it once, then implement.
 
@@ -172,14 +196,9 @@ def _next_step(
             "to plan it again."
         )
         return "refused", 0
-    pieces = split(plan)
-    if pieces is not None:
-        print(
-            "The plan splits the issue into these pull requests, which Wonka "
-            "does not file yet. File them as issues, or comment `/wonka plan "
-            f"<guidance>` to plan it as one pull request:\n{pieces}"
-        )
-        return "split", 0
+    split_into = split(plan)
+    if split_into is not None:
+        return _split_step(github, reference, workspace, plan, split_into), 0
     kept = has_open_pull_request(log.data)
     tasks = person_only(plan)
     if tasks is not None and not kept:
@@ -214,6 +233,37 @@ def _next_step(
     if _gave_up(log.data, plan):
         return "attention", code
     return ("retrying" if _unfinished(log.data) else "working"), code
+
+
+def _split_step(
+    github: GitHub,
+    reference: IssueReference,
+    workspace: IssueWorkspace,
+    plan: str,
+    split_into: str,
+) -> Situation:
+    """File a split's pieces as sub-issues, and say whether all are closed.
+
+    A plan written before `## Split` lists its pieces in a form Wonka cannot
+    file, so a person files them.
+    """
+    if not pieces(plan):
+        print(
+            "The plan splits the issue into these pull requests in a form Wonka "
+            "cannot file. File them as issues, or comment `/wonka plan "
+            f"<guidance>` to plan it again:\n{split_into}"
+        )
+        return "split"
+    found = file_pieces(github, reference, workspace)
+    if all_closed(found):
+        print("Every sub-issue is closed, so Wonka closes the issue.")
+        return "sub_issues_closed"
+    listed = "\n".join(
+        f"- {sub.reference.url if sub.reference else 'not filed'}: {sub.piece.title}"
+        for sub in found
+    )
+    print(f"The plan splits the issue into these sub-issues:\n{listed}")
+    return "sub_issues"
 
 
 def _close_done(
@@ -277,8 +327,8 @@ def _work_on(
                 if not _has_label(github, reference):
                     print(f"Skipped: the issue has no '{label()}' label.")
                     return 0
-                situation, code = _next_step(reference, workspace, log)
-                if situation == "already_done":
+                situation, code = _next_step(github, reference, workspace, log)
+                if situation in ("already_done", "sub_issues_closed"):
                     _close_done(github, reference, workspace, log)
             if situation == "cancelled":
                 # Act on the cancel that ended the run, so the hold starts now.
@@ -525,12 +575,19 @@ def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
     in_review = {
         issue for issue in _issues_in_review(github, slug) if changes(issue, slug)
     }
-    labelled = [
+    labelled = {
         issue.reference
         for issue_slug in sorted({issue.slug for issue in in_review})
         for issue in github.labelled_issues(issue_slug, label())
-    ]
-    return [reference for reference in labelled if reference in in_review]
+    }
+    return sorted(
+        (
+            reference
+            for reference in in_review
+            if reference in labelled or filed_piece(reference) is not None
+        ),
+        key=lambda reference: (reference.slug, reference.number),
+    )
 
 
 def _labelled_issues(
@@ -703,7 +760,12 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""
         print(f"No open issues labelled '{label()}'{where}.")
         return 0
-    issues = [issue for _, issues in listed for issue in issues]
+    issues, unlisted = with_sub_issues(
+        github, [issue for _, issues in listed for issue in issues]
+    )
+    for reason in unlisted:
+        print(f"Sub-issues of {reason}", file=sys.stderr)
+    failures += len(unlisted)
     default = min(os.cpu_count() or 1, MAX_YOLO_WORKERS) if yolo else 1
     workers = args.workers or default
     token = podman.set_workers(workers)

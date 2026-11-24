@@ -399,7 +399,7 @@ def test_sub_issues_lists_every_page_with_its_state(gh: FakeGh) -> None:
     assert call[call.index("--method") + 1] == "GET"
 
 
-def test_blocking_issues_lists_closed_blockers_too(gh: FakeGh) -> None:
+def test_blocked_by_lists_closed_blockers_too(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/tracker/issues/44/dependencies/blocked_by": json.dumps(
             [
@@ -411,7 +411,7 @@ def test_blocking_issues_lists_closed_blockers_too(gh: FakeGh) -> None:
         )
     }
 
-    found = GitHub(ACCOUNT).blocking_issues(IssueReference("acme", "tracker", 44))
+    found = GitHub(ACCOUNT).blocked_by(IssueReference("acme", "tracker", 44))
 
     assert [(issue.reference.number, issue.open) for issue in found] == [(43, False)]
 

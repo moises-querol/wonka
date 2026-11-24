@@ -188,6 +188,17 @@ class FakeGitHub:
         self.reviews_posted: list[tuple[int, str, list[tuple[str, int, str]]]] = []
         self.review_comment_edits: list[tuple[int, str]] = []
         self.reactions: list[tuple[str, int, str]] = []
+        # Whether an issue `create_issue` files shows in the labelled listing,
+        # as a marker issue does once it is labelled; a sub-issue never does.
+        self.filed_issues_listed = True
+        # Sub-issues and blocked-by links, by issue number; an issue's id is
+        # 10000 more than its number.
+        self.sub_issue_links: dict[int, list[int]] = {}
+        self.blocked_by_links: dict[int, list[int]] = {}
+        self.repository_settings: dict[str, object] = {
+            "has_issues": True,
+            "permissions": {"pull": True, "triage": True, "push": True},
+        }
 
     def current_user(self) -> str:
         if "identity" in self.read_failures:
@@ -304,7 +315,51 @@ class FakeGitHub:
         self.blocking_lookups.append(reference)
         if self.blocking_error:
             raise self.blocking_error
-        return tuple(self.blocking_issues.get(reference.number, []))
+        linked = [issue.reference for issue in self.blocked_by(reference) if issue.open]
+        return (*self.blocking_issues.get(reference.number, []), *linked)
+
+    def blocked_by(self, reference: IssueReference) -> tuple[LabelledIssue, ...]:
+        return self._linked(reference, self.blocked_by_links.get(reference.number, []))
+
+    def sub_issues(self, parent: IssueReference) -> tuple[LabelledIssue, ...]:
+        if "sub_issues" in self.read_failures:
+            raise self.read_failures["sub_issues"]
+        return self._linked(parent, self.sub_issue_links.get(parent.number, []))
+
+    def _linked(
+        self, reference: IssueReference, numbers: list[int]
+    ) -> tuple[LabelledIssue, ...]:
+        return tuple(
+            LabelledIssue(
+                IssueReference.from_slug(reference.slug, number, self.host),
+                open=number not in self.closed_issue_numbers,
+            )
+            for number in numbers
+        )
+
+    def issue_id(self, reference: IssueReference) -> int:
+        return 10000 + reference.number
+
+    def add_sub_issue(self, parent: IssueReference, sub_issue_id: int) -> None:
+        if "sub_issue" in self.write_failures:
+            raise self.write_failures["sub_issue"]
+        links = self.sub_issue_links.setdefault(parent.number, [])
+        assert sub_issue_id - 10000 not in links, "GitHub refuses a second parent"
+        links.append(sub_issue_id - 10000)
+
+    def add_blocked_by(self, reference: IssueReference, blocker_id: int) -> None:
+        links = self.blocked_by_links.setdefault(reference.number, [])
+        assert blocker_id - 10000 not in links, "the link is already there"
+        links.append(blocker_id - 10000)
+
+    def repository_access(self, slug: str) -> tuple[bool, frozenset[str]]:
+        if "repository" in self.read_failures:
+            raise self.read_failures["repository"]
+        settings = self.repository_settings
+        granted = settings.get("permissions") or {}
+        assert isinstance(granted, dict)
+        roles = frozenset(str(role) for role, held in granted.items() if held)
+        return bool(settings.get("has_issues")), roles
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         found = self.pull_request
@@ -320,7 +375,8 @@ class FakeGitHub:
             {"slug": slug, "title": title, "body": body, "reference": reference}
         )
         self.issues[number] = Issue(reference, title, body, (), ())
-        self.labelled.append(LabelledIssue(reference, title=title))
+        if self.filed_issues_listed:
+            self.labelled.append(LabelledIssue(reference, title=title))
         return reference
 
     def close_issue(self, slug: str, number: int) -> None:

@@ -328,7 +328,9 @@ def test_apply_refuses_a_split_plan(
         lambda tools: (
             "## Split\n### Add the parser\nRepository: acme/widgets\n"
             "Acceptance criteria:\n- It parses.\n"
-        )
+        ),
+        # The sub-issue filed for the piece is planned at the next call.
+        lambda tools: "## Refused\nNot now.\n",
     ]
 
     assert work() == 0
@@ -345,8 +347,8 @@ def test_apply_refuses_a_split_plan(
     assert "retry_after_run" not in log
     assert github.created == []
     (reply,) = [body for body in notices(github) if "nothing to implement" in body]
-    assert "### Add the parser" in reply
-    assert "`/wonka plan <guidance>`" in reply
+    assert "### Add the parser (acme/widgets#100)" in reply
+    assert "files each as a sub-issue" in reply
 
 
 @pytest.mark.parametrize(
@@ -447,18 +449,10 @@ def breaks(tools: dict[str, BaseTool]) -> str:
     raise ValueError("The implementation broke.")
 
 
-@pytest.mark.parametrize(
-    "plan",
-    [
-        "## Refused\nIt asks for secrets.\n",
-        "## Split\n### Add the parser\nRepository: acme/widgets\n"
-        "Acceptance criteria:\n- It parses.\n",
-    ],
-)
-def test_a_refused_or_split_plan_keeps_the_pull_request_and_says_so_there(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+def test_a_refused_plan_keeps_the_pull_request_and_says_so_there(
+    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
-    supersede_with(agent_runs, github, plan)
+    supersede_with(agent_runs, github, "## Refused\nIt asks for secrets.\n")
 
     assert work() == 0
     assert work() == 0

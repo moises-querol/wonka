@@ -263,10 +263,10 @@ class GitHub:
     ) -> tuple[IssueReference, ...]:
         """Return an issue's blocking issues that are still open."""
         return tuple(
-            issue.reference for issue in self.blocking_issues(reference) if issue.open
+            issue.reference for issue in self.blocked_by(reference) if issue.open
         )
 
-    def blocking_issues(self, reference: IssueReference) -> tuple[LabelledIssue, ...]:
+    def blocked_by(self, reference: IssueReference) -> tuple[LabelledIssue, ...]:
         """Return every issue that blocks an issue, open or closed."""
         return self._issue_list(reference, "dependencies/blocked_by")
 

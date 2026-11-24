@@ -37,6 +37,8 @@ def labelled(
     header.
     """
     configure("[github]\n")
+    # The issues Wonka files carry no label.
+    github.filed_issues_listed = False
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[42] = {"wonka"}
     return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
