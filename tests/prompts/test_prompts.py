@@ -175,6 +175,13 @@ def test_plan_prompt_names_each_field_of_a_piece_of_a_split() -> None:
     assert "at most eight acceptance criteria" in " ".join(plan.split())
 
 
+def test_plan_prompt_says_each_piece_is_filed_as_an_issue_of_its_own() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+
+    assert "files each piece as an issue" in plan
+    assert "Leave issue numbers out of the titles" in plan
+
+
 def test_plan_prompt_names_the_implementers_limits() -> None:
     plan = " ".join(PACKAGED["plan.md"].split())
 
