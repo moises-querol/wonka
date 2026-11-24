@@ -16,11 +16,12 @@ repositories by slug as everywhere else.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -100,10 +101,12 @@ def _split(slug: str) -> tuple[str, str]:
 class SQLiteStore(Store):
     """The store in the SQLite database at `path`, with lock files beside it.
 
-    Each operation opens its own connection, so the store can be shared by
-    threads and survives a fork. The database runs in WAL mode, so readers
-    never wait for a writer. Its schema is upgraded once, when the store
-    first opens it, and every transaction checks its version first.
+    Each thread keeps one connection of its own, opened at its first
+    transaction and opened again after a fork or a failed transaction, so the
+    store can be shared by threads and survives a fork. The database runs in
+    WAL mode, so readers never wait for a writer. Its schema is upgraded once,
+    when the store first opens it, and every transaction checks its version
+    first.
     """
 
     def __init__(self, path: Path, host: GitHubHost = GITHUB_COM) -> None:
@@ -112,9 +115,11 @@ class SQLiteStore(Store):
         self._locks = path.parent / "locks"
         self._migrated = False
         self._migrating = threading.Lock()
+        self._local = threading.local()
 
     def __getstate__(self) -> dict[str, object]:
-        """What a process sending the store to another one sends: no lock."""
+        """What a process sending the store to another one sends: no lock and
+        no connection."""
         return {"path": self.path, "host": self.host}
 
     def __setstate__(self, state: dict[str, object]) -> None:
@@ -155,11 +160,28 @@ class SQLiteStore(Store):
         with _holds_guard:
             return _holds[self._locks.resolve()] > 0
 
+    def _connection(self) -> sqlite3.Connection:
+        """This thread's connection, opened at its first use in this process."""
+        local = self._local
+        # A connection inherited through a fork is the parent's, never used.
+        if getattr(local, "pid", None) != os.getpid():
+            local.connection = None
+            local.pid = os.getpid()
+        connection: sqlite3.Connection | None = local.connection
+        if connection is None:
+            connection = local.connection = schema.connect(self.path)
+        return connection
+
     @contextmanager
     def _transaction(self, begin: str) -> Iterator[sqlite3.Connection]:
-        """One transaction that checks the schema's version before anything."""
+        """One transaction that checks the schema's version before anything.
+
+        A transaction that fails closes its connection, so the next one opens
+        a fresh one whatever state the failure left.
+        """
         self._ready()
-        with closing(schema.connect(self.path)) as connection:
+        connection = self._connection()
+        try:
             connection.execute(begin)
             try:
                 schema.check_version(connection, self.path)
@@ -168,6 +190,10 @@ class SQLiteStore(Store):
                 connection.execute("ROLLBACK")
                 raise
             connection.execute("COMMIT")
+        except BaseException:
+            self._local.connection = None
+            connection.close()
+            raise
 
     def _reading(self) -> AbstractContextManager[sqlite3.Connection]:
         """One transaction whose reads all see one state of the database."""
