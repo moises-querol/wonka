@@ -16,8 +16,9 @@ from typing import Any
 
 from wonka.apply.cancel import is_cancel
 from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
+from wonka.plan.sections import filed_pieces
 from wonka.settings import trust, workspace_root
-from wonka.targets import branch_issue, changes
+from wonka.targets import FiledPiece, branch_issue, changes, filed_piece, piece_issue
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import handled_commands
 
@@ -69,16 +70,32 @@ class Router:
         )
 
     def route(self, event: str, payload: Payload) -> list[IssueReference]:
-        """Return the issues an event concerns; none for any other event."""
+        """Return the issues an event concerns; none for any other event.
+
+        A sub-issue Wonka filed counts as labelled. Its parent's step follows
+        each of its own but a comment's, so the parent's status comment shows
+        how it goes.
+        """
+        found = self._route(event, payload)
+        if event == "issue_comment":
+            return found
+        with_parents: list[IssueReference] = []
+        for reference in found:
+            filed = filed_piece(reference)
+            for issue in (reference, *([filed.parent] if filed else [])):
+                if issue not in with_parents:
+                    with_parents.append(issue)
+        return with_parents
+
+    def _route(self, event: str, payload: Payload) -> list[IssueReference]:
         slug = payload_slug(payload)
         if slug is None:
             return []
         action = payload.get("action")
         if event == "issues":
-            label = payload.get("label") or {}
-            if action != "labeled" or label.get("name") != self.label:
-                return []
-            return [self._issue(slug, payload["issue"]["number"])]
+            return self._issues(slug, action, payload)
+        if event == "sub_issues":
+            return self._sub_issue(slug, action, payload)
         if event == "issue_comment":
             return self._comment(slug, action, payload["issue"])
         if event in ("pull_request_review", "pull_request_review_comment"):
@@ -96,6 +113,47 @@ class Router:
             return self.in_review(slug)
         return []
 
+    def _issues(
+        self, slug: str, action: object, payload: Payload
+    ) -> list[IssueReference]:
+        """A new label starts an issue; a sub-issue closing starts its parent
+        and the pieces after it."""
+        if action == "labeled":
+            label = payload.get("label") or {}
+            if label.get("name") != self.label:
+                return []
+            return [self._issue(slug, payload["issue"]["number"])]
+        if action != "closed":
+            return []
+        filed = filed_piece(self._issue(slug, payload["issue"]["number"]))
+        return [] if filed is None else [*self._after(filed), filed.parent]
+
+    def _after(self, filed: FiledPiece) -> list[IssueReference]:
+        """The pieces of the parent's split that wait for this one."""
+        workspace = IssueWorkspace.for_issue(workspace_root(), filed.parent)
+        try:
+            plan = workspace.plan.read_text(encoding="utf-8")
+        except OSError:
+            return []
+        return [
+            reference
+            for piece in filed_pieces(plan)
+            if filed.piece.title in piece.after
+            and (reference := piece_issue(piece, self.github.host)) is not None
+        ]
+
+    def _sub_issue(
+        self, slug: str, action: object, payload: Payload
+    ) -> list[IssueReference]:
+        """A piece Wonka filed and made a sub-issue starts once it is one."""
+        if action != "sub_issue_added":
+            return []
+        named = str((payload.get("sub_issue_repo") or {}).get("full_name") or "")
+        reference = self._issue(
+            named if is_slug(named) else slug, payload["sub_issue"]["number"]
+        )
+        return [reference] if filed_piece(reference) else []
+
     def _comment(
         self, slug: str, action: object, issue: Payload
     ) -> list[IssueReference]:
@@ -106,7 +164,10 @@ class Router:
             pull_request = self.github.read_pull_request(slug, number)
             return self._branch(slug, pull_request.branch)
         labels = {label.get("name") for label in issue.get("labels") or []}
-        return [self._issue(slug, number)] if self.label in labels else []
+        reference = self._issue(slug, number)
+        if self.label in labels or filed_piece(reference):
+            return [reference]
+        return []
 
     def _checks(
         self, slug: str, action: object, suite: Payload
