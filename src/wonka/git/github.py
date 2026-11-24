@@ -262,25 +262,57 @@ class GitHub:
         self, reference: IssueReference
     ) -> tuple[IssueReference, ...]:
         """Return an issue's blocking issues that are still open."""
-        path = (
-            f"repos/{reference.slug}/issues/{reference.number}/dependencies/blocked_by"
-        )
-        payloads = parse.pages(
-            self._api(
-                reference.slug,
-                "--paginate",
-                "--method",
-                "GET",
-                path,
-                "--raw-field",
-                "per_page=100",
-            )
-        )
         return tuple(
-            IssueReference.parse(str(payload["html_url"]), self.host)
-            for payload in payloads
-            if payload.get("state") == "open"
+            issue.reference for issue in self.blocking_issues(reference) if issue.open
         )
+
+    def blocking_issues(self, reference: IssueReference) -> tuple[LabelledIssue, ...]:
+        """Return every issue that blocks an issue, open or closed."""
+        return self._issue_list(reference, "dependencies/blocked_by")
+
+    def sub_issues(self, parent: IssueReference) -> tuple[LabelledIssue, ...]:
+        """Return an issue's sub-issues, open or closed, in GitHub's order."""
+        return self._issue_list(parent, "sub_issues")
+
+    def issue_id(self, reference: IssueReference) -> int:
+        """Return an issue's numeric id, which links between issues name."""
+        path = f"repos/{reference.slug}/issues/{reference.number}"
+        return int(json.loads(self._api(reference.slug, path))["id"])
+
+    def add_sub_issue(self, parent: IssueReference, sub_issue_id: int) -> None:
+        """Make the issue with id `sub_issue_id` a sub-issue of `parent`.
+
+        It may be in another repository; GitHub refuses one that already has
+        a parent.
+        """
+        self._api(
+            parent.slug,
+            "--method",
+            "POST",
+            f"repos/{parent.slug}/issues/{parent.number}/sub_issues",
+            fields={"sub_issue_id": sub_issue_id},
+        )
+
+    def add_blocked_by(self, reference: IssueReference, blocker_id: int) -> None:
+        """Mark an issue as blocked by the issue with id `blocker_id`."""
+        self._api(
+            reference.slug,
+            "--method",
+            "POST",
+            f"repos/{reference.slug}/issues/{reference.number}/dependencies/blocked_by",
+            fields={"issue_id": blocker_id},
+        )
+
+    def repository_access(self, slug: str) -> tuple[bool, frozenset[str]]:
+        """Return whether a repository takes issues, and the roles it grants.
+
+        The roles are those GitHub names for the token's user, such as
+        `triage` or `push`; an App's installation token is shown none.
+        """
+        payload = json.loads(self._api(slug, f"repos/{slug}"))
+        granted = payload.get("permissions") or {}
+        roles = frozenset(str(role) for role, held in granted.items() if held)
+        return bool(payload.get("has_issues", True)), roles
 
     def create_issue(self, slug: str, title: str, body: str) -> IssueReference:
         """Open an issue and return its reference."""
@@ -630,6 +662,24 @@ class GitHub:
         return json.loads(
             self._api(slug, "--method", "GET", f"repos/{slug}/pulls/{number}")
         )
+
+    def _issue_list(
+        self, reference: IssueReference, endpoint: str
+    ) -> tuple[LabelledIssue, ...]:
+        """List the issues an issue's `endpoint`, under its own path, links to."""
+        path = f"repos/{reference.slug}/issues/{reference.number}/{endpoint}"
+        payloads = parse.pages(
+            self._api(
+                reference.slug,
+                "--paginate",
+                "--method",
+                "GET",
+                path,
+                "--raw-field",
+                "per_page=100",
+            )
+        )
+        return tuple(parse.labelled_issue(payload, self.host) for payload in payloads)
 
     def _comments(self, slug: str, path: str, kind: str) -> tuple[Comment, ...]:
         payloads = parse.pages(self._api(slug, "--paginate", f"{path}?per_page=100"))
