@@ -145,6 +145,44 @@ def test_compiling_changes_nothing_once_the_lessons_changed(store: Store) -> Non
     assert store.archived_lessons(SLUG, "implement") == []
 
 
+def test_archived_lessons_are_added_after_the_archive_and_never_active(
+    store: Store,
+) -> None:
+    lessons = _learned("- Always a.", "- Always b.", "- Always c.")
+    store.add_lessons(SLUG, "implement", lambda _: lessons)
+    store.compile_lessons(SLUG, "implement", lessons, lessons[:2], ["- Always ab."])
+    seen: list[list[Lesson]] = []
+    archived = [Lesson("- Never d.", "person"), *_learned("- Never e.")]
+
+    def choose(existing: list[Lesson]) -> list[Lesson]:
+        seen.append(existing)
+        return archived
+
+    added = store.add_archived_lessons(SLUG, "implement", choose)
+
+    assert added == archived
+    assert seen == [lessons[:2]]
+    assert store.archived_lessons(SLUG, "implement") == [*lessons[:2], *archived]
+    assert store.lessons(SLUG, "implement") == [
+        Lesson("- Always ab.", "compiled"),
+        lessons[2],
+    ]
+
+
+def test_lessons_added_after_archived_ones_follow_the_active_ones(
+    store: Store,
+) -> None:
+    store.add_lessons(SLUG, "review", lambda _: _learned("- Always a."))
+    store.add_archived_lessons(SLUG, "review", lambda _: _learned("- Never b."))
+    assert store.add_archived_lessons(SLUG, "review", lambda _: []) == []
+
+    store.add_lessons(SLUG, "review", lambda _: _learned("- Always c."))
+
+    assert _texts(store.lessons(SLUG, "review")) == ["- Always a.", "- Always c."]
+    assert _texts(store.archived_lessons(SLUG, "review")) == ["- Never b."]
+    assert store.archived_lessons(SLUG, "implement") == []
+
+
 def _numbered(name: str, existing: list[Lesson]) -> list[Lesson]:
     """A lesson naming its writer and how many lessons it saw before it."""
     return _learned(f"- Always {name} after {len(existing)}.")
