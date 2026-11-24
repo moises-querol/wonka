@@ -115,8 +115,10 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
     Empty when the last run finished, or there is no plan yet.
     """
     runs = deciding_runs(log["runs"])
+    if not runs or runs[-1]["outcome"] in ("published", "cancelled"):
+        return ""
     plan = workspace.store.plan(workspace.issue)
-    if not runs or runs[-1]["outcome"] in ("published", "cancelled") or plan is None:
+    if plan is None:
         return ""
     failure = runs[-1].get("failure") or runs[-1].get("error") or "No reason was kept."
     return prompts.join(
