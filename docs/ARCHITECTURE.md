@@ -91,6 +91,7 @@ src/wonka/          # the package
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
+  confined.py       # reading and mounting clone and cache paths through no link
   skills.py         # the repository's Agent Skills: their index and the commands they permit
   lessons.py        # lessons Wonka learned on a repository
   redact.py         # short, secret-free logs of a command's output
@@ -791,8 +792,13 @@ covers issues, comments, CI output, plans, reports, the audit log, lessons, and
 repository files. Two kinds need more:
 
 - **Guidelines** are the repository's own files. They are read only from fixed
-  paths, never through a link, and steer only how code, tests, documentation,
-  and commit messages are written.
+  paths and steer only how code, tests, documentation, and commit messages
+  are written.
+- **Repository files read on the host**, the guidelines, skills, pull request
+  and issue templates, and conflicted files, are opened one name at a time
+  below the clone without following a link. A link anywhere on the way, even
+  one that stays inside the clone, skips the file, and so does a link swapped
+  in while it is opened.
 - **Lessons** outlive their issue and reach every later issue of the
   repository. They are learned only from trusted people's comments and Wonka's
   own log, and may not concern credentials, the environment, the network, CI
@@ -839,8 +845,8 @@ enforce them, which is why the limits below exist.
   limits: `Bash(<command>)` that command, and `Bash(<prefix>:*)` any command
   whose words start with the prefix's and that has no shell syntax, so `&&`
   cannot add another. Other entries permit nothing. Skills are read from the
-  clone with the guidelines, before the agent starts; a `SKILL.md` that is a
-  link, or that a linked folder puts outside the clone, is skipped.
+  clone with the guidelines, before the agent starts, and like them never
+  through a link.
 - The implementation agent's `open_issue` tool only records an issue in the
   run's log. Wonka opens it after the rounds, on the clone's own repository,
   with the credentials redacted from its body. A run opens a limited number,
@@ -877,6 +883,13 @@ container, never on the host. What bounds that code:
   are lost for a person's `wonka sandbox` session without `--write` or
   `--install`, with `.git` read-only, and only a short allowlist of
   environment variables, so no proxy setting either.
+- **Mount sources.** Every folder a container mounts, the clone, its `.git`,
+  and the caches, sits in the repository's folder, and Wonka refuses to start
+  the container when a folder on the way down to one is a link. No container
+  can change that path, since only the clones and caches are mounted and a
+  clone's `.git` is itself a mount, so the check cannot be raced. A link
+  below a mount, such as one an install leaves in a cache, resolves inside
+  the container, never on the host.
 - **The network.** There is none, except for the dependency install, which
   reaches the internet through pasta with neither the gateway nor Podman's
   guest address mapped to the host, so neither reaches the host's services,
@@ -897,9 +910,10 @@ container, never on the host. What bounds that code:
   `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain of its
   own. A Python install runs with `UV_PYTHON_DOWNLOADS=automatic`, so uv may
   download the Python the repository asks for into a `python` folder of the uv
-  cache; every later command gets only that folder, read-only, with
-  `UV_PYTHON_DOWNLOADS=never`, so the clone's `.venv` still resolves and no
-  test can change an interpreter the next install reuses.
+  cache; every later command gets the whole uv cache read-only, never a
+  folder inside it, so nothing an install leaves there chooses a host folder,
+  with `UV_PYTHON_DOWNLOADS=never`, so the clone's `.venv` still resolves and
+  no test can change an interpreter the next install reuses.
 - **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
   install's network, as a uv install can run a package's build;
   `--ignore-scripts` would break native modules. Wonka commits with
