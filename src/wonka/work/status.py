@@ -11,6 +11,7 @@ import hashlib
 import logging
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,7 +28,7 @@ from wonka.plan.sections import (
 )
 from wonka.plan.sections import pieces as split_pieces
 from wonka.settings import status_label_prefix
-from wonka.work.sub_issues import status_table
+from wonka.work.sub_issues import SubIssue, status_table, table
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import IssueLog
@@ -260,6 +261,7 @@ def publish(
     plan: str | None,
     situation: Situation,
     failure: str | None = None,
+    sub_issues: Sequence[SubIssue] | None = None,
 ) -> None:
     """Show the issue's situation on it.
 
@@ -267,13 +269,16 @@ def publish(
     the status labels follow the plan and the situation. When the situation
     asks a person to act, and they were not asked about the same thing
     before, a short notice is posted too. A failed write is printed and the
-    work goes on.
+    work goes on. The split's `sub_issues`, when the step just read them, are
+    shown as they are instead of being read from GitHub again.
     """
     shown = _SHOWN[situation]
-    table = (
-        status_table(github, reference, plan) if plan and split_pieces(plan) else None
-    )
-    text = render(log, plan, situation, failure, table)
+    filed = None
+    if plan and split_pieces(plan):
+        filed = (
+            table(sub_issues) if sub_issues else status_table(github, reference, plan)
+        )
+    text = render(log, plan, situation, failure, filed)
     _comment(github, reference, log, text)
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None

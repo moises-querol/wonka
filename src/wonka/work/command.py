@@ -59,7 +59,7 @@ from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
-from wonka.work.sub_issues import all_closed, file_pieces, with_sub_issues
+from wonka.work.sub_issues import SubIssue, all_closed, file_pieces, with_sub_issues
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -171,6 +171,7 @@ def _next_step(
     reference: IssueReference,
     workspace: IssueWorkspace,
     log: IssueLog,
+    found: list[SubIssue],
 ) -> tuple[Situation, int]:
     """Take the issue's next step, as its log says: plan it once, then implement.
 
@@ -180,7 +181,8 @@ def _next_step(
     and `/wonka plan` starts over on a new branch. `/wonka cancel` holds the
     issue until `/wonka apply` or `/wonka plan`. An open pull request goes on
     under a plan that leaves everything to a person or finds the issue done,
-    and the issue is not closed while it is open.
+    and the issue is not closed while it is open. A split's sub-issues, once
+    filed, are left in `found` for the status comment.
     """
     if log.data.get("cancelled"):
         print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
@@ -199,7 +201,7 @@ def _next_step(
         return "refused", 0
     split_into = split(plan)
     if split_into is not None:
-        return _split_step(github, reference, workspace, plan, split_into), 0
+        return _split_step(github, reference, workspace, plan, split_into, found), 0
     kept = has_open_pull_request(log.data)
     tasks = person_only(plan)
     if tasks is not None and not kept:
@@ -242,6 +244,7 @@ def _split_step(
     workspace: IssueWorkspace,
     plan: str,
     split_into: str,
+    found: list[SubIssue],
 ) -> Situation:
     """File a split's pieces as sub-issues, and say whether all are closed.
 
@@ -255,7 +258,7 @@ def _split_step(
             f"<guidance>` to plan it again:\n{split_into}"
         )
         return "split"
-    found = file_pieces(github, reference, workspace)
+    found[:] = file_pieces(github, reference, workspace)
     if all_closed(found):
         print("Every sub-issue is closed, so Wonka closes the issue.")
         return "sub_issues_closed"
@@ -316,6 +319,7 @@ def _work_on(
         replan = partial(plan_held, reference)
         trusted = trust()
         take_commands(github, reference, workspace, log, trusted, replan)
+        found: list[SubIssue] = []
         try:
             if commands_only:
                 situation: Situation = (
@@ -328,7 +332,7 @@ def _work_on(
                 if not _has_label(github, reference):
                     print(f"Skipped: the issue has no '{label()}' label.")
                     return 0
-                situation, code = _next_step(github, reference, workspace, log)
+                situation, code = _next_step(github, reference, workspace, log, found)
                 if situation in ("already_done", "sub_issues_closed"):
                     _close_done(github, reference, workspace, log)
             if situation == "cancelled":
@@ -357,6 +361,7 @@ def _work_on(
             _plan_text(workspace),
             situation,
             last_failure(log),
+            found or None,
         )
         return code
 
