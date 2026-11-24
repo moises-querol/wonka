@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -101,3 +103,27 @@ def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     ]
 
     assert issues_in_review(github, "acme/widgets") == [ISSUE, PARSER]  # type: ignore[arg-type]
+
+
+def test_a_delivery_reads_each_plan_once_for_every_issue_it_concerns(
+    router: Router, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = [IssueReference("acme", "widgets", number) for number in (7, 8)]
+    for reference in others:
+        workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+        workspace.root.mkdir(parents=True)
+        workspace.plan.write_text("## Summary\nDo it.\n", encoding="utf-8")
+    pushed = Router(github, "wonka", "wonka/", None, lambda slug: [*others, PARSER])  # type: ignore[arg-type]
+    reads: Counter[str] = Counter()
+    read_text = Path.read_text
+
+    def counted(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.name == "plan.md":
+            reads[str(path.parent.name)] += 1
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    payload = {"repository": REPOSITORY, "ref": "refs/heads/main"}
+
+    assert pushed.route("push", payload) == [*others, PARSER, ISSUE]
+    assert reads == {"7": 1, "8": 1, "42": 1}
