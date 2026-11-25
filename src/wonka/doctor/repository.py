@@ -142,6 +142,8 @@ def _repository_reads(
         "Grant pull requests read access on this repository.",
     )
     _issue_writes(checklist, github, slug)
+    if settings.read_check():
+        _status_writes(checklist, github, slug)
     if branch is None:
         for name in (
             "check runs read",
@@ -224,6 +226,59 @@ def _issue_writes(checklist: Checklist, github: GitHub, slug: str) -> None:
             _ISSUE_WRITES_CHECK,
             "GitHub did not show the token's role; it needs Issues read and "
             "write, and at least the triage role.",
+        )
+
+
+_STATUS_WRITES_CHECK = "read check commit status"
+# The repository roles that may set commit statuses.
+_STATUS_ROLES = frozenset({"push", "maintain", "admin"})
+
+
+def _status_writes(checklist: Checklist, github: GitHub, slug: str) -> None:
+    """Check that Wonka may set the `wonka/read-check` status, as `read_check` asks.
+
+    Nothing is written: the token's grants say whether it may set commit
+    statuses on the repository.
+    """
+    try:
+        if isinstance(github.account, GitHubApp):
+            granted = github.account.permissions(slug).get("statuses")
+            roles: frozenset[str] = frozenset()
+        else:
+            granted = None
+            _, roles = github.repository_access(slug)
+    except (GitError, AppError) as error:
+        checklist.add(State.FAIL, _STATUS_WRITES_CHECK, f"{error}")
+        return
+    if isinstance(github.account, GitHubApp):
+        if granted == "write":
+            checklist.add(
+                State.PASS, _STATUS_WRITES_CHECK, "the App may write commit statuses"
+            )
+        else:
+            checklist.add(
+                State.FAIL,
+                _STATUS_WRITES_CHECK,
+                f"the App's installation grants Commit statuses: "
+                f"{granted or 'no access'}; grant Commit statuses: read and write "
+                "to set wonka/read-check.",
+            )
+    elif roles & _STATUS_ROLES:
+        held = ", ".join(sorted(roles & _STATUS_ROLES))
+        checklist.add(State.PASS, _STATUS_WRITES_CHECK, f"the token's user has {held}")
+    elif roles:
+        checklist.add(
+            State.FAIL,
+            _STATUS_WRITES_CHECK,
+            f"the token's user has only {', '.join(sorted(roles))} access to "
+            f"{slug}; give it at least the write role to set wonka/read-check.",
+        )
+    else:
+        checklist.add(
+            State.NOT_VERIFIED,
+            _STATUS_WRITES_CHECK,
+            "GitHub did not show the token's role; it needs Commit statuses "
+            "read and write to set wonka/read-check.",
         )
 
 
@@ -495,6 +550,7 @@ def _repository_check_names(
         *base,
         "pull requests read",
         _ISSUE_WRITES_CHECK,
+        *((_STATUS_WRITES_CHECK,) if settings.read_check() else ()),
         "check runs read",
         *_LOCK_CHECK_NAMES,
         *_FOLDER_CHECK_NAMES,

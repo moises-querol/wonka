@@ -488,3 +488,68 @@ def test_a_cargo_toml_without_its_lock_fails_naming_the_lock_and_the_setting(
     assert line.startswith("[FAIL] toolchain detected")
     assert "no Cargo.lock" in line
     assert '[repositories."acme/widgets"]' in line
+
+
+def test_doctor_checks_status_writes_only_with_the_read_check(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["doctor", ISSUE_URL])
+    assert check_lines(capsys.readouterr().out, "read check commit status") == []
+
+    configure("[github]\nread_check = true\n")
+    cli.main(["doctor", ISSUE_URL])
+
+    (line,) = check_lines(capsys.readouterr().out, "read check commit status")
+    assert line.startswith("[PASS] read check commit status: the token's user has")
+
+
+@pytest.mark.parametrize(
+    ("settings", "state", "detail"),
+    [
+        (
+            {"has_issues": True, "permissions": {"triage": True}},
+            "FAIL",
+            "has only triage access to acme/widgets; give it at least the write role",
+        ),
+        ({"has_issues": True}, "NOT VERIFIED", "needs Commit statuses read and write"),
+    ],
+)
+def test_doctor_says_what_setting_the_read_check_status_is_missing(
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    settings: dict[str, object],
+    state: str,
+    detail: str,
+) -> None:
+    configure("[github]\nread_check = true\n")
+    diagnostics.repository_settings = settings
+
+    cli.main(["doctor", ISSUE_URL])
+
+    (line,) = check_lines(capsys.readouterr().out, "read check commit status")
+    assert line.startswith(f"[{state}]")
+    assert detail in line
+
+
+@pytest.mark.parametrize(
+    ("granted", "state"),
+    [("write", State.PASS), ("read", State.FAIL), (None, State.FAIL)],
+)
+def test_doctor_checks_the_app_may_write_commit_statuses(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    granted: str | None,
+    state: State,
+) -> None:
+    app = object.__new__(GitHubApp)
+    permissions = {"statuses": granted} if granted else {}
+    monkeypatch.setattr(app, "permissions", lambda slug: permissions)
+    github.account = app  # type: ignore[assignment]
+    checklist = Checklist()
+
+    repository._status_writes(checklist, github, "acme/widgets")  # type: ignore[arg-type]
+
+    (result,) = checklist.results
+    assert result.state is state
+    if state is State.FAIL:
+        assert "grant Commit statuses: read and write" in result.detail
