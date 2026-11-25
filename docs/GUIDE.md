@@ -1146,8 +1146,10 @@ run `git` or `gh`, even when a guideline or skill names them, and security
 rules steer every prompt, but a hostile issue
 can still talk a model into breaking them. So:
 
-- **Cap what it can spend.** Wonka has no spending limit of its own, so give
-  it a dedicated API key with a spending cap at your model provider.
+- **Cap what it can spend.** Wonka's own limit, `[budget]`
+  `max_tokens_per_repository_per_day`, is off by default, counts tokens rather
+  than money, and lets a running step finish its round past the limit. So also
+  give Wonka a dedicated API key with a spending cap at your model provider.
 - **Label only issues you trust, on repositories you trust.** Only comments
   from the roles in `trusted_associations` and the logins in `trusted_logins`
   reach the models, and never Wonka's own.
