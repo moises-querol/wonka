@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
-from wonka.plan.sections import Piece, filed_pieces
+from wonka.plan.sections import Piece, filed_pieces, pieces
 from wonka.settings import code_repositories, label, workspace_root
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import IssueDetails, Log, new_log
@@ -23,6 +23,9 @@ from wonka.workspace.log import IssueDetails, Log, new_log
 _BRANCH = re.compile(
     r"(?:(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)/)?(?P<number>\d+)-"
 )
+# What follows the parent's number in the branch of one of several pieces of a
+# split in one repository: the piece's number among them.
+_PIECE_NUMBER = re.compile(r"(?P<number>[1-9]\d*)-")
 
 
 def target_label(slug: str) -> str:
@@ -128,10 +131,77 @@ def branch_stem(prefix: str, issue: IssueReference, slug: str) -> str:
     return f"{prefix}{origin}{issue.number}-"
 
 
+def branch_naming(
+    prefix: str, issue: IssueReference, slug: str, title: str
+) -> tuple[str, str]:
+    """Return the stem and the title the issue's branches in `slug` are named after.
+
+    A piece of a split Wonka filed is named after its parent, so the branches
+    of one split share a name across repositories; any other issue after
+    itself and its `title`.
+    """
+    filed = filed_piece(issue)
+    if filed is None:
+        return branch_stem(prefix, issue, slug), title
+    return split_branch_stem(prefix, filed), parent_title(filed)
+
+
+def split_branch_stem(prefix: str, filed: FiledPiece) -> str:
+    """What the names of a filed piece's branches start with, in its repository.
+
+    They are named after the parent and its repository, wherever the piece
+    goes, so the pieces' branches read as one change. When several pieces go
+    to one repository, each carries its number among them, in the order the
+    parent's `## Split` lists them, so their branches differ.
+    """
+    sharing = _sharing(parent_plan(filed.parent), filed.piece.repository)
+    issues = [piece.issue for piece in sharing]
+    number = (
+        f"{issues.index(filed.piece.issue) + 1}-"
+        if len(sharing) > 1 and filed.piece.issue in issues
+        else ""
+    )
+    return f"{prefix}{filed.parent.slug}/{filed.parent.number}-{number}"
+
+
+def parent_title(filed: FiledPiece) -> str:
+    """The title the branches of a filed piece are named after: its parent's.
+
+    The piece's own title stands in while the parent's log cannot be read.
+    """
+    workspace = IssueWorkspace.for_issue(workspace_root(), filed.parent)
+    try:
+        log = workspace.read_log()
+    except (OSError, ValueError):
+        log = None
+    return log["issue"]["title"] if log else filed.piece.title
+
+
+def parent_plan(parent: IssueReference) -> str:
+    """The plan of a split's parent, or nothing while it has none."""
+    try:
+        return IssueWorkspace.for_issue(workspace_root(), parent).plan.read_text(
+            encoding="utf-8"
+        )
+    except OSError:
+        return ""
+
+
+def _sharing(plan: str, slug: str) -> list[Piece]:
+    """The pieces of the plan's split that go to the repository `slug`, in order."""
+    return [piece for piece in pieces(plan) if piece.repository == slug]
+
+
 def branch_issue(
     prefix: str, branch: str, slug: str, host: GitHubHost
 ) -> IssueReference | None:
-    """Return the issue a branch of the repository `slug` is named after, if any."""
+    """Return the issue a branch of the repository `slug` is named after, if any.
+
+    A branch that names its issue's repository may belong to a piece of that
+    issue's split: when the issue's plan filed a piece for `slug`, the branch
+    is the sub-issue's, picked by its piece number when several pieces go to
+    `slug`.
+    """
     if not branch.startswith(prefix):
         return None
     match = _BRANCH.match(branch, len(prefix))
@@ -140,7 +210,31 @@ def branch_issue(
     issue_slug = f"{match['owner']}/{match['repository']}" if match["owner"] else slug
     if not is_slug(issue_slug):
         return None
-    return IssueReference.from_slug(issue_slug, int(match["number"]), host)
+    issue = IssueReference.from_slug(issue_slug, int(match["number"]), host)
+    if not match["owner"]:
+        return issue
+    return _piece_branch_issue(issue, branch[match.end() :], slug)
+
+
+def _piece_branch_issue(
+    parent: IssueReference, rest: str, slug: str
+) -> IssueReference | None:
+    """Return the sub-issue a branch named after `parent` belongs to in `slug`.
+
+    `rest` is what follows the parent's number. A parent whose split filed
+    nothing for `slug` keeps the branch, as one of its own; a piece number
+    that names no piece, or a piece not filed yet, leads nowhere.
+    """
+    sharing = _sharing(parent_plan(parent), slug)
+    if not any(piece.issue for piece in sharing):
+        return parent
+    piece = sharing[0]
+    if len(sharing) > 1:
+        number = _PIECE_NUMBER.match(rest)
+        if number is None or int(number["number"]) > len(sharing):
+            return None
+        piece = sharing[int(number["number"]) - 1]
+    return piece_issue(piece, parent.host)
 
 
 def changes(issue: IssueReference, slug: str) -> bool:

@@ -70,7 +70,7 @@ from wonka.settings import (
     status_label_prefix,
     trust,
 )
-from wonka.targets import branch_stem
+from wonka.targets import branch_naming
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.workspace.audit import deciding_runs
@@ -94,7 +94,7 @@ logger = logging.getLogger(__name__)
 
 
 def branch_name(stem: str, title: str) -> str:
-    """Name the issue's branch after its `branch_stem` and its title."""
+    """Name the issue's branch after its `branch_naming` stem and title."""
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     slug = slug[:_MAX_BRANCH_SLUG_CHARS].strip("-")
     return f"{stem}{slug or 'issue'}"
@@ -154,10 +154,11 @@ def _prepare_branch(
     a branch no earlier work used unless the log names one. Branches outside
     the prefix belong to someone else and are never touched.
     """
-    stem = branch_stem(prefix(), reference, log.code_slug)
+    stem, title = branch_naming(
+        prefix(), reference, log.code_slug, log.data["issue"]["title"]
+    )
     repository.fetch()
     repository.require_base()
-    title = log.data["issue"]["title"]
     branch = log.data.get("branch")
     if log.data.get("fresh_branch"):
         repository.discard_changes()
