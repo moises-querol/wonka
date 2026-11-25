@@ -12,9 +12,7 @@ from dataclasses import dataclass
 
 from wonka.git import IssueReference
 from wonka.plan.sections import pieces
-from wonka.settings import workspace_root
-from wonka.targets import filed_piece, parent_plan, piece_issue
-from wonka.workspace.issue import IssueWorkspace
+from wonka.targets import filed_piece, issue_name, piece_issue, readable_log
 
 SIBLINGS_NOTE = "The other pieces of this split already have these pull requests:"
 
@@ -42,7 +40,7 @@ class SplitLinks:
 
 def mention(issue: IssueReference, slug: str) -> str:
     """How a pull request of the repository `slug` names the issue."""
-    return f"#{issue.number}" if issue.slug == slug else f"{issue.slug}#{issue.number}"
+    return f"#{issue.number}" if issue.slug == slug else issue_name(issue)
 
 
 def split_links(issue: IssueReference, slug: str) -> SplitLinks | None:
@@ -55,18 +53,14 @@ def split_links(issue: IssueReference, slug: str) -> SplitLinks | None:
         return None
     parent = filed.parent
     siblings: list[Sibling] = []
-    for piece in pieces(parent_plan(parent)):
+    for piece in pieces(filed.plan):
         other = piece_issue(piece, issue.host)
         if other is None or other == issue:
             continue
-        try:
-            log = IssueWorkspace.for_issue(workspace_root(), other).read_log()
-        except (OSError, ValueError):
-            log = None
-        recorded = (log or {}).get("pull_request")
+        recorded = (readable_log(other) or {}).get("pull_request")
         if recorded:
             siblings.append(Sibling(mention(other, slug), piece.title, recorded["url"]))
-    forms = {mention(parent, slug), f"{parent.slug}#{parent.number}", parent.url}
+    forms = {mention(parent, slug), issue_name(parent), parent.url}
     return SplitLinks(mention(parent, slug), tuple(sorted(forms)), tuple(siblings))
 
 

@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub, notices
 from helpers import SPLIT_PLAN, FakeAgentRuns, printed, read_log
+from split_fixtures import write_log
 
 from wonka import cli
 from wonka.git import Comment, GitError, IssueReference
 from wonka.settings import workspace_root
 from wonka.work import command as work_command
 from wonka.workspace.issue import IssueWorkspace
-from wonka.workspace.log import new_log
 
 ISSUE = IssueReference("acme", "widgets", 42)
 PARSER = IssueReference("acme", "widgets", 100)
@@ -145,11 +145,8 @@ def test_the_parent_lists_its_sub_issues_and_closes_once_all_are_closed(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _split(agent_runs)
-    workspace = IssueWorkspace.for_issue(workspace_root(), PARSER)
-    workspace.root.mkdir(parents=True)
-    log = new_log("acme/widgets", {"url": PARSER.url, "number": 100, "title": "x"})
-    log["pull_request"] = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
-    workspace.write_log(log)
+    pull_request = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
+    write_log(PARSER, "acme/widgets", pull_request=pull_request)
     github.closed_issue_numbers.append(100)
 
     work_command.step(github, ISSUE)  # type: ignore[arg-type]
@@ -189,3 +186,28 @@ def test_planning_a_parent_again_is_refused_once_a_piece_is_filed(
     (reply,) = [body for body in notices(github) if "filed as sub-issues" in body]
     assert "- acme/widgets#100: Add the parser" in reply
     assert "- acme/widgets#101: Add the command" in reply
+
+
+def test_linking_a_split_looks_each_issue_up_once_and_lists_its_sub_issues_twice(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    after_both = (
+        "### Document it\nRepository: acme/widgets\nScope: Write it.\n"
+        "Acceptance criteria:\n- It reads.\nAgreements: None\n"
+        "After: Add the parser, Add the command\n"
+    )
+    agent_runs.script = [lambda tools: f"{SPLIT_PLAN}\n{after_both}"]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    docs = IssueReference("acme", "widgets", 102)
+    assert github.blocked_by_links == {101: [100], 102: [100, 101]}
+    assert github.issue_id_lookups == [PARSER, COMMAND, docs]
+    # Once to see what is linked, and again once the pieces are.
+    assert github.sub_issue_listings == [ISSUE, ISSUE]
+    github.sub_issue_listings.clear()
+
+    work_command.step(github, ISSUE)  # type: ignore[arg-type]
+
+    assert github.sub_issue_listings == [ISSUE]
+    assert f"| {docs.url} Document it | acme/widgets | open |" in github.status()

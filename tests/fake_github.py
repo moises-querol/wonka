@@ -194,6 +194,10 @@ class FakeGitHub:
         # Sub-issues and blocked-by links, by issue number; an issue's id is
         # 10000 more than its number.
         self.sub_issue_links: dict[int, list[int]] = {}
+        # The parents whose sub-issues were listed, and the issues whose ids
+        # were looked up, in order.
+        self.sub_issue_listings: list[IssueReference] = []
+        self.issue_id_lookups: list[IssueReference] = []
         self.blocked_by_links: dict[int, list[int]] = {}
         self.repository_settings: dict[str, object] = {
             "has_issues": True,
@@ -322,6 +326,7 @@ class FakeGitHub:
         return self._linked(reference, self.blocked_by_links.get(reference.number, []))
 
     def sub_issues(self, parent: IssueReference) -> tuple[LabelledIssue, ...]:
+        self.sub_issue_listings.append(parent)
         if "sub_issues" in self.read_failures:
             raise self.read_failures["sub_issues"]
         return self._linked(parent, self.sub_issue_links.get(parent.number, []))
@@ -338,6 +343,7 @@ class FakeGitHub:
         )
 
     def issue_id(self, reference: IssueReference) -> int:
+        self.issue_id_lookups.append(reference)
         return 10000 + reference.number
 
     def add_sub_issue(self, parent: IssueReference, sub_issue_id: int) -> None:

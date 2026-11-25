@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import pytest
 from deliveries import ISSUE, REPOSITORY
 from fake_github import FakeGitHub
 from helpers import SPLIT
+from split_fixtures import write_log
 
 from wonka.git import IssueReference, LabelledIssue, PullRequest
 from wonka.plan.sections import with_filed_piece
@@ -15,7 +18,6 @@ from wonka.serve.events import Router
 from wonka.settings import workspace_root
 from wonka.work.command import issues_in_review
 from wonka.workspace.issue import IssueWorkspace
-from wonka.workspace.log import new_log
 
 PARSER = IssueReference("acme", "widgets", 100)
 COMMAND = IssueReference("acme", "widgets", 101)
@@ -75,11 +77,7 @@ def test_a_closed_sub_issue_starts_its_parent_and_the_pieces_after_it(
 def test_a_sub_issue_s_checks_start_it_and_then_its_parent(
     router: Router, github: FakeGitHub
 ) -> None:
-    workspace = IssueWorkspace.for_issue(workspace_root(), PARSER)
-    workspace.root.mkdir(parents=True)
-    workspace.write_log(
-        new_log("acme/widgets", {"url": PARSER.url, "number": 100, "title": "x"})
-    )
+    write_log(PARSER, "acme/widgets")
     payload = {
         "repository": REPOSITORY,
         "action": "completed",
@@ -96,14 +94,7 @@ def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     router: Router, github: FakeGitHub
 ) -> None:
     for reference in (ISSUE, PARSER):
-        workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-        workspace.root.mkdir(parents=True, exist_ok=True)
-        workspace.write_log(
-            new_log(
-                "acme/widgets",
-                {"url": reference.url, "number": reference.number, "title": "x"},
-            )
-        )
+        write_log(reference, "acme/widgets")
     github.labelled = [LabelledIssue(ISSUE)]
     github.open_pull_requests = [
         PullRequest(7, "https://github.com/acme/widgets/pull/7", branch="wonka/42-x"),
@@ -112,3 +103,27 @@ def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     ]
 
     assert issues_in_review(github, "acme/widgets") == [ISSUE, PARSER]  # type: ignore[arg-type]
+
+
+def test_a_delivery_reads_each_plan_once_for_every_issue_it_concerns(
+    router: Router, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    others = [IssueReference("acme", "widgets", number) for number in (7, 8)]
+    for reference in others:
+        workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+        workspace.root.mkdir(parents=True)
+        workspace.plan.write_text("## Summary\nDo it.\n", encoding="utf-8")
+    pushed = Router(github, "wonka", "wonka/", None, lambda slug: [*others, PARSER])  # type: ignore[arg-type]
+    reads: Counter[str] = Counter()
+    read_text = Path.read_text
+
+    def counted(path: Path, *args: Any, **kwargs: Any) -> str:
+        if path.name == "plan.md":
+            reads[str(path.parent.name)] += 1
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    payload = {"repository": REPOSITORY, "ref": "refs/heads/main"}
+
+    assert pushed.route("push", payload) == [*others, PARSER, ISSUE]
+    assert reads == {"7": 1, "8": 1, "42": 1}
