@@ -68,8 +68,9 @@ Wonka follows the repository's guidelines:
 
 It also uses the repository's Agent Skills (<https://agentskills.io>): each
 folder under `.agents/skills/` or `.claude/skills/` with a `SKILL.md` whose
-`name` is the folder's and that has a `description`. A `SKILL.md` that is a
-link is left out, and under both folders a skill's `.agents/skills/` copy wins.
+`name` is the folder's and that has a `description`. A guideline or
+`SKILL.md` that is a link, or sits under a linked folder, is left out, and
+under both folders a skill's `.agents/skills/` copy wins.
 
 Every agent gets the guidelines and an index of the skills, each one's name
 and description, up to 20,000 characters in all; the section says when it is

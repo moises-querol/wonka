@@ -16,7 +16,7 @@ from pathlib import Path
 
 from langchain.tools import BaseTool
 
-from wonka import bot
+from wonka import bot, confined
 from wonka.apply.work import Work
 from wonka.git import GitHub, PullRequest
 from wonka.redact import redact
@@ -39,11 +39,11 @@ def required_headings(repository: Path, kind: str) -> list[str]:
     """Return the `##` headings an issue of a kind keeps, in order.
 
     They come from the repository's `.github/ISSUE_TEMPLATE/<kind>.md`, or
-    from `DEFAULT_HEADINGS` without one.
+    from `DEFAULT_HEADINGS` without one or when a link leads to it.
     """
-    template = repository / TEMPLATES / f"{kind}.md"
-    if template.is_file():
-        headings = _HEADING.findall(template.read_text(encoding="utf-8"))
+    template = confined.read_text(repository, TEMPLATES / f"{kind}.md")
+    if template is not None:
+        headings = _HEADING.findall(template)
         if headings:
             return headings
     return list(DEFAULT_HEADINGS[kind])

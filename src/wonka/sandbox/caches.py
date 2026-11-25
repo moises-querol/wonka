@@ -7,6 +7,7 @@ install fills it; its tests then read what it holds.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from wonka.toolchain import GO, NODE, Toolchain
@@ -77,17 +78,21 @@ def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
 
 
 def uv_pythons(repository: Path) -> tuple[tuple[Path, ...], dict[str, str]]:
-    """Return the Pythons an install downloaded, to mount read-only, and variables.
+    """Return the uv cache to mount read-only for its Pythons, and variables.
 
-    The folders are none until an install downloads one. A command after the
-    install never downloads a Python, and cannot change the ones there.
+    The folders are none until an install downloads a Python. A command after
+    the install never downloads one, and cannot change the ones there. The
+    whole cache is mounted, never a folder an install made inside it, so what
+    an install leaves there, such as a link, cannot choose a host folder to
+    mount: the container resolves it among its own mounts.
     """
-    pythons = _folder(repository, _UV_CACHE_DIRECTORY) / _UV_PYTHON_DIRECTORY
+    cache = _folder(repository, _UV_CACHE_DIRECTORY)
+    pythons = cache / _UV_PYTHON_DIRECTORY
     variables = {
         "UV_PYTHON_DOWNLOADS": "never",
         "UV_PYTHON_INSTALL_DIR": str(pythons),
     }
-    return ((pythons,) if pythons.is_dir() else ()), variables
+    return ((cache,) if os.path.lexists(pythons) else ()), variables
 
 
 def _npm_cache(repository: Path) -> tuple[Path, dict[str, str]]:

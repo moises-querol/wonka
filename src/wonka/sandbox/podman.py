@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from wonka import confined
 from wonka.sandbox.caches import (
     NPM_VARIABLES,
     go_cache,
@@ -154,6 +155,22 @@ def _issue_identity(repository: Path) -> str:
     return f"{issue.parent.parent.name}/{issue.parent.name}/{issue.name}"
 
 
+def _mount_source(repository: Path, source: Path) -> str:
+    """Return a mount's source once no folder on its way is a link.
+
+    Each source sits in the repository's folder, which holds its issues and
+    caches. No container can replace a folder on the way: only the clones and
+    caches themselves are mounted, and a clone's `.git` is a mount inside it.
+    What lies under a source, links included, the container resolves among its
+    own mounts, never on the host.
+    """
+    try:
+        confined.check_folder(repository.parent.parent, source)
+    except confined.UnsafePathError as error:
+        raise SandboxError(f"Refusing to mount {source}: {error}.") from error
+    return str(source)
+
+
 def _sandbox_command(
     image: str,
     command: list[str],
@@ -193,20 +210,24 @@ def _sandbox_command(
         _SANDBOX_HOME,
     ]
     if repository is not None:
+        clone = _mount_source(repository, repository)
+        git = _mount_source(repository, repository / ".git")
         arguments += [
             "--label",
             f"{ISSUE_LABEL}={_issue_identity(repository)}",
             "--volume",
-            f"{repository}:{repository}:{'O' if overlay else 'rw'}",
+            f"{clone}:{clone}:{'O' if overlay else 'rw'}",
             "--volume",
-            f"{repository / '.git'}:{repository / '.git'}:ro",
+            f"{git}:{git}:ro",
             "--workdir",
             str(workdir or repository),
         ]
-    for cache in caches:
-        arguments += ["--volume", f"{cache}:{cache}:rw"]
-    for folder in readonly:
-        arguments += ["--volume", f"{folder}:{folder}:ro"]
+        for cache in caches:
+            source = _mount_source(repository, cache)
+            arguments += ["--volume", f"{source}:{source}:rw"]
+        for folder in readonly:
+            source = _mount_source(repository, folder)
+            arguments += ["--volume", f"{source}:{source}:ro"]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
     return [*arguments, image, *command]

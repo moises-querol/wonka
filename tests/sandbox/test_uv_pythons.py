@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from helpers import podman_variables as variables
 
 from wonka import environment
 from wonka.environment import install_dependencies
+from wonka.sandbox import SandboxError
 from wonka.toolchain import NODE_DEFAULTS, PYTHON_DEFAULTS, PYTHON_IMAGE
 
 
@@ -61,7 +63,8 @@ def test_the_install_may_download_a_python_into_the_shared_uv_cache(
 def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
     clone: Path, podman_calls: list[list[str]]
 ) -> None:
-    pythons = clone.parent.parent / ".uv-cache" / "python"
+    cache = clone.parent.parent / ".uv-cache"
+    pythons = cache / "python"
 
     install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
     environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
@@ -72,8 +75,8 @@ def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
         assert "--network=none" in call
         assert variables(call)["UV_PYTHON_DOWNLOADS"] == "never"
         assert variables(call)["UV_PYTHON_INSTALL_DIR"] == str(pythons)
-        assert f"{pythons}:{pythons}:ro" in volumes(call)
-        assert not [volume for volume in volumes(call) if ".uv-cache:" in volume]
+        assert f"{cache}:{cache}:ro" in volumes(call)
+        assert not [volume for volume in volumes(call) if ".uv-cache/" in volume]
 
 
 def test_tests_mount_no_pythons_before_an_install_downloads_one(
@@ -96,3 +99,39 @@ def test_node_commands_get_no_uv_variables(
     (program,) = podman_calls
     assert "UV_PYTHON_INSTALL_DIR" not in variables(program)
     assert not [volume for volume in volumes(program) if ".uv-cache" in volume]
+
+
+def host_only_fixture(tmp_path: Path) -> Path:
+    """A folder outside the workspace, holding a dummy marker file."""
+    outside = tmp_path / "host-only-fixture"
+    outside.mkdir()
+    (outside / "marker.txt").write_text("dummy host-only text\n", encoding="utf-8")
+    return outside
+
+
+def test_a_linked_python_cache_entry_mounts_no_folder_outside_the_workspace(
+    tmp_path: Path, clone: Path, podman_calls: list[list[str]]
+) -> None:
+    workspace = clone.parent.parent
+    (workspace / ".uv-cache").mkdir()
+    (workspace / ".uv-cache" / "python").symlink_to(host_only_fixture(tmp_path))
+
+    environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
+
+    (tests,) = podman_calls
+    for source in (Path(volume.split(":")[0]) for volume in volumes(tests)):
+        assert os.path.realpath(source) == str(source)
+        assert source.is_relative_to(workspace)
+
+
+def test_a_linked_uv_cache_stops_the_command_before_podman_runs(
+    tmp_path: Path, clone: Path, podman_calls: list[list[str]]
+) -> None:
+    outside = host_only_fixture(tmp_path)
+    (outside / "python").mkdir()
+    (clone.parent.parent / ".uv-cache").symlink_to(outside)
+
+    with pytest.raises(SandboxError, match=r"\.uv-cache"):
+        environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
+
+    assert podman_calls == []
