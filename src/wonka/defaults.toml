@@ -20,3 +20,10 @@ default_version = "1"
 [toolchains.node]
 image = "docker.io/library/node:{version}"
 default_version = "lts"
+
+# The official image, with cargo, rustc, and a C compiler for build scripts,
+# but neither clippy nor rustfmt. The version is the `channel` of
+# rust-toolchain.toml or rust-toolchain, when it names a stable `1.X`.
+[toolchains.rust]
+image = "docker.io/library/rust:{version}"
+default_version = "1"

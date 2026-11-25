@@ -400,8 +400,8 @@ skipped while their command, image, and the files they read (`uv.lock`,
 `pyproject.toml`, and `.python-version`, or `package-lock.json` and
 `package.json`) are unchanged since that folder's last successful install and
 its `.venv` or `node_modules` is still there. `install_record.py` keeps their
-fingerprints in the clone's `.git` folder, so a new clone installs again. Go,
-whose modules live in a cache outside the clone, and a custom install command,
+fingerprints in the clone's `.git` folder, so a new clone installs again. Go
+and Rust, whose modules and crates live in a cache outside the clone, and a custom install command,
 which may read any file, always run.
 
 ### The baseline
@@ -899,14 +899,18 @@ enforce them, which is why the limits below exist.
   `.github/workflows` that `git/protected.py` defines.
 - Agents may run the repository's toolchain commands: each toolchain's test
   command and lint commands, in the folder the agent names, which for Python
-  are pytest and Ruff, for Go are `go test ./...`, and for Node are `npm test`
+  are pytest and Ruff, for Go are `go test ./...`, for Rust are
+  `cargo test --workspace --locked` with any extra arguments, and for Node are `npm test`
   and `npm run lint` when `package.json` defines them, plus whatever the
   repository's section adds. A folder without a toolchain is refused. Ruff
   is limited to checking and formatting paths inside the toolchain's folder,
   since several of its other options read or write a path of the caller's
-  choosing. A Go or
+  choosing. A Go, Rust, or
   Node command runs as written, with the toolchain's test variables, so
-  `npm install`, `npx`, and other scripts are refused.
+  `npm install`, `npx`, `cargo install`, `cargo run`, and other scripts are refused.
+- In a Rust folder, the tools also hide the `target` folder beside its
+  `Cargo.lock`, which holds what cargo builds; a `target` elsewhere stays
+  visible, since the name is common in other languages.
 - A toolchain command checks the work, so it may change only files that
   differ from the last commit. Wonka compares `git status` before and after it, puts back
   any other file the command changed, such as one a formatter run on the
@@ -942,8 +946,8 @@ container, never on the host. What bounds that code:
 
 - **Toolchain detection.** `toolchain.py` reads the clone's
   root and each top-level folder git does not ignore, or the folders
-  `[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`, or
-  `package-lock.json`, and returns one toolchain per folder that has one: its
+  `[repositories."<owner>/<repository>"]` lists, for `uv.lock`, `go.mod`,
+  `Cargo.lock`, or `package-lock.json`, and returns one toolchain per folder that has one: its
   image and the install, test, and lint commands that run it, in that folder;
   a clone with no toolchain, or none with tests,
   stops the command before any model call. `apply` detects them again before
@@ -953,7 +957,8 @@ container, never on the host. What bounds that code:
 - **The image.** The root's `[repositories]` `image` wins over the
   `[toolchains.<name>]` keys of the config file, which win over the shipped
   ones. Its `{version}` becomes the version the folder's files declare, as
-  the toolchain's version reader finds it (`go.mod` for Go; `.nvmrc`,
+  the toolchain's version reader finds it (`go.mod` for Go; the `channel` of
+  `rust-toolchain.toml` or `rust-toolchain` for Rust; `.nvmrc`,
   `.node-version`, or `engines.node` for Node; none for Python), or else
   `default_version`.
   Python's image has no Python, so a module always runs with the folder's
@@ -1024,6 +1029,17 @@ container, never on the host. What bounds that code:
   control of every container of the host user. `doctor` treats Wonka as in a
   container when `/run/.containerenv` (Podman's) or `/.dockerenv` (Docker's)
   exists, and fails the sandbox check there without `CONTAINER_HOST`.
+- **Cargo.** A Rust install mounts a shared cargo home for `CARGO_HOME`, which
+  holds the registry and git caches, while the image's
+  `/usr/local/cargo/bin` stays on `PATH`. Later commands get that cache with
+  `CARGO_NET_OFFLINE=true`, and every command `RUSTUP_TOOLCHAIN` set to the
+  `RUST_VERSION` the image's configuration names, read with
+  `podman image inspect` (pulling a missing image first), since the official
+  images install that one toolchain and rustup could not install another
+  into the read-only image; an image without it leaves rustup to choose.
+  `CARGO_BUILD_JOBS` is the container's CPU limit. Build scripts and
+  procedural macros run code at build time, so a `cargo test` runs the
+  dependencies' code as well as the clone's, in the same container.
 - **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
   install's network, as a uv install can run a package's build;
   `--ignore-scripts` would break native modules. Wonka commits with

@@ -450,3 +450,41 @@ def test_doctor_checks_the_app_may_write_issues(
     assert result.state is state
     if state is State.FAIL:
         assert "grant Issues: read and write" in result.detail
+
+
+def test_a_rust_repository_checks_its_cargo_lock_and_names_its_image(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    contents = diagnostics.repository_contents
+    contents[("acme/widgets", "Cargo.lock", "main")] = b"version = 4\n"
+    contents[("acme/widgets", "rust-toolchain.toml", "main")] = (
+        b'[toolchain]\nchannel = "1.85.0"\n'
+    )
+    diagnostics.repository_languages = {"Rust": 90, "Shell": 10}
+    diagnostics.tree_paths = ["Cargo.lock", "Cargo.toml", "src/lib.rs"]
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    output = capsys.readouterr().out
+    assert "[PASS] Cargo.lock present" in output
+    assert check_lines(output, "toolchain images") == [
+        "[PASS] toolchain images: root (rust): docker.io/library/rust:1.85"
+    ]
+    assert check_lines(output, "languages have toolchains")[0].startswith("[PASS]")
+
+
+def test_a_cargo_toml_without_its_lock_fails_naming_the_lock_and_the_setting(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
+    diagnostics.repository_contents[("acme/widgets", "Cargo.toml", "main")] = (
+        b'[package]\nname = "widgets"\n'
+    )
+
+    assert cli.main(["doctor", ISSUE_URL]) == 1
+
+    (line,) = check_lines(capsys.readouterr().out, "toolchain detected")
+    assert line.startswith("[FAIL] toolchain detected")
+    assert "no Cargo.lock" in line
+    assert '[repositories."acme/widgets"]' in line

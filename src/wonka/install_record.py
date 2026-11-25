@@ -4,8 +4,9 @@ A toolchain's install is skipped when its command, its image, and every file
 it installs from are as they were at its folder's last successful install,
 and what that install made is still in the folder. Only the default Python
 and Node installs are ever skipped: they read nothing but those files, and
-leave their result inside the clone. Go keeps its modules in a cache outside
-the clone, and a custom command may read any file, so theirs always run.
+leave their result inside the clone. Go and Rust keep their modules and
+crates in a cache outside the clone, and a custom command may read any file,
+so theirs always run.
 
 The record is kept in the clone's `.git` folder, which no container may
 write, so a new clone has none and installs everything again.

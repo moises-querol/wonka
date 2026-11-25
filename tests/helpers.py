@@ -37,10 +37,12 @@ SANDBOX_IMAGE = "localhost/wonka-python"
 PYTHON_IMAGE = "ghcr.io/astral-sh/uv:debian"
 GO_IMAGE = "docker.io/library/golang:1"
 NODE_IMAGE = "docker.io/library/node:lts"
+RUST_IMAGE = "docker.io/library/rust:1"
 # Each toolchain's commands in its shipped image.
 PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE)
 GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE)
 NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE)
+RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE)
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")

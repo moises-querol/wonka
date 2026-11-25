@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from wonka.toolchain import GO, NODE, Toolchain
+from wonka.toolchain import GO, NODE, RUST, Toolchain
 
 # The uv cache of a repository, shared by its issues inside the workspace.
 _UV_CACHE_DIRECTORY = ".uv-cache"
@@ -20,6 +20,9 @@ _UV_PYTHON_DIRECTORY = "python"
 _GO_CACHE_DIRECTORY = ".go-cache"
 _GO_MODULE_CACHE = "mod"
 _GO_BUILD_CACHE = "build"
+# The cargo home of a repository, which holds the registry and git caches its
+# install fills, shared the same way and writable after install.
+_CARGO_CACHE_DIRECTORY = ".cargo-cache"
 # The npm cache of a repository, shared the same way.
 _NPM_CACHE_DIRECTORY = ".npm-cache"
 # npm stays quiet about its own updates and the registry's audit, which an
@@ -34,6 +37,11 @@ NPM_VARIABLES = {
 def is_go(toolchain: Toolchain | None) -> bool:
     """Whether the toolchain runs Go, whose image keeps `go` in its own folders."""
     return toolchain is not None and toolchain.name == GO
+
+
+def is_rust(toolchain: Toolchain | None) -> bool:
+    """Whether the toolchain runs Rust, whose image keeps cargo in its own folder."""
+    return toolchain is not None and toolchain.name == RUST
 
 
 def is_node(toolchain: Toolchain | None) -> bool:
@@ -61,6 +69,16 @@ def go_cache(repository: Path) -> tuple[Path, dict[str, str]]:
     module.mkdir(parents=True, exist_ok=True)
     build.mkdir(parents=True, exist_ok=True)
     return cache, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
+
+
+def cargo_cache(repository: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the cargo home a repository's issues share.
+
+    It replaces the image's, so cargo's registry and git caches land in it;
+    the image's cargo and rustc stay where its PATH finds them.
+    """
+    cache = _shared(repository, _CARGO_CACHE_DIRECTORY)
+    return cache, {"CARGO_HOME": str(cache)}
 
 
 def _uv_cache(repository: Path) -> tuple[Path, dict[str, str]]:
@@ -107,6 +125,8 @@ def install_cache(
     """Return the cache folder to mount for an install, and its variables."""
     if is_go(toolchain):
         return go_cache(repository)
+    if is_rust(toolchain):
+        return cargo_cache(repository)
     if is_node(toolchain):
         return _npm_cache(repository)
     return _uv_cache(repository)

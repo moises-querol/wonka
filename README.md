@@ -17,7 +17,7 @@ request** for you to review.
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
-works on **Python, Go, and Node** repositories without setup, including one
+works on **Python, Go, Rust, and Node** repositories without setup, including one
 that mixes them, such as a Python API with a Node app in `web/`. Other languages
 can work by naming their install and test commands and an image in the config
 file.
@@ -48,7 +48,8 @@ on. The rest of the team only uses it from GitHub.
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
   tests pass. Wonka detects Python from a committed `uv.lock` that includes
-  pytest, Go from `go.mod`, and Node from `package-lock.json`, at the root or
+  pytest, Go from `go.mod`, Rust from `Cargo.lock`, and Node from
+  `package-lock.json`, at the root or
   in a top-level folder; another language can work once you name its install and test
   commands and its image, as the user guide shows. You need push access to it; forks
   are not supported.

@@ -98,11 +98,13 @@ shutdown_seconds = 60            # how long running steps get to finish on SIGTE
 
 [toolchains]
 # The Podman image each toolchain runs the repository's tests, its commands,
-# and its install (`uv sync`, `go mod download`, `npm ci`) in, for every
-# repository of it. Wonka ships these tables in its own defaults.toml; each
+# and its install (`uv sync`, `go mod download`, `cargo fetch`, `npm ci`) in,
+# for every repository of it. Wonka ships these tables in its own defaults.toml; each
 # key set here replaces only that shipped key. `{version}` becomes the version
-# the folder declares (go.mod for Go; .nvmrc, .node-version, or engines.node
-# for Node), or else `default_version`:
+# the folder declares (go.mod for Go; the channel of rust-toolchain.toml or
+# rust-toolchain for Rust; .nvmrc, .node-version, or engines.node for Node),
+# or else `default_version`. The Rust image has neither clippy nor rustfmt, so
+# Rust has no lint commands unless an image with them and `lint` are set:
 # [toolchains.python]
 # image = "ghcr.io/astral-sh/uv:debian"
 # [toolchains.go]
@@ -111,12 +113,16 @@ shutdown_seconds = 60            # how long running steps get to finish on SIGTE
 # [toolchains.node]
 # image = "docker.io/library/node:{version}"
 # default_version = "lts"
+# [toolchains.rust]
+# image = "docker.io/library/rust:{version}"
+# default_version = "1"
 
 [repositories]
 # What one repository's root toolchain runs instead of its defaults, keyed by
 # `<owner>/<repository>`. Wonka detects a toolchain in the root and in each
 # top-level folder from the files: `uv.lock` means Python, `go.mod` without a
-# `uv.lock` means Go, `package-lock.json` without either means Node, and a
+# `uv.lock` means Go, `Cargo.lock` without either means Rust,
+# `package-lock.json` without any of them means Node, and a
 # repository with none needs `install`, `test`, and `image` here. `image` here
 # wins over the toolchain's, and `folders` replaces the top-level folders
 # Wonka looks in:

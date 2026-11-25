@@ -20,7 +20,15 @@ from wonka.git import GitError, ProtectedChangeError, Repository, is_protected
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
 from wonka.skills import SkillCommands, permits, repository_skills, skill_commands
-from wonka.toolchain import PYTHON, ROOT, Toolchain, in_folder
+from wonka.toolchain import (
+    PYTHON,
+    ROOT,
+    RUST,
+    RUST_TARGET,
+    Toolchain,
+    detect,
+    in_folder,
+)
 
 EXCLUDED_PARTS = {
     ".git",
@@ -63,11 +71,25 @@ SHELL_OPERATOR_CHARS = ";&|<>"
 STDERR_TO_STDOUT = re.compile(r"(?<!\S)2>&1(?!\S)")
 
 
-def _is_excluded(relative: Path) -> bool:
+def _is_excluded(repository: Path, relative: Path) -> bool:
     return (
         any(part in EXCLUDED_PARTS for part in relative.parts)
         or relative.name in EXCLUDED_NAMES
         or (relative.name.startswith(".env.") and relative.name not in ENV_TEMPLATES)
+        or _in_rust_target(repository, relative)
+    )
+
+
+def _in_rust_target(repository: Path, relative: Path) -> bool:
+    """Whether a path is in what cargo builds: a Rust folder's `target`.
+
+    `target` is a common folder name elsewhere, so only one beside the
+    `Cargo.lock` of a folder Rust's toolchain runs in is hidden.
+    """
+    parts = relative.parts
+    return any(
+        part == RUST_TARGET and detect(repository.joinpath(*parts[:index])) == RUST
+        for index, part in enumerate(parts)
     )
 
 
@@ -77,7 +99,7 @@ def _inside_repository(repository: Path, path: str) -> Path:
         relative = candidate.relative_to(repository)
     except ValueError as error:
         raise ValueError("Path must stay within the repository.") from error
-    if _is_excluded(relative):
+    if _is_excluded(repository, relative):
         raise ValueError("Path is excluded from agent access.")
     return candidate
 
@@ -299,7 +321,7 @@ def _files(repository: Path, target: Path, clones: bool) -> list[Path]:
     return [
         name
         for name in _tracked(repository, clones)
-        if name.is_relative_to(below) and not _is_excluded(name)
+        if name.is_relative_to(below) and not _is_excluded(repository, name)
     ]
 
 
