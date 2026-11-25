@@ -1,14 +1,18 @@
 """Settings shared by the commands, read from the config file.
 
 Only the config file's path, the model override `WONKA_MODEL`, and secrets
-come from the environment.
+come from the environment. Within `repository_scope`, a target repository's
+`.wonka.yaml`, once `use_repository` gives it, replaces the settings it owns
+and lowers the ones the operator limits.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from dataclasses import replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -16,11 +20,13 @@ from dotenv import dotenv_values
 
 from wonka import bot
 from wonka.config import (
+    AUTO_MERGE_ORDER,
     ROLES,
     YOLO,
     AutoMerge,
     Config,
     DraftMode,
+    RepositoryFile,
     RepositorySettings,
     ResolveThreads,
     ToolchainImage,
@@ -94,9 +100,27 @@ def _role_settings(config: Config, role: str) -> ModelSettings:
 
 
 def model_settings(roles: Sequence[str] = ROLES) -> dict[str, ModelSettings]:
-    """Return the model settings of each role, reading the config file once."""
-    loaded = config()
+    """Return the model settings of each role, reading the config file once.
+
+    A role the repository's file names runs that profile of the operator's.
+    """
+    loaded = with_repository_roles(config(), _repository.get())
     return {role: _role_settings(loaded, role) for role in roles}
+
+
+def with_repository_roles(loaded: Config, file: RepositoryFile | None) -> Config:
+    """Return the config with the roles a repository's file picks among its profiles.
+
+    A profile the config no longer defines leaves the role as it was.
+    """
+    if file is None:
+        return loaded
+    picked = {
+        role: loaded.profiles[name]
+        for role, name in file.roles.items()
+        if name in loaded.profiles
+    }
+    return replace(loaded, roles={**loaded.roles, **picked}) if picked else loaded
 
 
 def github_account() -> Account:
@@ -125,10 +149,46 @@ def max_tokens_per_repository_per_day() -> int | None:
 
 def draft_mode() -> DraftMode:
     """Return when Wonka's pull requests are drafts."""
-    return config().github.draft
+    file = _repository.get()
+    return file.draft if file and file.draft else config().github.draft
 
 
 _yolo: ContextVar[bool] = ContextVar("yolo", default=False)
+# The validated `.wonka.yaml` of the repository the running step works on.
+_repository: ContextVar[RepositoryFile | None] = ContextVar(
+    "repository_file", default=None
+)
+
+
+@contextmanager
+def repository_scope() -> Iterator[None]:
+    """Keep what `use_repository` sets within the block, one step's.
+
+    The block starts with the operator's settings alone, and the ones before
+    it come back after it. Each step of `work` or `serve` runs in a context
+    of its own, so steps on several repositories at once read their own.
+    """
+    token = _repository.set(None)
+    try:
+        yield
+    finally:
+        _repository.reset(token)
+
+
+def use_repository(file: RepositoryFile | None) -> None:
+    """Have the getters apply a repository's validated file, or none, for the step."""
+    _repository.set(file)
+
+
+def repository_file() -> RepositoryFile | None:
+    """Return the repository file the running step applies, if any."""
+    return _repository.get()
+
+
+def capped_auto_merge(wanted: AutoMerge, limit: AutoMerge) -> AutoMerge:
+    """Return `wanted`, or `limit` when `wanted` would merge more."""
+    order = AUTO_MERGE_ORDER
+    return wanted if order.index(wanted) <= order.index(limit) else limit
 
 
 def set_yolo(enabled: bool) -> Token[bool]:
@@ -143,18 +203,31 @@ def reset_yolo(token: Token[bool]) -> None:
 
 def squash_on_ready() -> bool:
     """Return whether Wonka's commits are squashed when a draft is marked ready."""
+    file = _repository.get()
+    if file and file.squash is not None:
+        return file.squash
     return config().github.squash
 
 
 def auto_merge() -> AutoMerge:
-    """Return the largest measured size Wonka squash-merges, `yolo`, or `never`."""
+    """Return the largest measured size Wonka squash-merges, `yolo`, or `never`.
+
+    The repository's file may lower the config's value, never raise it.
+    """
     if _yolo.get():
         return YOLO
-    return config().github.auto_merge
+    operator = config().github.auto_merge
+    file = _repository.get()
+    if file and file.auto_merge:
+        return capped_auto_merge(file.auto_merge, operator)
+    return operator
 
 
 def read_check() -> bool:
     """Return whether a person must reply with a hidden word before Wonka goes on."""
+    file = _repository.get()
+    if file and file.read_check is not None:
+        return file.read_check
     return config().github.read_check
 
 
@@ -178,11 +251,17 @@ def prefix() -> str:
 
 def base_branch() -> str | None:
     """Return the branch work starts from, or None for the default branch."""
-    return config().github.base_branch
+    file = _repository.get()
+    return (
+        file.base_branch if file and file.base_branch else config().github.base_branch
+    )
 
 
 def branch_update() -> UpdateMethod:
     """Return how a branch behind the base branch catches up with it."""
+    file = _repository.get()
+    if file and file.branch_update:
+        return file.branch_update
     return config().github.branch_update
 
 
@@ -192,7 +271,13 @@ def is_skipped_check(name: str) -> bool:
 
 
 def skipped_checks() -> tuple[str, ...]:
-    """Return the names of CI checks Wonka ignores; each may use `*` wildcards."""
+    """Return the names of CI checks Wonka ignores; each may use `*` wildcards.
+
+    The repository's file replaces the config's list.
+    """
+    file = _repository.get()
+    if file and file.skip_checks is not None:
+        return file.skip_checks
     return config().github.skip_checks
 
 
@@ -206,6 +291,9 @@ def trust() -> Trust:
 
 def resolve_threads() -> ResolveThreads:
     """Return whose threads Wonka resolves after changing code for them."""
+    file = _repository.get()
+    if file and file.resolve_threads:
+        return file.resolve_threads
     return config().github.resolve_threads
 
 
@@ -271,6 +359,25 @@ def toolchain_image(name: str) -> ToolchainImage:
     The shipped defaults give every key the file leaves out.
     """
     return config().toolchains[name]
+
+
+def repository_image(name: str) -> str | None:
+    """Return the image the repository's file names for toolchain `name`, if any.
+
+    It may hold `{version}`; `allowed_images` must match it once that is filled.
+    """
+    file = _repository.get()
+    return file.images.get(name) if file else None
+
+
+def allowed_images() -> tuple[str, ...]:
+    """Return the patterns an image a repository's file names must match."""
+    return config().allowed_images
+
+
+def is_allowed_image(image: str, patterns: Sequence[str]) -> bool:
+    """Whether one of the `*` wildcard patterns matches the image."""
+    return any(fnmatchcase(image, pattern) for pattern in patterns)
 
 
 def configured_images() -> list[str]:

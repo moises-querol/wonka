@@ -44,6 +44,8 @@ DraftMode = Literal["until-green", "always", "never"]
 AutoMerge = Literal["never", "S", "M", "yolo"]
 # The `auto_merge` value that merges a pull request of any size.
 YOLO: Final = "yolo"
+# The `auto_merge` values from the one that merges least to the one that merges most.
+AUTO_MERGE_ORDER: tuple[AutoMerge, ...] = ("never", "S", "M", YOLO)
 ResolveThreads = Literal["bots", "always", "never"]
 
 
@@ -113,6 +115,8 @@ class GitHubSettings:
     their own; empty, each issue changes the repository it is in.
     `status_label_prefix` starts the labels that show an issue waiting for a
     person; empty, Wonka puts none on.
+    `given` names the fields the config file sets, so a setting's source can
+    be told from its default.
     """
 
     host: GitHubHost = GITHUB_COM
@@ -136,6 +140,7 @@ class GitHubSettings:
     resolve_threads: ResolveThreads = "bots"
     app: AppCredentials | None = None
     commit_email_domain: str | None = None
+    given: frozenset[str] = field(default=frozenset(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -179,10 +184,37 @@ class ToolchainImage:
 
     `{version}` in `image` stands for the version a folder declares, or else
     `default_version`; None means there is no version to fall back on.
+    `configured` says the config file sets the image, rather than the shipped
+    defaults.
     """
 
     image: str
     default_version: str | None = None
+    configured: bool = field(default=False, compare=False)
+
+
+@dataclass(frozen=True)
+class RepositoryFile:
+    """What a target repository's `.wonka.yaml` sets, once validated.
+
+    `name` is the file it came from and `blob` the git hash of its content.
+    None, or a role or toolchain left out, keeps the operator's setting.
+    `roles` maps a role to the name of one of the operator's profiles, and
+    `images` a toolchain to its image, which may hold `{version}`.
+    """
+
+    name: str
+    blob: str
+    draft: DraftMode | None = None
+    squash: bool | None = None
+    branch_update: UpdateMethod | None = None
+    base_branch: str | None = None
+    resolve_threads: ResolveThreads | None = None
+    read_check: bool | None = None
+    auto_merge: AutoMerge | None = None
+    skip_checks: tuple[str, ...] | None = None
+    roles: Mapping[str, str] = field(default_factory=dict)
+    images: Mapping[str, str] = field(default_factory=dict)
 
 
 def _home_path(name: str) -> Path:
@@ -214,7 +246,9 @@ class Config:
     `roles` maps a role, or `default` for the roles not listed, to the
     profile it runs; `max_agent_steps` maps a role, or `default`, to the step
     limit the file sets for it. `toolchains` holds each toolchain's image, the
-    shipped defaults with the keys the file sets.
+    shipped defaults with the keys the file sets. `allowed_images` are the
+    patterns, with `*` wildcards, an image a repository's `.wonka.yaml` names
+    must match; empty, the file may name none.
     """
 
     providers: Mapping[str, Provider] = field(default_factory=builtin_providers)
@@ -228,6 +262,7 @@ class Config:
     serve: ServeSettings = ServeSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
     toolchains: Mapping[str, ToolchainImage] = field(default_factory=dict)
+    allowed_images: tuple[str, ...] = ()
 
     def find(self, reference: str) -> Profile | None:
         """Look up a profile, or `<provider>:<model>` with a known provider.
