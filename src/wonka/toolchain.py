@@ -124,7 +124,7 @@ class Toolchain:
     lint: tuple[str, ...] = ()
     test_variables: Mapping[str, str] = field(default_factory=dict)
     folder: str = ROOT
-    image_source: SettingSource = "default"
+    image_source: SettingSource = field(default="default", compare=False)
 
     @property
     def runs_pytest(self) -> bool:
