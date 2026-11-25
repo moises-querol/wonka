@@ -54,7 +54,6 @@ class Key:
 
 _BRANCH = r"(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]*"
 _IMAGE = r"[A-Za-z0-9](?:[A-Za-z0-9._/:@-]|\{version\})*"
-_PROFILE = r"[^:]+"
 # The repository owns these: its value replaces the operator's. `auto_merge`
 # is the exception, capped at the operator's value.
 KEYS: Mapping[str, Mapping[str, Key]] = {
@@ -106,9 +105,7 @@ KEYS: Mapping[str, Mapping[str, Key]] = {
     },
 }
 ROLE = Key(
-    "string",
-    "The name of a profile the operator's config defines, for this role.",
-    pattern=_PROFILE,
+    "string", "The name of a profile the operator's config defines, for this role."
 )
 IMAGE = Key(
     "string",
@@ -186,7 +183,8 @@ def parse_file(name: str, blob: str, text: str, config: Config) -> RepositoryFil
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as error:
-        raise RepositoryFileError(name, [f"is not valid YAML: {error}"]) from None
+        reason = " ".join(str(error).split())
+        raise RepositoryFileError(name, [f"is not valid YAML: {reason}"]) from None
     validator = _Validator(config)
     values = validator.document(data)
     if validator.problems:

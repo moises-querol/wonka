@@ -85,68 +85,57 @@
         "plan": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "implement": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "review": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "refactor": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "rebase": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "triage": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "amend": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "pull_request": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "commit": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "reply": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         },
         "lessons": {
           "description": "The name of a profile the operator's config defines, for this role.",
           "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:[^:]+)$"
+          "minLength": 1
         }
       },
       "description": "The profile each role runs, among the operator's profiles."
