@@ -52,6 +52,8 @@ class FakeApi:
         self.urls: list[str] = []
         self.requests: list[tuple[str, str, dict[str, str], object]] = []
         self.issued: list[str] = []
+        # What each token GitHub issues may do.
+        self.permissions = {"issues": "write", "contents": "write"}
         self.answers: dict[tuple[str, str], tuple[int, object]] = {
             ("GET", "/app"): (200, {"slug": "wonka-test"}),
             ("GET", "/repos/acme/widgets/installation"): (200, {"id": 5}),
@@ -71,7 +73,11 @@ class FakeApi:
             token = f"ghs_secret{len(self.issued)}"
             self.issued.append(token)
             expires = datetime.fromtimestamp(self.clock() + TOKEN_LIFETIME, UTC)
-            return 201, {"token": token, "expires_at": expires.isoformat()}
+            return 201, {
+                "token": token,
+                "expires_at": expires.isoformat(),
+                "permissions": self.permissions,
+            }
         return self.answers.get((method, path), (404, None))
 
 
@@ -222,6 +228,17 @@ def test_a_token_is_reused_until_five_minutes_before_it_expires(
     clock.now += 2
     assert app.environment("acme/widgets") == {"GH_TOKEN": "ghs_secret1"}
     assert api.issued == ["ghs_secret0", "ghs_secret1"]
+
+
+def test_a_token_s_permissions_are_kept_for_its_repository(
+    app: GitHubApp, api: FakeApi
+) -> None:
+    assert app.permissions("acme/widgets") == {"issues": "write", "contents": "write"}
+    api.permissions = {"issues": "read"}
+
+    # The token in hand still holds what it was issued with.
+    assert app.permissions("acme/widgets")["issues"] == "write"
+    assert api.issued == ["ghs_secret0"]
 
 
 def test_the_identity_is_the_app_s_bot_account(app: GitHubApp) -> None:

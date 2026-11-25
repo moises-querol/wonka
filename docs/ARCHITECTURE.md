@@ -105,13 +105,15 @@ src/wonka/          # the package
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit
     status.py       #   the status comment on an issue
+    sub_issues.py   #   a split's pieces, filed as sub-issues and followed
   git/              # git and gh: clones, GitHub API, identity:
     process.py      #   the subprocess runner shared by the git and gh wrappers
     repository.py   #   local git operations on one clone
     host.py         #   the one GitHub web and API host Wonka uses
     account.py      #   who Wonka acts as: the user of `gh`, or a GitHub App
     records.py      #   repository and issue references, and the records read from GitHub
-    github.py       #   issues, comments, and pull requests through `gh api`
+    payloads.py     #   those records read from the JSON GitHub's API answers with
+    github.py       #   issues, sub-issues, comments, and pull requests through `gh api`
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
   prompts/          # packaged prompts and the fencing of untrusted text
@@ -318,7 +320,9 @@ pieces that merge first; one with no
 steps that leaves everything to a person under `## For a person`, and one with
 no steps that finds the issue already done under `## Already done`. All are
 kept, so a person can read them and act; `work` closes the issue of the last
-kind once for each plan.
+kind once for each plan, and files the pieces of a split as sub-issues, as
+Working on many issues describes. A split whose piece already names an issue
+is not saved, so only Wonka names them.
 
 ## Carrying out a plan
 
@@ -579,6 +583,23 @@ is read with one search, which is capped and lags a new label by a few minutes,
 so later issues simply wait for a later call. The label is the only filter, so
 only people who can label issues decide what Wonka works on.
 
+**Split issues.** The parent's `plan.md` is the only record of a split's
+sub-issues: no log field or file is added. Each piece's heading is renamed
+after its issue as soon as the issue exists, so a call that was interrupted
+files only the rest. A piece becomes a sub-issue only after its blocked-by
+links are in place, so one GitHub lists as a sub-issue never starts before the
+pieces it waits for, and a filed piece missing from that list is linked again.
+
+- A sub-issue is recognised by a workspace plan naming it, never by its own
+  text, which anyone could write; so only Wonka's filing makes an issue one,
+  and a person still decides what Wonka works on by labelling the parent.
+- The label check before each step follows a sub-issue to its parent through
+  that plan, so taking the label off the parent stops its sub-issues.
+- The parent's status reads each sub-issue's state from GitHub and its pull
+  request from the sub-issue's own log.
+- `/wonka plan` is refused on a parent once a piece is filed, since a new plan
+  would leave the filed sub-issues without a parent plan naming them.
+
 **Which repository an issue changes** is chosen once, when its log starts, and
 kept, so changing labels later cannot move work a clone, branch, or pull
 request already holds. A branch in another repository than its issue's is named
@@ -669,7 +690,11 @@ reaches only `serve` and not the sandbox and tools its actions run.
 
 The router works out which issues the event concerns, using as little of the
 payload as it can: a label, a comment, a pull request's branch, a finished
-check or status, or a push to the base branch.
+check or status, or a push to the base branch. A sub-issue Wonka filed counts
+as labelled; its own deliveries, except comments, also queue its parent, so the
+parent's status follows. A sub-issue that is added starts, and one that closes
+queues its parent and the pieces its plan says wait for it. Comments are left
+out because a cancel in one would otherwise apply to the parent too.
 
 A completed check suite or a final commit status on the base branch concerns
 no issue at all, so it never reaches the queue. Before a delivery that concerns
@@ -730,7 +755,10 @@ Keys never reach standard output.
 stopping at the first. Unlike other commands, it reports config problems
 instead of stopping on them, and it redacts the credentials Wonka can recognize
 from everything it prints. A model check offers a tool without forcing it, as the agents do,
-and passes only when the model calls it.
+and passes only when the model calls it. Writes are judged without writing:
+whether issues, sub-issues, and blocked-by links can be created comes from the
+repository's settings and the role GitHub shows for a user's token, or the
+permissions of an App's installation token.
 
 ## Agents and tools
 

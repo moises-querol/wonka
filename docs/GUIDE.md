@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 | Checks | When |
 | --- | --- |
 | `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed; Python's image and each `[toolchains]` image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
-| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder; and a warning for a language no toolchain runs | With a URL |
+| Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
 Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
@@ -202,12 +202,34 @@ pull request, the plan holds only a `## Split` section, with one `### <title>`
 piece per pull request. Each piece gives its `Repository:`, its `Scope:`, its
 `Acceptance criteria:`, the `Agreements:` it shares with the other pieces, such
 as names, versions, or settings, and, `After:`, the pieces that must merge
-first. A split whose piece names a repository Wonka may not change, or lists no
-criteria, is not saved. `apply` will not carry out a split, and Wonka does not
-file its pieces yet. To go on, file the pieces as issues, replace `plan.md`
-with a plan that has no such section, or comment `/wonka plan <guidance>` to
-plan it as one pull request. A plan written before `## Split`, which ends in
-`## Too large`, counts as a split.
+first. A split whose piece names a repository Wonka may not change, lists no
+criteria, or already names an issue, is not saved. `apply` will not carry out a
+split; `work` files its pieces instead:
+
+- Each piece becomes an issue of the issue's repository, without labels, whose
+  text is the piece's section and a line `Part of <owner>/<repo>#<number>`.
+- Each one is a GitHub sub-issue of the issue, and a piece with `After:` is
+  blocked by the pieces it names.
+- Wonka renames each piece's heading in `plan.md` after its issue, such as
+  `### Add the setting (acme/tracker#43)`. A piece named this way is never
+  filed again, so a `work` that was interrupted files only the rest.
+- `work` and `serve` take the sub-issues of a labelled issue as if they were
+  labelled, in parallel like any issues, under `--workers` and the open pull
+  request limit. A piece waits only for its blockers.
+- Each changes the repository its piece's `Repository:` names; a
+  `wonka:<owner>/<repository>` label on it changes nothing.
+- The issue's label is checked before each step of its sub-issues, so taking
+  it off stops them too.
+- The issue's status comment lists each sub-issue with its repository, its
+  state, and its pull request. Once every sub-issue is closed, Wonka closes
+  the issue.
+- `/wonka plan <guidance>` on the issue plans it again only while none of its
+  pieces is filed; after that, Wonka answers with its sub-issues. Comment on
+  them instead.
+
+A plan written before `## Split`, which ends in `## Too large`, counts as a
+split whose pieces Wonka cannot file: file them as issues, or comment
+`/wonka plan <guidance>` to plan it again.
 
 **Issues only a person can do.** When everything the issue asks for is out of
 the agents' reach, such as adding dependencies, the plan has no `## Steps` and
@@ -548,10 +570,13 @@ within each repository, and takes the next action on each:
   while it is open; under one that is refused or split, Wonka does no
   more work on it but still reads its commands and links it in the status
   comment, and a person closes it or comments `/wonka plan <guidance>`.
+- **A split plan** has its pieces filed as sub-issues, which Wonka works on
+  under the issue's label, as Plan says; the issue closes once all of them
+  are closed.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
-- **A too-large plan** gets `wk-stuck` and a notice on the issue, and `work`
-  spends nothing on it until a person acts on it, as Plan says. `/wonka apply`
-  is refused too.
+- **An older `## Too large` plan** gets `wk-stuck` and a notice on the issue,
+  and `work` spends nothing on it until a person acts on it, as Plan says.
+  `/wonka apply` is refused too.
 - **A plan only a person can carry out** is handled the same way, with what
   to do by hand in its status comment and notice.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
@@ -576,7 +601,8 @@ place:
 - the issue's status;
 - the reason the plan refuses the issue, if it does; nothing else of the
   plan is shown;
-- the pieces a plan splits the issue into;
+- the sub-issues a split's pieces were filed as, each with its repository,
+  state, and pull request, or the pieces of an older split;
 - what to do by hand, when the plan leaves everything to a person;
 - the pull request, once one is open;
 - the issues opened for later while working on it;
@@ -585,8 +611,8 @@ place:
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did
-not finish, a refused issue, a too-large plan, a plan only a person can carry
-out, or a failure such as a failing
+not finish, a refused issue, an older split Wonka cannot file, a plan only a
+person can carry out, or a failure such as a failing
 baseline), Wonka also posts a short new comment saying so, once each time.
 
 ### Status labels
@@ -598,13 +624,13 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its pull request's change measures that size, as Merging small pull requests explains; before there is one, its plan's `## Category` gives it. Each new commit or plan may swap it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it in an older form Wonka cannot file, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
 - `wk-stuck` and `wk-cancelled` come off once Wonka works on the issue again.
-  A refused issue, a too-large plan, or a plan only a person can carry out has
-  nothing for Wonka to do, so it is never `wk-planned`.
+  A refused issue, a split, or a plan only a person can carry out has nothing
+  for Wonka to code, so it is never `wk-planned`.
 - `wk-base-broken` is on a marker issue of its own, not on one of yours. Add
   `wonka` to it to hand the repair to Wonka, fix the failing check by hand, or
   close the marker issue. Wonka comments on it when the base branch still
@@ -801,7 +827,9 @@ To set it up:
 | Event | Issue whose next action is taken |
 | --- | --- |
 | Issues (`labeled` with `[github]` `label`) | That issue |
-| Issue comments, on a labelled issue | That issue |
+| Issue comments, on a labelled issue or a sub-issue Wonka filed | That issue |
+| Issues (`closed`), on a sub-issue Wonka filed | Its parent, and the sub-issues blocked by it |
+| Sub-issues (`sub_issue_added`), for a sub-issue Wonka filed | That sub-issue |
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
@@ -812,6 +840,8 @@ To set it up:
 How deliveries are handled:
 
 - Every other delivery does nothing.
+- An action on a sub-issue Wonka filed, other than for a comment, is followed
+  by one on its parent, so the parent's status comment keeps up.
 - A delivery is answered at once, before Wonka asks GitHub anything, and is
   routed to its issues afterwards in the order they came. GitHub's delivery
   log therefore shows a delivery as accepted even when routing it fails
@@ -878,7 +908,8 @@ With one candidate, the issue changes it. With several, the planning agent
 reads a clone of each and decides: a plan for one pull request names its
 repository under `## Repository`, and the issue changes that one; an issue
 that needs changes in several ends in a `## Split`, with one piece per pull
-request and repository. Once a run has started, the repository stays, even if
+request and repository, which Wonka files as sub-issues in the issue's
+repository. Once a run has started, the repository stays, even if
 the labels change. To move an issue, delete its workspace folder and label it
 again.
 
@@ -1547,7 +1578,8 @@ relies on:
 ### Tokens and commit identity
 
 A token needs Issues read and write, for `work`'s status comment, notices,
-and replies. A fine-grained token works except for CI checks, which
+and replies, and for the sub-issues and blocked-by links of a split; a user's
+token also needs at least the triage role for those links. A fine-grained token works except for CI checks, which
 it cannot read: Wonka then skips fixing failed checks and, under
 `until-green`, leaves the pull request a draft. It also needs Commit statuses
 read: a token without it cannot read commit statuses, and Wonka treats the CI

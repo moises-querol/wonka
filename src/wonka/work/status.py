@@ -25,7 +25,9 @@ from wonka.plan.sections import (
     refusal,
     split,
 )
+from wonka.plan.sections import pieces as split_pieces
 from wonka.settings import status_label_prefix
+from wonka.work.sub_issues import status_table
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import IssueLog
@@ -42,6 +44,8 @@ Situation = Literal[
     "cancelled",
     "refused",
     "split",
+    "sub_issues",
+    "sub_issues_closed",
     "person_only",
     "already_done",
     "attention",
@@ -102,13 +106,23 @@ _SHOWN: dict[Situation, _Shown] = {
     ),
     "split": _Shown(
         "Split into several pull requests",
-        "File the pieces above as issues, since Wonka does not file them yet, "
-        "or comment `/wonka plan <guidance>` to plan it as one pull request.",
-        "Wonka's plan splits this issue into several pull requests; its pieces "
-        "follow. File them as issues, or comment `/wonka plan <guidance>` to "
-        "plan it as one pull request.",
+        "File the pieces above as issues, since this older plan lists them in a "
+        "form Wonka cannot file, or comment `/wonka plan <guidance>` to plan it "
+        "again.",
+        "Wonka's plan splits this issue into several pull requests in a form it "
+        "cannot file; its pieces follow. File them as issues, or comment "
+        "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
         label="stuck",
+    ),
+    "sub_issues": _Shown(
+        "Split into sub-issues",
+        "Nothing: Wonka works on each sub-issue below, and closes this issue "
+        "once all of them are closed. Taking this issue's label off stops them.",
+    ),
+    "sub_issues_closed": _Shown(
+        "Done: every sub-issue is closed",
+        "Nothing: Wonka closed this issue.",
     ),
     "person_only": _Shown(
         "Only a person can do this",
@@ -191,12 +205,17 @@ def last_failure(log: IssueLog) -> str | None:
 
 
 def render(
-    log: IssueLog, plan: str | None, situation: Situation, failure: str | None
+    log: IssueLog,
+    plan: str | None,
+    situation: Situation,
+    failure: str | None,
+    sub_issues: str | None = None,
 ) -> str:
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
-    gives, the pieces a plan splits the issue into, what a plan that
+    gives, the pieces a plan splits the issue into, or the table of
+    `sub_issues` once they are filed, what a plan that
     leaves everything to a person asks of them, and what a plan finds already
     does the issue; what the last run failed on is shown in full.
     """
@@ -210,7 +229,9 @@ def render(
     if reason:
         pieces.append(f"**Refused:** {reason}")
     split_into = split(plan) if plan else None
-    if split_into is not None:
+    if sub_issues is not None:
+        pieces.append("**Sub-issues:**\n\n" + sub_issues)
+    elif split_into is not None:
         pieces.append("**Split into these pull requests:**\n\n" + _fenced(split_into))
     tasks = person_only(plan) if plan else None
     if tasks is not None:
@@ -249,7 +270,11 @@ def publish(
     work goes on.
     """
     shown = _SHOWN[situation]
-    _comment(github, reference, log, render(log, plan, situation, failure))
+    table = (
+        status_table(github, reference, plan) if plan and split_pieces(plan) else None
+    )
+    text = render(log, plan, situation, failure, table)
+    _comment(github, reference, log, text)
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
     planned = "planned" if plan and carried_out(plan) else None

@@ -370,3 +370,94 @@ def test_labelled_issues_read_the_body_state_and_comment_count(gh: FakeGh) -> No
         2,
     )
     assert (unknown.body, unknown.open, unknown.comments) == ("", True, 0)
+
+
+def test_sub_issues_lists_every_page_with_its_state(gh: FakeGh) -> None:
+    path = "repos/acme/tracker/issues/42/sub_issues"
+    gh.responses = {
+        path: json.dumps(
+            [{"html_url": "https://github.com/acme/tracker/issues/43", "state": "open"}]
+        )
+        + json.dumps(
+            [
+                {
+                    "html_url": "https://github.com/acme/tracker/issues/44",
+                    "state": "closed",
+                }
+            ]
+        )
+    }
+
+    found = GitHub(ACCOUNT).sub_issues(IssueReference("acme", "tracker", 42))
+
+    assert [(issue.reference.number, issue.open) for issue in found] == [
+        (43, True),
+        (44, False),
+    ]
+    call = gh.calls[0]
+    assert "--paginate" in call
+    assert call[call.index("--method") + 1] == "GET"
+
+
+def test_blocked_by_lists_closed_blockers_too(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/tracker/issues/44/dependencies/blocked_by": json.dumps(
+            [
+                {
+                    "html_url": "https://github.com/acme/tracker/issues/43",
+                    "state": "closed",
+                }
+            ]
+        )
+    }
+
+    found = GitHub(ACCOUNT).blocked_by(IssueReference("acme", "tracker", 44))
+
+    assert [(issue.reference.number, issue.open) for issue in found] == [(43, False)]
+
+
+def test_issue_id_reads_the_numeric_id(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/tracker/issues/43": json.dumps({"id": 9043})}
+
+    assert GitHub(ACCOUNT).issue_id(IssueReference("acme", "tracker", 43)) == 9043
+
+
+def test_add_sub_issue_posts_the_sub_issue_id_once(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/tracker/issues/42/sub_issues": "{}"}
+
+    GitHub(ACCOUNT).add_sub_issue(IssueReference("acme", "tracker", 42), 9043)
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert json.loads(gh.inputs[0] or "") == {"sub_issue_id": 9043}
+    assert len(gh.calls) == 1
+
+
+def test_add_blocked_by_posts_the_blocker_id(gh: FakeGh) -> None:
+    path = "repos/acme/tracker/issues/44/dependencies/blocked_by"
+    gh.responses = {path: "{}"}
+
+    GitHub(ACCOUNT).add_blocked_by(IssueReference("acme", "tracker", 44), 9043)
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "POST"
+    assert path in call
+    assert json.loads(gh.inputs[0] or "") == {"issue_id": 9043}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            {"has_issues": True, "permissions": {"pull": True, "triage": True}},
+            (True, frozenset({"pull", "triage"})),
+        ),
+        ({"has_issues": False}, (False, frozenset())),
+    ],
+)
+def test_repository_access_reads_issues_and_roles(
+    gh: FakeGh, payload: dict[str, object], expected: tuple[bool, frozenset[str]]
+) -> None:
+    gh.responses = {"repos/acme/tracker": json.dumps(payload)}
+
+    assert GitHub(ACCOUNT).repository_access("acme/tracker") == expected

@@ -176,7 +176,9 @@ After: <titles of the pieces that must merge first, separated by commas>
 `Repository` is the issue's own repository, or one of those the request
 names. Each piece lists at most eight acceptance criteria. Write `None` for
 `Agreements` when the piece shares nothing with the others, and leave out
-`After` when no piece must merge first.
+`After` when no piece must merge first. Wonka files each piece as an issue,
+with its subsection as the issue's text, so write each one to stand alone.
+Leave issue numbers out of the titles: Wonka adds each when it files the piece.
 
 ## Documentation
 Documentation that must change, or "None".

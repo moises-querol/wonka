@@ -358,12 +358,27 @@ def test_a_split_across_listed_repositories_is_kept_and_not_carried_out(
         )
     ]
 
+    github.filed_issues_listed = False
+
     assert cli.main(["work"]) == 0
 
-    assert "splits the issue into these pull requests" in capsys.readouterr().out
-    assert "### Wonka: Split into several pull requests" in github.status()
-    assert "### Add the command" in github.status()
+    assert "splits the issue into these sub-issues" in capsys.readouterr().out
+    status = github.status()
+    assert "### Wonka: Split into sub-issues" in status
+    assert "| acme/widgets | open |" in status
+    assert "| acme/gadgets | open |" in status
     assert github.created == []
+    # Both are filed in the issue's repository; each changes its piece's.
+    assert [issue["slug"] for issue in github.created_issues] == [
+        "acme/tracker",
+        "acme/tracker",
+    ]
+    parser, command = (issue["reference"] for issue in github.created_issues)
+    assert candidate_repositories(_issue(reference=parser)) == ("acme/widgets",)
+    # A sub-issue's own `wonka:` label does not move it.
+    labelled = _issue("wonka:acme/widgets", reference=command)
+    assert candidate_repositories(labelled) == ("acme/gadgets",)
+    assert new_issue_log(labelled)["repository"] == "acme/gadgets"
 
 
 def test_the_limit_counts_the_pull_requests_of_the_repository_changed(

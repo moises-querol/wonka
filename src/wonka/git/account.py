@@ -146,6 +146,7 @@ class GitHubApp:
         self._slug: str | None = None
         self._identity: Identity | None = None
         self._tokens: dict[str, _Token] = {}
+        self._permissions: dict[str, dict[str, str]] = {}
 
     def name(self) -> str:
         return f"{self._app_slug()}[bot]"
@@ -163,6 +164,15 @@ class GitHubApp:
             email = f"{user['id']}+{name}@{self.host.noreply_domain}"
             self._identity = Identity(name, email)
         return self._identity
+
+    def permissions(self, slug: str) -> dict[str, str]:
+        """Return what the installation's token for a repository may do.
+
+        GitHub names each permission, such as `issues`, with `read` or `write`.
+        """
+        self._token(slug)
+        with self._lock:
+            return dict(self._permissions.get(slug, {}))
 
     def _app_slug(self) -> str:
         if self._slug is None:
@@ -198,6 +208,12 @@ class GitHubApp:
             )
             expires = datetime.fromisoformat(str(payload["expires_at"]))
             self._tokens[slug] = _Token(str(payload["token"]), expires.timestamp())
+            granted = payload.get("permissions")
+            self._permissions[slug] = (
+                {str(name): str(level) for name, level in granted.items()}
+                if isinstance(granted, dict)
+                else {}
+            )
             return self._tokens[slug].value
 
     def _installation(self, slug: str, app: str, paths: list[str]) -> dict[str, object]:

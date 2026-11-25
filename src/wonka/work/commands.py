@@ -21,10 +21,12 @@ from wonka.git import Comment, GitHub, IssueReference, Trust
 from wonka.plan.sections import (
     already_done,
     carried_out,
+    filed_pieces,
     person_only,
     refusal,
     split,
 )
+from wonka.plan.sections import pieces as split_pieces
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import (
     FINISHED,
@@ -239,6 +241,13 @@ class _Commander:
         if command.name == "apply":
             return self.apply()
         if command.name == "plan":
+            filed = self.filed()
+            if filed:
+                return (
+                    "The plan's pieces are filed as sub-issues, so Wonka does not "
+                    "plan this issue again. Comment on the sub-issues to steer "
+                    f"them:\n\n{filed}"
+                )
             self.replan(command.guidance)
             self.log.reload()
             self.log.data.pop("retry_after_run", None)
@@ -252,6 +261,14 @@ class _Commander:
             self.reply(command, HELP)
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
+
+    def filed(self) -> str:
+        """The sub-issues the plan's pieces were filed as, one per line, if any."""
+        path = self.workspace.plan
+        plan = path.read_text(encoding="utf-8") if path.is_file() else ""
+        return "\n".join(
+            f"- {piece.issue}: {piece.title}" for piece in filed_pieces(plan)
+        )
 
     def start_afresh(self) -> None:
         """Set the issue up for the new plan.
@@ -309,12 +326,18 @@ class _Commander:
                 "Comment `/wonka plan <guidance>` to plan it again."
             )
         pieces = split(plan)
+        if pieces is not None and not split_pieces(plan):
+            return (
+                "The plan splits the issue into these pull requests in a form "
+                "Wonka cannot file, so there is nothing to implement. File them "
+                "as issues, or comment `/wonka plan <guidance>` to plan it "
+                f"again:\n\n{pieces}"
+            )
         if pieces is not None:
             return (
                 "The plan splits the issue into these pull requests, so there "
-                "is nothing to implement. File them as issues, or comment "
-                f"`/wonka plan <guidance>` to plan it as one pull request:\n\n"
-                f"{pieces}"
+                "is nothing to implement here: Wonka files each as a sub-issue "
+                f"and works on it there.\n\n{pieces}"
             )
         # An open pull request goes on even under a plan with nothing to code.
         if not has_open_pull_request(self.log.data):
