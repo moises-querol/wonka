@@ -115,6 +115,7 @@ src/wonka/          # the package
     payloads.py     #   those records read from the JSON GitHub's API answers with
     github.py       #   issues, sub-issues, comments, and pull requests through `gh api`
     merging.py      #   merging pull requests, directly or through a merge queue
+    statuses.py     #   reading a commit's statuses, and setting `wonka/read-check`
   sandbox/          # Podman: the containers that run a clone's code, and the `sandbox` command
   toolchain.py      # the image and commands that install, test, and lint a clone
   defaults.toml     # the shipped config: each toolchain's image and default version
@@ -564,6 +565,15 @@ belongs to the pull request's changes, identified by their stable `git
 patch-id`, so a rebase onto the base branch keeps it and any other change of
 the diff retires it. The word is drawn with `secrets`, and the comment holding
 it carries the same signature and hidden marker as the others.
+
+The read check's state is also the commit status `wonka/read-check` on the
+head (`POST repos/{slug}/statuses/{sha}`), so branch protection can enforce
+what Wonka only obeys. It follows the patch id: new changes give the new head
+`pending`, a rebase carries the state over. The log keeps the status GitHub
+last accepted, so the next call sets a refused one again. Wonka skips its own
+context wherever it reads checks, as it skips what `skip_checks` names, and a
+delivery of it starts no call. A head with only that status is judged as one
+with no checks.
 
 The merge also waits while the base branch's latest commit has a failed check,
 or while its checks cannot be read. That is judged from the base branch's own

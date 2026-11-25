@@ -318,8 +318,17 @@ which commit, and merges it when `auto_merge` allows.
   again. A push that only brings the branch up to date with its base keeps
   both.
 - The comments are written by the `reply` role.
-- It is a soft gate: a person can still mark the pull request ready and merge
-  it by hand.
+- Wonka also sets the commit status `wonka/read-check` on the pull request's
+  head: `pending` while the check is open, `success` once it passed. A push
+  that changes the pull request's changes leaves the new head `pending`; one
+  that only brings the branch up to date gets the check's current state. The
+  status's description names neither the word nor the comment holding it.
+- On its own the check is a soft gate: a person can still mark the pull
+  request ready and merge it by hand. To make GitHub refuse that merge, add
+  `wonka/read-check` as a required status check in the base branch's
+  protection rule or ruleset.
+- Wonka does not count its own status when it judges the pull request green.
+  A status GitHub refuses is printed, and the next call sets it again.
 
 ### Merging small pull requests
 
@@ -931,7 +940,7 @@ To set it up:
 | Sub-issues (`sub_issue_added`), for a sub-issue Wonka filed | That sub-issue |
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
-| Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
+| Statuses (`success`, `failure`, `error`), for such a pull request's branch, except Wonka's own `wonka/read-check` | The issue the branch belongs to |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 | Statuses (`success`, `failure`, `error`), for the base branch | No issue: Wonka reads the branch's own latest commit |
@@ -1719,7 +1728,8 @@ token also needs at least the triage role for those links. A fine-grained token 
 it cannot read: Wonka then skips fixing failed checks and, under
 `until-green`, leaves the pull request a draft. It also needs Commit statuses
 read: a token without it cannot read commit statuses, and Wonka treats the CI
-results as unreadable.
+results as unreadable. With `[github]` `read_check` on, it needs Commit
+statuses write, to set `wonka/read-check`.
 
 - Commits are authored as `wonka[bot]`, and pull requests and replies are
   signed `— wonka[bot]`.
@@ -1740,8 +1750,9 @@ approve like anyone's.
    - Turn **Webhook** off, unless `wonka serve` receives the App's
      deliveries; then set it as in "Act on webhooks".
    - Grant repository permissions: Contents, Issues, and Pull requests read
-     and write; Checks, Actions, and Commit statuses read. Add Workflows read
-     and write only if GitHub refuses a push that brings in workflow changes.
+     and write; Checks, Actions, and Commit statuses read. Make Commit
+     statuses read and write with `read_check` on. Add Workflows read and
+     write only if GitHub refuses a push that brings in workflow changes.
 2. Note the **App ID** and generate a private key. Keep the `.pem` outside any
    repository, such as `~/.wonka/app.pem`, with `chmod 600`.
 3. Install the App on the repositories Wonka works on.

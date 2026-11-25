@@ -164,7 +164,8 @@ see which version is installed.
   what the queue takes out.
 - **Asks for proof of a read.** With `[github] read_check` on, it hides a word
   in its review comments and keeps the pull request a draft until a reviewer
-  replies with it.
+  replies with it. Its `wonka/read-check` commit status lets branch protection
+  hold the merge back for people too.
 - **Learns your repository.** Mistakes caught in review, and what blocked
   work that you finished by hand, become lessons that later issues follow
   when they change the same repository.
