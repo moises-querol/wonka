@@ -30,3 +30,56 @@ def test_only_the_publish_jobs_may_mint_an_upload_token() -> None:
     ]
     assert checkouts
     assert all(step["with"]["persist-credentials"] is False for step in checkouts)
+
+
+def test_the_image_is_published_after_pypi_from_its_wheel() -> None:
+    jobs = _workflow("publish.yml")["jobs"]
+    job = jobs["publish-images"]
+    names = [step.get("name", step.get("uses")) for step in job["steps"]]
+    commands = [str(step.get("run", "")) for step in job["steps"]]
+
+    assert list(jobs) == [
+        "build",
+        "publish-to-testpypi",
+        "publish-to-pypi",
+        "publish-images",
+    ]
+    assert job["needs"] == "publish-to-pypi"
+    assert "actions/download-artifact@v8" in names
+    assert any(
+        "dockerfiles/wonka.Dockerfile" in run and "dist/" in run for run in commands
+    )
+    check = names.index("Check that the image runs the tag's version")
+    login = next(i for i, run in enumerate(commands) if "docker login" in run)
+    push = next(i for i, run in enumerate(commands) if "docker push" in run)
+    assert check < login < push
+    assert '"$IMAGE:${TAG#v}"' in commands[push]
+    assert '"$IMAGE:latest"' in commands[push]
+    assert job["env"]["IMAGE"] == "ghcr.io/moises-querol/wonka"
+
+
+def test_only_publish_images_may_write_packages() -> None:
+    for workflow in ("publish.yml", "ci.yml"):
+        document = _workflow(workflow)
+        assert "packages" not in document["permissions"]
+        for name, job in document["jobs"].items():
+            permissions = job.get("permissions", {})
+            if name == "publish-images":
+                assert permissions == {"contents": "read", "packages": "write"}
+            else:
+                assert "packages" not in permissions
+
+
+def test_ci_builds_the_image_and_runs_each_tool_without_pushing() -> None:
+    text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    steps = _workflow("ci.yml")["jobs"]["image"]["steps"]
+    commands = "\n".join(str(step.get("run", "")) for step in steps)
+
+    assert "docker build -f dockerfiles/wonka.Dockerfile -t wonka dist/" in commands
+    assert "docker run --rm wonka --version" in commands
+    for tool in ("git", "gh", "uv", "podman"):
+        assert f"docker run --rm --entrypoint {tool} wonka --version" in commands
+    for command in ("docker login", "docker push", "podman login", "podman push"):
+        assert command not in text
+    for credential in ("packages:", "secrets.", "github.token"):
+        assert credential not in text

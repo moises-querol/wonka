@@ -78,6 +78,10 @@ requests open, and the repositories to create the issue label on, then checks
 the result. Wonka needs Python 3.11 or later, which uv provides when the system
 has none. Update it with `uv tool upgrade wonka-factory`.
 
+Each release is also published as a container image,
+`ghcr.io/moises-querol/wonka`, with git, `gh`, and uv inside, so the host only
+needs Podman and passt. The user guide's "In a container" section runs it.
+
 ### Turn it on for the team
 
 `wonka work` takes the next action on every open issue labelled `wonka`, and

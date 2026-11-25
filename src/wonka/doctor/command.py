@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 from importlib.resources import files
+from pathlib import Path
 from urllib.parse import urlparse
 
 from langchain_core.exceptions import (
@@ -209,10 +210,43 @@ def _checked_images(loaded: Config) -> dict[str, str]:
     return {PYTHON: fill_version(python.image, python.default_version, where, where)}
 
 
+# The variable that points the Podman client at a socket, such as the host
+# user's socket mounted into Wonka's own container.
+CONTAINER_HOST = "CONTAINER_HOST"
+# Podman writes the first into every container it starts, Docker the second.
+CONTAINER_MARKERS = (Path("/run/.containerenv"), Path("/.dockerenv"))
+
+
+def _in_a_container() -> bool:
+    """Whether Wonka itself runs in a Podman or Docker container."""
+    return any(marker.exists() for marker in CONTAINER_MARKERS)
+
+
+def _podman_problem() -> str | None:
+    """Say why no sandbox can start here, or None when podman can start one.
+
+    In a container, podman can only start the sandboxes next to it, through a
+    socket of the host that CONTAINER_HOST names.
+    """
+    if not os.getenv(CONTAINER_HOST) and _in_a_container():
+        return (
+            f"Wonka runs in a container and {CONTAINER_HOST} is not set, so "
+            "podman cannot start a sandbox next to it. Mount the host user's "
+            f"Podman socket and set {CONTAINER_HOST} to it."
+        )
+    if shutil.which("podman") is None:
+        return (
+            "podman is not installed, and every repository's code runs in a "
+            "Podman container. Install podman and passt."
+        )
+    return None
+
+
 def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
-    """Check that podman is here, then pull and probe each toolchain's image.
+    """Check that podman can start a sandbox, then pull and probe each image.
 
     Every repository's code runs in Podman, whose rootless network needs passt.
+    With CONTAINER_HOST set, podman runs them through that socket instead.
     """
     if loaded is None:
         checklist.add(
@@ -221,15 +255,18 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its [toolchains] images cannot be checked",
         )
         return
-    if shutil.which("podman") is None:
-        checklist.add(
-            State.FAIL,
-            "sandbox",
-            "podman is not installed, and every repository's code runs in a "
-            "Podman container. Install podman and passt.",
-        )
+    problem = _podman_problem()
+    if problem is not None:
+        checklist.add(State.FAIL, "sandbox", problem)
         return
-    checklist.add(State.PASS, "sandbox", "every repository's code runs in podman")
+    socket = os.getenv(CONTAINER_HOST)
+    checklist.add(
+        State.PASS,
+        "sandbox",
+        f"every repository's code runs in podman through {CONTAINER_HOST} {socket}"
+        if socket
+        else "every repository's code runs in podman",
+    )
     try:
         images = _checked_images(loaded)
     except ToolchainError as error:
@@ -266,8 +303,8 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its sandbox containers cannot be listed",
         )
         return
-    # Without podman, the sandbox check already fails.
-    if shutil.which("podman") is None:
+    # When podman cannot start a sandbox, the sandbox check already fails.
+    if _podman_problem() is not None:
         return
     try:
         images = tuple(_checked_images(loaded).values())

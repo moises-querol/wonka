@@ -160,7 +160,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -806,6 +806,79 @@ Read their logs with `journalctl --user -u wonka-serve` and
 and see when the next pass and clean run with `systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
 then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
 new version by itself.
+
+### In a container
+
+Each release is also published as the image `ghcr.io/moises-querol/wonka`,
+tagged with its version and `latest`, an alternative to installing the
+package. It holds Wonka from the same wheel as PyPI, with git, `gh`, uv, and
+the Podman client, and runs `wonka` as a non-root user. While the repository
+is private, run `podman login ghcr.io` with a token that can read packages
+before you pull it.
+
+The container runs no repository code itself: it starts each sandbox next to
+itself through the host user's Podman socket, so the host still needs
+`podman` and `passt`. The sandbox mounts each clone at its path on the host,
+so the container mounts the host's `~/.wonka` at that same path and sets
+`HOME` to match, and Wonka reads its config file, `.env`, and workspace there
+as it would on the host. `--userns=keep-id` runs it as the host user, so the
+files it writes stay that user's. Nothing else of the host's home is mounted,
+so a `gh auth login` made in the container is lost when it exits: keep
+`GH_TOKEN` in `~/.wonka/.env`, or a GitHub App's key file under `~/.wonka`.
+
+**The socket gives the container control of every container of that user.**
+Mount it only for the user Wonka works as, such as the dedicated one of
+[On a server](#on-a-server), never for a person's own account.
+
+1. As that user, start the Podman socket, and put the GitHub token where the
+   container reads it:
+
+   ```bash
+   systemctl --user enable --now podman.socket
+   mkdir -p ~/.wonka
+   echo "GH_TOKEN=<token>" >> ~/.wonka/.env
+   chmod 600 ~/.wonka/.env
+   ```
+
+2. Set Wonka up and check it from the container:
+
+   ```bash
+   podman run --rm -it --userns=keep-id \
+     -v "$HOME/.wonka:$HOME/.wonka" -e HOME="$HOME" \
+     -v "$XDG_RUNTIME_DIR/podman/podman.sock:/run/podman/podman.sock" \
+     -e CONTAINER_HOST=unix:///run/podman/podman.sock \
+     ghcr.io/moises-querol/wonka:latest setup
+   ```
+
+   Run the same command with `doctor` in place of `setup` to check it again.
+3. Run `serve` in the background. `--network=host` lets it listen on
+   `[serve]` `address` on the host, `127.0.0.1:8080` by default:
+
+   ```bash
+   podman run -d --name wonka-serve --userns=keep-id --network=host \
+     -v "$HOME/.wonka:$HOME/.wonka" -e HOME="$HOME" \
+     -v "$XDG_RUNTIME_DIR/podman/podman.sock:/run/podman/podman.sock" \
+     -e CONTAINER_HOST=unix:///run/podman/podman.sock \
+     ghcr.io/moises-querol/wonka:latest serve
+   ```
+
+4. Run one pass of `work`, by hand or from a timer or cron in place of
+   `~/.local/bin/wonka work`:
+
+   ```bash
+   podman run --rm --userns=keep-id \
+     -v "$HOME/.wonka:$HOME/.wonka" -e HOME="$HOME" \
+     -v "$XDG_RUNTIME_DIR/podman/podman.sock:/run/podman/podman.sock" \
+     -e CONTAINER_HOST=unix:///run/podman/podman.sock \
+     ghcr.io/moises-querol/wonka:latest work
+   ```
+
+On a host with SELinux, add `--security-opt label=disable` to each command so
+the container may use the socket and the mounted folder. Read the logs of
+`serve` with `podman logs wonka-serve`. To upgrade, run
+`podman pull ghcr.io/moises-querol/wonka:latest`, then
+`podman rm -f wonka-serve` and start it again; the next `work` runs the new
+image by itself.
 
 ### Run from cron
 

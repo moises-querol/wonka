@@ -122,8 +122,9 @@ src/wonka/          # the package
 skills/             # agent skills in the Agent Skills format, and the POSIX script that installs them
 tests/              # the tests, in the same folders as the package they cover
 docs/               # the guide, the architecture, and the FAQ
-.github/workflows/  # CI, the release to PyPI, the documentation site, and merging Dependabot's minor and patch updates
+.github/workflows/  # CI, the release to PyPI and GHCR, the documentation site, and merging Dependabot's minor and patch updates
 deploy/             # systemd user units that run `serve` and, from timers, `work` and `clean`
+dockerfiles/        # the optional image of Wonka itself, built from the release wheel
 SECURITY.md         # how to report a vulnerability
 ```
 
@@ -1016,6 +1017,13 @@ container, never on the host. What bounds that code:
   an agent runs is the exception, since Wonka already puts back every file it
   changes that the work had not. None of this relies on a model's review or on
   GitHub refusing the push.
+- **Wonka in a container.** The optional image runs no repository code: its
+  Podman client starts each sandbox on the host through the socket
+  `CONTAINER_HOST` names, so the sandbox gets the same container, network,
+  and limits as from a host install. That socket gives Wonka's container
+  control of every container of the host user. `doctor` treats Wonka as in a
+  container when `/run/.containerenv` (Podman's) or `/.dockerenv` (Docker's)
+  exists, and fails the sandbox check there without `CONTAINER_HOST`.
 - **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
   install's network, as a uv install can run a package's build;
   `--ignore-scripts` would break native modules. Wonka commits with
@@ -1043,6 +1051,14 @@ authenticate to PyPI, and they run no code from the repository. No token stays
 in the build's git config. CI also builds and runs the package from the wheel
 alone on every pull request, so a file missing from it, such as a prompt, fails
 before a release.
+
+The container image follows PyPI in `publish-images`, the only job that may
+write packages. It builds `dockerfiles/wonka.Dockerfile` with only `dist/` as
+its context, from the wheel the build job uploaded, so the image runs exactly
+the files PyPI got. It fails before logging in when `wonka --version` in the
+image does not print the tag's version, then pushes the version and `latest`
+tags. CI builds the same image from a fresh wheel on every pull request and
+runs `wonka`, `git`, `gh`, `uv`, and `podman` in it, with no login and no push.
 
 ## Errors and logging
 

@@ -109,8 +109,11 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "GH_TOKEN",
         "GH_ENTERPRISE_TOKEN",
         "GITHUB_ENTERPRISE_TOKEN",
+        "CONTAINER_HOST",
     ):
         monkeypatch.delenv(name, raising=False)
+    # Tests that run in a container still check the sandbox as on a host.
+    monkeypatch.setattr(doctor_command, "CONTAINER_MARKERS", ())
     config = settings / "config.toml"
     config.write_text(
         f'[paths]\nworkspace = "{tmp_path / "workspace"}"\n'
