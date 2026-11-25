@@ -129,7 +129,9 @@ class Comment:
     `review`. Identifiers are unique only within one kind. `in_reply_to` is
     the first comment of the thread a reply on a file belongs to. `state` is
     the review summary's `CHANGES_REQUESTED`, `APPROVED`, `COMMENTED`, or
-    `DISMISSED`, and empty for the other kinds.
+    `DISMISSED`, and empty for the other kinds. `quoted` holds comments by
+    others that Wonka read this one with, such as the CodeRabbit fix prompt
+    of a scenario it links; they are never the author's own words.
     """
 
     id: int
@@ -143,6 +145,7 @@ class Comment:
     bot: bool = False
     in_reply_to: int | None = None
     state: str = ""
+    quoted: tuple[Comment, ...] = ()
 
 
 @dataclass(frozen=True)

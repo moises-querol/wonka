@@ -487,6 +487,10 @@ collaborators.
   mentions a bot later in the text, is read as usual.
 - A bot's edit to a comment Wonka already read does not make it new again; a
   person's edit does.
+- A person's comment that links a CodeRabbit Verify scenario, whose page needs
+  a CodeRabbit login, is read with that scenario's fix prompt from CodeRabbit's
+  Verify comment on the same pull request, the newest run's. A link to a
+  scenario that passed is read as it is.
 - Lessons are learned only from people's comments.
 
 A bot reviews every push and Wonka pushes in answer. So after `[github]`
