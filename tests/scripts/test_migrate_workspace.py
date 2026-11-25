@@ -265,3 +265,21 @@ def test_a_missing_workspace_is_refused(
 ) -> None:
     assert _run(tmp_path / "missing") == 1
     assert "No workspace folder at" in capsys.readouterr().err
+
+
+def test_the_shared_caches_of_a_repository_are_skipped(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    widgets = workspace / "acme" / "widgets"
+    for cache in (".uv-cache", ".go-cache", ".npm-cache"):
+        _write(widgets / cache / "entry", "cached\n")
+
+    assert _run(workspace) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    for cache in (".uv-cache", ".go-cache", ".npm-cache"):
+        assert (
+            f"Skipped {widgets / cache}: is a shared cache, which holds no state."
+            in captured.out.splitlines()
+        )

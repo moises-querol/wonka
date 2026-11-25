@@ -188,6 +188,9 @@ class WorkspaceImport:
                 self._attempt(path, partial(self._baseline, slug, path))
             elif path.name == BUDGET_FILE and path.is_file():
                 self._attempt(path, partial(self._budget, slug, path))
+            elif path.is_dir() and path.name.startswith("."):
+                # The sandbox's caches, such as .uv-cache, beside the issues.
+                self.skipped.append((path, "is a shared cache, which holds no state"))
             elif path.is_dir():
                 self.failed.append((path, "is not an issue's folder"))
             elif path.suffix != ".lock":
