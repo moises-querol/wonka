@@ -218,6 +218,28 @@ class MeasuredSize(TypedDict):
     size: str
 
 
+class QueueRemovalRecord(TypedDict):
+    """The merge queue taking out `head` without merging it, for GitHub's `reason`."""
+
+    head: str
+    reason: str
+
+
+class MergeQueueRecord(TypedDict):
+    """The pull request's turns in its base branch's merge queue.
+
+    `heads` holds the head commit of each time Wonka queued it, `queued` says
+    it waits in the queue now, and `fix` is a removal's reason the next run
+    works on. `manual` says a person took it out, so it is theirs to queue.
+    """
+
+    queued: bool
+    heads: list[str]
+    removals: list[QueueRemovalRecord]
+    fix: NotRequired[str]
+    manual: NotRequired[bool]
+
+
 class RequestedIssue(TypedDict):
     """An issue an agent asked Wonka to open; `url` once it is open."""
 
@@ -237,6 +259,7 @@ class Run(TypedDict):
     model_calls: list[ModelCall]
     planned: NotRequired[PlannedProfile]
     baseline: NotRequired[StepTimes]
+    merge_queue_removal: NotRequired[str]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
     updated_from: NotRequired[str]
@@ -301,6 +324,7 @@ class LogFields(TypedDict, total=False):
     draft_state: Literal["draft", "ready", "manual"]
     squashed: bool
     merge_refused: bool
+    merge_queue: MergeQueueRecord
     measured: MeasuredSize
     read_check: ReadCheck
     addressed_comments: list[AddressedComment]

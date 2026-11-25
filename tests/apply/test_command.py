@@ -23,7 +23,15 @@ from helpers import (
 )
 
 from wonka import cli
+from wonka.apply import command as apply_command
 from wonka.apply.review import SECURITY_CRITERION
+from wonka.git import (
+    Comment,
+    GitError,
+    MergeQueueState,
+    PullRequestFile,
+    QueueRemoval,
+)
 from wonka.workspace.issue import IssueWorkspace
 
 
@@ -283,3 +291,241 @@ def test_a_run_the_budget_stopped_resumes_on_an_open_pull_request(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["runs"][-1]["trigger"] == "resume"
+
+
+QUEUE_PLAN = """\
+# Generated plan
+
+## Steps
+1. Create `feature.py`.
+
+## Category
+feat, S
+"""
+
+
+def queue(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> str:
+    """Publish a small plan, mark it ready, and have it join the merge queue."""
+    configure('[github]\nauto_merge = "M"\n')
+    github.queue_branches = {"main"}
+    plan.write_text(QUEUE_PLAN, encoding="utf-8")
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    assert cli.main(["apply", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
+    head = read_log(plan)["head_commit"]
+    assert github.queued == [(7, head)]
+    return head
+
+
+def removed(reason: str, *, by_person: bool = False) -> MergeQueueState:
+    return MergeQueueState(False, False, QueueRemoval(reason, by_person))
+
+
+def test_a_queued_pull_request_starts_no_run_and_is_not_queued_again(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue(plan, agent_runs, github)
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    monkeypatch.setattr(
+        apply_command,
+        "_prepare_repository",
+        lambda *args: pytest.fail("a queued pull request must not open a clone"),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert printed(capsys.readouterr().out) == [
+        f"The pull request waits in the merge queue: {PULL_REQUEST_URL}"
+    ]
+    assert len(github.queued) == 1
+    assert agent_runs.requests == []
+    assert len(read_log(plan)["runs"]) == 1
+
+
+def test_a_queued_merge_is_recorded_once_github_reports_it_merged(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue(plan, agent_runs, github)
+    assert read_log(plan)["status"] == "pr_open"
+    github.pull_request_states[7] = "merged"
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do." in printed(
+        capsys.readouterr().out
+    )
+    log = read_log(plan)
+    assert log["status"] == "merged"
+    assert log["merged"]["changed"] == ["feature.py"]
+    assert log["issue_closed"] is True
+    assert github.closed_issue_numbers == [42]
+    assert github.queue_state_lookups == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "said"),
+    [
+        ("failed_checks", "its checks failed merged into the base branch"),
+        ("merge_conflict", "it conflicts with the base branch"),
+    ],
+)
+def test_a_removal_a_run_can_fix_is_told_to_the_run_and_the_new_commit_queued(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    suite_results: list[CompletedProcess[str]],
+    capsys: pytest.CaptureFixture[str],
+    reason: str,
+    said: str,
+) -> None:
+    head = queue(plan, agent_runs, github)
+    github.queue_state = removed(reason)
+    suite_results.append(failed("FAILED test_feature.py::test_value"))
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert f"The merge queue removed the pull request: {said} ({reason})." in printed(
+        capsys.readouterr().out
+    )
+    log = read_log(plan)
+    run = log["runs"][-1]
+    assert (run["trigger"], run["outcome"]) == ("merge_queue", "published")
+    assert run["merge_queue_removal"] == reason
+    assert [entry["input"] for entry in run["rounds"]] == [
+        "merge_queue_check",
+        "merge_queue",
+    ]
+    assert (
+        f"The merge queue removed the pull request: {said}" in (agent_runs.requests[0])
+    )
+    assert log["merge_queue"] == {
+        "queued": False,
+        "heads": [head],
+        "removals": [{"head": head, "reason": reason}],
+    }
+    new_head = log["head_commit"]
+    assert new_head != head
+    github.checks_ran_on(new_head)
+    for _ in range(2):  # mark ready again, then queue
+        assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == [(7, head), (7, new_head)]
+    assert read_log(plan)["merge_queue"]["queued"] is True
+
+
+def test_a_fix_run_that_finds_nothing_to_fix_queues_the_same_head_again(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    head = queue(plan, agent_runs, github)
+    github.queue_state = removed("failed_checks")
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    run = read_log(plan)["runs"][-1]
+    assert (run["trigger"], run["outcome"]) == ("merge_queue", "published")
+    assert [entry["input"] for entry in run["rounds"]] == ["merge_queue_check"]
+    assert agent_runs.requests == []
+    assert read_log(plan)["head_commit"] == head
+
+    for _ in range(2):  # mark ready again, then queue
+        assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == [(7, head), (7, head)]
+
+
+def test_another_removal_queues_the_same_head_again_at_most_twice(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    head = queue(plan, agent_runs, github)
+    github.queue_state = removed("timed_out")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    out = printed(capsys.readouterr().out)
+    assert (
+        "The merge queue removed the pull request: GitHub gives the reason "
+        "'timed_out'." in out
+    )
+    assert f"Added the pull request to the merge queue: {PULL_REQUEST_URL}" in out
+    assert github.queued == [(7, head), (7, head)]
+    assert len(read_log(plan)["runs"]) == 1
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == [(7, head), (7, head)]
+    assert (
+        f"Its head commit {head[:7]} was queued 2 times, so it is left to a person."
+        in printed(capsys.readouterr().out)
+    )
+    log = read_log(plan)
+    assert log["merge_queue"]["queued"] is False
+    assert len(log["merge_queue"]["removals"]) == 2
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        removed("manual", by_person=True),
+        MergeQueueState(False, True, QueueRemoval("dequeued", False)),
+    ],
+)
+def test_a_pull_request_a_person_took_out_of_the_queue_is_left_to_them(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    state: MergeQueueState,
+) -> None:
+    queue(plan, agent_runs, github)
+    github.queue_state = state
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "A person took it out of the queue, so it is left to them." in printed(
+        capsys.readouterr().out
+    )
+    assert len(github.queued) == 1
+    assert len(read_log(plan)["runs"]) == 1
+    assert read_log(plan)["merge_queue"]["manual"] is True
+
+
+def test_an_unreadable_queue_ends_the_call_without_a_run(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    queue(plan, agent_runs, github)
+    github.queue_state_error = GitError("gh failed: HTTP 502")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Could not read the merge queue: gh failed: HTTP 502" in (
+        capsys.readouterr().err
+    )
+    assert len(github.queued) == 1
+    assert read_log(plan)["merge_queue"]["queued"] is True

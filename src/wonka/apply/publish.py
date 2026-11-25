@@ -147,7 +147,7 @@ def commit_work(
     else:
         if work.comments:
             kind = "pr_comments"
-        elif trigger in ("ci_failures", "conflicts"):
+        elif trigger in ("ci_failures", "conflicts", "merge_queue"):
             kind = trigger
         else:
             kind = "update"

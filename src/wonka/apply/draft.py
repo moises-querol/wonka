@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
+from wonka.apply.merge_queue import enqueue
 from wonka.apply.read_check import is_open
 from wonka.config import YOLO
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
@@ -199,6 +201,19 @@ def measure(
     return size
 
 
+def _has_merge_queue(github: GitHub, repository: Repository, slug: str) -> bool:
+    """Whether the base branch merges through a queue; unknown counts as no.
+
+    A host that cannot say, such as an older GitHub Enterprise Server, gets
+    the direct merge, which GitHub refuses if a queue is required after all.
+    """
+    try:
+        return github.has_merge_queue(slug, repository.base_branch())
+    except GitError as error:
+        logger.debug("merge: whether the base has a merge queue is unknown: %s", error)
+        return False
+
+
 def merge(
     github: GitHub,
     repository: Repository,
@@ -207,15 +222,17 @@ def merge(
     log: IssueLog,
     passed: bool,
     plan: str,
-) -> bool:
-    """Squash-merge Wonka's own small, green pull request, when the policy allows.
+) -> Literal["merged", "queued"] | None:
+    """Merge Wonka's own small, green pull request, when the policy allows.
 
     Only a ready pull request whose draft state Wonka still manages is merged,
     and only when the size its change measures is within `[github]`
     `auto_merge`, its read check, if on, passed, and nothing leaves it to a
-    person. The merge is of the head whose checks passed. A refusal is
-    recorded, ends the command successfully, and is not retried. Returns
-    whether it merged.
+    person. A base branch with a merge queue gets it added to the queue, which
+    merges it with its own method, as `enqueue` says; any other is
+    squash-merged at the head whose checks passed. A refusal is recorded,
+    ends the command successfully, and is not retried. Returns `merged` or
+    `queued`, or None when it did neither.
     """
     policy = auto_merge()
     if (
@@ -228,15 +245,17 @@ def merge(
         or is_open(log)
         or not _managed(log, pull_request)
     ):
-        return False
+        return None
     size = measure(github, slug, pull_request, log)
     if policy != YOLO and (size is None or SIZES.index(size) > SIZES.index(policy)):
         logger.debug("merge: the change measures %s, larger than auto_merge", size)
-        return False
+        return None
     reason = _left_to_a_person(github, repository, slug, pull_request, plan)
     if reason:
         logger.debug("merge: %s", reason)
-        return False
+        return None
+    if _has_merge_queue(github, repository, slug):
+        return "queued" if enqueue(github, slug, pull_request, log) else None
     profile = merged_profile(github.pull_request_files(slug, pull_request.number))
     try:
         github.merge_pull_request(
@@ -245,7 +264,7 @@ def merge(
     except GitError as error:
         logger.debug("merge: GitHub refused it: %s", error)
         log.set(merge_refused=True)
-        return False
+        return None
     logger.debug("merge: merged pull request #%d", pull_request.number)
     log.set(status="merged", merged=profile)
-    return True
+    return "merged"

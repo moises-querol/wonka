@@ -14,6 +14,7 @@ from typing import Literal, cast
 
 from wonka.git import payloads as parse
 from wonka.git.account import Account
+from wonka.git.merging import Merging
 from wonka.git.payloads import JsonObject
 from wonka.git.process import GitError, retried, run
 from wonka.git.records import (
@@ -77,10 +78,11 @@ def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
     """Whether doing a request twice does no harm.
 
     A POST can create a second comment, and a PUT merges, which GitHub refuses
-    the second time. The GraphQL mutations in use set a state, so they repeat.
+    the second time. The GraphQL mutations in use set a state, so they repeat,
+    except joining a merge queue, which GitHub refuses once it is queued.
     """
     if "graphql" in arguments:
-        return True
+        return not any("enqueuePullRequest" in argument for argument in arguments)
     if "--method" in arguments:
         method = arguments[arguments.index("--method") + 1]
     else:
@@ -88,7 +90,7 @@ def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
     return method in _REPEATABLE_METHODS
 
 
-class GitHub:
+class GitHub(Merging):
     """Read and write GitHub issues and pull requests with `gh`.
 
     `gh` authenticates as the account: with the variables it gives for each
@@ -563,27 +565,6 @@ class GitHub:
             "PATCH",
             f"repos/{slug}/pulls/{number}",
             fields={"state": "closed"},
-        )
-
-    def merge_pull_request(
-        self, slug: str, number: int, title: str, head_commit: str
-    ) -> None:
-        """Squash-merge a pull request, titling its commit like the pull request.
-
-        GitHub merges only while `head_commit` is the pull request's head, so a
-        commit pushed after it was checked is never merged unseen. A refusal,
-        that one or a branch that is not mergeable, is raised as a `GitError`.
-        """
-        self._api(
-            slug,
-            "--method",
-            "PUT",
-            f"repos/{slug}/pulls/{number}/merge",
-            fields={
-                "merge_method": "squash",
-                "commit_title": title,
-                "sha": head_commit,
-            },
         )
 
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:

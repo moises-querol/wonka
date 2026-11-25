@@ -29,6 +29,10 @@ _COMMITS = {
         "fixes what resolving conflicts with {base} broke",
         "fix: resolve conflicts with {base} ({issue})",
     ),
+    "merge_queue": (
+        "fixes what failed once the pull request was merged into {base}",
+        "fix: pass merged into {base} ({issue})",
+    ),
     "update": (
         "updates the implementation of the issue",
         "feat: update implementation ({issue})",

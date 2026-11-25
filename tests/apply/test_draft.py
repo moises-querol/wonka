@@ -30,7 +30,15 @@ from helpers import (
 
 from wonka import cli
 from wonka.bot import IDENTITY
-from wonka.git import Check, Comment, GitHub, PullRequest, PullRequestFile, UserAccount
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    GitHub,
+    PullRequest,
+    PullRequestFile,
+    UserAccount,
+)
 from wonka.git import github as github_module
 
 
@@ -299,3 +307,123 @@ def test_a_draft_of_stalled_work_stays_one_when_every_check_passed(
 
     assert github.drafts == []
     assert read_log(plan)["draft_state"] == "draft"
+
+
+QUEUE_PLAN = """\
+# Generated plan
+
+## Steps
+1. Create `feature.py`.
+
+## Category
+feat, S
+"""
+
+
+def ready_to_merge(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> str:
+    """Publish a small plan, mark its green draft ready, and return its head."""
+    configure('[github]\nauto_merge = "M"\n')
+    plan.write_text(QUEUE_PLAN, encoding="utf-8")
+    publish_first(plan, agent_runs)
+    head = read_log(plan)["head_commit"]
+    github.checks_ran_on(head)
+    assert cli.main(["apply", str(plan)]) == 0
+    assert read_log(plan)["draft_state"] == "ready"
+    return read_log(plan)["head_commit"]
+
+
+def test_a_base_branch_with_a_merge_queue_gets_the_pull_request_queued(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    head = ready_to_merge(plan, agent_runs, github)
+    github.queue_branches = {"main"}
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == [(7, head)]
+    assert github.merges == []
+    log = read_log(plan)
+    assert log["status"] == "pr_open"
+    assert "merged" not in log
+    assert log["merge_queue"] == {"queued": True, "heads": [head], "removals": []}
+    assert (
+        "Added the pull request to the merge queue: "
+        "https://github.com/acme/widgets/pull/7" in capsys.readouterr().out
+    )
+
+
+def test_a_base_branch_without_a_queue_is_still_squash_merged(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    head = ready_to_merge(plan, agent_runs, github)
+    github.queue_branches = {"release"}
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == []
+    assert github.merges == [(7, "feat: add the feature (#42)", head)]
+    log = read_log(plan)
+    assert log["status"] == "merged"
+    assert "merge_queue" not in log
+
+
+def test_a_queue_that_cannot_be_looked_up_gets_the_direct_merge(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    head = ready_to_merge(plan, agent_runs, github)
+    github.queue_lookup_error = GitError("gh failed: GraphQL: no field mergeQueue")
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == []
+    assert github.merges == [(7, "feat: add the feature (#42)", head)]
+
+
+def test_a_draft_is_never_queued(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    ready_to_merge(plan, agent_runs, github)
+    github.queue_branches = {"main"}
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=True)
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == []
+    log = read_log(plan)
+    assert log["draft_state"] == "manual"
+    assert "merge_queue" not in log
+
+
+def test_a_refusal_to_queue_is_printed_with_githubs_message_and_not_retried(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    head = ready_to_merge(plan, agent_runs, github)
+    github.queue_branches = {"main"}
+    github.enqueue_error = GitError(
+        "gh failed: GraphQL: Pull request is not in a mergeable state"
+    )
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert (
+        "GitHub refused to add the pull request to the merge queue: gh failed: "
+        "GraphQL: Pull request is not in a mergeable state" in capsys.readouterr().err
+    )
+    log = read_log(plan)
+    assert log["merge_refused"] is True
+    assert "merge_queue" not in log
+
+    github.enqueue_error = None
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.queued == [(7, head)]
+    assert github.merges == []

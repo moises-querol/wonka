@@ -11,7 +11,10 @@ from wonka.git import (
     GitError,
     GitHub,
     GitHubHost,
+    MergeQueueState,
     NotFoundError,
+    PullRequest,
+    QueueRemoval,
     UserAccount,
     default_branch,
     github,
@@ -152,3 +155,87 @@ def test_latest_commit_reads_the_head_of_a_branch(gh: FakeGh) -> None:
 
     assert GitHub(ACCOUNT).latest_commit("acme/widgets", "main") == "abc123"
     assert gh.calls[0][-1] == "repos/acme/widgets/branches/main"
+
+
+def _queue_state(
+    entry: dict[str, str] | None, *events: dict[str, object], draft: bool = False
+) -> str:
+    pull_request = {
+        "isDraft": draft,
+        "mergeQueueEntry": entry,
+        "timelineItems": {"nodes": list(events)},
+    }
+    return json.dumps({"data": {"repository": {"pullRequest": pull_request}}})
+
+
+def _removed(reason: str, actor: str = "Bot") -> dict[str, object]:
+    return {
+        "__typename": "RemovedFromMergeQueueEvent",
+        "reason": reason,
+        "actor": {"__typename": actor},
+    }
+
+
+@pytest.mark.parametrize(("queue", "expected"), [({"id": "MQ_1"}, True), (None, False)])
+def test_has_merge_queue_asks_graphql_about_the_branch(
+    gh: FakeGh, queue: dict[str, str] | None, expected: bool
+) -> None:
+    gh.responses = {
+        "graphql": json.dumps({"data": {"repository": {"mergeQueue": queue}}})
+    }
+
+    assert GitHub(ACCOUNT).has_merge_queue("acme/widgets", "main") is expected
+
+    call = gh.calls[0]
+    assert "mergeQueue(branch: $branch)" in " ".join(call)
+    assert {"owner=acme", "name=widgets", "branch=main"} <= set(call)
+
+
+def test_enqueue_pull_request_queues_the_checked_head_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def refuse(arguments: list[str], **_: object) -> str:
+        calls.append(arguments)
+        raise GitError("gh failed: HTTP 502: Bad Gateway")
+
+    monkeypatch.setattr(github, "run", refuse)
+    pull_request = PullRequest(7, "u", head_commit="abc123", node_id="PR_kw")
+
+    with pytest.raises(GitError, match="Bad Gateway"):
+        GitHub(ACCOUNT).enqueue_pull_request("acme/widgets", pull_request)
+
+    (call,) = calls
+    assert "enqueuePullRequest" in " ".join(call)
+    assert {"id=PR_kw", "head=abc123"} <= set(call)
+
+
+def test_merge_queue_state_reads_a_queued_pull_request(gh: FakeGh) -> None:
+    gh.responses = {"graphql": _queue_state({"state": "QUEUED"}, _removed("manual"))}
+
+    state = GitHub(ACCOUNT).merge_queue_state("acme/widgets", 7)
+
+    assert state == MergeQueueState(queued=True, draft=False, removal=None)
+    assert "number=7" in gh.calls[0]
+
+
+@pytest.mark.parametrize(
+    ("event", "removal"),
+    [
+        (_removed("failed_checks"), QueueRemoval("failed_checks", False)),
+        (_removed("merge_conflict"), QueueRemoval("merge_conflict", False)),
+        (_removed("timed_out"), QueueRemoval("timed_out", False)),
+        (_removed("manual", "User"), QueueRemoval("manual", True)),
+        (_removed("dequeued", "User"), QueueRemoval("dequeued", True)),
+        ({"__typename": "AddedToMergeQueueEvent"}, None),
+    ],
+)
+def test_merge_queue_state_reads_why_the_queue_removed_it(
+    gh: FakeGh, event: dict[str, object], removal: QueueRemoval | None
+) -> None:
+    gh.responses = {"graphql": _queue_state(None, event, draft=True)}
+
+    state = GitHub(ACCOUNT).merge_queue_state("acme/widgets", 7)
+
+    assert state == MergeQueueState(queued=False, draft=True, removal=removal)

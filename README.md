@@ -154,7 +154,9 @@ see which version is installed.
 - **Merges the smallest work itself.** With `[github] auto_merge` set, it
   squash-merges its own small pull requests, or any size with `--yolo`,
   once their checks and commit statuses pass; without CI, once its last run
-  finished cleanly on the latest commit.
+  finished cleanly on the latest commit. Where the base branch requires a
+  merge queue, it adds them to the queue instead, and fixes and requeues
+  what the queue takes out.
 - **Asks for proof of a read.** With `[github] read_check` on, it hides a word
   in its review comments and keeps the pull request a draft until a reviewer
   replies with it.
