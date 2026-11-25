@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -282,3 +283,52 @@ def test_the_comment_fences_the_errors_whatever_they_hold() -> None:
     loaded = Loaded(name=".wonka.yaml", problems=("x: ```` and ``",))
 
     assert "`````text\nx: ```` and ``\n`````" in comment(loaded)
+
+
+def test_steps_on_two_repositories_at_once_apply_their_own_files(
+    tmp_path: Path,
+) -> None:
+    configure('[github]\nauto_merge = "M"\n')
+    clones = {}
+    for name, draft in (("widgets", "never"), ("gadgets", "always")):
+        seed = tmp_path / f"{name}-seed"
+        seed.mkdir()
+        git(seed, "init", "--initial-branch", "main")
+        commit_file(
+            seed,
+            ".wonka.yaml",
+            f"version: 1\npull_requests:\n  draft: {draft}\n"
+            f"merging:\n  skip_checks: [{name}]\n",
+        )
+        remote = tmp_path / f"{name}.git"
+        git(tmp_path, "clone", "--bare", str(seed), str(remote))
+        clones[name] = Repository.clone(str(remote), tmp_path / f"{name}-clone")
+    both = threading.Barrier(2)
+    seen: dict[str, tuple[object, ...]] = {}
+    errors: list[BaseException] = []
+
+    def step(name: str) -> None:
+        try:
+            with settings.repository_scope():
+                repository = clones[name]
+                repository.fetch()
+                configure_step(repository, f"acme/{name}")
+                # Both steps have applied their file before either reads one.
+                both.wait(timeout=10)
+                seen[name] = (settings.draft_mode(), settings.skipped_checks())
+                both.wait(timeout=10)
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=step, args=(name,)) for name in clones]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors
+    assert seen == {
+        "widgets": ("never", ("widgets",)),
+        "gadgets": ("always", ("gadgets",)),
+    }
+    assert settings.repository_file() is None

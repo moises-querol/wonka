@@ -93,6 +93,8 @@ def test_a_file_with_only_its_version_sets_nothing(operator: Config) -> None:
         ("pull_requests: {}\n", "version: is required; set it to 1"),
         ("version: 2\n", "version: must be 1, not 2"),
         ("version: true\n", "version: must be 1, not True"),
+        ("version: 1.0\n", "version: must be 1, not 1.0"),
+        ("version: '1'\n", "version: must be 1, not '1'"),
         ("", "(top level): must be a mapping that starts with version: 1"),
         ("- version\n", "(top level): must be a mapping"),
     ],

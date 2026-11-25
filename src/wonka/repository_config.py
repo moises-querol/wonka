@@ -27,14 +27,13 @@ from wonka.config import (
 )
 from wonka.git import UpdateMethod
 from wonka.settings import is_allowed_image
+from wonka.toolchain import VERSION as VERSION_FIELD
 
 # The names Wonka looks for at the root of the default branch; the first wins.
 FILE_NAMES = (".wonka.yaml", ".wonka.yml")
 # The most bytes of the file Wonka reads; a larger one is refused unread.
 MAX_BYTES = 64 * 1024
 VERSION = 1
-# Where an image takes the version the folder declares, as in the config.
-_VERSION_FIELD = "{version}"
 Kind = Literal["boolean", "string", "choice", "strings"]
 
 
@@ -224,7 +223,7 @@ class _Validator:
         version = data.get("version")
         if "version" not in data:
             self.fail("version", f"is required; set it to {VERSION}")
-        elif isinstance(version, bool) or version != VERSION:
+        elif type(version) is not int or version != VERSION:
             self.fail("version", f"must be {VERSION}, not {version!r}")
         values: dict[str, object] = {}
         for key, value in data.items():
@@ -362,7 +361,7 @@ class _Validator:
             )
             return None
         version = self.config.toolchains[name].default_version
-        filled = image.replace(_VERSION_FIELD, version) if version else image
+        filled = image.replace(VERSION_FIELD, version) if version else image
         if not is_allowed_image(filled, patterns):
             self.fail(
                 path,
