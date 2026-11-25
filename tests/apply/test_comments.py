@@ -315,3 +315,37 @@ def test_a_bots_edited_comment_stays_checked_but_a_persons_edit_is_new() -> None
     ]
 
     assert new_comments([summary, edited], addressed, trust, True) == [edited]
+
+
+def test_a_linked_coderabbit_scenario_reaches_triage_and_the_agent(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\ntrusted_logins = ["coderabbitai[bot]"]\n')
+    publish_first(plan, agent_runs)
+    link = (
+        "https://app.coderabbit.ai/change-stack/acme/app/pull/7/verify"
+        "?qaRunId=r1&scenario=alert-eligibility"
+    )
+    report = (
+        "<!-- coderabbit-qa-agent -->\n### CodeRabbit Verify\n\n<details>\n"
+        "<summary>🤖 Fix prompt · Alerts</summary>\n\n```text\n"
+        f"Scenario and evidence:\n{link}\n\n# The sender skips pending rows\n"
+        "```\n\n</details>"
+    )
+    github.comments = [
+        Comment(1, "conversation", "coderabbitai[bot]", "NONE", report, "t1", bot=True),
+        Comment(2, "conversation", "maintainer", "OWNER", f"Fix [this]({link}).", "t1"),
+    ]
+    agent_runs.model.answers["triage.md"] = "1: skip\n2: act"
+    agent_runs.script = [writes("feature.py", "FIXED = 1\n"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    calls = dict(agent_runs.model.calls)
+    assert "The sender skips pending rows" in calls["triage.md"]
+    assert (
+        f'<comment author="maintainer">\nFix [this]({link}).\n</comment>\n\n'
+        '<comment author="coderabbitai[bot]">\nCodeRabbit Verify'
+    ) in agent_runs.requests[0]
+    assert "The sender skips pending rows" in agent_runs.requests[0]
+    assert "The sender skips pending rows" not in calls["lessons.md"]

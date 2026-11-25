@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import prompts
 from wonka.agent import complete
+from wonka.apply.coderabbit import expand_scenario_links
 from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
@@ -31,8 +32,12 @@ class CommentCheck:
     model_calls: list[ModelCall] = field(default_factory=list)
 
 
-def comments_text(comments: Sequence[Comment]) -> str:
-    """Render review comments with their author and, when known, their place."""
+def comments_text(comments: Sequence[Comment], quoted: bool = True) -> str:
+    """Render review comments with their author and, when known, their place.
+
+    With `quoted`, each comment is followed by those it was read with, under
+    their own author, so a bot's words are never passed off as a person's.
+    """
     pieces: list[str] = []
     for comment in comments:
         place: dict[str, str | int] = {}
@@ -43,6 +48,11 @@ def comments_text(comments: Sequence[Comment]) -> str:
         pieces.append(
             prompts.fence("comment", comment.body, author=comment.author, **place)
         )
+        if quoted:
+            pieces.extend(
+                prompts.fence("comment", other.body, author=other.author)
+                for other in comment.quoted
+            )
     return "\n\n".join(pieces)
 
 
@@ -83,7 +93,11 @@ def triage(
     A comment is skipped only when the model says so explicitly.
     """
     numbered = "\n\n".join(
-        prompts.fence("comment", comment.body, number=number)
+        prompts.fence(
+            "comment",
+            "\n\n".join([comment.body, *(other.body for other in comment.quoted)]),
+            number=number,
+        )
         for number, comment in enumerate(comments, start=1)
     )
     text, usage = complete(
@@ -135,11 +149,10 @@ def check_comments(
     """
     if pull_request is None:
         return CommentCheck()
-    found = new_comments(
-        github.pull_request_comments(slug, pull_request.number),
-        log.data.get("addressed_comments", []),
-        trust,
-        bots,
+    every = github.pull_request_comments(slug, pull_request.number)
+    found = expand_scenario_links(
+        new_comments(every, log.data.get("addressed_comments", []), trust, bots),
+        every,
     )
     logger.debug(
         "comments: %d new on pull request #%d", len(found), pull_request.number

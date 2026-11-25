@@ -153,12 +153,13 @@ def amend_criteria(
     numbered = "\n".join(
         f"{number}. {text}" for number, text in enumerate(criteria, start=1)
     )
+    request = f"{prompts.fence('plan', numbered)}\n\n{comments_text(people, False)}"
     call = new_model_call("amend", model)
     with record_times(call, lambda: None):
         answer, call["usage"] = complete(
             model=ModelFactory.create(model),
             system_prompt=prompts.load("amend.md"),
-            request=f"{prompts.fence('plan', numbered)}\n\n{comments_text(people)}",
+            request=request,
         )
     changes = _changes(answer, len(criteria))
     kept = _kept_note(criteria, changes)

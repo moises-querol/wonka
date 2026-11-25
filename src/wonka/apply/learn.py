@@ -85,7 +85,7 @@ def _request(work: Work, kind: LessonKind, runs: list[Run], merged: bool) -> str
     if kind == "review":
         pieces.append(
             "Review comments people left on the pull request:\n"
-            + comments_text(_people(work))
+            + comments_text(_people(work), quoted=False)
         )
     elif work.checks:
         pieces.append(

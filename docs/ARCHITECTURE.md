@@ -230,6 +230,11 @@ comments carrying Wonka's reply marker whoever posted them, and `/wonka`
 commands never reach a model; only the guidance of a `/wonka plan` does, fenced
 as a comment.
 
+A person's comment that links a CodeRabbit Verify scenario is read with that
+scenario's fix prompt, cut from CodeRabbit's own Verify comment on the pull
+request and fenced under CodeRabbit's name, never inside the person's words.
+Plan amendments and lessons leave it out, as they do any bot's comment.
+
 ### Identity
 
 Wonka acts through an account, chosen per command, that supplies credentials,
