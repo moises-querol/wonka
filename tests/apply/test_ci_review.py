@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -295,3 +296,40 @@ def test_a_commit_whose_only_checks_are_skipped_counts_as_green(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert github.drafts == [False]
+
+
+READ_CHECK_STATUS = Check(
+    20, "wonka/read-check", "in_progress", None, summary="Waits for a reviewer"
+)
+
+
+def test_wonkas_pending_read_check_status_counts_for_nothing(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.check_runs = [TESTS]
+    github.check_statuses = [READ_CHECK_STATUS]
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert github.drafts == [False]
+
+
+def test_a_head_with_only_wonkas_status_is_judged_as_one_without_checks(
+    plan: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    push_to_origin: Callable[..., None],
+) -> None:
+    push_to_origin(".github/workflows/ci.yml", "on: push\n")
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    github.check_statuses = [
+        replace(READ_CHECK_STATUS, status="completed", conclusion="success")
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    # Its CI has not started, so the pull request is not green yet.
+    assert github.drafts == []

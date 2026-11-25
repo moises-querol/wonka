@@ -27,6 +27,7 @@ from wonka.git.records import (
     PullRequestFile,
     ReviewThread,
 )
+from wonka.git.statuses import CommitStatuses
 
 # Where each kind of comment takes reactions; a review summary takes none.
 _REACTION_ENDPOINTS = {
@@ -90,7 +91,7 @@ def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
     return method in _REPEATABLE_METHODS
 
 
-class GitHub(Merging):
+class GitHub(Merging, CommitStatuses):
     """Read and write GitHub issues and pull requests with `gh`.
 
     `gh` authenticates as the account: with the variables it gives for each
@@ -621,16 +622,9 @@ class GitHub(Merging):
             ),
             "check_runs",
         )
-        statuses = parse.pages(
-            self._api(
-                slug,
-                "--paginate",
-                f"repos/{slug}/commits/{commit}/statuses?per_page=100",
-            )
-        )
         return (
             *(parse.check(payload) for payload in check_runs),
-            *parse.commit_statuses(statuses),
+            *self.commit_statuses(slug, commit),
         )
 
     def check_log(self, slug: str, check: Check) -> str:

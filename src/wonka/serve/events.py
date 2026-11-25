@@ -15,7 +15,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from wonka.apply.cancel import is_cancel
-from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
+from wonka.git import (
+    FINAL_STATUS_STATES,
+    READ_CHECK_CONTEXT,
+    GitHub,
+    IssueReference,
+    is_slug,
+)
 from wonka.plan.sections import filed_pieces
 from wonka.settings import trust, workspace_root
 from wonka.targets import (
@@ -218,7 +224,13 @@ def payload_slug(payload: Payload) -> str | None:
 
 
 def final_status_branches(payload: Payload) -> list[str]:
-    """Return the branches a final commit status names; none while it is pending."""
+    """Return the branches a final commit status names; none while it is pending.
+
+    Wonka's own read check status names none: Wonka set it, so it has nothing
+    new to tell the issue.
+    """
     if payload.get("state") not in FINAL_STATUS_STATES:
+        return []
+    if payload.get("context") == READ_CHECK_CONTEXT:
         return []
     return [str(branch.get("name") or "") for branch in payload.get("branches") or []]

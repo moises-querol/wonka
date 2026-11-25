@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from wonka import prompts
-from wonka.git import Check, GitError, GitHub, PullRequest
+from wonka.git import READ_CHECK_CONTEXT, Check, GitError, GitHub, PullRequest
 from wonka.settings import is_skipped_check
 from wonka.workspace.issue import IssueLog
 
@@ -80,7 +80,9 @@ def review_ci(
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
-    has_checks = bool(checks)
+    # Wonka's own status tells nothing of the code, so a head with only it
+    # is judged as one with no checks.
+    has_checks = any(check.name != READ_CHECK_CONTEXT for check in checks)
     checks = tuple(check for check in checks if not is_skipped_check(check.name))
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):

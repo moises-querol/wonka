@@ -269,6 +269,15 @@ def test_a_labelled_issue_is_queued_and_answered_before_its_step(
             },
             [],
         ),
+        (
+            "status",
+            {
+                "state": "success",
+                "context": "wonka/read-check",
+                "branches": [{"name": "wonka/42-x"}],
+            },
+            [],
+        ),
         ("push", {"ref": "refs/heads/main"}, [42]),
         ("push", {"ref": "refs/heads/wonka/42-x"}, []),
         ("ping", {"zen": "Keep it simple."}, []),

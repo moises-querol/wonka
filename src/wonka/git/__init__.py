@@ -32,11 +32,13 @@ from wonka.git.records import (
     is_slug,
 )
 from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
+from wonka.git.statuses import READ_CHECK_CONTEXT
 
 __all__ = [
     "ASSOCIATIONS",
     "FINAL_STATUS_STATES",
     "GITHUB_COM",
+    "READ_CHECK_CONTEXT",
     "Account",
     "AppError",
     "Check",

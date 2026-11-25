@@ -11,6 +11,7 @@ from helpers import ISSUE_URL, PULL_REQUEST_URL
 from wonka.bot import IDENTITY
 from wonka.git import (
     GITHUB_COM,
+    READ_CHECK_CONTEXT,
     Check,
     Comment,
     GitError,
@@ -184,6 +185,8 @@ class FakeGitHub:
         self.latest_commits: list[tuple[str, str]] = []
         self.checks_by_commit: dict[str, list[Check]] = {}
         self.statuses_by_commit: dict[str, list[Check]] = {}
+        # The commit statuses Wonka set: commit, state, description, context.
+        self.statuses_set: list[tuple[str, str, str, str]] = []
         self.created_issues: list[dict[str, Any]] = []
         self.issues: dict[int, Issue] = {}
         self.issue_labels: dict[int, set[str]] = {}
@@ -579,6 +582,18 @@ class FakeGitHub:
         runs = self.checks_by_commit.get(commit, self.check_runs)
         statuses = self.statuses_by_commit.get(commit, self.check_statuses)
         return (*runs, *statuses)
+
+    def set_commit_status(
+        self,
+        slug: str,
+        commit: str,
+        state: str,
+        description: str,
+        context: str = READ_CHECK_CONTEXT,
+    ) -> None:
+        if "status" in self.write_failures:
+            raise self.write_failures["status"]
+        self.statuses_set.append((commit, state, description, context))
 
     def check_log(self, slug: str, check: Check) -> str:
         self.requested_logs.append(check.id)

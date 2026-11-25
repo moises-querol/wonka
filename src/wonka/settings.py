@@ -26,7 +26,15 @@ from wonka.config import (
     ToolchainImage,
 )
 from wonka.config_file import load_config
-from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
+from wonka.git import (
+    READ_CHECK_CONTEXT,
+    Account,
+    GitHubApp,
+    GitHubHost,
+    Trust,
+    UpdateMethod,
+    UserAccount,
+)
 from wonka.models import ModelSettings
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
@@ -187,8 +195,14 @@ def branch_update() -> UpdateMethod:
 
 
 def is_skipped_check(name: str) -> bool:
-    """Whether `[github]` `skip_checks` names a CI check, so it counts for nothing."""
-    return any(fnmatchcase(name, skipped) for skipped in skipped_checks())
+    """Whether a check counts for nothing when Wonka judges a commit.
+
+    Those are Wonka's own read check status and the CI checks `[github]`
+    `skip_checks` names.
+    """
+    return name == READ_CHECK_CONTEXT or any(
+        fnmatchcase(name, skipped) for skipped in skipped_checks()
+    )
 
 
 def skipped_checks() -> tuple[str, ...]:

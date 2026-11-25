@@ -16,9 +16,16 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.apply.read_check import STILL_OPEN, changed_parts, hide, words
+from wonka.apply.read_check import (
+    STATUS_DESCRIPTIONS,
+    STILL_OPEN,
+    changed_parts,
+    hide,
+    words,
+)
 from wonka.bot import IDENTITY
 from wonka.git import (
+    Check,
     Comment,
     GitError,
     GitHub,
@@ -87,6 +94,7 @@ def test_off_by_default_marks_the_green_draft_ready_without_comments(
     assert github.drafts == [False]
     assert github.reviews_posted == []
     assert "read_check" not in read_log(plan)
+    assert github.statuses_set == []
 
 
 def test_a_green_draft_gets_a_word_hidden_in_a_review_comment(
@@ -109,6 +117,74 @@ def test_a_green_draft_gets_a_word_hidden_in_a_review_comment(
 
     assert len(github.reviews_posted) == 1
     assert github.drafts == []
+
+
+def statuses_on(github: FakeGitHub, head: str) -> list[str]:
+    """The states of the read check status Wonka set on a head, in order."""
+    return [
+        state
+        for commit, state, _, context in github.statuses_set
+        if commit == head and context == "wonka/read-check"
+    ]
+
+
+def test_planting_the_word_sets_a_pending_status_that_hides_it(
+    checked: Path, github: FakeGitHub
+) -> None:
+    log = read_log(checked)
+    state = log["read_check"]
+    assert github.statuses_set == [
+        (
+            log["head_commit"],
+            "pending",
+            STATUS_DESCRIPTIONS["pending"],
+            "wonka/read-check",
+        )
+    ]
+    for description in STATUS_DESCRIPTIONS.values():
+        assert state["word"] not in words(description)
+        assert not any(str(comment) in description for comment in state["comments"])
+    assert state["status"] == {"head": log["head_commit"], "state": "pending"}
+
+    assert cli.main(["apply", str(checked)]) == 0
+
+    # GitHub took the status already, so the next call sets none.
+    assert len(github.statuses_set) == 1
+
+
+def test_a_trusted_reply_sets_the_status_to_success(
+    checked: Path, github: FakeGitHub
+) -> None:
+    head = read_log(checked)["head_commit"]
+    github.comments = [reply(1, read_log(checked)["read_check"]["word"])]
+
+    assert cli.main(["apply", str(checked)]) == 0
+
+    assert statuses_on(github, head) == ["pending", "success"]
+    assert github.statuses_set[-1][2] == STATUS_DESCRIPTIONS["success"]
+
+
+def test_a_status_github_refuses_is_printed_and_set_by_a_later_call(
+    checked: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = read_log(checked)["head_commit"]
+    github.comments = [reply(1, read_log(checked)["read_check"]["word"])]
+    github.write_failures["status"] = GitError("gh failed: HTTP 403")
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(checked)]) == 0
+
+    assert "Could not set the read check's commit status" in capsys.readouterr().err
+    state = read_log(checked)["read_check"]
+    assert "confirmed" in state
+    assert state["status"]["state"] == "pending"
+    # The failed write held back nothing else the call does.
+    assert github.drafts == [False]
+
+    del github.write_failures["status"]
+    assert cli.main(["apply", str(checked)]) == 0
+
+    assert statuses_on(github, head) == ["pending", "success"]
 
 
 def test_a_trusted_reply_with_the_word_marks_ready_and_merges(
@@ -178,7 +254,8 @@ def test_a_push_that_changes_the_diff_replaces_the_word(
     assert cli.main(["apply", str(checked)]) == 0
     assert "confirmed" in read_log(checked)["read_check"]
 
-    github.checks_ran_on(push_to_branch(tmp_path, origin, rebase=False))
+    pushed = push_to_branch(tmp_path, origin, rebase=False)
+    github.checks_ran_on(pushed)
     github.comments = []
     assert cli.main(["apply", str(checked)]) == 0
 
@@ -189,6 +266,23 @@ def test_a_push_that_changes_the_diff_replaces_the_word(
     assert len(github.reviews_posted) == 2
     assert new["word"] in words(github.reviews_posted[1][2][0][2])
     assert len(github.merges) == 0
+    assert "success" not in statuses_on(github, pushed)
+    assert statuses_on(github, pushed)[-1] == "pending"
+
+
+def test_a_diff_changing_push_is_pending_before_ci_passes_again(
+    checked: Path, github: FakeGitHub, origin: Path, tmp_path: Path
+) -> None:
+    github.comments = [reply(1, read_log(checked)["read_check"]["word"])]
+    assert cli.main(["apply", str(checked)]) == 0
+
+    pushed = push_to_branch(tmp_path, origin, rebase=False)
+    github.checks_ran_on(pushed)
+    github.check_runs = [Check(3, "tests", "in_progress", None)]
+    assert cli.main(["apply", str(checked)]) == 0
+
+    assert "read_check" not in read_log(checked)
+    assert statuses_on(github, pushed) == ["pending"]
 
 
 def test_a_push_that_only_updates_the_base_keeps_the_word(
@@ -211,6 +305,19 @@ def test_a_push_that_only_updates_the_base_keeps_the_word(
     assert state["patch_id"] == old["patch_id"]
     assert state["head"] == rebased
     assert state["confirmed"]["head"] == rebased != head
+    assert len(github.reviews_posted) == 1
+    assert statuses_on(github, rebased) == ["success"]
+
+
+def test_a_base_only_update_of_an_open_check_leaves_the_new_head_pending(
+    checked: Path, github: FakeGitHub, origin: Path, tmp_path: Path
+) -> None:
+    rebased = push_to_branch(tmp_path, origin, rebase=True)
+    github.checks_ran_on(rebased)
+
+    assert cli.main(["apply", str(checked)]) == 0
+
+    assert statuses_on(github, rebased) == ["pending"]
     assert len(github.reviews_posted) == 1
 
 

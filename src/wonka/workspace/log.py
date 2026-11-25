@@ -192,6 +192,13 @@ class ReadConfirmation(TypedDict):
     comment: int
 
 
+class ReadCheckStatus(TypedDict):
+    """The `wonka/read-check` commit status Wonka last set, and on which head."""
+
+    head: str
+    state: str
+
+
 class ReadCheck(TypedDict):
     """The word hidden in Wonka's review comments for a person to reply with.
 
@@ -199,6 +206,8 @@ class ReadCheck(TypedDict):
     posted on `head`. `comments` are the ids of the review comments posted
     with it, and `comment` the one holding the word, whose text without the
     word is `text`. `answered` holds the replies told the check is still open.
+    `status` is the commit status GitHub accepted last; a write it refused
+    leaves it behind, so the next call sets it again.
     """
 
     word: str
@@ -209,6 +218,7 @@ class ReadCheck(TypedDict):
     text: str
     answered: list[int]
     confirmed: NotRequired[ReadConfirmation]
+    status: NotRequired[ReadCheckStatus]
 
 
 class MeasuredSize(TypedDict):

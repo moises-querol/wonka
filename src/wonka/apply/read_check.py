@@ -6,6 +6,11 @@ pull request stays a draft, and unmerged, until a trusted person replies on it
 with that word. A push that changes the pull request's changes, told by their
 stable patch id, retires the word and any confirmation; one that only brings
 the branch up to date with its base keeps both.
+
+The pull request's head carries the commit status `wonka/read-check`, which
+branch protection can require: `pending` while the check is open and
+`success` once it passed. Its description names neither the word nor the
+comment holding it.
 """
 
 from __future__ import annotations
@@ -20,10 +25,11 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.comments import mark_checked
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository, Trust
+from wonka.git.statuses import StatusState
 from wonka.models import ModelFactory, ModelSettings
 from wonka.settings import read_check
 from wonka.workspace.issue import IssueLog, record_times
-from wonka.workspace.log import ReadCheck, new_model_call
+from wonka.workspace.log import ReadCheck, ReadCheckStatus, new_model_call
 
 logger = logging.getLogger(__name__)
 # Words that belong in no sentence about code.
@@ -70,6 +76,10 @@ STILL_OPEN = (
     "The read check of this pull request is still open, so it stays a draft "
     "until it passes."
 )
+STATUS_DESCRIPTIONS: dict[StatusState, str] = {
+    "pending": "Waits for a reviewer to reply to the read check",
+    "success": "A reviewer passed the read check",
+}
 _FEWEST, _MOST = 2, 4
 # How much of the changes the comments are written from.
 _MAX_PARTS, _MAX_PART_LINES = 60, 40
@@ -203,7 +213,8 @@ def follow(
     Changes that differ from the word's retire it and its confirmation. A
     trusted reply holding the word confirms the read and is checked off, so
     it starts no run; any other reply in a thread of Wonka's read check
-    comments is told the check is still open.
+    comments is told the check is still open. The head's commit status
+    follows: `pending` after new changes, the check's state otherwise.
     """
     state = log.data.get("read_check")
     if not read_check() or pull_request is None or state is None:
@@ -219,12 +230,35 @@ def follow(
         )
         log.data.pop("read_check")
         log.save()
+        # Planting the next word sets `pending` again should this write fail.
+        _set_status(github, slug, pull_request.head_commit, "pending")
         print("The pull request's changes changed, so its read check starts again.")
         return
     state["head"] = pull_request.head_commit
     if "confirmed" not in state:
         _read_replies(github, slug, pull_request, log, trust, state)
+    _show_status(github, slug, state)
     log.set(read_check=state)
+
+
+def _set_status(github: GitHub, slug: str, head: str, state: StatusState) -> bool:
+    """Set the read check's commit status on a head; a refusal is printed."""
+    return bot.attempt(
+        f"set the read check's commit status on {head[:7]}",
+        partial(
+            github.set_commit_status, slug, head, state, STATUS_DESCRIPTIONS[state]
+        ),
+    )
+
+
+def _show_status(github: GitHub, slug: str, state: ReadCheck) -> None:
+    """Have the check's head show its state, unless GitHub accepted it already."""
+    status: StatusState = "success" if "confirmed" in state else "pending"
+    wanted = ReadCheckStatus(head=state["head"], state=status)
+    if state.get("status") != wanted and _set_status(
+        github, slug, state["head"], status
+    ):
+        state["status"] = wanted
 
 
 def _read_replies(
@@ -333,17 +367,17 @@ def plant(
         (comment for comment in posted if comment.body == bodies[holder]),
         posted[holder],
     )
-    log.set(
-        read_check={
-            "word": word,
-            "head": pull_request.head_commit,
-            "patch_id": patch,
-            "comments": [comment.id for comment in posted],
-            "comment": holding.id,
-            "text": bot.signed_reply(chosen[holder][1], name),
-            "answered": [],
-        }
+    state = ReadCheck(
+        word=word,
+        head=pull_request.head_commit,
+        patch_id=patch,
+        comments=[comment.id for comment in posted],
+        comment=holding.id,
+        text=bot.signed_reply(chosen[holder][1], name),
+        answered=[],
     )
+    _show_status(github, slug, state)
+    log.set(read_check=state)
     print(
         f"Posted {len(posted)} review comment(s) for the read check; the pull "
         "request stays a draft until a person passes it."
