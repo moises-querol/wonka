@@ -173,9 +173,9 @@ again to have Wonka address your comments.
 | --- | --- |
 | `wonka setup` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
 | `wonka doctor [<url>]` | Checks the setup and repository access, and prints the settings a repository's `.wonka.yaml` resolves to |
-| `wonka plan [--edit] <issue-url>` | Writes and prints the plan for an issue; `--edit` opens the saved plan in `$EDITOR` instead |
-| `wonka apply <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
-| `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
+| `wonka plan [--edit] [--profile <name>] <issue-url>` | Writes and prints the plan for an issue; `--edit` opens the saved plan in `$EDITOR` instead; `--profile` runs every role of the call with that model profile |
+| `wonka apply [--profile <name>] <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
+| `wonka work [--workers N] [--yolo] [--profile <name>] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka estimate [--milestone <name>] [--workers N] <owner>/<repository>` | Estimates the tokens and finish date of every open issue labelled `wonka`, or of one milestone's, with `N` worked at once |
 | `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |

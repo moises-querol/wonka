@@ -1762,6 +1762,20 @@ its provider:
 | `ollama:…` | Local Ollama | None |
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
+`--profile <name>` on `plan`, `apply`, or `work` runs every role of that call
+with one profile of `profiles/*.toml`, the roles `[roles]` lists included and
+whatever `WONKA_MODEL` says, such as to compare models on the same issues:
+
+```bash
+wonka plan --profile glm-high https://github.com/acme/widgets/issues/42
+wonka apply --profile glm-high ~/.wonka/workspace/acme/widgets/42/plan.md
+```
+
+- It takes only a profile's name, not `<provider>:<model>` or a bare model
+  name; any other name stops the command before anything is cloned.
+- Each role keeps its `[max_agent_steps]` limit.
+- The command needs only that profile's provider key.
+
 ### Local models with Ollama
 
 In `profiles/ollama.toml`:
