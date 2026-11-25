@@ -167,9 +167,7 @@ def test_an_image_follows_the_shipped_then_config_then_section_then_file() -> No
         assert sourced_image("node", read_nothing, "acme/widgets")[1] == "default"
 
 
-def test_the_files_image_is_checked_again_once_the_folder_fills_its_version() -> (
-    None
-):
+def test_the_files_image_is_checked_again_once_the_folder_fills_its_version() -> None:
     configure('[toolchains]\nallowed_images = ["ghcr.io/acme/go:1.24*"]\n')
 
     with repository(images={"go": "ghcr.io/acme/go:{version}"}):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from helpers import configure, write_profiles
@@ -36,7 +37,9 @@ def parse(text: str, config: Config) -> RepositoryFile:
 def problems(text: str, config: Config) -> tuple[str, ...]:
     with pytest.raises(RepositoryFileError) as raised:
         parse(text, config)
-    assert all(line.startswith(".wonka.yaml: ") for line in str(raised.value).split("\n"))
+    assert all(
+        line.startswith(".wonka.yaml: ") for line in str(raised.value).split("\n")
+    )
     return raised.value.problems
 
 
@@ -239,13 +242,12 @@ def test_the_published_schema_is_up_to_date() -> None:
     published = DOCS / PUBLISHED
 
     assert published.read_text(encoding="utf-8") == text(), (
-        "Regenerate it: uv run python -m wonka.repository_schema > "
-        f"docs/{PUBLISHED}"
+        f"Regenerate it: uv run python -m wonka.repository_schema > docs/{PUBLISHED}"
     )
 
 
 def test_the_schema_has_the_validators_keys_and_values() -> None:
-    schema = json_schema()
+    schema: Any = json_schema()
     properties = schema["properties"]
 
     assert schema["$id"] == URL
