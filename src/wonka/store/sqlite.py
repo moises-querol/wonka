@@ -127,6 +127,9 @@ class SQLiteStore(Store):
         """The store of the workspace at `workspace`: its `wonka.db`."""
         return cls(workspace / DATABASE, host)
 
+    def exists(self) -> bool:
+        return self.path.exists()
+
     def backup_path(self, revision: str) -> Path:
         """Where an upgrade copies the database from schema `revision` first."""
         return schema.backup_path(self.path, revision)

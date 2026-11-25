@@ -27,7 +27,7 @@ from typing import get_args
 from wonka.git import IssueReference
 from wonka.lessons import lesson_lines
 from wonka.settings import workspace_root
-from wonka.store import DATABASE, Outage, Store, open_store
+from wonka.store import Outage, Store, open_store
 from wonka.workspace.log import LOG_VERSION, LessonKind
 
 # What the script imports, as its counts name them, in the order printed.
@@ -129,7 +129,7 @@ def _new(lessons: Sequence[str]) -> Callable[[list[str]], list[str]]:
 
 
 @dataclass
-class Migration:
+class WorkspaceImport:
     """One import of a workspace's files into `store`.
 
     `store` is None for a dry run on a workspace with no store yet, which
@@ -328,16 +328,15 @@ class Migration:
         return f"{verb} {counts}."
 
 
-def migrate(workspace: Path, *, dry_run: bool = False) -> Migration:
+def migrate(workspace: Path, *, dry_run: bool = False) -> WorkspaceImport:
     """Import the workspace's files into its store; a dry run writes nothing.
 
     A dry run on a workspace without a store creates none.
     """
-    exists = (workspace / DATABASE).exists()
-    store = open_store(workspace) if exists or not dry_run else None
-    migration = Migration(store, dry_run)
-    migration.run(workspace)
-    return migration
+    store = open_store(workspace)
+    result = WorkspaceImport(store if store.exists() or not dry_run else None, dry_run)
+    result.run(workspace)
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -360,13 +359,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not workspace.is_dir():
         print(f"No workspace folder at {workspace}.", file=sys.stderr)
         return 1
-    migration = migrate(workspace, dry_run=arguments.dry_run)
-    for path, reason in migration.skipped:
+    result = migrate(workspace, dry_run=arguments.dry_run)
+    for path, reason in result.skipped:
         print(f"Skipped {path}: {reason}.")
-    for path, reason in migration.failed:
+    for path, reason in result.failed:
         print(f"Could not import {path}: {reason}.", file=sys.stderr)
-    print(migration.summary())
-    return 1 if migration.failed else 0
+    print(result.summary())
+    return 1 if result.failed else 0
 
 
 if __name__ == "__main__":

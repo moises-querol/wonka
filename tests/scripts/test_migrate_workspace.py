@@ -10,7 +10,7 @@ import pytest
 
 from wonka.git import IssueReference
 from wonka.lessons import MAX_LESSONS, Lessons
-from wonka.store import DATABASE, Outage, Store, open_store
+from wonka.store import Outage, Store, open_store
 from wonka.workspace.log import LOG_VERSION
 
 _SCRIPT = Path(__file__).parents[2] / "scripts" / "migrate_workspace.py"
@@ -105,14 +105,8 @@ def _state(store: Store) -> dict[str, object]:
 
 
 def _files(workspace: Path) -> dict[Path, bytes]:
-    """The workspace's files other than the store's own."""
-    return {
-        path: path.read_bytes()
-        for path in workspace.rglob("*")
-        if path.is_file()
-        and not path.name.startswith(DATABASE)
-        and "locks" not in path.relative_to(workspace).parts
-    }
+    """The workspace's files, before any store was created in it."""
+    return {path: path.read_bytes() for path in workspace.rglob("*") if path.is_file()}
 
 
 def test_one_run_imports_every_kind_of_file(
@@ -175,7 +169,7 @@ def test_a_second_run_imports_nothing_and_changes_nothing(
     assert _run(workspace) == 0
 
     assert _state(store) == state
-    assert _files(workspace) == files
+    assert {path: path.read_bytes() for path in files} == files
     output = capsys.readouterr().out
     assert output.splitlines()[-1] == (
         "Imported 0 logs, 0 plans, 0 reports, 0 lessons, 0 archived lessons, "
@@ -190,7 +184,7 @@ def test_a_dry_run_writes_nothing_and_counts_what_a_run_imports(
     assert _run(workspace, "--dry-run") == 0
     dry = capsys.readouterr().out.splitlines()[-1]
 
-    assert not (workspace / DATABASE).exists()
+    assert not open_store(workspace).exists()
     assert _run(workspace) == 0
     real = capsys.readouterr().out.splitlines()[-1]
     assert dry == real.replace("Imported", "Would import", 1)

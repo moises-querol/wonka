@@ -76,6 +76,11 @@ class Store(ABC):
     whatever host a reference names.
     """
 
+    @abstractmethod
+    def exists(self) -> bool:
+        """Whether the store was created, as its first operation does; asking
+        creates nothing."""
+
     # Issues.
 
     @abstractmethod
