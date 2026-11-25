@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from wonka.git import IssueReference
+from wonka.git import GitHubHost, IssueReference
 from wonka.lessons import MAX_LESSONS, Lessons
-from wonka.store import Outage, Store, open_store
+from wonka.store import Lesson, Outage, Store, open_store
 from wonka.workspace.log import LOG_VERSION
 
 _SCRIPT = Path(__file__).parents[2] / "scripts" / "migrate_workspace.py"
@@ -40,7 +40,25 @@ LEARNED_LESSON = "- Never push to main. (#7)"
 COMPILED_LESSON = "- Always keep functions short. (compiled)"
 REVIEW_LESSON = "- Always read the whole diff. (acme/gadgets#3)"
 ARCHIVED_LESSONS = ["- Always write short functions. (#2)", "- Never nest deeply. (#5)"]
-OUTAGE = Outage("anthropic:claude", "2026-11-19T08:00:00+00:00")
+# The lessons above as the store keeps them: the rule, and where it came from.
+IMPLEMENT_RECORDS = [
+    Lesson("- Always run the linter before committing.", "person"),
+    Lesson("- Never push to main.", "learned", ISSUE),
+    Lesson("- Always keep functions short.", "compiled"),
+]
+REVIEW_RECORDS = [Lesson("- Always read the whole diff.", "learned", GADGETS_ISSUE)]
+ARCHIVED_RECORDS = [
+    Lesson(
+        "- Always write short functions.",
+        "learned",
+        IssueReference.from_slug(SLUG, 2, ISSUE.host),
+    ),
+    Lesson(
+        "- Never nest deeply.", "learned", IssueReference.from_slug(SLUG, 5, ISSUE.host)
+    ),
+]
+OUTAGE = Outage("anthropic:claude", "2026-11-19T08:00:00+00:00", "out_of_credit")
+SKIPPED_REPORT = "the store keeps no report; the log holds each round's report."
 
 
 def _write(path: Path, text: str) -> None:
@@ -93,14 +111,13 @@ def _state(store: Store) -> dict[str, object]:
         "issues": store.issues(),
         "logs": [store.log(issue) for issue in issues],
         "plans": [store.plan(issue) for issue in issues],
-        "reports": [store.report(issue) for issue in issues],
         "lessons": [store.lessons(SLUG, kind) for kind in ("implement", "review")],
         "archived": [
             store.archived_lessons(SLUG, kind) for kind in ("implement", "review")
         ],
         "baseline": store.baseline(SLUG),
         "budget": store.daily_tokens(SLUG, DAY),
-        "outage": store.outage(),
+        "outages": store.outages(),
     }
 
 
@@ -115,28 +132,33 @@ def test_one_run_imports_every_kind_of_file(
     assert _run(workspace) == 0
 
     store = open_store(workspace)
-    assert store.issues() == [("acme/gadgets", 3), (SLUG, 7), (SLUG, 12)]
+    # The gadgets issue kept only a report, so it is a lesson's source alone.
+    assert store.issues() == [(SLUG, 7), (SLUG, 12)]
     assert store.log(ISSUE) == LOG
     assert store.plan(ISSUE) == "# Plan\n\nAdd the widget.\n"
-    assert store.report(ISSUE) == "Added the widget.\n"
     assert store.plan(OTHER_ISSUE) == "# Plan\n\nAnother.\n"
     assert store.log(OTHER_ISSUE) is None
-    assert store.report(GADGETS_ISSUE) == "Fixed the gadget.\n"
-    assert store.lessons(SLUG, "implement") == [
+    assert store.lessons(SLUG, "implement") == IMPLEMENT_RECORDS
+    assert store.lessons(SLUG, "review") == REVIEW_RECORDS
+    assert store.archived_lessons(SLUG, "implement") == ARCHIVED_RECORDS
+    assert store.archived_lessons(SLUG, "review") == []
+    assert Lessons(store, SLUG).read("implement") == [
         PERSON_LESSON,
         LEARNED_LESSON,
         COMPILED_LESSON,
     ]
-    assert store.lessons(SLUG, "review") == [REVIEW_LESSON]
-    assert store.archived_lessons(SLUG, "implement") == ARCHIVED_LESSONS
-    assert store.archived_lessons(SLUG, "review") == []
+    assert Lessons(store, SLUG).read("review") == [REVIEW_LESSON]
     assert store.baseline(SLUG) == "0123abcd"
     assert store.daily_tokens(SLUG, DAY) == 1500
-    assert store.outage() == OUTAGE
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "Imported 1 logs, 2 plans, 2 reports, 4 lessons, 2 archived lessons, "
+    assert store.outages() == [OUTAGE]
+    output = capsys.readouterr().out.splitlines()
+    assert output[-1] == (
+        "Imported 1 logs, 2 plans, 4 lessons, 2 archived lessons, "
         "1 baselines, 1 budgets, 1 outages."
     )
+    for issue in ("acme/widgets/7", "acme/gadgets/3"):
+        report = workspace / issue / "report.md"
+        assert f"Skipped {report}: {SKIPPED_REPORT}" in output
 
 
 def test_a_persons_lesson_is_still_one_after_the_import(tmp_path: Path) -> None:
@@ -150,11 +172,13 @@ def test_a_persons_lesson_is_still_one_after_the_import(tmp_path: Path) -> None:
 
     assert _run(tmp_path) == 0
 
-    compilation = Lessons(open_store(tmp_path), SLUG).compilation("implement")
+    lessons = Lessons(open_store(tmp_path), SLUG)
+    compilation = lessons.compilation("implement")
     assert compilation is not None
-    assert PERSON_LESSON in compilation.kept
-    assert PERSON_LESSON not in compilation.lessons
-    assert compilation.lessons == learned[: len(compilation.lessons)]
+    person = Lesson(PERSON_LESSON, "person")
+    assert person in compilation.kept
+    assert person not in compilation.lessons
+    assert lessons.texts(compilation.lessons) == learned[: len(compilation.lessons)]
 
 
 def test_a_second_run_imports_nothing_and_changes_nothing(
@@ -172,7 +196,7 @@ def test_a_second_run_imports_nothing_and_changes_nothing(
     assert {path: path.read_bytes() for path in files} == files
     output = capsys.readouterr().out
     assert output.splitlines()[-1] == (
-        "Imported 0 logs, 0 plans, 0 reports, 0 lessons, 0 archived lessons, "
+        "Imported 0 logs, 0 plans, 0 lessons, 0 archived lessons, "
         "0 baselines, 0 budgets, 0 outages."
     )
     assert f"Skipped {workspace / 'acme/widgets/7/log.json'}: " in output
@@ -195,14 +219,14 @@ def test_a_dry_run_leaves_a_store_as_it_is(
 ) -> None:
     store = open_store(workspace)
     store.save_plan(ISSUE, "A newer plan.\n")
-    store.add_lessons(SLUG, "implement", lambda _: [LEARNED_LESSON])
+    store.add_lessons(SLUG, "implement", lambda _: IMPLEMENT_RECORDS[1:2])
     state = _state(store)
 
     assert _run(workspace, "--dry-run") == 0
 
     assert _state(store) == state
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Would import 1 logs, 1 plans, 2 reports, 3 lessons, 2 archived lessons, "
+        "Would import 1 logs, 1 plans, 3 lessons, 2 archived lessons, "
         "1 baselines, 1 budgets, 1 outages."
     )
 
@@ -213,15 +237,20 @@ def test_what_the_store_holds_already_is_kept_and_not_counted_twice(
     store = open_store(workspace)
     store.save_plan(ISSUE, "A newer plan.\n")
     store.add_daily_tokens(SLUG, DAY, 200)
-    store.record_outage(Outage("openai:gpt", "2026-11-21T09:00:00+00:00"))
+    held = Outage(OUTAGE.model, "2026-11-21T09:00:00+00:00", "rate_limited")
+    store.record_outage(held)
 
     assert _run(workspace) == 0
 
     assert store.plan(ISSUE) == "A newer plan.\n"
     assert store.log(ISSUE) == LOG
     assert store.daily_tokens(SLUG, DAY) == 200
-    assert store.outage() == Outage("openai:gpt", "2026-11-21T09:00:00+00:00")
+    assert store.outages() == [held]
     output = capsys.readouterr().out
+    assert (
+        f"Skipped {workspace / 'out_of_credit.json'}: "
+        f"the store holds an outage of {OUTAGE.model}." in output
+    )
     assert (
         f"Skipped {workspace / 'acme/widgets/7/plan.md'}: "
         "the store holds the issue's plan." in output
@@ -283,3 +312,48 @@ def test_the_shared_caches_of_a_repository_are_skipped(
             f"Skipped {widgets / cache}: is a shared cache, which holds no state."
             in captured.out.splitlines()
         )
+
+
+def test_an_outage_of_another_model_is_imported_beside_the_stored_one(
+    workspace: Path,
+) -> None:
+    store = open_store(workspace)
+    other = Outage("openai:gpt", "2026-11-21T09:00:00+00:00", "unavailable")
+    store.record_outage(other)
+
+    assert _run(workspace) == 0
+
+    assert store.outages() == [OUTAGE, other]
+
+
+def test_a_lesson_the_store_holds_in_other_words_or_source_is_not_imported(
+    workspace: Path,
+) -> None:
+    store = open_store(workspace)
+    held = Lesson("- never PUSH to main!", "person")
+    store.add_lessons(SLUG, "implement", lambda _: [held])
+
+    assert _run(workspace) == 0
+
+    assert store.lessons(SLUG, "implement") == [
+        held,
+        IMPLEMENT_RECORDS[0],
+        IMPLEMENT_RECORDS[2],
+    ]
+
+
+def test_lesson_sources_are_issues_on_the_configured_host(
+    workspace: Path, config_file: Path
+) -> None:
+    host = GitHubHost("https://github.example.com")
+    with config_file.open("a", encoding="utf-8") as config:
+        config.write(f'[github]\nurl = "{host.web_url}"\n')
+
+    assert _run(workspace) == 0
+
+    store = open_store(workspace, host)
+    assert store.log(IssueReference("acme", "widgets", 7, host)) == LOG
+    assert [lesson.source for lesson in store.lessons(SLUG, "review")] == [
+        IssueReference("acme", "gadgets", 3, host)
+    ]
+    assert open_store(workspace).issues() == []

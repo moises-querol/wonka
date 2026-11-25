@@ -24,25 +24,24 @@ from functools import partial
 from pathlib import Path
 from typing import get_args
 
-from wonka.git import IssueReference
-from wonka.lessons import lesson_lines
-from wonka.settings import workspace_root
-from wonka.store import Outage, Store, open_store
+from wonka.git import GITHUB_COM, GitHubHost, IssueReference
+from wonka.lessons import lesson_lines, rule_words
+from wonka.settings import github_host, workspace_root
+from wonka.store import Lesson, Outage, Store, open_store
 from wonka.workspace.log import LOG_VERSION, LessonKind
 
 # What the script imports, as its counts name them, in the order printed.
 COUNTED = (
     "logs",
     "plans",
-    "reports",
     "lessons",
     "archived lessons",
     "baselines",
     "budgets",
     "outages",
 )
-# The files an issue's folder kept, and what each holds.
-_ISSUE_FILES = {"log.json": "logs", "plan.md": "plans", "report.md": "reports"}
+# The report an issue's folder kept, which the store has no place for.
+REPORT_FILE = "report.md"
 LESSONS_FOLDER = "lessons"
 BASELINE_FILE = "baseline"
 BUDGET_FILE = "budget.json"
@@ -104,7 +103,7 @@ def read_outage(path: Path) -> Outage:
     model, since = outage.get("model"), outage.get("since")
     if not isinstance(model, str) or not isinstance(since, str):
         raise _UnreadableError("does not name a model and since when")
-    return Outage(model, since)
+    return Outage(model, since, "out_of_credit")
 
 
 def _issues_first(path: Path) -> tuple[bool, int, str]:
@@ -113,15 +112,16 @@ def _issues_first(path: Path) -> tuple[bool, int, str]:
     return (not number, int(path.name) if number else 0, path.name)
 
 
-def _new(lessons: Sequence[str]) -> Callable[[list[str]], list[str]]:
-    """Choose the lessons the store does not hold yet, by their text."""
+def _new(lessons: Sequence[Lesson]) -> Callable[[list[Lesson]], list[Lesson]]:
+    """Choose the lessons the store does not hold yet: those whose words,
+    without their source, no other lesson has, as `Lessons.add` judges them."""
 
-    def choose(existing: list[str]) -> list[str]:
-        known = set(existing)
-        chosen: list[str] = []
+    def choose(existing: list[Lesson]) -> list[Lesson]:
+        known = {rule_words(lesson.text) for lesson in existing}
+        chosen: list[Lesson] = []
         for lesson in lessons:
-            if lesson not in known:
-                known.add(lesson)
+            if (words := rule_words(lesson.text)) not in known:
+                known.add(words)
                 chosen.append(lesson)
         return chosen
 
@@ -134,10 +134,13 @@ class WorkspaceImport:
 
     `store` is None for a dry run on a workspace with no store yet, which
     then reads as empty. A dry run reads the store and never writes to it.
+    `host` is the GitHub host of the workspace's repositories, which a
+    lesson's source issue is on.
     """
 
     store: Store | None
     dry_run: bool
+    host: GitHubHost = GITHUB_COM
     counts: Counter[str] = field(default_factory=Counter)
     skipped: list[tuple[Path, str]] = field(default_factory=list)
     failed: list[tuple[Path, str]] = field(default_factory=list)
@@ -180,8 +183,8 @@ class WorkspaceImport:
             if path.is_symlink():
                 self.skipped.append((path, "is a symbolic link, not followed"))
             elif path.name.isdigit() and path.is_dir():
-                owner, repository = slug.split("/")
-                self._issue(IssueReference(owner, repository, int(path.name)), path)
+                issue = IssueReference.from_slug(slug, int(path.name), self.host)
+                self._issue(issue, path)
             elif path.name == LESSONS_FOLDER and path.is_dir():
                 self._lessons_folder(slug, path)
             elif path.name == BASELINE_FILE and path.is_file():
@@ -214,19 +217,20 @@ class WorkspaceImport:
         self.counts[counted] += 1
 
     def _issue(self, issue: IssueReference, folder: Path) -> None:
-        """Import the log, plan, and report of an issue's folder, each on its own.
+        """Import the log and plan of an issue's folder, each on its own.
 
-        The clones and the lock beside them hold no state.
+        The clones and the lock beside them hold no state, and the store keeps
+        no report.
         """
-        steps = {
-            "log.json": self._log,
-            "plan.md": self._plan,
-            "report.md": self._report,
-        }
+        steps = {"log.json": self._log, "plan.md": self._plan}
         for name, step in steps.items():
             path = folder / name
             if path.is_file():
                 self._attempt(path, partial(step, issue, path))
+        if (report := folder / REPORT_FILE).is_file():
+            self.skipped.append(
+                (report, "the store keeps no report; the log holds each round's report")
+            )
 
     def _log(self, issue: IssueReference, path: Path) -> None:
         log = read_log(path)
@@ -248,16 +252,6 @@ class WorkspaceImport:
             "the store holds the issue's plan",
         )
 
-    def _report(self, issue: IssueReference, path: Path) -> None:
-        report = _text(path)
-        self._import(
-            path,
-            "reports",
-            lambda store: store.report(issue) is not None,
-            lambda store: store.save_report(issue, report),
-            "the store holds the issue's report",
-        )
-
     def _lessons_folder(self, slug: str, folder: Path) -> None:
         files: dict[str, tuple[LessonKind, bool]] = {}
         for kind in _KINDS:
@@ -271,9 +265,10 @@ class WorkspaceImport:
                 self.skipped.append((path, "is not a lessons file"))
 
     def _lessons(self, slug: str, kind: LessonKind, path: Path, archived: bool) -> None:
-        """Import a file's lessons that the store does not hold, as they were
-        written, so each keeps its source, or its lack of one."""
-        lessons = lesson_lines(_text(path))
+        """Import a file's lessons that the store does not hold, each with the
+        source its line names: a learned one's issue, a compilation, or none
+        for a person's lesson."""
+        lessons = lesson_lines(_text(path), slug, self.host)
         choose = _new(lessons)
         writer = self._writer()
         if writer is not None:
@@ -320,9 +315,9 @@ class WorkspaceImport:
         self._import(
             path,
             "outages",
-            lambda store: store.outage() is not None,
+            lambda store: any(held.model == outage.model for held in store.outages()),
             lambda store: store.record_outage(outage),
-            "the store holds an outage under way",
+            f"the store holds an outage of {outage.model}",
         )
 
     def summary(self) -> str:
@@ -331,13 +326,17 @@ class WorkspaceImport:
         return f"{verb} {counts}."
 
 
-def migrate(workspace: Path, *, dry_run: bool = False) -> WorkspaceImport:
-    """Import the workspace's files into its store; a dry run writes nothing.
+def migrate(
+    workspace: Path, host: GitHubHost = GITHUB_COM, *, dry_run: bool = False
+) -> WorkspaceImport:
+    """Import the workspace's files into its store, whose repositories are on
+    `host`; a dry run writes nothing.
 
     A dry run on a workspace without a store creates none.
     """
-    store = open_store(workspace)
-    result = WorkspaceImport(store if store.exists() or not dry_run else None, dry_run)
+    store = open_store(workspace, host)
+    held = store if store.exists() or not dry_run else None
+    result = WorkspaceImport(held, dry_run, host)
     result.run(workspace)
     return result
 
@@ -362,7 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not workspace.is_dir():
         print(f"No workspace folder at {workspace}.", file=sys.stderr)
         return 1
-    result = migrate(workspace, dry_run=arguments.dry_run)
+    result = migrate(workspace, github_host(), dry_run=arguments.dry_run)
     for path, reason in result.skipped:
         print(f"Skipped {path}: {reason}.")
     for path, reason in result.failed:
