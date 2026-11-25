@@ -32,6 +32,12 @@ file.
    your comments and failed CI checks, and marks the pull request ready for
    review once it is green, as the feature list below says.
 
+To change how Wonka treats your repository, such as whether its pull requests
+start as drafts, which branch work starts from, or which CI checks to ignore,
+commit a `.wonka.yaml` to the default branch, as the user guide's "A
+repository's own settings" section shows; you need no access to Wonka's
+config.
+
 Comment `/wonka cancel` to stop work on an issue, and `/wonka help` to list
 the commands. An issue labelled `wk-stuck` needs a person: its status comment
 says why. A repository that reaches its daily token limit starts no more work
@@ -125,7 +131,7 @@ again to have Wonka address your comments.
 | Command | What it does |
 | --- | --- |
 | `wonka setup` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
-| `wonka doctor [<url>]` | Checks the setup and repository access |
+| `wonka doctor [<url>]` | Checks the setup and repository access, and prints the settings a repository's `.wonka.yaml` resolves to |
 | `wonka plan <issue-url>` | Writes the plan for an issue |
 | `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |

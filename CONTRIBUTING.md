@@ -32,6 +32,11 @@ make docs-serve # preview the documentation site locally
 The `dev` dependency group provides Zensical and pyright's Node, so after
 `uv sync` these run offline, such as in Wonka's own sandbox.
 
+`docs/schema/wonka.v1.json`, the JSON Schema of a repository's `.wonka.yaml`,
+is written from the code; after changing a key, write it again with
+`uv run python -m wonka.repository_schema > docs/schema/wonka.v1.json`, or a
+test fails.
+
 ## Release a version
 
 Wonka is published to PyPI as `wonka-factory`; the import package and the
