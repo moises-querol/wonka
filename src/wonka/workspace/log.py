@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Literal, NotRequired, TypedDict
 
+from wonka.config import SettingSource
 from wonka.models import LoggedSettings, ModelSettings
 
 LOG_VERSION = 1
@@ -249,6 +250,36 @@ class RequestedIssue(TypedDict):
     url: NotRequired[str]
 
 
+class SettingRecord(TypedDict):
+    value: object
+    source: SettingSource
+
+
+class ToolchainRecord(TypedDict):
+    """The image one folder's toolchain ran in during the step, and its source."""
+
+    folder: str
+    toolchain: str
+    image: str
+    source: SettingSource
+
+
+class SettingsRecord(TypedDict):
+    """The settings the last step used, by the key path of `.wonka.yaml`.
+
+    `file` is the repository file read from the default branch, or None, and
+    `blob` its git hash. `errors` are why it was not applied, and `notes`
+    anything else about it, such as a second file ignored.
+    """
+
+    file: str | None
+    values: dict[str, SettingRecord]
+    blob: NotRequired[str]
+    toolchains: NotRequired[list[ToolchainRecord]]
+    notes: NotRequired[list[str]]
+    errors: NotRequired[list[str]]
+
+
 class Run(TypedDict):
     run: int
     trigger: str
@@ -350,6 +381,8 @@ class LogFields(TypedDict, total=False):
     code_steps: list[CodeStep]
     last_step: LastStep
     candidates: list[str]
+    settings: SettingsRecord
+    repository_file_reported: str
 
 
 class Log(LogFields):

@@ -47,6 +47,9 @@ YOLO: Final = "yolo"
 # The `auto_merge` values from the one that merges least to the one that merges most.
 AUTO_MERGE_ORDER: tuple[AutoMerge, ...] = ("never", "S", "M", YOLO)
 ResolveThreads = Literal["bots", "always", "never"]
+# Where a setting a step used came from: Wonka's default, the operator's
+# config file, or the target repository's `.wonka.yaml`.
+SettingSource = Literal["default", "config", "repository"]
 
 
 @dataclass(frozen=True)

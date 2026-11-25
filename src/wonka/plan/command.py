@@ -32,6 +32,7 @@ from wonka.plan.sections import (
     refusal,
     split_problems,
 )
+from wonka.repository_settings import Loaded, configure, record, report
 from wonka.settings import (
     agent_timeout,
     base_branch,
@@ -40,6 +41,7 @@ from wonka.settings import (
     github_account,
     github_host,
     model_settings,
+    repository_scope,
     trust,
     workspace_root,
 )
@@ -128,11 +130,15 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
     )
 
 
-def _prepare_repository(path: Path, slug: str, account: Account) -> Repository:
+def _prepare_repository(
+    path: Path, slug: str, account: Account, configured: bool = False
+) -> tuple[Repository, Loaded]:
     """Return the clone at `path` of the repository `slug` on its base branch.
 
-    A clone already on the issue's branch holds work in progress, so it is used
-    as it is.
+    With `configured`, the `.wonka.yaml` of its fetched default branch applies
+    to the rest of the call, and what was read of it is returned too. A clone
+    already on the issue's branch holds work in progress, so it is used as it
+    is.
     """
     repository = Repository.open_or_clone(
         RepositoryReference.from_slug(slug, account.host).clone_url,
@@ -142,11 +148,12 @@ def _prepare_repository(path: Path, slug: str, account: Account) -> Repository:
         base=base_branch(),
     )
     repository.fetch()
+    loaded = configure(repository, slug) if configured else Loaded()
     repository.require_base()
     branch = repository.current_branch()
     if branch in (repository.default_branch(), repository.base_branch()):
         repository.switch_to_base()
-    return repository
+    return repository, loaded
 
 
 def _save_log(
@@ -183,7 +190,8 @@ def plan_issue(reference: IssueReference) -> Path:
     account = github_account()
     github = GitHub(account)
     issue = github.issue(reference)
-    with IssueWorkspace.for_issue(workspace_root(), reference).lock():
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    with workspace.lock(), repository_scope():
         return _write_plan(reference, issue, github, None)
 
 
@@ -193,7 +201,8 @@ def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Pat
     `guidance` is a person's `/wonka plan` comment for the planning agent.
     """
     github = GitHub(github_account())
-    return _write_plan(reference, github.issue(reference), github, guidance)
+    with repository_scope():
+        return _write_plan(reference, github.issue(reference), github, guidance)
 
 
 def _warn_uncovered(
@@ -300,8 +309,11 @@ def _write_plan(
         workspace.root,
     )
     slugs = _candidates(issue, workspace.read_log())
+    toolchains: Sequence[toolchain.Toolchain] = ()
     if len(slugs) == 1:
-        repository = _prepare_repository(workspace.repository, slugs[0], account)
+        repository, loaded = _prepare_repository(
+            workspace.repository, slugs[0], account, configured=True
+        )
         # An unrecognized repository, or a Go one with no sandbox, stops here,
         # before the planning model is called.
         toolchains = toolchain.resolve(repository.path, slugs[0])
@@ -311,14 +323,19 @@ def _write_plan(
     else:
         # Each clone sits under its `<owner>/<repo>` path; the repository the
         # plan names is cloned again for its work, so these stay as they are.
+        # Until the plan names one, the operator's settings alone apply.
         repositories = {
-            slug: _prepare_repository(workspace.candidates / slug, slug, account)
+            slug: _prepare_repository(workspace.candidates / slug, slug, account)[0]
             for slug in slugs
         }
         readable, clones = workspace.candidates, True
+        loaded = Loaded()
     guidelines, lessons = _read_guidance(workspace, repositories)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, model)
+    record(log, loaded, toolchains)
+    report(github, log, loaded, reference.slug, reference.number)
+    workspace.write_log(log)
 
     def save_progress(progress: AgentProgress) -> None:
         entry["tool_calls"] = progress.tool_calls

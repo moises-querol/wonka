@@ -58,6 +58,7 @@ from wonka.plan.sections import (
 )
 from wonka.profiles import planned_profile, read_merged_profile
 from wonka.redact import log_tail
+from wonka.repository_settings import Loaded, configure, record, report
 from wonka.serve.base import marker_label
 from wonka.settings import (
     base_branch,
@@ -68,6 +69,7 @@ from wonka.settings import (
     max_bot_runs,
     model_settings,
     prefix,
+    repository_scope,
     status_label_prefix,
     trust,
 )
@@ -186,13 +188,15 @@ def _prepare_repository(
     reference: IssueReference,
     log: IssueLog,
     account: Account,
-) -> tuple[Repository, tuple[Toolchain, ...], bool]:
+) -> tuple[Repository, tuple[Toolchain, ...], bool, Loaded]:
     """Return the issue's clone on its branch.
 
-    The clone is of the repository the issue changes. Also returns the
-    toolchains its files name, resolved before any model call, and whether the
-    branch conflicts with the base branch. Their dependencies are installed
-    only once a run starts, since most calls find nothing to do.
+    The clone is of the repository the issue changes, and the `.wonka.yaml`
+    of its fetched default branch applies to the rest of the call. Also
+    returns the toolchains its files name, resolved before any model call,
+    whether the branch conflicts with the base branch, and what was read of
+    the repository's file. Their dependencies are installed only once a run
+    starts, since most calls find nothing to do.
     """
     slug = log.code_slug
     with log.step("clone"):
@@ -204,11 +208,13 @@ def _prepare_repository(
             lambda: account.environment(slug),
             base_branch(),
         )
+        repository.fetch()
+        loaded = configure(repository, slug)
     with log.step("branch"):
         discard_unfinished(repository, log)
         conflicted = not _prepare_branch(repository, reference, log)
     toolchains = resolve_toolchain(repository.path, slug)
-    return repository, toolchains, conflicted
+    return repository, toolchains, conflicted, loaded
 
 
 def _trigger(
@@ -493,7 +499,7 @@ def _apply_run(
     github = GitHub(account)
     if _finished(github, workspace, log, reference):
         return 0
-    repository, toolchains, conflicted = _prepare_repository(
+    repository, toolchains, conflicted, loaded = _prepare_repository(
         workspace, reference, log, account
     )
     # Earlier runs' installs and tests ran code that could write the clone,
@@ -502,6 +508,12 @@ def _apply_run(
     models = model_settings()
     slug = log.code_slug
     pull_request = github.find_pull_request(slug, repository.current_branch())
+    record(log.data, loaded, toolchains)
+    if pull_request:
+        report(github, log.data, loaded, slug, pull_request.number)
+    else:
+        report(github, log.data, loaded, reference.slug, reference.number)
+    log.save()
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
     follow(github, repository, slug, pull_request, log, trusted)
@@ -713,7 +725,7 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
     if not has_open_pull_request(log.data) and _without_steps(plan, plan_path):
         return 1
     log.start_call()
-    with recording(log.code_step):
+    with recording(log.code_step), repository_scope():
         result = _apply(workspace, log, plan, waiting)
     log.settle_last_step()
     return result
