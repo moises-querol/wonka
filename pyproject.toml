@@ -37,6 +37,7 @@ dependencies = [
     "langchain-google-genai>=4.4.2",
     "langchain-openai>=1.0",
     "pyjwt[crypto]>=2.15.1",
+    "pyyaml>=6.0",
     "python-dotenv>=1.0",
     "questionary>=2.1.1",
 ]

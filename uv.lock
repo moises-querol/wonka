@@ -2195,6 +2195,7 @@ dependencies = [
     { name = "langchain-openai" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "questionary" },
 ]
 
@@ -2217,6 +2218,7 @@ requires-dist = [
     { name = "langchain-openai", specifier = ">=1.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "questionary", specifier = ">=2.1.1" },
 ]
 
