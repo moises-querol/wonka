@@ -7,12 +7,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import NODE_DEFAULTS, PYTHON_DEFAULTS, PYTHON_IMAGE
 from helpers import podman_variables as variables
 
 from wonka import environment
 from wonka.environment import install_dependencies
 from wonka.sandbox import SandboxError
-from wonka.toolchain import NODE_DEFAULTS, PYTHON_DEFAULTS, PYTHON_IMAGE
 
 
 @pytest.fixture

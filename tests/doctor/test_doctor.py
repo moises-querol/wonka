@@ -341,7 +341,7 @@ def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
 
     assert cli.main(["doctor"]) == 0
 
-    image = "ghcr.io/astral-sh/uv:python3.14-trixie"
+    image = "ghcr.io/astral-sh/uv:debian"
     assert ["podman", "pull", "--quiet", image] in calls
     (probe,) = [arguments for arguments in calls if arguments[1] == "run"]
     assert "--network=none" in probe
@@ -681,7 +681,7 @@ def test_config_errors_have_one_full_stop(
     assert "nonsense. Correct the config file" in output
 
 
-def test_each_toolchains_image_is_pulled_and_probed(
+def test_only_pythons_image_is_pulled_and_probed(
     monkeypatch: pytest.MonkeyPatch,
     fake_podman: FakePodman,
     capsys: pytest.CaptureFixture[str],
@@ -699,6 +699,38 @@ def test_each_toolchains_image_is_pulled_and_probed(
     cli.main(["doctor"])
 
     output = capsys.readouterr().out
-    assert "[PASS] node sandbox image: registry.example.com/node:26 pulled" in output
-    assert "[PASS] node sandbox: offline" in output
-    assert probed == ["wonka-python", "registry.example.com/node:26"]
+    assert "[PASS] python sandbox image: wonka-python pulled" in output
+    assert "node sandbox" not in output
+    assert probed == ["wonka-python"]
+
+
+def test_pythons_image_takes_its_default_version(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_podman: FakePodman,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure(
+        '[toolchains.python]\nimage = "registry.example.com/uv:{version}"\n'
+        'default_version = "trixie"\n'
+    )
+    probed: list[str] = []
+    monkeypatch.setattr(doctor.sandbox, "pull", lambda image: f"{image} pulled")
+    monkeypatch.setattr(
+        doctor.sandbox, "probe", lambda image: probed.append(image) or "offline"
+    )
+
+    cli.main(["doctor"])
+
+    assert probed == ["registry.example.com/uv:trixie"]
+
+
+def test_a_python_image_with_no_version_to_fill_fails_naming_the_table(
+    fake_podman: FakePodman, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure('[toolchains.python]\nimage = "registry.example.com/uv:{version}"\n')
+
+    assert cli.main(["doctor"]) == 1
+
+    (line,) = check_lines(capsys.readouterr().out, "python sandbox image")
+    assert line.startswith("[FAIL] python sandbox image: [toolchains.python] image")
+    assert "default_version" in line

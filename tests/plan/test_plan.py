@@ -7,14 +7,21 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from helpers import ISSUE_URL, FakeAgentRuns, configure, fenced, git, printed
+from helpers import (
+    ISSUE_URL,
+    PYTHON_DEFAULTS,
+    FakeAgentRuns,
+    configure,
+    fenced,
+    git,
+    printed,
+)
 
 from wonka import agent, cli, prompts
 from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, GitError, Issue, IssueReference
 from wonka.plan import command as plan_command
-from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.workspace.issue import IssueWorkspace
 
 

@@ -126,7 +126,7 @@ again to have Wonka address your comments.
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind |
+| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind, and pulls the toolchain images again |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to

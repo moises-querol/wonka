@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import git
+from helpers import NODE_DEFAULTS, PYTHON_DEFAULTS, git
 
 from wonka import tools
 from wonka.git import Repository
@@ -21,7 +21,7 @@ from wonka.skills import (
     skill_commands,
     skills_index,
 )
-from wonka.toolchain import NODE_DEFAULTS, PYTHON_DEFAULTS, Toolchain
+from wonka.toolchain import Toolchain
 from wonka.tools import repository_tools
 
 

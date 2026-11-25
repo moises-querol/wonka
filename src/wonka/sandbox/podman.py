@@ -404,14 +404,14 @@ def run_module(
     timeout: int,
     toolchain: Toolchain | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a Python module in the image, with the folder's python when it has one.
+    """Run a Python module in the image, with the folder's own python.
 
-    Only the folder is checked: the clone's `python` is a symlink to an
-    interpreter of the image or of the uv cache, so it may not resolve here.
+    The image may have no Python of its own, so the install's virtual
+    environment always runs it: its `python` links to the interpreter uv
+    downloaded into the cache, which the container mounts.
     """
     directory = _directory(repository, toolchain)
-    environment = directory / ".venv" / "bin"
-    python = environment / "python" if environment.is_dir() else "python"
+    python = directory / ".venv" / "bin" / "python"
     pythons, variables = uv_pythons(repository)
     command = _sandbox_command(
         image,
@@ -602,6 +602,34 @@ def list_containers() -> list[ListedContainer]:
     if not isinstance(listed, list):
         raise SandboxError("podman ps printed no JSON listing")
     return [found for entry in listed if (found := _listed_container(entry))]
+
+
+def local_images() -> list[str]:
+    """Return every image on this machine as `<registry>/<repository>:<tag>`.
+
+    An image with no name is left out.
+
+    Raises SandboxError when podman cannot be asked, fails, or prints no listing.
+    """
+    arguments = ["podman", "images", "--format", "json"]
+    try:
+        result = _podman_control(arguments)
+    except OSError as error:
+        raise SandboxError(f"podman could not be run: {error}") from error
+    if result.returncode:
+        raise SandboxError(f"podman images failed: {result.stderr.strip()}")
+    try:
+        listed = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise SandboxError("podman images printed no JSON listing") from error
+    if not isinstance(listed, list):
+        raise SandboxError("podman images printed no JSON listing")
+    return [
+        str(name)
+        for entry in listed
+        if isinstance(entry, dict)
+        for name in entry.get("Names") or ()
+    ]
 
 
 def labelled_containers() -> list[tuple[str, str]]:

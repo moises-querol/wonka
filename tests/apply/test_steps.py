@@ -6,6 +6,7 @@ from subprocess import CompletedProcess
 import pytest
 from helpers import (
     BRANCH,
+    PYTHON_IMAGE,
     FakeAgentRuns,
     read_log,
     steps,
@@ -17,7 +18,6 @@ from wonka import cli, environment
 from wonka.apply import command as apply_command
 from wonka.apply import rounds
 from wonka.sandbox import SandboxError
-from wonka.toolchain import PYTHON_IMAGE
 
 
 def failed_process(arguments: list[str]) -> CompletedProcess[str]:

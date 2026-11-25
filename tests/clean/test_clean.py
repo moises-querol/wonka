@@ -55,6 +55,33 @@ def test_clean_removes_a_leftover_container_before_it_cleans_issues(
     )
 
 
+def test_clean_pulls_every_tag_of_the_configured_and_shipped_images(
+    fake_podman: FakePodman, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure(
+        '[toolchains.python]\nimage = "registry.example.com/uv:debian"\n'
+        '[repositories."acme/widgets"]\nimage = "registry.example.com/tools:1"\n'
+    )
+    fake_podman.images = [
+        "docker.io/library/golang:1.24",
+        "docker.io/library/node:lts",
+        "ghcr.io/astral-sh/uv:debian",
+        "registry.example.com/tools:2",
+        "registry.example.com/uv:debian",
+    ]
+    fake_podman.pull_fails = {"docker.io/library/golang:1.24"}
+
+    assert cli.main(["clean"]) == 0
+
+    assert fake_podman.pulled == [
+        "docker.io/library/golang:1.24",
+        "docker.io/library/node:lts",
+        "registry.example.com/tools:2",
+        "registry.example.com/uv:debian",
+    ]
+    assert "could not pull docker.io/library/golang:1.24" in capsys.readouterr().err
+
+
 def test_clean_goes_on_when_podman_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

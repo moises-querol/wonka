@@ -27,9 +27,14 @@ from wonka.toolchain import (
     NODE_LOCK,
     NODE_PACKAGE,
     PYTHON,
+    ROOT,
+    Reader,
+    ToolchainError,
+    custom_image,
     names_commands,
     package_scripts,
     subfolders,
+    toolchain_image,
     uncovered,
     uncovered_warning,
     undetected,
@@ -135,7 +140,12 @@ def _repository_reads(
     )
     _issue_writes(checklist, github, slug)
     if branch is None:
-        for name in ("check runs read", *_LOCK_CHECK_NAMES, *_FOLDER_CHECK_NAMES):
+        for name in (
+            "check runs read",
+            *_LOCK_CHECK_NAMES,
+            *_FOLDER_CHECK_NAMES,
+            _IMAGES_CHECK,
+        ):
             checklist.add(
                 State.NOT_VERIFIED, name, "the base branch could not be found"
             )
@@ -152,6 +162,7 @@ def _repository_reads(
     if folders is not None:
         kinds = {*folders.values(), *([root] if root else [])}
         _languages_check(checklist, github, slug, kinds)
+    _images_check(checklist, github, slug, branch, {ROOT: root} | (folders or {}))
 
 
 _ISSUE_WRITES_CHECK = "issue, sub-issue, and blocked-by creation"
@@ -216,6 +227,7 @@ def _issue_writes(checklist: Checklist, github: GitHub, slug: str) -> None:
 _FOLDERS_CHECK = "toolchain folders"
 _LANGUAGES_CHECK = "languages have toolchains"
 _FOLDER_CHECK_NAMES = (_FOLDERS_CHECK, _LANGUAGES_CHECK)
+_IMAGES_CHECK = "toolchain images"
 
 
 def _folder_checks(
@@ -242,6 +254,69 @@ def _folder_checks(
     detail = ", ".join(f"{folder}/ ({name})" for folder, name in folders.items())
     checklist.add(State.PASS, _FOLDERS_CHECK, detail or "none outside the root")
     return folders
+
+
+def _images_check(
+    checklist: Checklist,
+    github: GitHub,
+    slug: str,
+    branch: str,
+    kinds: dict[str, str | None],
+) -> None:
+    """Name the image each folder's toolchain resolves to on the branch.
+
+    `kinds` maps each folder, the root as `.`, to its toolchain kind, or None.
+    """
+    found = {folder: name for folder, name in kinds.items() if name is not None}
+    if not found:
+        return
+    section = settings.repositories().get(slug, RepositorySettings())
+
+    def describe() -> str:
+        return "; ".join(
+            f"{'root' if folder == ROOT else f'{folder}/'} ({name}): "
+            f"{_folder_image(github, slug, branch, folder, name, section)}"
+            for folder, name in found.items()
+        )
+
+    checklist.run(
+        _IMAGES_CHECK,
+        describe,
+        "Set default_version or a tag in the named table, and grant contents "
+        "read access.",
+    )
+
+
+def _folder_image(
+    github: GitHub,
+    slug: str,
+    branch: str,
+    folder: str,
+    name: str,
+    section: RepositorySettings,
+) -> str:
+    """Return the image one folder's toolchain runs in, from the branch's files."""
+    if name == CUSTOM:
+        if section.image is None:
+            raise ToolchainError(f'[repositories."{slug}"] sets no image.')
+        return custom_image(slug, section.image)
+    override = section.image if folder == ROOT else None
+    return toolchain_image(
+        name, _branch_reader(github, slug, branch, folder), slug, override
+    )
+
+
+def _branch_reader(github: GitHub, slug: str, branch: str, folder: str) -> Reader:
+    """Return a reader of one folder's files on a branch, on GitHub."""
+
+    def read(name: str) -> str | None:
+        path = name if folder == ROOT else f"{folder}/{name}"
+        try:
+            return github.contents(slug, path, branch).decode("utf-8", "replace")
+        except NotFoundError:
+            return None
+
+    return read
 
 
 def _languages_check(
@@ -408,6 +483,7 @@ def _repository_check_names(
         "check runs read",
         *_LOCK_CHECK_NAMES,
         *_FOLDER_CHECK_NAMES,
+        _IMAGES_CHECK,
     )
 
 

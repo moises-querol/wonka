@@ -11,18 +11,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import SANDBOX_IMAGE, configure, podman_exits
-
-from wonka import environment
-from wonka.environment import install_dependencies
-from wonka.sandbox import SandboxError, podman
-from wonka.toolchain import (
+from helpers import (
     GO_DEFAULTS,
     GO_IMAGE,
     NODE_DEFAULTS,
     NODE_IMAGE,
     PYTHON_DEFAULTS,
+    SANDBOX_IMAGE,
+    configure,
+    podman_exits,
 )
+
+from wonka import environment
+from wonka.environment import install_dependencies
+from wonka.sandbox import SandboxError, podman
 
 PYTHON = replace(PYTHON_DEFAULTS, image=SANDBOX_IMAGE)
 GO = replace(GO_DEFAULTS, image=SANDBOX_IMAGE)
@@ -224,7 +226,7 @@ def test_modules_run_in_the_sandbox_with_the_clones_own_python(
     assert sys.executable not in call["arguments"]
 
 
-def test_modules_without_a_clone_environment_use_the_images_python(
+def test_modules_run_with_the_folders_python_since_the_image_has_none(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
     environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
@@ -232,7 +234,7 @@ def test_modules_without_a_clone_environment_use_the_images_python(
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
         tmp_path,
-        "python",
+        str(tmp_path / ".venv" / "bin" / "python"),
         "-m",
         "pytest",
         variables=[

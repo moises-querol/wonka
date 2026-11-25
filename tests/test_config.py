@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from wonka.config import (
     Paths,
     RepositorySettings,
     ServeSettings,
+    ToolchainImage,
 )
 from wonka.config_file import ConfigError, load_config
 from wonka.git import Trust
@@ -79,12 +81,36 @@ def test_a_repository_folder_outside_it_is_refused(
 def test_toolchain_images_are_read_by_toolchain(config_file: Path) -> None:
     config_file.write_text(
         '[toolchains.node]\nimage = "node:26"\n'
-        '[toolchains.go]\nimage = "golang:1.24"\n',
+        '[toolchains.go]\nimage = "golang:{version}"\ndefault_version = "1.25"\n',
         encoding="utf-8",
     )
 
-    assert settings.toolchain_image("node") == "node:26"
-    assert settings.toolchain_image("go") == "golang:1.24"
+    assert settings.toolchain_image("node") == ToolchainImage("node:26", "lts")
+    assert settings.toolchain_image("go") == ToolchainImage("golang:{version}", "1.25")
+
+
+def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
+    tmp_path: Path,
+) -> None:
+    loaded = load_config(tmp_path / "missing.toml", required=False)
+
+    assert loaded.toolchains == {
+        "python": ToolchainImage("ghcr.io/astral-sh/uv:debian"),
+        "go": ToolchainImage("docker.io/library/golang:{version}", "1"),
+        "node": ToolchainImage("docker.io/library/node:{version}", "lts"),
+    }
+
+
+def test_a_toolchain_key_the_file_sets_replaces_only_that_shipped_key(
+    config_file: Path,
+) -> None:
+    config_file.write_text(
+        '[toolchains.node]\ndefault_version = "22"\n', encoding="utf-8"
+    )
+
+    assert settings.toolchain_image("node") == ToolchainImage(
+        "docker.io/library/node:{version}", "22"
+    )
 
 
 @pytest.mark.parametrize(
@@ -92,6 +118,8 @@ def test_toolchain_images_are_read_by_toolchain(config_file: Path) -> None:
     [
         ('[toolchains.ruby]\nimage = "x"\n', "use one of python, go, node"),
         ('[toolchains.node]\ntest = "x"\n', "has unknown field(s): test"),
+        ("[toolchains.go]\ndefault_version = 1\n", "`default_version` as a non-empty"),
+        ('[toolchains.go]\nimage = ""\n', "`image` as a non-empty string"),
     ],
 )
 def test_a_toolchain_table_takes_only_a_sandbox_toolchains_image(
@@ -477,7 +505,11 @@ def test_the_example_config_file_states_the_defaults(tmp_path: Path) -> None:
     source = Path(__file__).parents[1] / "config.example.toml"
     example.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
-    assert load_config(example, required=True) == Config()
+    empty = tmp_path / "empty.toml"
+    empty.write_text("", encoding="utf-8")
+
+    assert load_config(example, required=True) == load_config(empty, required=True)
+    assert replace(load_config(empty, required=True), toolchains={}) == Config()
 
 
 def test_open_pull_requests_are_limited_to_five_unless_configured(

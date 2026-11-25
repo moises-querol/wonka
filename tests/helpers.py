@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -18,7 +19,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
-from wonka import cli, models, prompts, settings
+from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.sandbox.podman import ISSUE_LABEL
 
@@ -32,6 +33,14 @@ PULL_REQUEST_URL = "https://github.com/acme/widgets/pull/7"
 
 
 SANDBOX_IMAGE = "localhost/wonka-python"
+# The shipped images, for a folder that declares no version.
+PYTHON_IMAGE = "ghcr.io/astral-sh/uv:debian"
+GO_IMAGE = "docker.io/library/golang:1"
+NODE_IMAGE = "docker.io/library/node:lts"
+# Each toolchain's commands in its shipped image.
+PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE)
+GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE)
+NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE)
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
@@ -330,17 +339,25 @@ class FakePodman:
     """Stand-in for `subprocess.run` while `wonka.sandbox` asks about containers.
 
     `containers` is the JSON listing `podman ps` returns, `listing_fails`
-    makes that call fail, and every call is recorded in `calls`. Podman
-    starting a container is no part of what this fake answers.
+    makes that call fail, and every call is recorded in `calls`. `images` are
+    the names `podman images` lists, and a pull of one in `pull_fails` fails.
+    Podman starting a container is no part of what this fake answers.
     """
 
     def __init__(self) -> None:
         self.containers: list[dict[str, object]] = []
         self.listing_fails = False
+        self.images: list[str] = []
+        self.pull_fails: set[str] = set()
         self.calls: list[list[str]] = []
 
     def run(self, arguments: list[str], **kwargs: object) -> CompletedProcess[str]:
         self.calls.append(arguments)
+        if arguments[1:2] == ["images"]:
+            listing = [{"Names": [name]} for name in self.images] + [{"Names": None}]
+            return CompletedProcess(arguments, 0, json.dumps(listing), "")
+        if arguments[1:2] == ["pull"] and arguments[-1] in self.pull_fails:
+            return CompletedProcess(arguments, 125, "", "manifest unknown")
         if arguments[1:2] != ["ps"]:
             return CompletedProcess(arguments, 0, "", "")
         return CompletedProcess(
@@ -354,6 +371,11 @@ class FakePodman:
     def listings(self) -> list[list[str]]:
         """The `podman ps` calls the fake answered."""
         return [call for call in self.calls if call[1:2] == ["ps"]]
+
+    @property
+    def pulled(self) -> list[str]:
+        """The images the fake was asked to pull."""
+        return [call[-1] for call in self.calls if call[1:2] == ["pull"]]
 
     @property
     def removed(self) -> list[str]:

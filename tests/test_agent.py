@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from helpers import FakeAgentRuns, Terminal, git
+from helpers import PYTHON_DEFAULTS, FakeAgentRuns, Terminal, git
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import (
@@ -31,7 +31,6 @@ from wonka.agent import (
 )
 from wonka.environment import recording
 from wonka.sandbox import SandboxError
-from wonka.toolchain import PYTHON_DEFAULTS
 from wonka.tools import repository_tools
 from wonka.workspace.log import CodeStep
 

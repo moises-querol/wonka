@@ -8,17 +8,17 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from helpers import SANDBOX_IMAGE
-
-from wonka import environment
-from wonka.environment import install_dependencies, recording
-from wonka.toolchain import (
+from helpers import (
     GO_DEFAULTS,
     NODE_DEFAULTS,
     PYTHON_DEFAULTS,
     PYTHON_IMAGE,
-    Toolchain,
+    SANDBOX_IMAGE,
 )
+
+from wonka import environment
+from wonka.environment import install_dependencies, recording
+from wonka.toolchain import Toolchain
 from wonka.workspace.log import CodeStep
 
 

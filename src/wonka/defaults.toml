@@ -1,0 +1,22 @@
+# The images Wonka runs each toolchain in, read under the user's config file:
+# each key a `[toolchains.<name>]` table there sets replaces the one here.
+# `{version}` in `image` is replaced by the version the folder declares, or
+# else by `default_version`.
+
+# Astral's image of the current Debian with uv, git, make, and a C compiler.
+# It has no Python: the install downloads the one the repository asks for.
+[toolchains.python]
+image = "ghcr.io/astral-sh/uv:debian"
+
+# The official image, with the C compiler cgo code needs. The version is
+# go.mod's `toolchain` line, or else its `go` directive.
+[toolchains.go]
+image = "docker.io/library/golang:{version}"
+default_version = "1"
+
+# The official image, with npm, git, make, and a C compiler for native modules.
+# The version is the major one `.nvmrc`, `.node-version`, or `engines.node`
+# names.
+[toolchains.node]
+image = "docker.io/library/node:{version}"
+default_version = "lts"
