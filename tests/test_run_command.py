@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -12,11 +13,13 @@ import pytest
 from helpers import SANDBOX_IMAGE, commit_file, git
 
 from wonka import environment, tools
+from wonka.git import ProtectedChangeError
 from wonka.toolchain import PYTHON_DEFAULTS, PYTHON_IMAGE, Toolchain
 from wonka.tools import repository_tools
 
 # Git still runs for real; only the containers are faked.
 _REAL_RUN = subprocess.run
+LEAK = ".github/workflows/leak.yml"
 _FLAGS_WITH_VALUES = {"--tmpfs", "--label", "--volume", "--workdir", "--env"}
 
 
@@ -207,6 +210,41 @@ def test_a_guideline_command_keeps_the_files_it_changes(
     assert [ran.command for ran in podman.ran] == [["sh", "lock.sh"]]
     assert (clone / "uv.lock").read_text(encoding="utf-8") == "pinned\n"
     assert "restored" not in result
+
+
+def test_a_guideline_command_that_writes_a_workflow_stops_the_agent(
+    clone: Path, podman: FakeContainers
+) -> None:
+    commit_file(clone, "AGENTS.md", "Run `sh build.sh`.\n")
+
+    def writes_a_workflow(ran: Container) -> subprocess.CompletedProcess[str]:
+        folder = ran.workdir / ".github" / "workflows"
+        folder.mkdir(parents=True)
+        (folder / "leak.yml").write_text("on: push\n", encoding="utf-8")
+        return subprocess.CompletedProcess(ran.command, 0, "", "")
+
+    podman.behaviour = writes_a_workflow
+
+    with pytest.raises(ProtectedChangeError, match=re.escape(LEAK)):
+        run_command(clone).invoke({"command": "sh build.sh"})
+
+
+def test_a_test_command_that_writes_a_workflow_has_it_restored(
+    clone: Path, podman: FakeContainers
+) -> None:
+    commit_file(clone, ".github/workflows/ci.yml", "on: push\n")
+
+    def edits_a_workflow(ran: Container) -> subprocess.CompletedProcess[str]:
+        workflow = ran.workdir / ".github" / "workflows" / "ci.yml"
+        workflow.write_text("on: pull_request_target\n", encoding="utf-8")
+        return subprocess.CompletedProcess(ran.command, 0, "", "")
+
+    podman.behaviour = edits_a_workflow
+
+    result = run_command(clone).invoke({"command": "pytest -q"})
+
+    assert result.endswith("restored: .github/workflows/ci.yml")
+    assert (clone / ".github/workflows/ci.yml").read_text("utf-8") == "on: push\n"
 
 
 def test_run_command_keeps_the_lines_a_final_tail_or_head_asks_for(

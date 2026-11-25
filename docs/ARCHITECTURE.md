@@ -821,7 +821,8 @@ enforce them, which is why the limits below exist.
   outside it, and excluded files such as `.env`, `.git`, and `.venv` are
   refused. Templates such as `.env.example` hold names, not values, so agents
   may use them.
-- The editing tools refuse CI workflow files.
+- The editing tools refuse CI workflow files, the paths under
+  `.github/workflows` that `git/protected.py` defines.
 - Agents may run the repository's toolchain commands: each toolchain's test
   command and lint commands, in the folder the agent names, which for Python
   are pytest and Ruff, for Go are `go test ./...`, and for Node are `npm test`
@@ -915,6 +916,23 @@ container, never on the host. What bounds that code:
   folder inside it, so nothing an install leaves there chooses a host folder,
   with `UV_PYTHON_DOWNLOADS=never`, so the clone's `.venv` still resolves and
   no test can change an interpreter the next install reuses.
+- **Workflow files.** The container can write every file of the clone, so
+  Wonka checks the clone for a change under the protected paths, those the
+  editing tools refuse, after each install, full test run, baseline run and
+  agent command, before it stages anything, and before it commits, squashes,
+  or pushes. It compares with git: the working tree against the last commit,
+  new, changed, deleted and renamed files alike, and, before a commit or
+  push, Wonka's own commits since the branch left the base branch. During a
+  merge or rebase, a workflow that matches either side is git's, not the
+  code's. A person's commit on the branch is theirs.
+- **A protected change stops the issue.** Wonka does not undo it: the code
+  that wrote it would run again, and the rest of what it wrote is just as
+  suspect. The run fails with an error naming each path, before anything is
+  staged, committed or pushed, and a resumed run checks the clone first, so it
+  stops too until a person undoes the change. A toolchain test or lint command
+  an agent runs is the exception, since Wonka already puts back every file it
+  changes that the work had not. None of this relies on a model's review or on
+  GitHub refusing the push.
 - **npm.** `npm ci` runs the dependencies' lifecycle scripts with the
   install's network, as a uv install can run a package's build;
   `--ignore-scripts` would break native modules. Wonka commits with

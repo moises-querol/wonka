@@ -176,7 +176,9 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
     A folder whose lock file appeared since the last install is installed
     first. The tests fail when any toolchain's do, with the first failing exit
     code, and only then is the end of each failing output kept, under its
-    command and folder when more than one toolchain has tests.
+    command and folder when more than one toolchain has tests. Tests that
+    leave a protected path changed raise `ProtectedChangeError`, whatever
+    their outcome.
     """
     tests: Tests = {"exit_code": None, "output_tail": ""}
     entry["tests"] = tests
@@ -196,6 +198,7 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
                     work.repository.path, toolchain, test, command_timeout()
                 )
             except subprocess.TimeoutExpired:
+                work.repository.check_protected(committed=False)
                 logger.debug("tests: %s timed out", command)
                 tests["output_tail"] = (
                     f"{command} did not finish within {command_timeout()} seconds."
@@ -212,6 +215,7 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
                 exit_code = exit_code or result.returncode
                 heading = f"$ {command}\n" if len(tested) > 1 else ""
                 failures.append(f"{heading}{log_tail(output)}")
+        work.repository.check_protected(committed=False)
         tests["exit_code"] = exit_code
         tests["output_tail"] = "\n\n".join(failures)
     return tests

@@ -14,6 +14,7 @@ from wonka.apply.review import (
     LESSONS_CRITERION,
     SECURITY_CRITERION,
 )
+from wonka.git.protected import PROTECTED_FOLDERS
 from wonka.plan.sections import (
     CATEGORIES,
     CATEGORY,
@@ -24,7 +25,7 @@ from wonka.plan.sections import (
     SPLIT,
 )
 from wonka.toolchain import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS
-from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS, WORKFLOWS
+from wonka.tools import EXCLUDED_NAMES, RESERVED_PROGRAMS
 
 TOOLS = {
     "plan.md": ("list_files", "read_file", "search_files"),
@@ -177,8 +178,7 @@ def test_plan_prompt_names_each_field_of_a_piece_of_a_split() -> None:
 def test_plan_prompt_names_the_implementers_limits() -> None:
     plan = " ".join(PACKAGED["plan.md"].split())
 
-    assert f"`{'/'.join(WORKFLOWS)}`" in plan
-    for name in [*EXCLUDED_NAMES, *RESERVED_PROGRAMS]:
+    for name in [*PROTECTED_FOLDERS, *EXCLUDED_NAMES, *RESERVED_PROGRAMS]:
         assert f"`{name}`" in plan
     assert "install dependencies or change a lock file" in plan
     assert "reach the network" in plan

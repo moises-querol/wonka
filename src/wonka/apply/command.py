@@ -122,7 +122,10 @@ def _check_baseline(
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
     with log.step("baseline"), record_times(times, lambda: None):
-        check_baseline(repository.path, toolchains, command_timeout())
+        try:
+            check_baseline(repository.path, toolchains, command_timeout())
+        finally:
+            repository.check_protected(committed=False)
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(f"{tree}\n", encoding="utf-8")
     return times
@@ -472,6 +475,9 @@ def _apply_run(
     repository, toolchains, conflicted = _prepare_repository(
         workspace, reference, log, account
     )
+    # Earlier runs' installs and tests ran code that could write the clone,
+    # and an earlier version of Wonka could have committed what it wrote.
+    repository.check_protected()
     models = model_settings()
     slug = log.code_slug
     pull_request = github.find_pull_request(slug, repository.current_branch())
@@ -552,6 +558,7 @@ def _apply_run(
         return 0
     with log.step("install"):
         install_dependencies(repository.path, toolchains, command_timeout())
+        repository.check_protected(committed=False)
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference):
         baseline = _check_baseline(workspace, repository, toolchains, log)

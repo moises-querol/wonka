@@ -10,13 +10,13 @@ import shlex
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from langchain.tools import BaseTool, tool
 from langchain_core.tools import ToolException
 
 from wonka.environment import run_module, run_program
-from wonka.git import GitError, Repository
+from wonka.git import GitError, ProtectedChangeError, Repository, is_protected
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
 from wonka.skills import SkillCommands, permits, repository_skills, skill_commands
@@ -35,7 +35,6 @@ EXCLUDED_NAMES = {".env"}
 # changes that add a setting keep them up to date; other `.env.*` files are
 # excluded.
 ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
-WORKFLOWS = (".github", "workflows")
 _WRITING_TOOLS = frozenset({"write_file", "edit_file", "move_file", "delete_file"})
 # Ruff flags an agent may pass. Anything else that starts with a dash is refused,
 # because several Ruff options read or write a path of the caller's choosing.
@@ -113,17 +112,13 @@ def written_paths(calls: Iterable[Mapping[str, object]]) -> set[str]:
 
 
 def refused_writes(calls: Iterable[Mapping[str, object]]) -> set[str]:
-    """Return the workflow files logged tool calls tried and failed to change."""
-    return {
-        path
-        for path in written_paths(calls)
-        if PurePosixPath(path).parts[:2] == WORKFLOWS
-    }
+    """Return the protected files logged tool calls tried and failed to change."""
+    return {path for path in written_paths(calls) if is_protected(path)}
 
 
 def _writable(repository: Path, path: str) -> Path:
     target = _inside_repository(repository, path)
-    if target.relative_to(repository).parts[:2] == WORKFLOWS:
+    if is_protected(target.relative_to(repository)):
         raise ValueError("Workflow files cannot be changed.")
     return target
 
@@ -356,7 +351,7 @@ def agent_tool(function: Callable[..., str]) -> BaseTool:
     def reporting(*args: object, **kwargs: object) -> str:
         try:
             return function(*args, **kwargs)
-        except SandboxError:
+        except (SandboxError, ProtectedChangeError):
             raise
         except (ValueError, OSError, GitError) as error:
             raise ToolException(f"Error: {error}") from error
@@ -592,6 +587,7 @@ def repository_tools(
         `| tail -N` or `| head -N` keeps that many lines of each output.
         A test or lint command, such as a formatter, cannot change a file your
         work has not changed: such a file is restored, and the output says so.
+        A command that leaves a workflow file changed stops the run.
         Returns the output; long output is cut to its end.
         """
         if _guideline_command(command, commands, skills) is not None:
@@ -614,6 +610,9 @@ def repository_tools(
                 break
             finally:
                 restored = _restore_side_effects(clone, before) if is_check else []
+                # Whatever is left stops the run: code that writes a workflow
+                # is not the agent's to work around.
+                clone.check_protected(committed=False)
             reports.append(
                 f"{heading}exit code: {result.returncode}\n"
                 f"stdout:\n{_tail(keep(result.stdout))}\n"

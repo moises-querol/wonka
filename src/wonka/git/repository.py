@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Literal
 
 from wonka import confined
+from wonka.git import protected
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
+from wonka.git.protected import ProtectedChangeError
 
 _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
@@ -304,7 +306,7 @@ class Repository:
         dropping a commit the resolution left with no changes of its own, as
         git would ask a person to do.
         """
-        self._git("add", "--all")
+        self._stage_all()
         if self._merge_in_progress():
             self._git("-c", "core.editor=true", "merge", "--continue", author=True)
             return None
@@ -397,7 +399,9 @@ class Repository:
         A branch that only adds to what the remote has is pushed as it is. One
         whose history a rebase rewrote is forced, and only when the remote
         branch is still at the commit last fetched, so nobody's push is lost.
+        A protected change raises `ProtectedChangeError` instead.
         """
+        self.check_protected()
         branch = self.current_branch()
         arguments = ["push", "--set-upstream", "origin", branch]
         remote = f"{_REMOTE_REFS}{branch}"
@@ -472,7 +476,7 @@ class Repository:
 
     def working_tree(self) -> str:
         """Return the hash of the working tree's files, new files included."""
-        self._git("add", "--all")
+        self._stage_all()
         return self._git("write-tree").strip()
 
     def tree_diff(self, before: str, after: str) -> str:
@@ -480,7 +484,8 @@ class Repository:
         return self._git("diff", before, after)
 
     def commit(self, message: str) -> None:
-        """Commit every change in the working tree."""
+        """Commit every change in the working tree, unless one is protected."""
+        self.check_protected()
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
 
@@ -494,8 +499,7 @@ class Repository:
         if not self._succeeds("cat-file", "-e", f"{head}^{{commit}}"):
             return True
         base = self._git("merge-base", self._remote_base(), head).strip()
-        ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
-        own = ident.partition("<")[2].partition(">")[0]
+        own = self._own_email()
         authors = self._git("log", "--no-merges", "--format=%ae", f"{base}..{head}")
         return any(author != own for author in authors.split())
 
@@ -512,6 +516,7 @@ class Repository:
         if self.has_foreign_commit():
             logger.debug("squash: someone else wrote a commit; left as it is")
             return False
+        self.check_protected()
         self._git("reset", "--soft", base)
         self._git("commit", "--message", message, author=True)
         return True
@@ -530,12 +535,12 @@ class Repository:
         Stages every change so that new files are part of the comparison. Given
         files, only their changes are returned.
         """
-        self._git("add", "--all")
+        self._stage_all()
         return self._git("diff", "--cached", self._remote_base(), "--", *files)
 
     def uncommitted_diff(self) -> str:
         """Return the working tree's changes against the last commit, new files too."""
-        self._git("add", "--all")
+        self._stage_all()
         return self._git("diff", "--cached", "HEAD")
 
     def changed_files(self) -> list[str]:
@@ -610,9 +615,42 @@ class Repository:
 
     def _staged_names(self, commit: str) -> list[str]:
         """Stage every change and return the paths that differ from a commit."""
-        self._git("add", "--all")
+        self._stage_all()
         names = self._git("diff", "--cached", "--name-only", "-z", commit).split("\0")
         return [name for name in names if name]
+
+    def protected_changes(self, *, committed: bool = True) -> list[str]:
+        """Return the protected paths the clone changes, sorted.
+
+        Those are uncommitted changes and, with `committed`, the changes of
+        Wonka's own commits since the branch left the remote base branch, such
+        as one an earlier run made before it stopped.
+        """
+        trusted = ["HEAD"] if self._succeeds("rev-parse", "--verify", "HEAD") else []
+        if self._merge_in_progress():
+            trusted.append("MERGE_HEAD")
+        if self._rebase_in_progress():
+            trusted.append("REBASE_HEAD")
+        paths = protected.uncommitted(self._git, trusted)
+        if committed:
+            since = self._git("merge-base", self._remote_base(), "HEAD").strip()
+            paths |= protected.committed(self._git, since, self._own_email())
+        return sorted(paths)
+
+    def check_protected(self, *, committed: bool = True) -> None:
+        """Raise `ProtectedChangeError` when `protected_changes` finds any."""
+        if paths := self.protected_changes(committed=committed):
+            raise ProtectedChangeError(paths, self.path)
+
+    def _stage_all(self) -> None:
+        """Stage every change, refusing first to stage a protected one."""
+        self.check_protected(committed=False)
+        self._git("add", "--all")
+
+    def _own_email(self) -> str:
+        """Return the email git authors Wonka's commits with."""
+        ident = self._git("var", "GIT_AUTHOR_IDENT", author=True)
+        return ident.partition("<")[2].partition(">")[0]
 
     def _remote_base(self) -> str:
         return f"origin/{self.base_branch()}"
