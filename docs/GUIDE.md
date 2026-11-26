@@ -489,7 +489,9 @@ collaborators.
   mentions a bot later in the text, is read as usual.
 - A comment that @mentions Wonka's own account always gets a run and a
   reply, even one that seems to ask for nothing, such as a question about
-  the pull request's state.
+  the pull request's state. Replies answer such questions from what keeps it
+  a draft or unmerged: the draft setting, a person's change to the draft
+  state, the read check, and the reasons a merge is left to a person.
 - A bot's edit to a comment Wonka already read does not make it new again; a
   person's edit does.
 - A person's comment that links a CodeRabbit Verify scenario, whose page needs

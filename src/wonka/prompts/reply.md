@@ -23,6 +23,10 @@ otherwise, so it must make sense without the others.
   asked for, link it in that comment's reply.
 - No greeting, sign-off, headings, numbered lists, or praise.
 - Do not claim anything the summary of changes does not support.
+- Answer a question about the pull request's state, such as why it is a
+  draft, not ready for review, or not merged, only from the pull request
+  status section. If that section does not say, write that you cannot tell,
+  rather than guess.
 - Describe changes in your own words. Never quote test output, logs,
   environment values, or file contents from the summary.
 - For a comment that was refused because it breaks Wonka's security rules, say

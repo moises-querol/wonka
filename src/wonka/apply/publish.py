@@ -12,6 +12,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.commit import commit_message, unfenced, usable_subject
+from wonka.apply.draft import status_note
 from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.split_links import SplitLinks, split_links, with_split_links
@@ -231,6 +232,7 @@ def publish(
         _supersede(work, github, slug, created)
         return created
     if work.comments:
+        status = status_note(github, repository, slug, target, work.log, work.plan)
         with work.model_call("reply") as call:
             replies, call["usage"] = reply_texts(
                 model=ModelFactory.create(work.models["reply"]),
@@ -238,6 +240,7 @@ def publish(
                 report=work.report(),
                 issues=opened,
                 committed=committed,
+                status=status,
             )
         answer(github, slug, target, replies)
     return target
