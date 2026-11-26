@@ -163,6 +163,28 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
     assert [name for name, _ in agent_runs.model.calls].count("triage.md") == 1
 
 
+def test_a_comment_that_mentions_wonka_is_never_skipped(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    question = f"@{github.account.name()} why is this not ready for review?"
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Thanks!", "t1"),
+        Comment(2, "conversation", "maintainer", "OWNER", question, "t1"),
+    ]
+    agent_runs.model.answers["triage.md"] = "1: skip\n2: skip"
+    agent_runs.script = [lambda tools: "Its checks are still running.", verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert question in agent_runs.requests[0]
+    assert len(github.replies) == 1
+    assert [entry["action"] for entry in read_log(plan)["addressed_comments"]] == [
+        "skipped",
+        "addressed",
+    ]
+
+
 def test_only_comments_that_ask_for_something_reach_the_agent(
     plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:

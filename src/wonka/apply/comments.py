@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import prompts
 from wonka.agent import complete
 from wonka.apply.coderabbit import expand_scenario_links
-from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command
+from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command, mentions
 from wonka.git import Comment, GitHub, PullRequest, Trust
 from wonka.models import ModelFactory, ModelSettings
 from wonka.workspace.issue import IssueLog, record_times
@@ -145,7 +145,9 @@ def check_comments(
 ) -> CommentCheck:
     """Read the pull request's new comments and sort out those needing work.
 
-    Comments that ask for nothing are checked off in the log at once.
+    Comments that ask for nothing are checked off in the log at once. One
+    that @mentions Wonka's account is never skipped, whatever triage says, so
+    a person who asks Wonka something always gets a reply.
     """
     if pull_request is None:
         return CommentCheck()
@@ -163,6 +165,11 @@ def check_comments(
     call = new_model_call("triage", model)
     with record_times(call, lambda: None):
         actionable, skipped, call["usage"] = triage(ModelFactory.create(model), found)
+    name = github.account.name()
+    addressed = [comment for comment in skipped if mentions(comment.body, name)]
+    if addressed:
+        skipped = [comment for comment in skipped if comment not in addressed]
+        actionable = [comment for comment in found if comment not in skipped]
     logger.debug(
         "comments: %d ask for something, %d skipped", len(actionable), len(skipped)
     )

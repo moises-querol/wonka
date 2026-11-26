@@ -64,6 +64,7 @@ _WORK_FIELDS = (
     "head_commit",
     "pull_request",
     "draft_state",
+    "draft_pending",
     "squashed",
     "measured",
     "ci_reviewed_commit",

@@ -336,6 +336,16 @@ def _report_idle(
         return
     if blocked and pull_request and awaits_green(log, pull_request):
         print(f"Not marking the pull request ready or merging: {blocked}.")
+    if (
+        passed
+        and pull_request
+        and pull_request.draft
+        and log.data.get("draft_state") == "manual"
+    ):
+        print(
+            "Not marking the pull request ready: a person changed its draft "
+            "state, so marking it ready is left to them."
+        )
     print(f"Nothing to do. Pull request: {url}")
 
 

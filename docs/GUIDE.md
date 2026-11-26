@@ -282,7 +282,9 @@ Different issues can run at the same time, each in its own terminal.
 | `always` | Always a draft |
 | `never` | Opens ready |
 
-Once a person changes the draft state, Wonka leaves it alone. Work that
+Once a person changes the draft state, Wonka leaves it alone, and an idle
+call says so for a green draft. A change GitHub applied while answering
+Wonka with an error, such as an HTTP 502, is still Wonka's. Work that
 stalled unfinished is always a draft.
 
 ### Squashing
@@ -485,6 +487,9 @@ collaborators.
   `trusted_logins`, such as `@coderabbitai review`, is for those bots, and
   Wonka leaves it alone. A comment that opens with a person's mention, or
   mentions a bot later in the text, is read as usual.
+- A comment that @mentions Wonka's own account always gets a run and a
+  reply, even one that seems to ask for nothing, such as a question about
+  the pull request's state.
 - A bot's edit to a comment Wonka already read does not make it new again; a
   person's edit does.
 - A person's comment that links a CodeRabbit Verify scenario, whose page needs

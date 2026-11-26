@@ -442,6 +442,9 @@ class FakeGitHub:
         self.drafts.append(draft)
         assert self.pull_request is not None
         self.pull_request = replace(self.pull_request, draft=draft)
+        # GitHub can apply a mutation and still answer with an error.
+        if "draft" in self.write_failures:
+            raise self.write_failures["draft"]
 
     def read_pull_request(self, slug: str, number: int) -> PullRequest:
         found = [item for item in self.open_pull_requests if item.number == number]
