@@ -22,14 +22,21 @@ def _managed(log: IssueLog, pull_request: PullRequest) -> bool:
     """Whether Wonka still decides if the pull request is a draft.
 
     It does with `draft = "until-green"`, until a person changes the state
-    Wonka last set; from then on the state is theirs.
+    Wonka last set; from then on the state is theirs. A state GitHub applied
+    while answering Wonka's change with an error, such as an HTTP 502, is
+    still Wonka's, so it is recorded instead of handed to a person.
     """
     if draft_mode() != "until-green":
         return False
-    state = log.data.get("draft_state", "draft" if pull_request.draft else "ready")
+    actual = "draft" if pull_request.draft else "ready"
+    state = log.data.get("draft_state", actual)
     if state == "manual":
         return False
-    if (state == "draft") != pull_request.draft:
+    if state != actual and log.data.get("draft_pending") == actual:
+        logger.debug("draft: GitHub applied the change it reported as failed")
+        log.set(draft_state=actual, draft_pending=None)
+        return True
+    if state != actual:
         logger.debug("draft: a person changed it, so Wonka leaves it alone")
         log.set(draft_state="manual")
         return False
@@ -77,15 +84,24 @@ def awaits_green(log: IssueLog, pull_request: PullRequest) -> bool:
     )
 
 
+def _set_draft(
+    github: GitHub, slug: str, pull_request: PullRequest, log: IssueLog, draft: bool
+) -> None:
+    """Change the draft state, recording the target first in case the call errs."""
+    target: Literal["draft", "ready"] = "draft" if draft else "ready"
+    log.set(draft_pending=target)
+    github.set_draft(slug, pull_request, draft)
+    log.set(draft_state=target, draft_pending=None)
+
+
 def hold(
     github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
 ) -> None:
     """Turn a pull request back into a draft while a run works on it again."""
-    if pull_request is None or pull_request.draft or not _managed(log, pull_request):
+    if pull_request is None or not _managed(log, pull_request) or pull_request.draft:
         return
     logger.debug("draft: turning pull request #%d into a draft", pull_request.number)
-    github.set_draft(slug, pull_request, True)
-    log.set(draft_state="draft")
+    _set_draft(github, slug, pull_request, log, True)
 
 
 def _squash(repository: Repository, pull_request: PullRequest, log: IssueLog) -> None:
@@ -134,8 +150,7 @@ def release(
         return False
     _squash(repository, pull_request, log)
     logger.debug("draft: marking pull request #%d ready", pull_request.number)
-    github.set_draft(slug, pull_request, False)
-    log.set(draft_state="ready")
+    _set_draft(github, slug, pull_request, log, False)
     return True
 
 

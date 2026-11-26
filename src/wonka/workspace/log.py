@@ -322,6 +322,8 @@ class LogFields(TypedDict, total=False):
     criteria: list[Criterion]
     reviewed: ReviewedWork
     draft_state: Literal["draft", "ready", "manual"]
+    # The state Wonka last asked GitHub for, until GitHub confirms it.
+    draft_pending: Literal["draft", "ready"] | None
     squashed: bool
     merge_refused: bool
     merge_queue: MergeQueueRecord

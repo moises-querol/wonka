@@ -225,16 +225,47 @@ def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
 
 
 def test_a_state_a_person_set_is_left_alone(
-    published: Path, github: FakeGitHub
+    published: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.main(["apply", str(published)])
     assert github.pull_request is not None
     github.pull_request = replace(github.pull_request, draft=True)
+    capsys.readouterr()
 
     assert cli.main(["apply", str(published)]) == 0
 
     assert github.drafts == [False]
     assert read_log(published)["draft_state"] == "manual"
+    assert (
+        "Not marking the pull request ready: a person changed its draft state, "
+        "so marking it ready is left to them." in capsys.readouterr().out
+    )
+
+
+def test_a_change_github_applied_but_reported_as_failed_stays_wonkas(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    cli.main(["apply", str(published)])
+    github.comments = [
+        Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
+    ]
+    github.write_failures["draft"] = GitError("gh failed: gh: HTTP 502")
+    with pytest.raises(SystemExit):
+        cli.main(["apply", str(published)])
+    assert github.drafts == [False, True]
+    assert github.pull_request is not None
+    assert github.pull_request.draft
+    del github.write_failures["draft"]
+    agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    log = read_log(published)
+    assert (log["draft_state"], log["draft_pending"]) == ("draft", None)
+    github.checks_ran_on(log["head_commit"])
+    assert cli.main(["apply", str(published)]) == 0
+    assert github.drafts == [False, True, False]
+    assert read_log(published)["draft_state"] == "ready"
 
 
 def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
