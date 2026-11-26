@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -258,3 +259,33 @@ def test_a_run_that_commits_nothing_never_points_to_changes_in_a_fallback_reply(
     assert github.thread_replies == [
         (7, 1, _signed("**Not changed.** Looked at this; nothing changed for it."))
     ]
+
+
+def test_the_reply_is_told_the_pull_requests_status(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.comments = [CONVERSATION]
+    agent_runs.model.answers["reply.md"] = "1: changed\nUpdated the guide."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    request = dict(agent_runs.model.calls)["reply.md"]
+    status = request[request.index("Pull request status") :]
+    assert "draft until every check on its latest commit passes" in status
+
+
+def test_the_reply_is_told_a_person_owns_the_draft_state(
+    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=False)
+    github.comments = [CONVERSATION]
+    agent_runs.model.answers["reply.md"] = "1: changed\nUpdated the guide."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert read_log(published)["draft_state"] == "manual"
+    request = dict(agent_runs.model.calls)["reply.md"]
+    status = request[request.index("Pull request status") :]
+    assert "A person changed its draft state" in status
+    assert "draft until every check" not in status

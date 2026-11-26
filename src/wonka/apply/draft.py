@@ -192,6 +192,42 @@ def _left_to_a_person(
     return None
 
 
+def status_note(
+    github: GitHub,
+    repository: Repository,
+    slug: str,
+    pull_request: PullRequest,
+    log: IssueLog,
+    plan: str,
+) -> list[str]:
+    """Say what keeps the pull request a draft or unmerged, one fact a line.
+
+    Replies read it to answer questions about the pull request's state, so
+    each line states only what Wonka's own rules decide.
+    """
+    lines: list[str] = []
+    mode = draft_mode()
+    if mode == "always":
+        lines.append('Wonka keeps it a draft, as `draft = "always"` says.')
+    elif mode == "until-green" and log.data.get("draft_state") == "manual":
+        lines.append(
+            "A person changed its draft state, so Wonka no longer marks it "
+            "ready or merges it; a person does."
+        )
+    elif mode == "until-green":
+        lines.append(
+            "It stays a draft until every check on its latest commit passes; "
+            "Wonka then marks it ready for review."
+        )
+    if is_open(log):
+        lines.append("It also waits for a person to pass Wonka's read check.")
+    if auto_merge() == "never":
+        lines.append('Wonka does not merge it, as `auto_merge = "never"` says.')
+    elif reason := _left_to_a_person(github, repository, slug, pull_request, plan):
+        lines.append(f"Wonka will not merge it itself: {reason}.")
+    return lines
+
+
 def measure(
     github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
 ) -> str | None:

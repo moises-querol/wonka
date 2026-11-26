@@ -86,6 +86,7 @@ def reply_texts(
     report: str,
     issues: Sequence[RequestedIssue] = (),
     committed: bool = True,
+    status: Sequence[str] = (),
 ) -> tuple[list[Reply], dict[str, object]]:
     """Write a reply per comment or file thread addressed; say if code changed.
 
@@ -93,7 +94,9 @@ def reply_texts(
     are the ones the run opened, so a reply can link the issue its comment
     asked for. A comment the answer leaves out counts as declined, so its
     thread stays open. Without `committed`, the run changed no code, so every
-    reply is declined and none opens with `**Done.**`.
+    reply is declined and none opens with `**Done.**`. `status` holds the
+    facts about the pull request's state that a question about it is answered
+    from.
     """
     items = _items(comments)
     numbered = "\n\n".join(
@@ -109,6 +112,9 @@ def reply_texts(
         pieces.append(f"Issues opened in this run:\n{issue_list(issues)}")
     if not committed:
         pieces.append(_NOTHING_COMMITTED)
+    if status:
+        facts = "\n".join(f"- {line}" for line in status)
+        pieces.append(f"Pull request status after this run:\n{facts}")
     text, usage = complete(
         model=model,
         system_prompt=prompts.load("reply.md"),
