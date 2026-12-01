@@ -649,7 +649,8 @@ pieces it waits for, and a filed piece missing from that list is linked again.
   text, which anyone could write; so only Wonka's filing makes an issue one,
   and a person still decides what Wonka works on by labelling the parent.
 - The label check before each step follows a sub-issue to its parent through
-  that plan, so taking the label off the parent stops its sub-issues.
+  that plan and ignores the sub-issue's own label, so taking the label off the
+  parent stops its sub-issues.
 - The parent's status reads each sub-issue's state from GitHub and its pull
   request from the sub-issue's own log.
 - `/wonka plan` is refused on a parent once a piece is filed, since a new plan

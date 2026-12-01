@@ -59,7 +59,13 @@ from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
-from wonka.work.sub_issues import SubIssue, all_closed, file_pieces, with_sub_issues
+from wonka.work.sub_issues import (
+    SubIssue,
+    all_closed,
+    file_pieces,
+    tracker_reason,
+    with_sub_issues,
+)
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -131,16 +137,15 @@ def _gave_up(log: Log, plan: str) -> bool:
 def _has_label(github: GitHub, reference: IssueReference) -> bool:
     """Whether the issue still carries the label, as it did when it was listed.
 
-    A sub-issue Wonka filed for a piece of a split counts as labelled while
-    its parent is, so taking the parent's label off stops it too.
+    A sub-issue Wonka filed for a piece of a split follows its parent's label
+    alone, so taking the parent's label off stops it even when a person
+    labelled the sub-issue too.
     """
     plans = WorkspacePlans()
     for _ in range(_MAX_PARENTS + 1):
-        if label() in github.issue_details(reference).labels:
-            return True
         filed = plans.filed_piece(reference)
         if filed is None:
-            return False
+            return label() in github.issue_details(reference).labels
         reference = filed.parent
     return False
 
@@ -331,6 +336,9 @@ def _work_on(
                 # or the step that takes it was queued.
                 if not _has_label(github, reference):
                     print(f"Skipped: the issue has no '{label()}' label.")
+                    return 0
+                if reason := tracker_reason(github, reference):
+                    print(reason)
                     return 0
                 situation, code = _next_step(github, reference, workspace, log, found)
                 if situation in ("already_done", "sub_issues_closed"):

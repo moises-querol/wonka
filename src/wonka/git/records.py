@@ -110,7 +110,7 @@ class IssueReference:
 
 @dataclass(frozen=True)
 class LabelledIssue:
-    """An issue from a labelled listing: its blocker count, body, state, comments."""
+    """An issue from a listing: its blocker count, body, state, comments, labels."""
 
     reference: IssueReference
     total_blocked_by: int = 0
@@ -119,6 +119,7 @@ class LabelledIssue:
     body: str = ""
     open: bool = True
     comments: int = 0
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

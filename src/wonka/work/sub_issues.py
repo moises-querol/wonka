@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.plan.sections import Piece, filed_pieces, pieces, with_filed_piece
-from wonka.settings import workspace_root
+from wonka.settings import label, workspace_root
 from wonka.targets import issue_name, parent_plan, piece_issue
 from wonka.workspace.issue import IssueWorkspace, replace_file
 
@@ -202,6 +202,34 @@ def sub_issues_to_take(github: GitHub, parent: LabelledIssue) -> list[LabelledIs
         for issue in github.sub_issues(parent.reference)
         if issue.open and issue.reference in filed
     ]
+
+
+def tracker_reason(github: GitHub, parent: IssueReference) -> str | None:
+    """Why the parent is not worked, when it is a tracker; None otherwise.
+
+    A parent is a tracker while it has a labelled sub-issue, open or closed,
+    that Wonka did not file: a person split it, so its sub-issues are worked
+    instead. When GitHub cannot list them, the parent is not held back.
+    """
+    try:
+        listed = github.sub_issues(parent)
+    except GitError as error:
+        logger.debug("sub-issues: GitHub did not list them: %s", error)
+        return None
+    if not listed:
+        return None
+    filed = {reference for _, reference in _filed(parent_plan(parent), github)}
+    tracked = [
+        issue.reference.url
+        for issue in listed
+        if label() in issue.labels and issue.reference not in filed
+    ]
+    if not tracked:
+        return None
+    return (
+        f"Skipped: {parent.url} tracks labelled sub-issues {', '.join(tracked)}; "
+        "Wonka works those instead."
+    )
 
 
 def with_sub_issues(

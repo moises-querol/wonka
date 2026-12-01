@@ -220,12 +220,17 @@ split; `work` files its pieces instead:
   `wonka:<owner>/<repository>` label on it changes nothing.
 - The issue's label is checked before each step of its sub-issues, so taking
   it off stops them too.
+- A sub-issue Wonka filed follows only the issue's label: a `wonka` label on
+  the sub-issue itself changes nothing.
 - The issue's status comment lists each sub-issue with its repository, its
   state, and its pull request. Once every sub-issue is closed, Wonka closes
   the issue.
 - `/wonka plan <guidance>` on the issue plans it again only while none of its
   pieces is filed; after that, Wonka answers with its sub-issues. Comment on
   them instead.
+- A labelled issue with a labelled sub-issue that a person made, open or
+  closed, is a tracker: `work` and `serve` skip it and say why, and work its
+  sub-issues instead. Closing it is left to you.
 
 A plan written before `## Split`, which ends in `## Too large`, counts as a
 split whose pieces Wonka cannot file: file them as issues, or comment
