@@ -14,6 +14,13 @@ Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
 and it **plans the work**, **writes the code and tests**, and **opens a pull
 request** for you to review.
 
+<p align="center">
+  <a href="#install-and-set-up">Install</a> ·
+  <a href="https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md">User guide</a> ·
+  <a href="https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md">FAQ</a> ·
+  <a href="#get-help">Get help</a>
+</p>
+
 ## Use Wonka on your team
 
 Your team runs one Wonka for everyone, so there is nothing to install. It
@@ -38,6 +45,33 @@ says why. A repository that reaches its daily token limit starts no more work
 until the next UTC day, and carries on by itself then, as the user guide's
 `[budget]` setting says. A `wk-base-broken` issue marks a failed check on the
 base branch, not on one of your issues.
+
+## What Wonka does for you
+
+- **Plans before it codes.** Each plan has acceptance criteria, and the code
+  is checked against them. Steps only you can do are listed in the pull
+  request.
+- **Opens pull requests that pass** the repository's tests and its own review
+  against the plan. Work it cannot finish becomes a draft that lists what is
+  unmet.
+- **Follows up** on your review comments, failed CI checks, and conflicts with
+  the base branch.
+- **Splits large issues**, even across repositories, into sub-issues it files
+  and works on.
+- **Files what it cannot solve** as `bug` or `question` issues, linked from
+  the pull request.
+- **Merges small work itself** once checks pass, with `[github] auto_merge`
+  set, through the merge queue where the base branch requires one.
+- **Asks for proof of a read.** With `[github] read_check`, a pull request
+  stays a draft until a reviewer replies with a word hidden in its comments.
+- **Learns your repository.** Mistakes caught in review become lessons that
+  later issues follow.
+- **Follows your rules** in `AGENTS.md`, `CONTRIBUTING.md`, and the Agent
+  Skills in `.agents/skills/` or `.claude/skills/`.
+- **Picks a model for each job**, so a strong model plans while a cheaper one
+  writes commit messages.
+- **Shows what each issue cost**, in tokens by model.
+- **Keeps a budget**: an optional daily token limit for each repository.
 
 ## Set up Wonka for your team
 
@@ -137,51 +171,6 @@ again to have Wonka address your comments.
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.
 
-## What Wonka does for you
-
-- **Plans before it codes.** It writes a plan with acceptance criteria, then
-  implements it and checks the code against them. Steps only you can do, such
-  as changing a CI workflow, are listed in the pull request for you.
-- **Opens pull requests that pass.** Wonka runs the repository's tests and
-  reviews its work against the plan, and opens the pull request once both pass.
-  Work it cannot finish becomes a draft that lists what is still unmet.
-- **Follows up.** It addresses your review comments, replying in each thread,
-  updates the plan's acceptance criteria when you overrule one,
-  fixes failed CI checks, and resolves conflicts with the branch the pull
-  request targets.
-- **Splits large issues.** An issue that needs several pull requests, such as
-  one across repositories, becomes sub-issues that Wonka files, works on, and
-  lists on the issue, which it closes once they are all closed. Their pull
-  requests share the issue's branch name and link one another.
-- **Files what it cannot solve.** A problem outside the plan, a question
-  only you can answer, or anything you ask in a comment to track for later
-  becomes a `bug` or `question` issue, linked from the pull request.
-- **Merges the smallest work itself.** With `[github] auto_merge` set, it
-  squash-merges its own small pull requests, or any size with `--yolo`,
-  once their checks and commit statuses pass; without CI, once its last run
-  finished cleanly on the latest commit. Where the base branch requires a
-  merge queue, it adds them to the queue instead, and fixes and requeues
-  what the queue takes out.
-- **Asks for proof of a read.** With `[github] read_check` on, it hides a word
-  in its review comments and keeps the pull request a draft until a reviewer
-  replies with it.
-- **Learns your repository.** Mistakes caught in review, and what blocked
-  work that you finished by hand, become lessons that later issues follow
-  when they change the same repository.
-- **Follows your rules.** It reads `AGENTS.md`, `CONTRIBUTING.md`, and similar
-  files, and writes code, tests, docs, and commit messages the way they ask.
-  Its agents also use the Agent Skills in `.agents/skills/` or
-  `.claude/skills/`, and may run the commands their `allowed-tools` permit.
-- **Picks a model for each job.** Planning, coding, review, and the small
-  tasks such as commit messages can each run on their own model and provider,
-  so a strong model plans while a cheaper one writes commit messages.
-- **Shows what each issue cost.** Wonka records the tokens of every model
-  request, by model, so you can work out what an issue cost and compare
-  combinations to find the most economical one that still does the job.
-- **Keeps a budget.** An optional daily limit caps the tokens issues changing
-  one repository may spend in a UTC day. Work stops at the next round
-  boundary, and the first call of the next UTC day goes on by itself.
-
 ## Use Wonka's skills in your own agent
 
 Wonka's skills, such as filing a bug for later, starting a project in a
@@ -196,19 +185,26 @@ curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/skills/ins
 The user guide says where they go, how to update them, and which skills there
 are.
 
+## Get help
+
+- **Something went wrong:** the
+  [FAQ](https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md) says
+  what to check first and how to report a problem.
+- **A bug or a feature idea:** open an
+  [issue](https://github.com/moises-querol/wonka/issues/new/choose) from its
+  template.
+- **A vulnerability:** follow the
+  [security policy](https://github.com/moises-querol/wonka/blob/main/SECURITY.md).
+
 ## Learn more
 
 - [User guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md):
   every command and setting, lessons, running unattended, other providers, a
   GitHub App, and safety.
-- [FAQ](https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md): what
-  to do when something goes wrong.
 - [Architecture](https://github.com/moises-querol/wonka/blob/main/docs/ARCHITECTURE.md):
   how Wonka works inside.
 - [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
   work on Wonka itself.
-- [Security policy](https://github.com/moises-querol/wonka/blob/main/SECURITY.md):
-  how to report a vulnerability.
 
 ## License
 
