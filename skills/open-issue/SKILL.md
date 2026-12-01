@@ -1,7 +1,7 @@
 ---
 name: open-issue
 description: Open a GitHub issue labelled bug or question to track a problem for later. Use when you find a bug you cannot fix within the current task, when a question only a person can answer blocks you, or when someone asks you to "open an issue", "file a bug", or "track this for later".
-license: MIT
+license: Apache-2.0
 metadata:
   source: https://github.com/moises-querol/wonka
 ---
