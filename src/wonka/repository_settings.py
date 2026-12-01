@@ -71,7 +71,7 @@ def load(repository: Repository, slug: str, config: Config) -> Loaded:
         chosen.blob,
         chosen.text,
         _refusal(chosen.mode, chosen.size),
-        _ignored(found),
+        _ignored([entry.name for entry in found]),
         config,
         lambda branch: repository.branch_exists(branch),
         slug,
@@ -96,7 +96,7 @@ def load_remote(github: GitHub, slug: str, branch: str, config: Config) -> Loade
             text = github.blob(slug, blob).decode("utf-8")
         except UnicodeDecodeError:
             refusal = "is not UTF-8 text"
-    notes = _ignored([CommittedFile(item, "", "", 0, None) for item in found])
+    notes = _ignored(found)
     return _validated(
         name,
         blob,
@@ -128,10 +128,10 @@ def _refusal(mode: str, size: int) -> str | None:
     return None
 
 
-def _ignored(found: Sequence[CommittedFile]) -> tuple[str, ...]:
-    if len(found) < 2:
+def _ignored(names: Sequence[str]) -> tuple[str, ...]:
+    if len(names) < 2:
         return ()
-    return (f"{found[1].name} was ignored: {found[0].name} is there too.",)
+    return (f"{names[1]} was ignored: {names[0]} is there too.",)
 
 
 def _validated(
@@ -185,6 +185,17 @@ def configure(repository: Repository, slug: str) -> Loaded:
 _GITHUB_FIELDS = {
     f"{section}.{key}": key for section, keys in KEYS.items() for key in keys
 }
+# The getter that returns the value a step uses for each field of the file.
+_GETTERS: dict[str, Callable[[], object]] = {
+    "draft": settings.draft_mode,
+    "squash": settings.squash_on_ready,
+    "branch_update": settings.branch_update,
+    "base_branch": settings.base_branch,
+    "resolve_threads": settings.resolve_threads,
+    "read_check": settings.read_check,
+    "auto_merge": settings.auto_merge,
+    "skip_checks": settings.skipped_checks,
+}
 
 
 def resolved(loaded: Loaded) -> dict[str, SettingRecord]:
@@ -201,7 +212,7 @@ def resolved(loaded: Loaded) -> dict[str, SettingRecord]:
     for path, field in _GITHUB_FIELDS.items():
         operator = _operator_source(github, field)
         given = getattr(file, field) if file else None
-        used = _used(field)
+        used = _GETTERS[field]()
         source = "repository" if given is not None and given == used else operator
         value = list(used) if isinstance(used, tuple) else used
         values[path] = {"value": value, "source": source}
@@ -209,7 +220,12 @@ def resolved(loaded: Loaded) -> dict[str, SettingRecord]:
     for role in ROLES:
         if file and role in file.roles and file.roles[role] in config.profiles:
             source: SettingSource = "repository"
-        elif role in config.roles or "default" in config.roles or _main_model():
+        # `WONKA_MODEL` names the model of the roles the config leaves out.
+        elif (
+            role in config.roles
+            or "default" in config.roles
+            or os.getenv("WONKA_MODEL")
+        ):
             source = "config"
         else:
             source = "default"
@@ -217,28 +233,8 @@ def resolved(loaded: Loaded) -> dict[str, SettingRecord]:
     return values
 
 
-def _main_model() -> bool:
-    """Whether `WONKA_MODEL` names the model of the roles the config leaves out."""
-    return bool(os.getenv("WONKA_MODEL"))
-
-
 def _operator_source(github: GitHubSettings, field: str) -> SettingSource:
     return "config" if field in github.given else "default"
-
-
-def _used(field: str) -> object:
-    """Return the value the step's getter gives a field of the file."""
-    getters: dict[str, Callable[[], object]] = {
-        "draft": settings.draft_mode,
-        "squash": settings.squash_on_ready,
-        "branch_update": settings.branch_update,
-        "base_branch": settings.base_branch,
-        "resolve_threads": settings.resolve_threads,
-        "read_check": settings.read_check,
-        "auto_merge": settings.auto_merge,
-        "skip_checks": settings.skipped_checks,
-    }
-    return getters[field]()
 
 
 def record(

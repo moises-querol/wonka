@@ -168,7 +168,6 @@ class RepositoryFileError(ValueError):
     """The repository's file cannot be used; `problems` name each key and why."""
 
     def __init__(self, name: str, problems: list[str]) -> None:
-        self.name = name
         self.problems = tuple(problems)
         super().__init__("\n".join(f"{name}: {problem}" for problem in problems))
 

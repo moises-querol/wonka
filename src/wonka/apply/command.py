@@ -509,10 +509,12 @@ def _apply_run(
     slug = log.code_slug
     pull_request = github.find_pull_request(slug, repository.current_branch())
     record(log.data, loaded, toolchains)
-    if pull_request:
-        report(github, log.data, loaded, slug, pull_request.number)
-    else:
-        report(github, log.data, loaded, reference.slug, reference.number)
+    target, number = (
+        (slug, pull_request.number)
+        if pull_request
+        else (reference.slug, reference.number)
+    )
+    report(github, log.data, loaded, target, number)
     log.save()
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
