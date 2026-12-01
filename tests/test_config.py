@@ -521,3 +521,30 @@ def test_open_pull_requests_are_limited_to_five_unless_configured(
 
     config_file.write_text("[github]\nmax_open_pull_requests = 9\n", encoding="utf-8")
     assert settings.max_open_pull_requests() == 9
+
+
+def test_allowed_images_are_read_from_the_toolchains_table(config_file: Path) -> None:
+    config_file.write_text(
+        '[toolchains]\nallowed_images = ["ghcr.io/acme/*"]\n'
+        '[toolchains.go]\nimage = "mirror.local/go:{version}"\n',
+        encoding="utf-8",
+    )
+
+    loaded = settings.config()
+
+    assert loaded.allowed_images == ("ghcr.io/acme/*",)
+    assert loaded.toolchains["go"].configured
+    assert not loaded.toolchains["node"].configured
+
+
+def test_allowed_images_must_be_a_list_of_strings(config_file: Path) -> None:
+    config_file.write_text('[toolchains]\nallowed_images = "*"\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="allowed_images"):
+        settings.config()
+
+
+def test_the_github_keys_the_file_sets_are_known(config_file: Path) -> None:
+    config_file.write_text('[github]\ndraft = "never"\n', encoding="utf-8")
+
+    assert settings.config().github.given == frozenset({"draft"})

@@ -33,7 +33,8 @@
 
 [roles]
 # The profile, or <provider>:<model>, each role runs; `default` covers the
-# roles not listed.
+# roles not listed. A repository's .wonka.yaml may pick another of your
+# profiles for a role, never a provider or model of its own.
 # default = "opus-high"
 # triage = "anthropic:claude-haiku-5-5"
 
@@ -47,6 +48,9 @@
 # rebase = 40
 
 [github]
+# A repository's own .wonka.yaml replaces branch_update, base_branch, draft,
+# squash, read_check, skip_checks, and resolve_threads for that repository,
+# and may lower auto_merge, never raise it; the rest stays yours.
 url = "https://github.com"
 # What `wonka work` with no repository takes: these repositories, in order...
 # repositories = ["acme/widgets", "acme/gadgets"]
@@ -105,6 +109,10 @@ shutdown_seconds = 60            # how long running steps get to finish on SIGTE
 # rust-toolchain for Rust; .nvmrc, .node-version, or engines.node for Node),
 # or else `default_version`. The Rust image has neither clippy nor rustfmt, so
 # Rust has no lint commands unless an image with them and `lint` are set:
+# A repository's .wonka.yaml may name a toolchain's image only when it
+# matches one of these patterns (`*` is a wildcard) once `{version}` is filled
+# in; empty, it may name none. The image decides what Podman pulls and runs:
+allowed_images = []              # such as ["ghcr.io/acme/*"]
 # [toolchains.python]
 # image = "ghcr.io/astral-sh/uv:debian"
 # [toolchains.go]

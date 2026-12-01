@@ -16,6 +16,7 @@ top-level ones.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shlex
 import tomllib
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from wonka import settings
-from wonka.config import RepositorySettings
+from wonka.config import RepositorySettings, SettingSource
 from wonka.git.process import execute
 
 PYTHON = "python"
@@ -44,6 +45,7 @@ CUSTOM = "custom"
 ROOT = "."
 # Where an image takes the version the folder declares.
 VERSION = "{version}"
+logger = logging.getLogger(__name__)
 # A Go test runs offline against the modules the install downloaded; it never
 # fetches a toolchain of its own.
 GO_TEST_VARIABLES = {
@@ -111,7 +113,8 @@ class Toolchain:
     they run, inside `folder`, relative to the repository's root, in a
     container of `image`. `test` None means the folder has no tests to run,
     such as a Node app without a test script. `test_variables` reach the test
-    command only.
+    command only. `image_source` says where its image came from: `default`,
+    `config`, or `repository`.
     """
 
     name: str
@@ -121,6 +124,7 @@ class Toolchain:
     lint: tuple[str, ...] = ()
     test_variables: Mapping[str, str] = field(default_factory=dict)
     folder: str = ROOT
+    image_source: SettingSource = field(default="default", compare=False)
 
     @property
     def runs_pytest(self) -> bool:
@@ -251,6 +255,7 @@ def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain
             section.install or "",
             section.test,
             lint=section.lint or (),
+            image_source="config",
         )
     if (repository / RUST_MANIFEST).is_file():
         raise ToolchainError(undetected(slug, has_package=False, has_crate=True))
@@ -282,12 +287,12 @@ def _toolchain(
     else:
         defaults = _DEFAULTS[name]
     override = section.image if section else None
-    image = toolchain_image(name, folder_reader(directory), slug, override)
+    image, source = sourced_image(name, folder_reader(directory), slug, override)
     if (directory / NODE_PACKAGE).is_file():
         _check_node_modules_ignored(repository, slug, folder)
     if name == RUST:
         _check_target_ignored(repository, slug, folder)
-    return replace(defaults, image=image, folder=folder)
+    return replace(defaults, image=image, folder=folder, image_source=source)
 
 
 def folder_reader(directory: Path) -> Reader:
@@ -389,19 +394,61 @@ def declared_version(name: str, read: Reader) -> str | None:
 def toolchain_image(
     name: str, read: Reader, slug: str, override: str | None = None
 ) -> str:
-    """Return the image a folder of toolchain `name` runs in.
+    """Return the image a folder of toolchain `name` runs in, as `sourced_image`."""
+    return sourced_image(name, read, slug, override)[0]
 
-    `override` is the root's `[repositories]` image, which wins over the
-    user's `[toolchains.<name>]` keys, which win over the shipped ones.
-    `{version}` in either becomes the folder's declared version, or else the
-    toolchain's `default_version`.
+
+def sourced_image(
+    name: str, read: Reader, slug: str, override: str | None = None
+) -> tuple[str, SettingSource]:
+    """Return the image a folder of toolchain `name` runs in, and its source.
+
+    The repository's `.wonka.yaml` image wins over `override`, the root's
+    `[repositories]` image, which wins over the user's `[toolchains.<name>]`
+    keys, which win over the shipped ones. `{version}` in any becomes the
+    folder's declared version, or else the toolchain's `default_version`. The
+    repository's image is used only when one of the operator's
+    `allowed_images` matches it once its version is filled in; otherwise the
+    operator's image runs.
     """
     configured = settings.toolchain_image(name)
     version = declared_version(name, read) or configured.default_version
     table = f"[toolchains.{name}]"
+    wanted = settings.repository_image(name)
+    if wanted is not None:
+        image = _repository_image(name, wanted, version)
+        if image is not None:
+            return image, "repository"
     if override is not None:
-        return fill_version(override, version, f'[repositories."{slug}"]', table)
-    return fill_version(configured.image, version, table, table)
+        where = f'[repositories."{slug}"]'
+        return fill_version(override, version, where, table), "config"
+    source: SettingSource = "config" if configured.configured else "default"
+    return fill_version(configured.image, version, table, table), source
+
+
+def _repository_image(name: str, wanted: str, version: str | None) -> str | None:
+    """Return the repository file's image with its version, or None when refused."""
+    if VERSION in wanted and version is None:
+        logger.warning(
+            "toolchains.%s.image %r has %s, but the folder declares no version; "
+            "the operator's image runs",
+            name,
+            wanted,
+            VERSION,
+        )
+        return None
+    image = wanted.replace(VERSION, version or "")
+    patterns = settings.allowed_images()
+    if not settings.is_allowed_image(image, patterns):
+        logger.warning(
+            "toolchains.%s.image %r matches none of allowed_images (%s); the "
+            "operator's image runs",
+            name,
+            image,
+            ", ".join(patterns) or "none",
+        )
+        return None
+    return image
 
 
 def custom_image(slug: str, image: str) -> str:

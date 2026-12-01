@@ -75,6 +75,9 @@ src/wonka/          # the package
   settings.py       # settings shared by the commands, read from the config file
   config.py         # the settings the config file gives: roles, profiles, sections
   config_file.py    # reading the config file and its profiles folder
+  repository_config.py    # a target repository's `.wonka.yaml`: its keys and their validation
+  repository_schema.py    # the JSON Schema of `.wonka.yaml`, written from those keys
+  repository_settings.py  # reading `.wonka.yaml` for a step, applying it, and logging it
   models.py         # model providers and settings, and the chat models from them
   reasoning_details.py  # the streamed reasoning OpenRouter wants back
   agent.py          # the agent runner, its step and time limits, and single calls
@@ -109,6 +112,7 @@ src/wonka/          # the package
   git/              # git and gh: clones, GitHub API, identity:
     process.py      #   the subprocess runner shared by the git and gh wrappers
     repository.py   #   local git operations on one clone
+    conflicts.py    #   the conflicts an update left in a file
     host.py         #   the one GitHub web and API host Wonka uses
     account.py      #   who Wonka acts as: the user of `gh`, or a GitHub App
     records.py      #   repository and issue references, and the records read from GitHub
@@ -121,7 +125,7 @@ src/wonka/          # the package
   prompts/          # packaged prompts and the fencing of untrusted text
 skills/             # agent skills in the Agent Skills format, and the POSIX script that installs them
 tests/              # the tests, in the same folders as the package they cover
-docs/               # the guide, the architecture, and the FAQ
+docs/               # the guide, the architecture, the FAQ, and the published `.wonka.yaml` schema
 .github/workflows/  # CI, the release to PyPI and GHCR, the documentation site, and merging Dependabot's minor and patch updates
 deploy/             # systemd user units that run `serve` and, from timers, `work` and `clean`
 dockerfiles/        # the optional image of Wonka itself, built from the release wheel
@@ -148,6 +152,24 @@ declare, so the config keeps the template.
 Before any work, a command loads the environment, the config file, and the
 profiles folder beside it, and checks that the keys of the models it will use are set.
 `doctor` reports the same problems as checklist lines instead.
+
+**The repository's file.** A target repository's `.wonka.yaml` changes the
+settings of the steps on it, read through the same module-level getters as the
+config file:
+
+- A step reads it once its clone is fetched, validates it against the config
+  as loaded then, and sets the result in a context variable for the rest of
+  the step; the getters lay it over the config file's values and apply the
+  operator's limits last, on each call.
+- `plan` and `apply` each open a scope that starts with no file and restores
+  the one before it, so `serve` and `work` steps on several repositories at
+  once, each in its own thread and context, read their own settings.
+- The base branch is set on the clone after the file is read, since the file
+  may name it; the file itself always comes from the default branch, so this
+  cannot loop.
+- One table of keys defines each setting's type and values; the validator and
+  the JSON Schema published with the documentation site are both written from
+  it, and a test fails when the committed schema differs.
 
 **Models.** Each agent or model call has a role, and each role runs one
 profile: a model and its tuning. Every tuning setting comes from that one
@@ -879,6 +901,18 @@ repository files. Two kinds need more:
   below the clone without following a link. A link anywhere on the way, even
   one that stays inside the clone, skips the file, and so does a link swapped
   in while it is opened.
+- **`.wonka.yaml`** is the one file that changes how Wonka acts, so it is
+  read only from the default branch's commit as fetched, through git, never
+  from the clone's files or a branch Wonka or a pull request changes: a pull
+  request cannot change the settings that merge it. A link, or a file over
+  64 KiB, is refused unread, and it is parsed with YAML's safe loader. It may
+  set only how Wonka treats the repository's code; what spends the operator's
+  money or time, decides whom Wonka trusts, or names the operator's paths and
+  credentials is an error there. `auto_merge` may only be lowered, roles only
+  pick among the operator's profiles, and an image, which decides what
+  Podman pulls and runs, must match a pattern the operator allows, checked
+  again once the folder's version is filled in. A file with any error applies
+  not at all.
 - **Lessons** outlive their issue and reach every later issue of the
   repository. They are learned only from trusted people's comments and Wonka's
   own log, and may not concern credentials, the environment, the network, CI

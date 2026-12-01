@@ -201,6 +201,26 @@ class GitHub(Merging):
             if entry.get("type") == "blob"
         )
 
+    def root_entries(self, slug: str, branch: str) -> dict[str, tuple[str, str, int]]:
+        """Return the mode, git hash, and size of each entry at a branch's root."""
+        payload = json.loads(self._api(slug, f"repos/{slug}/git/trees/{branch}"))
+        return {
+            str(entry["path"]): (
+                str(entry.get("mode", "")),
+                str(entry.get("sha", "")),
+                int(entry.get("size") or 0),
+            )
+            for entry in payload.get("tree", [])
+        }
+
+    def blob(self, slug: str, sha: str) -> bytes:
+        """Read and base64-decode one file's content by its git hash."""
+        payload = json.loads(self._api(slug, f"repos/{slug}/git/blobs/{sha}"))
+        try:
+            return base64.b64decode("".join(str(payload["content"]).split()))
+        except (KeyError, binascii.Error, ValueError) as error:
+            raise GitError(f"GitHub returned no contents for blob {sha}.") from error
+
     def latest_commit(self, slug: str, branch: str) -> str:
         """Return the commit at the head of a branch."""
         payload = json.loads(self._api(slug, f"repos/{slug}/branches/{branch}"))

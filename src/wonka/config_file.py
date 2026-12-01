@@ -98,6 +98,8 @@ _PATH_FIELDS = {"workspace", "prompts"}
 # toolchain's image; the file's own tables replace the keys they set.
 DEFAULTS = Path(__file__).with_name("defaults.toml")
 _TOOLCHAIN_FIELDS = {"image", "default_version"}
+# The `[toolchains]` key of the patterns a repository's own image must match.
+_ALLOWED_IMAGES = "allowed_images"
 _REPOSITORY_FIELDS = {"image", "install", "test", "lint", "folders"}
 _CHOICES = {
     "draft": DraftMode,
@@ -188,6 +190,7 @@ class _Parser:
             serve=self.serve(self.section("serve", data)),
             repositories=self.repositories(data),
             toolchains=self.toolchains(data),
+            allowed_images=self.allowed_images(data),
         )
 
     def provider(
@@ -399,6 +402,7 @@ class _Parser:
             resolve_threads=resolve,
             app=AppCredentials(str(app_id), key_file) if app_id and key_file else None,
             commit_email_domain=domain,
+            given=frozenset(table),
         )
 
     def slugs(self, name: str, table: dict[str, object]) -> tuple[str, ...]:
@@ -494,7 +498,9 @@ class _Parser:
     def toolchains(self, data: dict[str, object]) -> dict[str, ToolchainImage]:
         """Read each toolchain's image: the shipped table with the keys set here."""
         shipped = shipped_toolchains()
-        given = self.tables("toolchains", data)
+        section = dict(self.section("toolchains", data))
+        section.pop(_ALLOWED_IMAGES, None)
+        given = self.tables("toolchains", {"toolchains": section})
         for name, table in given.items():
             where = f"[toolchains.{name}]"
             if name not in shipped:
@@ -509,8 +515,14 @@ class _Parser:
             toolchains[name] = ToolchainImage(
                 image=self.required(where, "image", table.get("image")),
                 default_version=self.string(where, "default_version", table),
+                configured="image" in given.get(name, {}),
             )
         return toolchains
+
+    def allowed_images(self, data: dict[str, object]) -> tuple[str, ...]:
+        """Read the patterns an image a repository's `.wonka.yaml` names must match."""
+        section = self.section("toolchains", data)
+        return self.strings("[toolchains]", _ALLOWED_IMAGES, section)
 
     def repository(self, slug: str, table: dict[str, object]) -> RepositorySettings:
         where = f'[repositories."{slug}"]'

@@ -1329,6 +1329,9 @@ can still talk a model into breaking them. So:
 - **Give a cloud host no identity of its own** for unattended `work`, such as
   an instance role, and block the repository's code from the metadata service,
   so that code cannot pick up the host's cloud credentials.
+- **Allow images with care.** `[toolchains]` `allowed_images` lets a
+  repository's `.wonka.yaml` pick the image your Podman pulls and runs, so
+  list only registries and namespaces you trust, never `*`.
 - **Read the lessons Wonka prints**, since they reach every later issue.
 - **Install a GitHub App only where you trust Wonka**, since its key acts on
   every repository it is installed on. If the key may have leaked, delete it
@@ -1619,6 +1622,7 @@ Relative paths are relative to the config file.
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 | `[toolchains.<name>]` `image` | The shipped image, as [Safety](#safety) lists | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. `{version}` in it becomes the version the folder declares, else `default_version`; an image with `{version}` and no version to put there stops the run naming the table. Name the registry, as in `docker.io/library/golang:{version}`: Wonka pulls only such a name, and a short one resolves only where Podman has an alias for it. Set `rust`'s to an image with clippy and rustfmt to lint Rust |
+| `[toolchains]` `allowed_images` | `[]` | Patterns, `*` as wildcard, such as `["ghcr.io/acme/*"]`, one of which an image a repository's `.wonka.yaml` names must match; empty, the file may name none |
 | `[toolchains.<name>]` `default_version` | `1` for `go` and `rust`, `lts` for `node`, unset for `python` | What `{version}` becomes in a folder that declares no version |
 | `[repositories."<owner>/<repository>"]` `image`, `install`, `test`, `lint` | Detected from the files | Override the toolchain detected at the repository's root; an unset field keeps the detected value, and `lint = []` removes the lint commands. `{version}` in `image` works as in `[toolchains.<name>]`, except for a root no toolchain's files name |
 | `[repositories."<owner>/<repository>"]` `folders` | Every top-level folder | Folders, relative to the root, that may hold a toolchain besides the root's, such as `["apps/web"]`; they replace the top-level ones |
@@ -1697,6 +1701,72 @@ command and lint commands in its folder, alongside the commands the guidelines
 write as code and those the skills' `allowed-tools` permit. Both are read
 when an agent starts, so a guideline or skill an agent writes permits it
 nothing.
+
+### A repository's own settings
+
+A repository Wonka works on may commit `.wonka.yaml`, or `.wonka.yml`, at its
+root to say how Wonka treats it. Its maintainers then review the settings in
+pull requests like any other change, and need no access to your config:
+
+```yaml
+# yaml-language-server: $schema=https://moises-querol.github.io/wonka/schema/wonka.v1.json
+version: 1
+pull_requests:
+  draft: always
+  squash: false
+  branch_update: merge
+  base_branch: develop
+merging:
+  auto_merge: S
+  skip_checks: ["Vercel*"]
+roles:
+  implement: opus-high
+toolchains:
+  go:
+    image: ghcr.io/acme/go-build:{version}
+```
+
+- **Where it is read.** Each plan and apply step reads the file from the head
+  of the repository's default branch, as the step fetched it, never from an
+  issue branch, a pull request, or the clone's files. A change to it takes
+  effect once it reaches the default branch, so a pull request cannot change
+  the settings that merge it. With both names present, `.wonka.yaml` wins and
+  the issue's `log.json` notes that `.wonka.yml` was ignored.
+- **Precedence.** Wonka's defaults, then `[github]`, then
+  `[repositories."<owner>/<repository>"]`, then the file, then your limits.
+  `wonka work --yolo` still merges any size.
+- **Mistakes.** A file that fails validation, is larger than 64 KiB, or is a
+  symbolic link is not applied at all: the step runs with your settings alone.
+  Wonka comments the errors, each naming the file, the key path, and the
+  reason, once on the issue or pull request it is working on, and again only
+  after the file changes on the default branch.
+- **What applied.** The `settings` entry of the issue's `log.json` holds each
+  setting the last step used and its source: `default`, `config`, or
+  `repository`, with the image each toolchain ran in and its source.
+  `wonka doctor <url>` prints the same for a repository, or the file's errors.
+- **Schema.** Editors that read the comment above check the file against the
+  schema at that address.
+
+| Key | Owner | Limit |
+| --- | --- | --- |
+| `version` | Required | `1` |
+| `pull_requests.draft` | Repository | `until-green`, `always`, or `never`; replaces `[github]` `draft` |
+| `pull_requests.squash` | Repository | `true` or `false`; replaces `[github]` `squash` |
+| `pull_requests.branch_update` | Repository | `rebase` or `merge`; replaces `[github]` `branch_update` |
+| `pull_requests.base_branch` | Repository | A branch the repository has; replaces `[github]` `base_branch`. The file itself is still read from the default branch |
+| `pull_requests.resolve_threads` | Repository | `bots`, `always`, or `never`; replaces `[github]` `resolve_threads` |
+| `pull_requests.read_check` | Repository | `true` or `false`; replaces `[github]` `read_check` |
+| `merging.skip_checks` | Repository | A list of check names, `*` as wildcard; replaces your `[github]` `skip_checks` for this repository |
+| `merging.auto_merge` | You limit it | `never`, `S`, or `M`, capped at your `[github]` `auto_merge` (`never` < `S` < `M` < `yolo`); `yolo` is an error |
+| `roles.<role>` | You limit it | The name of a profile your `profiles` folder defines, never a provider, model, address, or key; the roles it leaves out keep yours, and `default` is an error |
+| `toolchains.<name>.image` | You limit it | Used only when it matches one of your `[toolchains]` `allowed_images` once `{version}` is filled in; with none, every image is refused. It wins over `[repositories."<owner>/<repository>"]` `image` and `[toolchains.<name>]`, and `default_version` stays yours |
+
+Every other setting is yours alone and an error in the file: the budget,
+timeouts, `max_rounds`, `max_agent_steps`, trusted associations and logins,
+`max_bot_runs`, `max_open_pull_requests`, the label and branch prefix,
+toolchain commands, `default_version`, `allowed_images`, the App, and paths.
+An image the file names is refused at the step, and yours runs, when the
+folder's own version no longer matches `allowed_images`.
 
 ### Prompts
 

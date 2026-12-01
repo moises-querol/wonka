@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import shutil
 import subprocess
 from collections.abc import Callable, Collection, Sequence
@@ -13,6 +12,7 @@ from typing import Literal
 
 from wonka import confined
 from wonka.git import protected
+from wonka.git.conflicts import CONFLICT_MARKER, conflict_ranges
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 from wonka.git.protected import ProtectedChangeError
 
@@ -31,16 +31,25 @@ _GUIDELINE_FILES = (
 # Folders whose subfolders each hold an Agent Skill, with its SKILL.md.
 _SKILL_FOLDERS = (".agents/skills", ".claude/skills")
 _REMOTE_REFS = "refs/remotes/origin/"
+# The git modes of a regular file, as opposed to a link, folder, or submodule.
+_REGULAR_MODES = ("100644", "100755")
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
-# The lines git puts around each side of a conflict.
-_CONFLICT_MARKER = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.MULTILINE)
 Credentials = Callable[[], dict[str, str]]
 # How a branch behind its base catches up: replayed onto it, or merged with it.
 UpdateMethod = Literal["rebase", "merge"]
-# Lines kept around each conflict when a request shows it.
-_HUNK_CONTEXT = 3
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CommittedFile:
+    """A file of a commit: its git hash, mode, size, and text when it was read."""
+
+    name: str
+    blob: str
+    mode: str
+    size: int
+    text: str | None
 
 
 @dataclass(frozen=True)
@@ -49,28 +58,6 @@ class Identity:
 
     name: str
     email: str
-
-
-def _conflict_ranges(lines: Sequence[str]) -> list[tuple[int, int]]:
-    """Return the line ranges of the conflicts in lines, with the lines around them.
-
-    Conflicts close enough to share those lines come back as one range.
-    """
-    ranges: list[tuple[int, int]] = []
-    start = None
-    for index, line in enumerate(lines):
-        if line.startswith("<<<<<<<") and _CONFLICT_MARKER.match(line):
-            start = index if start is None else start
-        elif start is not None and line.startswith(">>>>>>>"):
-            first = max(start - _HUNK_CONTEXT, 0)
-            last = min(index + 1 + _HUNK_CONTEXT, len(lines))
-            if ranges and first <= ranges[-1][1]:
-                first = ranges.pop()[0]
-            ranges.append((first, last))
-            start = None
-    if start is not None:
-        ranges.append((max(start - _HUNK_CONTEXT, 0), len(lines)))
-    return ranges
 
 
 @dataclass(frozen=True)
@@ -334,7 +321,7 @@ class Repository:
             name
             for name in files
             if (text := confined.read_text(self.path, name)) is not None
-            and _CONFLICT_MARKER.search(text)
+            and CONFLICT_MARKER.search(text)
         ]
 
     def conflict_hunks(self, files: Sequence[str]) -> str:
@@ -347,7 +334,7 @@ class Repository:
             lines = text.split("\n")
             hunks += [
                 f"{name}, lines {first + 1} to {last}:\n" + "\n".join(lines[first:last])
-                for first, last in _conflict_ranges(lines)
+                for first, last in conflict_ranges(lines)
             ]
         return "\n\n".join(hunks)
 
@@ -578,6 +565,22 @@ class Repository:
     def has_workflows(self) -> bool:
         """Whether the clone has any GitHub Actions workflow file."""
         return any(path.parts[:2] == (".github", "workflows") for path in self.files())
+
+    def default_branch_file(self, name: str, limit: int) -> CommittedFile | None:
+        """Return a file at the root of the fetched default branch, or None.
+
+        Its text is read only from a regular file of at most `limit` bytes, so
+        a link, a folder, or a large file is never read.
+        """
+        reference = f"{_REMOTE_REFS}{self.default_branch()}"
+        listed = self._git("ls-tree", "-z", reference, "--", name).rstrip("\0")
+        if not listed:
+            return None
+        mode, kind, blob = listed.partition("\t")[0].split()
+        size = int(self._git("cat-file", "-s", blob)) if kind == "blob" else 0
+        regular = mode in _REGULAR_MODES and size <= limit
+        text = self._git("cat-file", "blob", blob) if regular else None
+        return CommittedFile(name, blob, mode, size, text)
 
     def guidelines(self) -> list[tuple[str, str]]:
         """Return the repository's guideline files that exist, as path and text.

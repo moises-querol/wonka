@@ -162,6 +162,8 @@ class FakeGitHub:
         self.repository_languages: dict[str, int] = {}
         # Extra paths of the branch's tree, beyond `repository_contents`.
         self.tree_paths: list[str] = []
+        # Paths of `repository_contents` that are symbolic links.
+        self.links: set[str] = set()
         self.read_failures: dict[str, Exception] = {}
         self.content_reads: list[tuple[str, str, str]] = []
         self.removed_labels: list[tuple[int, str]] = []
@@ -286,6 +288,28 @@ class FakeGitHub:
             if owner == slug and ref == branch
         ]
         return (*files, *self.tree_paths)
+
+    def root_entries(self, slug: str, branch: str) -> dict[str, tuple[str, str, int]]:
+        """List the root's files of `repository_contents`; `links` are links."""
+        if "tree" in self.read_failures:
+            raise self.read_failures["tree"]
+        return {
+            path: (
+                "120000" if path in self.links else "100644",
+                f"blob-of-{path}",
+                len(content),
+            )
+            for (owner, path, ref), content in self.repository_contents.items()
+            if owner == slug and ref == branch and "/" not in path
+        }
+
+    def blob(self, slug: str, sha: str) -> bytes:
+        path = sha.removeprefix("blob-of-")
+        return next(
+            content
+            for (owner, name, _), content in self.repository_contents.items()
+            if owner == slug and name == path
+        )
 
     def labelled_issues(
         self, slug: str, label: str, state: str = "open"

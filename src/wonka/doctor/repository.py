@@ -20,6 +20,7 @@ from wonka.git import (
     default_branch,
     remote_has_branch,
 )
+from wonka.repository_settings import describe, load_remote
 from wonka.toolchain import (
     CUSTOM,
     GO,
@@ -72,7 +73,8 @@ def check_repository(
                 "GitHub authentication or App installation was not verified",
             )
     else:
-        _repository_reads(checklist, GitHub(account), reference, environment)
+        with settings.repository_scope():
+            _repository_reads(checklist, GitHub(account), reference, environment)
     checklist.add(
         State.NOT_VERIFIED,
         "push permission",
@@ -118,6 +120,12 @@ def _repository_reads(
         remote,
         "Grant repository contents read access and check the URL and credentials.",
     )
+    if branch is None:
+        checklist.add(
+            State.NOT_VERIFIED, _SETTINGS_CHECK, "the default branch is unknown"
+        )
+    else:
+        _settings_check(checklist, github, slug, branch)
     base = settings.base_branch()
     if base and branch is not None:
 
@@ -166,6 +174,38 @@ def _repository_reads(
         kinds = {*folders.values(), *([root] if root else [])}
         _languages_check(checklist, github, slug, kinds)
     _images_check(checklist, github, slug, branch, {ROOT: root} | (folders or {}))
+
+
+_SETTINGS_CHECK = "repository settings"
+
+
+def _settings_check(
+    checklist: Checklist, github: GitHub, slug: str, branch: str
+) -> None:
+    """Apply the default branch's `.wonka.yaml` to the checks that follow.
+
+    Reports the settings it resolves to with their sources, or its errors,
+    which leave the operator's settings in force as in a step.
+    """
+    try:
+        loaded = load_remote(github, slug, branch, settings.config())
+    except GitError as error:
+        checklist.add(
+            State.FAIL,
+            _SETTINGS_CHECK,
+            f"{error}. Grant contents read access on this repository.",
+        )
+        return
+    settings.use_repository(loaded.file)
+    if loaded.problems:
+        checklist.add(
+            State.FAIL,
+            _SETTINGS_CHECK,
+            f"{' '.join(loaded.problems)}; steps use the operator's settings "
+            f"until it is fixed. {describe(loaded)}",
+        )
+    else:
+        checklist.add(State.PASS, _SETTINGS_CHECK, describe(loaded))
 
 
 _ISSUE_WRITES_CHECK = "issue, sub-issue, and blocked-by creation"
@@ -492,6 +532,7 @@ def _repository_check_names(
     return (
         *issue,
         "repository clone access",
+        _SETTINGS_CHECK,
         *base,
         "pull requests read",
         _ISSUE_WRITES_CHECK,

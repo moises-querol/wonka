@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moises-querol.github.io/wonka/schema/wonka.v1.json",
+  "title": "Wonka repository settings",
+  "description": "How Wonka works on this repository, read from .wonka.yaml at the root of its default branch. Keys the operator alone sets are not allowed.",
+  "type": "object",
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "The file's format."
+    },
+    "pull_requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "description": "When Wonka's pull requests are drafts: until their checks pass, always, or never.",
+          "enum": [
+            "until-green",
+            "always",
+            "never"
+          ]
+        },
+        "squash": {
+          "description": "Whether Wonka folds its commits into one when it marks a draft ready.",
+          "type": "boolean"
+        },
+        "branch_update": {
+          "description": "How a branch behind its base branch catches up with it.",
+          "enum": [
+            "rebase",
+            "merge"
+          ]
+        },
+        "base_branch": {
+          "description": "The branch work starts from and pull requests target, instead of the default branch.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9._/-]*)$"
+        },
+        "resolve_threads": {
+          "description": "Whose review threads Wonka resolves once it changed code for them.",
+          "enum": [
+            "bots",
+            "always",
+            "never"
+          ]
+        },
+        "read_check": {
+          "description": "Whether a person must reply with the word hidden in Wonka's review comments before it marks a pull request ready or merges it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "merging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto_merge": {
+          "description": "The largest measured size of pull request Wonka merges itself, or never; capped at the operator's value.",
+          "enum": [
+            "never",
+            "S",
+            "M"
+          ]
+        },
+        "skip_checks": {
+          "description": "The CI checks Wonka ignores, each name may use `*` wildcards; replaces the operator's list.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "implement": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "review": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "refactor": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "rebase": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "triage": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "amend": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "pull_request": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        },
+        "lessons": {
+          "description": "The name of a profile the operator's config defines, for this role.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "The profile each role runs, among the operator's profiles."
+    },
+    "toolchains": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "python": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "The image this toolchain runs in, `{version}` standing for the version the folder declares; it must match one of the operator's allowed_images.",
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9._/:@-]|\\{version\\})*)$"
+            }
+          },
+          "description": "The python toolchain."
+        },
+        "go": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "The image this toolchain runs in, `{version}` standing for the version the folder declares; it must match one of the operator's allowed_images.",
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9._/:@-]|\\{version\\})*)$"
+            }
+          },
+          "description": "The go toolchain."
+        },
+        "node": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "The image this toolchain runs in, `{version}` standing for the version the folder declares; it must match one of the operator's allowed_images.",
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9._/:@-]|\\{version\\})*)$"
+            }
+          },
+          "description": "The node toolchain."
+        },
+        "rust": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "description": "The image this toolchain runs in, `{version}` standing for the version the folder declares; it must match one of the operator's allowed_images.",
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9._/:@-]|\\{version\\})*)$"
+            }
+          },
+          "description": "The rust toolchain."
+        }
+      },
+      "description": "The image each toolchain runs in."
+    }
+  }
+}
