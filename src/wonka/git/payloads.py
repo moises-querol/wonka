@@ -53,6 +53,10 @@ def labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
         *(str(payload.get(key) or "") for key in ("created_at", "title", "body")),
         open=payload.get("state", "open") == "open",
         comments=int(payload.get("comments") or 0),
+        labels=tuple(
+            str(label["name"] if isinstance(label, dict) else label)
+            for label in payload.get("labels") or []
+        ),
     )
 
 

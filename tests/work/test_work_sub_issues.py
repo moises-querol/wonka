@@ -8,7 +8,7 @@ from helpers import SPLIT_PLAN, FakeAgentRuns, printed, read_log
 from split_fixtures import write_log
 
 from wonka import cli
-from wonka.git import Comment, GitError, IssueReference
+from wonka.git import Comment, GitError, IssueReference, LabelledIssue
 from wonka.settings import workspace_root
 from wonka.work import command as work_command
 from wonka.workspace.issue import IssueWorkspace
@@ -188,7 +188,7 @@ def test_planning_a_parent_again_is_refused_once_a_piece_is_filed(
     assert "- acme/widgets#101: Add the command" in reply
 
 
-def test_linking_a_split_looks_each_issue_up_once_and_lists_its_sub_issues_twice(
+def test_linking_a_split_looks_each_issue_up_once_and_lists_its_sub_issues_thrice(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     after_both = (
@@ -203,11 +203,105 @@ def test_linking_a_split_looks_each_issue_up_once_and_lists_its_sub_issues_twice
     docs = IssueReference("acme", "widgets", 102)
     assert github.blocked_by_links == {101: [100], 102: [100, 101]}
     assert github.issue_id_lookups == [PARSER, COMMAND, docs]
-    # Once to see what is linked, and again once the pieces are.
-    assert github.sub_issue_listings == [ISSUE, ISSUE]
+    # Once to see whether a person split it, once to see what is linked, and
+    # again once the pieces are.
+    assert github.sub_issue_listings == [ISSUE, ISSUE, ISSUE]
     github.sub_issue_listings.clear()
 
     work_command.step(github, ISSUE)  # type: ignore[arg-type]
 
-    assert github.sub_issue_listings == [ISSUE]
+    # Once to see whether a person split it, and once for the status.
+    assert github.sub_issue_listings == [ISSUE, ISSUE]
     assert f"| {docs.url} Document it | acme/widgets | open |" in github.status()
+
+
+HAND_MADE = IssueReference("acme", "widgets", 7)
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_parent_with_a_labelled_sub_issue_a_person_made_is_a_tracker(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    closed: bool,
+) -> None:
+    github.sub_issue_links[42] = [7]
+    github.issue_labels[7] = {"wonka"}
+    if closed:
+        github.closed_issue_numbers.append(7)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert agent_runs.requests == []
+    assert not labelled.exists()
+    assert (
+        f"Skipped: {ISSUE.url} tracks labelled sub-issues {HAND_MADE.url}; "
+        "Wonka works those instead."
+    ) in printed(capsys.readouterr().out)
+
+
+def test_an_unlabelled_sub_issue_a_person_made_leaves_the_parent_worked(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.sub_issue_links[42] = [7]
+    agent_runs.script = [lambda tools: "## Refused\nNot now.\n"]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert labelled.read_text(encoding="utf-8") == "## Refused\nNot now.\n"
+
+
+def test_a_labelled_sub_issue_wonka_filed_leaves_the_parent_worked(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _split(agent_runs)
+    github.issue_labels[100] = {"wonka"}
+    github.closed_issue_numbers.extend([100, 101])
+
+    work_command.step(github, ISSUE)  # type: ignore[arg-type]
+
+    assert 42 in github.closed_issue_numbers
+    assert "### Wonka: Done: every sub-issue is closed" in github.status()
+
+
+def test_a_parent_whose_sub_issues_github_cannot_list_is_worked(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.read_failures["sub_issues"] = GitError("gh failed: HTTP 502")
+    agent_runs.script = [lambda tools: "## Refused\nNot now.\n"]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert labelled.read_text(encoding="utf-8") == "## Refused\nNot now.\n"
+
+
+def test_a_labelled_sub_issue_wonka_filed_follows_only_its_parents_label(
+    labelled: Path,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _split(agent_runs)
+    github.issue_labels[42] = set()
+    github.issue_labels[100] = {"wonka"}
+    capsys.readouterr()
+
+    assert work_command.step(github, PARSER) is False  # type: ignore[arg-type]
+
+    assert "Skipped: the issue has no 'wonka' label." in capsys.readouterr().out
+    assert len(agent_runs.requests) == 1
+
+
+def test_a_labelled_sub_issue_wonka_filed_is_worked_once(
+    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _split(agent_runs)
+    github.issue_labels[100] = {"wonka"}
+    github.labelled.append(LabelledIssue(PARSER))
+    agent_runs.script = [lambda tools: "## Refused\nNot now.\n"]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    # The parent's split, then the parser once, though it is listed twice.
+    assert len(agent_runs.requests) == 2

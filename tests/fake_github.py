@@ -371,6 +371,7 @@ class FakeGitHub:
             LabelledIssue(
                 IssueReference.from_slug(reference.slug, number, self.host),
                 open=number not in self.closed_issue_numbers,
+                labels=tuple(sorted(self.issue_labels.get(number, ()))),
             )
             for number in numbers
         )
