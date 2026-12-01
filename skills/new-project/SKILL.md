@@ -1,7 +1,7 @@
 ---
 name: new-project
 description: Create a GitHub repository that Wonka can work in, in an organization where the Wonka GitHub App is installed, with a skeleton holding the agent guidelines, a Makefile, CI and the first milestone's dependencies, then hand over to plan-to-issues. Use when the user wants to start, create, set up or bootstrap a new project or repository for Wonka, or asks where to put a project idea before planning it.
-license: MIT
+license: Apache-2.0
 metadata:
   source: https://github.com/moises-querol/wonka
 ---

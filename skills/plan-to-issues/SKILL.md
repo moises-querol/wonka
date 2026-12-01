@@ -1,7 +1,7 @@
 ---
 name: plan-to-issues
 description: Turn a project idea into an architecture doc and a set of scoped GitHub issues, grouped into milestones as incremental MVPs and linked with "blocked by" relationships so Wonka can work independent issues in parallel. Use this whenever the user describes a project or a big feature and wants it planned, broken down, turned into issues, tickets, milestones, a roadmap or MVPs, or wants an architecture or design doc before building, even if they don't say "issues".
-license: MIT
+license: Apache-2.0
 metadata:
   source: https://github.com/moises-querol/wonka
 ---

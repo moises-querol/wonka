@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/moises-querol/wonka/actions/workflows/ci.yml"><img src="https://github.com/moises-querol/wonka/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
-  <a href="https://github.com/moises-querol/wonka/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+  <a href="https://github.com/moises-querol/wonka/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache 2.0 License"></a>
 </p>
 
 Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
@@ -214,4 +214,4 @@ are.
 
 ## License
 
-Wonka is released under the [MIT License](https://github.com/moises-querol/wonka/blob/main/LICENSE).
+Wonka is released under the [Apache License 2.0](https://github.com/moises-querol/wonka/blob/main/LICENSE).
