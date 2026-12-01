@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -10,6 +9,7 @@ from helpers import (
     PLAN,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     printed,
     publish_first,
@@ -36,7 +36,7 @@ WAITING = (
 
 
 def test_work_starts_no_issue_while_the_open_pull_requests_are_at_the_limit(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -73,7 +73,7 @@ def test_yolo_needs_drafts_until_green(
 
 
 def test_yolo_starts_issues_past_the_open_pull_request_limit(
-    labelled: Path,
+    labelled: StoredPlan,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -132,7 +132,7 @@ def test_yolo_takes_one_issue_per_cpu_up_to_4_unless_workers_is_given(
 
 
 def test_work_goes_on_with_an_issue_whose_pull_request_is_open_at_the_limit(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -191,7 +191,7 @@ def test_the_limit_counts_each_repositorys_own_pull_requests(
 
 
 def test_a_pull_request_opened_by_work_counts_toward_the_limit(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -218,7 +218,7 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
 
 
 def test_an_issue_without_the_label_holds_no_place_under_the_limit(
-    labelled: Path, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+    labelled: StoredPlan, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
@@ -239,7 +239,7 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
 
 @pytest.mark.parametrize("first", [42, 43])
 def test_work_reserves_the_pull_request_limit(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -282,8 +282,8 @@ def test_work_reserves_the_pull_request_limit(
     assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 0
 
     assert len(github.created) == 1
-    plans = [labelled, labelled.parent.parent / "43" / "plan.md"]
-    assert sum(plan.is_file() for plan in plans) == 1
+    plans = [labelled, StoredPlan(labelled.parent.parent / "43")]
+    assert sum(plan.exists() for plan in plans) == 1
     assert any("Waiting:" in line for line in printed(capsys.readouterr().out))
 
 

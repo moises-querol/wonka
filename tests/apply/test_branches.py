@@ -9,6 +9,7 @@ from fake_github import FakeGitHub
 from helpers import (
     BRANCH,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     git,
     publish_first,
@@ -23,7 +24,7 @@ from wonka.git import Comment
 
 
 def test_an_existing_branch_for_the_issue_is_reused_and_pulled(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -42,7 +43,7 @@ def test_an_existing_branch_for_the_issue_is_reused_and_pulled(
 
 
 def test_a_branch_outside_the_prefix_is_left_to_its_owner(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
     push_to_origin: Callable[..., None],
@@ -60,7 +61,7 @@ def test_a_branch_outside_the_prefix_is_left_to_its_owner(
 
 
 def test_the_prefix_of_new_branches_can_be_configured(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
 ) -> None:
@@ -74,7 +75,7 @@ def test_the_prefix_of_new_branches_can_be_configured(
 
 
 def test_the_branch_is_rebased_onto_new_default_branch_commits(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -96,7 +97,7 @@ def test_the_branch_is_rebased_onto_new_default_branch_commits(
 
 
 def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],

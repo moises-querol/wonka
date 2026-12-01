@@ -8,6 +8,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     Step,
+    StoredPlan,
     commit_file,
     git,
     publish_first,
@@ -24,7 +25,7 @@ from wonka.git import Comment
 
 
 def _comment_changes_nothing(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, *reviews: Step
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, *reviews: Step
 ) -> dict[str, Any]:
     github.comments = [Comment(1, "conversation", "me", "OWNER", "Thoughts?", "t1")]
     agent_runs.script = [lambda tools: "Nothing to change.", *reviews]
@@ -39,7 +40,7 @@ def _reviews(agent_runs: FakeAgentRuns) -> list[str]:
 
 
 def test_unchanged_files_keep_the_verdicts_and_still_run_the_tests(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     earlier = read_log(plan)["criteria"]
@@ -56,7 +57,7 @@ def test_unchanged_files_keep_the_verdicts_and_still_run_the_tests(
 
 
 def test_a_moved_base_branch_reviews_only_what_it_brought(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     publish_first(plan, agent_runs)
     main_clone = plan.parent / "main-clone"
@@ -77,7 +78,7 @@ def test_a_moved_base_branch_reviews_only_what_it_brought(
 
 
 def test_a_changed_file_gets_the_full_review(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [Comment(1, "conversation", "me", "OWNER", "Rename.", "t1")]
@@ -91,7 +92,7 @@ def test_a_changed_file_gets_the_full_review(
 
 
 def test_an_amended_plan_gets_the_full_review_of_unchanged_files(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     agent_runs.model.answers["amend.md"] = "add: It is fast"
@@ -108,7 +109,7 @@ def test_an_amended_plan_gets_the_full_review_of_unchanged_files(
 
 
 def test_a_failed_review_is_never_kept(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [Comment(1, "conversation", "me", "OWNER", "Fix.", "t1")]
@@ -127,7 +128,7 @@ def test_a_failed_review_is_never_kept(
 
 
 def test_a_round_cut_short_gets_the_full_review(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
 

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import fcntl
-import json
-import os
-from datetime import UTC, datetime
-from pathlib import Path
+from datetime import UTC, date, datetime
 
-from wonka.workspace.issue import IssueWorkspace, replace_file, tokens
+from wonka.store import Store
+from wonka.workspace.issue import tokens
 
 
-def _today() -> str:
+def _today() -> date:
     """The UTC day the shared daily spend is counted for."""
-    return datetime.now(UTC).date().isoformat()
+    return datetime.now(UTC).date()
 
 
 def spent_tokens(value: object) -> int:
@@ -23,39 +20,15 @@ def spent_tokens(value: object) -> int:
     return tokens(value).total()
 
 
-def _daily_total(path: Path) -> int:
-    """The total a budget file holds for today; a day gone by counts nothing."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    if not isinstance(data, dict) or data.get("day") != _today():
-        return 0
-    total = data.get("tokens")
-    return total if isinstance(total, int) and not isinstance(total, bool) else 0
-
-
-def _write_daily_total(path: Path, total: int) -> None:
-    """Replace a budget file in one step so readers never see a partial file."""
-    replace_file(path, json.dumps({"day": _today(), "tokens": total}, indent=2) + "\n")
-
-
-def daily_tokens_spent(workspace: IssueWorkspace, slug: str) -> int:
+def daily_tokens_spent(store: Store, slug: str) -> int:
     """Return the tokens issues changing `slug` spent today, in UTC."""
-    return _daily_total(workspace.budget(slug))
+    return store.daily_tokens(slug, _today())
 
 
-def record_daily_tokens(workspace: IssueWorkspace, slug: str, delta: int) -> None:
+def record_daily_tokens(store: Store, slug: str, delta: int) -> None:
     """Add `delta` tokens to today's total for issues changing `slug`.
 
-    The read and the write hold a cross-process lock, so spends of concurrent
-    `serve` workers all add up.
+    The store adds them in one step, so spends of concurrent `serve` workers
+    all add up.
     """
-    path = workspace.budget(slug)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_WRONLY)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        _write_daily_total(path, _daily_total(path) + delta)
-    finally:
-        os.close(descriptor)
+    store.add_daily_tokens(slug, _today(), delta)

@@ -5,7 +5,7 @@ from subprocess import CompletedProcess
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, configure, read_log, verdict, writes
+from helpers import FakeAgentRuns, StoredPlan, configure, read_log, verdict, writes
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER
@@ -24,7 +24,7 @@ def labelled(
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
-) -> Path:
+) -> StoredPlan:
     """Issue 42 carries the label; its first `work` plans `PLAN` and implements
     it. Return the plan's path."""
     github.labelled = [LabelledIssue(ISSUE)]
@@ -35,7 +35,7 @@ def labelled(
         verdict(),
         lambda tools: "Clean.",
     ]
-    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    return StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
 
 
 def comment(
@@ -53,7 +53,7 @@ def work() -> int:
 
 
 def test_every_trusted_command_gets_one_thumbs_up(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     github.on_issue = [
         comment(101, "/wonka help"),
@@ -71,7 +71,7 @@ def test_every_trusted_command_gets_one_thumbs_up(
 
 
 def test_a_misplaced_command_gets_a_thumbs_up_too(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     work()
     agent_runs.forget()
@@ -83,7 +83,7 @@ def test_a_misplaced_command_gets_a_thumbs_up_too(
 
 
 def test_a_failed_reaction_does_not_stop_the_command(
-    labelled: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+    labelled: StoredPlan, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     github.write_failures["reaction"] = GitError("gh failed: HTTP 403")
     github.on_issue = [comment(101, "/wonka help")]
@@ -97,7 +97,7 @@ def test_a_failed_reaction_does_not_stop_the_command(
 
 
 def test_a_trusted_comment_mentioning_wonka_gets_one_thumbs_up(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["rabbit[bot]"]\n')
     github.on_issue = [
@@ -122,7 +122,7 @@ def test_a_trusted_comment_mentioning_wonka_gets_one_thumbs_up(
 
 
 def test_a_command_mentioning_wonka_gets_one_thumbs_up(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     github.on_issue = [comment(101, "/wonka help @wonka")]
 
@@ -132,7 +132,7 @@ def test_a_command_mentioning_wonka_gets_one_thumbs_up(
 
 
 def test_mentions_on_the_pull_request_are_reacted_to_once(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     work()
     agent_runs.forget()

@@ -15,7 +15,13 @@ from dataclasses import dataclass, field
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.plan.sections import Piece, filed_pieces, pieces
-from wonka.settings import code_repositories, label, workspace_root
+from wonka.settings import (
+    code_repositories,
+    github_host,
+    label,
+    workspace_root,
+    workspace_store,
+)
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import IssueDetails, Log, new_log
 
@@ -60,43 +66,42 @@ def piece_issue(piece: Piece, host: GitHubHost) -> IssueReference | None:
 
 
 class WorkspacePlans:
-    """The plans of the issue workspaces, in path order, each read at most once.
+    """The stored plans, by repository and number, each read at most once.
 
     A delivery or a label check that looks up several issues reads every plan
-    once, not once per issue. A plan that cannot be read is left out.
+    once, not once per issue.
     """
 
     def __init__(self) -> None:
-        self._workspaces = IssueWorkspace.all(workspace_root())
-        self._read: list[tuple[IssueWorkspace, str]] = []
+        self._store = workspace_store()
+        self._issues = iter(self._store.issues())
+        self._read: list[tuple[IssueReference, str]] = []
 
-    def __iter__(self) -> Iterator[tuple[IssueWorkspace, str]]:
+    def __iter__(self) -> Iterator[tuple[IssueReference, str]]:
         index = 0
         while True:
             if index < len(self._read):
                 yield self._read[index]
                 index += 1
                 continue
-            workspace = next(self._workspaces, None)
-            if workspace is None:
+            listed = next(self._issues, None)
+            if listed is None:
                 return
-            try:
-                plan = workspace.plan.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            self._read.append((workspace, plan))
+            issue = IssueReference.from_slug(*listed, github_host())
+            plan = self._store.plan(issue)
+            if plan is not None:
+                self._read.append((issue, plan))
 
     def filed_piece(self, reference: IssueReference) -> FiledPiece | None:
         """Return the piece the first plan naming the issue filed it as."""
         name = issue_name(reference)
-        for workspace, plan in self:
+        for issue, plan in self:
             if name not in plan:
                 continue
             for piece in filed_pieces(plan):
                 if piece.issue == name:
-                    number = int(workspace.root.name)
                     parent = IssueReference.from_slug(
-                        workspace.slug, number, reference.host
+                        issue.slug, issue.number, reference.host
                     )
                     return FiledPiece(parent, piece, plan)
         return None
@@ -107,7 +112,7 @@ def filed_piece(
 ) -> FiledPiece | None:
     """Return the piece of a split Wonka filed as this issue, if it did.
 
-    The plans in the workspace say so, since Wonka names each piece it files
+    The stored plans say so, since Wonka names each piece it files
     after its issue there; an issue's own text could claim anything. `plans`
     are those already read for other issues.
     """
@@ -219,12 +224,7 @@ def readable_log(issue: IssueReference) -> Log | None:
 
 def parent_plan(parent: IssueReference) -> str:
     """The plan of a split's parent, or nothing while it has none."""
-    try:
-        return IssueWorkspace.for_issue(workspace_root(), parent).plan.read_text(
-            encoding="utf-8"
-        )
-    except OSError:
-        return ""
+    return workspace_store().plan(parent) or ""
 
 
 def _sharing(plan: str, slug: str) -> list[Piece]:

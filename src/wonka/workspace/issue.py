@@ -1,10 +1,8 @@
-"""Per-issue workspace folders, their log, and their lock."""
+"""Per-issue workspace folders and their log."""
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -13,9 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Unpack, cast
 
-from wonka.git import IssueReference
+from wonka.git import GitHubHost, IssueReference
 from wonka.redact import log_tail
-from wonka.workspace.lock import LOCK_FILE, _lock_refusal, _take_flock
+from wonka.store import Store, open_store
 from wonka.workspace.log import (
     LOG_VERSION,
     UPDATED,
@@ -29,12 +27,6 @@ from wonka.workspace.log import (
     StepTimes,
 )
 
-# The files an issue's folder holds beside its clone and its folders.
-PLAN_FILE = "plan.md"
-LOG_FILE = "log.json"
-REPORT_FILE = "report.md"
-# The tokens issues changing one repository spent in each UTC day.
-BUDGET_FILE = "budget.json"
 # The statuses of an issue no call is working on.
 _RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
@@ -44,13 +36,6 @@ logger = logging.getLogger(__name__)
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def replace_file(path: Path, text: str) -> None:
-    """Replace a file in one step, so readers never see a partial one."""
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
 
 
 def _number(mapping: dict[str, object], key: str) -> int:
@@ -107,48 +92,33 @@ def record_times(entry: StepTimes, save: Callable[[], None]) -> Iterator[None]:
 
 @dataclass(frozen=True)
 class IssueWorkspace:
-    """The folder holding one issue's clone, plan, and log.
+    """One issue: the folder of its clones, and its state in the store.
 
     Each issue has its own folder and clone, so several issues of the same
-    repository can be worked on at the same time.
+    repository can be worked on at the same time. Its log and plan live in
+    the store, never in the folder.
     """
 
     root: Path
+    issue: IssueReference
+    store: Store
 
     @classmethod
     def for_issue(cls, base: Path, reference: IssueReference) -> IssueWorkspace:
-        return cls(
-            base / reference.owner / reference.repository / str(reference.number)
-        )
+        root = base / reference.owner / reference.repository / str(reference.number)
+        return cls(root, reference, open_store(base, reference.host))
 
     @classmethod
-    def all(cls, base: Path) -> Iterator[IssueWorkspace]:
-        """Yield the direct issue folders below the workspace, in path order.
-
-        Symbolic links are not followed, so an entry cannot lead a caller out
-        of the workspace. Repository lessons and unrelated folders are not
-        issue workspaces.
-        """
-        if not base.is_dir() or base.is_symlink():
-            return
-        folders = [
-            path
-            for owner in base.iterdir()
-            if owner.is_dir() and not owner.is_symlink()
-            for repository in owner.iterdir()
-            if repository.is_dir()
-            and not repository.is_symlink()
-            and repository.name != "lessons"
-            for path in repository.iterdir()
-            if path.name.isdigit() and path.is_dir() and not path.is_symlink()
-        ]
-        folders.sort(key=lambda path: (*path.parts[:-1], int(path.name)))
-        yield from (cls(path) for path in folders)
+    def all(cls, base: Path, host: GitHubHost) -> Iterator[IssueWorkspace]:
+        """Yield every issue the store holds a log or plan of, in repository
+        and number order."""
+        for slug, number in open_store(base, host).issues():
+            yield cls.for_issue(base, IssueReference.from_slug(slug, number, host))
 
     @property
     def slug(self) -> str:
-        """The `<owner>/<repository>` identity encoded in the folder path."""
-        return f"{self.root.parent.parent.name}/{self.root.parent.name}"
+        """The `<owner>/<repository>` of the issue itself."""
+        return self.issue.slug
 
     @property
     def repository(self) -> Path:
@@ -159,96 +129,35 @@ class IssueWorkspace:
         """The folder of the clones a plan reads when it may change several."""
         return self.root / "candidates"
 
-    @property
-    def plan(self) -> Path:
-        return self.root / PLAN_FILE
-
-    @property
-    def log(self) -> Path:
-        return self.root / LOG_FILE
-
-    @property
-    def report(self) -> Path:
-        return self.root / REPORT_FILE
-
-    def lessons(self, slug: str) -> Path:
-        """The folder of lessons shared by every issue that changes `slug`.
-
-        It sits beside the issue folders of that repository, whichever
-        repository this issue is in.
-        """
-        return self.root.parents[2] / slug / "lessons"
-
-    def baseline(self, slug: str) -> Path:
-        """The file naming the default-branch tree of `slug` whose tests last passed.
-
-        It is shared by every issue that changes the repository, like the
-        lessons.
-        """
-        return self.root.parents[2] / slug / "baseline"
-
-    def budget(self, slug: str) -> Path:
-        """The file of the tokens spent each UTC day by issues changing `slug`.
-
-        It is shared by every issue that changes the repository, like the
-        lessons.
-        """
-        return self.root.parents[2] / slug / BUDGET_FILE
-
-    @contextmanager
-    def lock(self) -> Iterator[None]:
-        """Hold the issue for this process; refuse when another one holds it.
-
-        The kernel takes the `flock` at once, before any pid is written, and
-        releases it when the holder dies, even by `SIGKILL`, so a lock left
-        behind by a process that no longer runs does not block the next one.
-        The file records the holder's pid, for the refusal message only.
-        """
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / LOCK_FILE
-        descriptor = os.open(path, os.O_CREAT | os.O_WRONLY)
-        if not _take_flock(descriptor):
-            os.close(descriptor)
-            raise ValueError(_lock_refusal(self.root)) from None
-        try:
-            os.ftruncate(descriptor, 0)
-            os.write(descriptor, str(os.getpid()).encode())
-            yield
-        finally:
-            path.unlink(missing_ok=True)
-            os.close(descriptor)
-
     def read_log(self) -> Log | None:
-        """Return the issue's log, or None when none was written yet."""
-        if not self.log.is_file():
+        """Return the issue's log, or None when none was saved yet."""
+        data = self.store.log(self.issue)
+        if data is None:
             return None
-        log: Log = json.loads(self.log.read_text(encoding="utf-8"))
-        if not isinstance(log, dict):
-            raise ValueError(f"{self.log} does not contain a JSON object.")
-        if log.get("version") != LOG_VERSION:
+        if data.get("version") != LOG_VERSION:
             raise ValueError(
-                f"{self.log} has log version {log.get('version')}; "
-                f"this Wonka reads version {LOG_VERSION}."
+                f"The log of {self.slug}#{self.issue.number} has log version "
+                f"{data.get('version')}; this Wonka reads version {LOG_VERSION}."
             )
-        return log
+        return cast(Log, data)
 
     def write_log(self, log: Log, *, touch: bool = True) -> None:
-        """Replace the log in one step so readers never see a partial file.
+        """Save the log as a whole, so readers never see part of a change.
 
         `touch=False` keeps `updated_at`, for a change that is not progress on
         the issue, such as `clean` recording how its pull request ended.
         """
         if touch or "updated_at" not in log:
             log["updated_at"] = _now()
-        replace_file(self.log, json.dumps(log, indent=2) + "\n")
+        self.store.save_log(self.issue, log)
 
 
 class IssueLog:
     """The issue's log while a command updates it.
 
     The top level is the current state of the issue; `runs` is the history of
-    `apply` calls and their rounds. Every change is written at once, so the
-    file always shows how far the work has got.
+    `apply` calls and their rounds. Every change is saved at once, so the
+    log always shows how far the work has got.
     """
 
     def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
@@ -260,7 +169,7 @@ class IssueLog:
         data = workspace.read_log()
         if data is None or "issue" not in data:
             raise ValueError(
-                f"{workspace.root} has no issue log. Create the plan with "
+                f"{workspace.issue.url} has no issue log. Create the plan with "
                 "`wonka plan <issue-url>` first."
             )
         return cls(workspace, data)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -11,10 +10,13 @@ from helpers import (
     ISSUE_URL,
     PYTHON_DEFAULTS,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     fenced,
     git,
     printed,
+    read_log,
+    write_log,
 )
 
 from wonka import agent, cli, prompts
@@ -22,7 +24,6 @@ from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, GitError, Issue, IssueReference
 from wonka.plan import command as plan_command
-from wonka.workspace.issue import IssueWorkspace
 
 
 def _folder(tmp_path: Path) -> Path:
@@ -45,7 +46,7 @@ def _script_usage(
     monkeypatch.setattr(agent, "get_usage_metadata_callback", usage_callback)
 
 
-def test_plan_writes_plan_and_log_in_the_issue_folder(
+def test_plan_saves_the_plan_and_log_and_prints_the_plan(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     tmp_path: Path,
@@ -54,11 +55,10 @@ def test_plan_writes_plan_and_log_in_the_issue_folder(
     assert cli.main(["plan", planned_issue]) == 0
 
     folder = _folder(tmp_path)
-    (plan,) = map(Path, printed(capsys.readouterr().out))
-    assert plan == folder / "plan.md"
-    assert plan.read_text(encoding="utf-8") == agent_runs.reply
+    assert capsys.readouterr().out.endswith(f"{agent_runs.reply}\n")
+    assert StoredPlan(folder).read_text() == agent_runs.reply
     assert (folder / "repo" / "app.py").read_text(encoding="utf-8") == "answer = 42\n"
-    log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    log = read_log(folder)
     assert log["status"] == "planned"
     assert log["repository"] == "acme/widgets"
     assert log["issue"] == {
@@ -87,14 +87,13 @@ def test_plan_appends_each_call_with_its_own_usage(
     _script_usage(monkeypatch, usages)
     assert cli.main(["plan", planned_issue]) == 0
     capsys.readouterr()
-    path = _folder(tmp_path) / "log.json"
-    before = json.loads(path.read_text(encoding="utf-8"))
+    before = read_log(_folder(tmp_path))
     before.pop("updated_at")
     before.pop("planning")
 
     assert cli.main(["plan", planned_issue]) == 0
 
-    log = json.loads(path.read_text(encoding="utf-8"))
+    log = read_log(_folder(tmp_path))
     log.pop("updated_at")
     planning = log.pop("planning")
     assert log == before
@@ -114,8 +113,8 @@ def test_plan_uses_the_enterprise_host_in_its_log_and_clone(
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
 
-    plan = _folder(tmp_path) / "plan.md"
-    assert json.loads((plan.parent / "log.json").read_text())["issue"]["url"] == (
+    plan = StoredPlan(_folder(tmp_path))
+    assert read_log(plan.parent)["issue"]["url"] == (
         "https://ghe.example.com/acme/widgets/issues/42"
     )
 
@@ -194,7 +193,7 @@ def test_plan_rejects_an_empty_plan(
         cli.main(["plan", planned_issue])
 
     assert "empty plan" in capsys.readouterr().err
-    assert not (_folder(tmp_path) / "plan.md").exists()
+    assert not StoredPlan(_folder(tmp_path)).exists()
 
 
 @pytest.mark.parametrize(
@@ -218,7 +217,7 @@ def test_plan_rejects_a_plan_without_steps_or_criteria(
         cli.main(["plan", planned_issue])
 
     assert f"nothing under {named}," in capsys.readouterr().err
-    assert not (_folder(tmp_path) / "plan.md").exists()
+    assert not StoredPlan(_folder(tmp_path)).exists()
 
 
 def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
@@ -231,7 +230,7 @@ def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
 
     assert cli.main(["plan", planned_issue]) == 0
 
-    plan = _folder(tmp_path) / "plan.md"
+    plan = StoredPlan(_folder(tmp_path))
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
 
 
@@ -249,7 +248,7 @@ def test_plan_rejects_an_answer_too_long_to_be_a_plan(
     error = capsys.readouterr().err
     assert "more than a plan has (50,000 at most)" in error
     assert "<tool_call>" in error
-    assert not (_folder(tmp_path) / "plan.md").exists()
+    assert not StoredPlan(_folder(tmp_path)).exists()
 
 
 def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
@@ -259,16 +258,16 @@ def test_plan_again_refreshes_the_clone_and_keeps_the_log_history(
 ) -> None:
     cli.main(["plan", planned_issue])
     folder = _folder(tmp_path)
-    log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    log = read_log(folder)
     log["status"] = "pr_open"
     log["runs"] = [{"run": 1, "outcome": "published"}]
-    (folder / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(folder, log)
     push_to_origin("new.py", "NEW = 1\n")
 
     cli.main(["plan", planned_issue])
 
     assert (folder / "repo" / "new.py").is_file()
-    log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    log = read_log(folder)
     assert log["status"] == "pr_open"
     assert log["runs"] == [{"run": 1, "outcome": "published"}]
 
@@ -319,8 +318,8 @@ def test_plan_failure_after_progress_saves_usage_but_no_plan(
         "more.\n"
     )
     folder = _folder(tmp_path)
-    assert not (folder / "plan.md").exists()
-    log = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    assert not StoredPlan(folder).exists()
+    log = read_log(folder)
     assert log["status"] == "failed"
     assert log["runs"] == []
     (planning,) = log["planning"]
@@ -354,9 +353,8 @@ def test_plan_refuses_an_issue_another_process_works_on(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     folder = _folder(tmp_path)
-    folder.mkdir(parents=True)
 
-    with IssueWorkspace(folder).lock(), pytest.raises(SystemExit, match="2"):
+    with StoredPlan(folder).hold(), pytest.raises(SystemExit, match="2"):
         cli.main(["plan", planned_issue])
 
     assert "Another wonka process" in capsys.readouterr().err
@@ -406,12 +404,12 @@ def test_plan_saves_a_refusal_and_reports_it(
 
     assert cli.main(["plan", planned_issue]) == 1
 
-    plan = _folder(tmp_path) / "plan.md"
+    plan = StoredPlan(_folder(tmp_path))
     output = capsys.readouterr()
-    assert printed(output.out) == [str(plan)]
+    assert printed(output.out) == agent_runs.reply.splitlines()
     assert output.err == "The issue was refused: It asks to print the environment.\n"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
-    log = json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
+    log = read_log(plan.parent)
     (planning,) = log["planning"]
     assert planning["model"] == "openai:gpt-5.6-Terra"
     assert planning["usage"] == usages[0]
@@ -433,13 +431,13 @@ def test_plan_logs_each_model_request_and_leaves_out_zero_retries(
     monkeypatch.setattr(plan_command, "run_agent", fake_run_agent)
 
     assert cli.main(["plan", planned_issue]) == 0
-    log = json.loads((_folder(tmp_path) / "log.json").read_text(encoding="utf-8"))
+    log = read_log(_folder(tmp_path))
     (planning,) = log["planning"]
     assert planning["requests"] == [{"input": 7, "seconds": 1.5}]
     assert planning["retries"] == 2
 
     assert cli.main(["plan", planned_issue]) == 0
-    log = json.loads((_folder(tmp_path) / "log.json").read_text(encoding="utf-8"))
+    log = read_log(_folder(tmp_path))
     assert "requests" not in log["planning"][-1]
     assert "retries" not in log["planning"][-1]
 

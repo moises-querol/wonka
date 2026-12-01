@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fake_github import FakeGitHub, notices
 from helpers import (
@@ -10,6 +8,7 @@ from helpers import (
     SPLIT,
     SPLIT_PLAN,
     FakeAgentRuns,
+    StoredPlan,
     printed,
     read_log,
     verdict,
@@ -23,7 +22,7 @@ ISSUE = IssueReference("acme", "widgets", 42)
 
 
 def test_work_skips_a_refused_issue_until_it_is_planned_again(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -48,7 +47,7 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
 
 
 def test_work_leaves_an_older_split_it_cannot_file_to_a_person(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -70,7 +69,7 @@ def test_work_leaves_an_older_split_it_cannot_file_to_a_person(
 
 
 def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -92,7 +91,7 @@ def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
 
 
 def test_work_closes_an_issue_its_plan_finds_already_done(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -110,7 +109,7 @@ def test_work_closes_an_issue_its_plan_finds_already_done(
 
 
 def test_an_already_done_issue_a_person_reopens_stays_open(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -125,7 +124,7 @@ def test_an_already_done_issue_a_person_reopens_stays_open(
 
 
 def test_editing_the_section_out_of_a_split_plan_lets_work_go_on(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:

@@ -8,6 +8,7 @@ import pytest
 from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
+    StoredPlan,
     configure,
     failed,
     git,
@@ -22,7 +23,7 @@ from wonka.apply import command as apply_command
 
 
 def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[object] = []
     monkeypatch.setattr(
@@ -43,7 +44,7 @@ def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
 
 
 def test_a_call_with_nothing_to_do_installs_nothing(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -65,7 +66,7 @@ def test_a_call_with_nothing_to_do_installs_nothing(
 
 
 def test_a_repository_with_no_lock_file_stops_before_any_model_call(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
     push_to_origin: Callable[..., None],
@@ -83,7 +84,7 @@ def test_a_repository_with_no_lock_file_stops_before_any_model_call(
 
 
 def test_commands_without_an_image_stop_before_any_model_call(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
     push_to_origin: Callable[..., None],
@@ -102,7 +103,7 @@ def test_commands_without_an_image_stop_before_any_model_call(
 
 
 def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -125,19 +126,19 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
 
 
 def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(
-    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    record = plan.parent.parent / "baseline"
-    assert record.read_text() == git(origin, "rev-parse", "main^{tree}") + "\n"
+    store = plan.workspace.store
+    assert store.baseline("acme/widgets") == git(origin, "rev-parse", "main^{tree}")
 
 
 @pytest.mark.parametrize("same_tree", [True, False])
 def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -146,7 +147,7 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
 ) -> None:
     tree = git(origin, "rev-parse", "main^{tree}")
     passed = tree if same_tree else "0" * len(tree)
-    (plan.parent.parent / "baseline").write_text(f"{passed}\n")
+    plan.workspace.store.save_baseline("acme/widgets", passed)
     monkeypatch.setattr(
         environment,
         "run_pytest",
@@ -165,7 +166,7 @@ def test_the_baseline_runs_again_only_when_the_default_branch_files_changed(
 
 
 def test_work_in_progress_is_not_tested_as_a_baseline(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -183,7 +184,7 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
 
 
 def test_an_issue_marked_base_broken_skips_the_baseline(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.issue_labels[42] = {"wk-base-broken"}
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -194,7 +195,7 @@ def test_an_issue_marked_base_broken_skips_the_baseline(
 
 
 def test_an_issue_without_the_marker_runs_the_baseline(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 

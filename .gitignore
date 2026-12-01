@@ -18,3 +18,5 @@ site/
 /config.toml
 /profiles/
 *.pem
+# The scratch database alembic.ini points at
+/alembic-scratch.db*

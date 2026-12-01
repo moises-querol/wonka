@@ -50,6 +50,18 @@ def test_a_split_plan_files_each_piece_as_an_unlabelled_sub_issue(
     assert notices(github) == []
 
 
+def test_the_store_records_each_filed_piece_under_its_parent(
+    labelled: Path, agent_runs: FakeAgentRuns
+) -> None:
+    assert _split(agent_runs) == 0
+    store = IssueWorkspace.for_issue(workspace_root(), ISSUE).store
+    store.save_log(PARSER, {"status": "merged"})
+
+    store.forget(ISSUE)
+
+    assert store.log(PARSER) is None
+
+
 def test_an_interrupted_filing_files_only_the_pieces_not_filed_yet(
     labelled: Path,
     agent_runs: FakeAgentRuns,
@@ -115,7 +127,7 @@ def test_the_sub_issues_are_worked_on_once_their_blockers_close(
     # The parser is planned as a labelled issue would be; the command waits.
     assert len(agent_runs.requests) == 2
     parser = IssueWorkspace.for_issue(workspace_root(), PARSER)
-    assert parser.plan.read_text(encoding="utf-8") == "## Refused\nNot now.\n"
+    assert parser.store.plan(PARSER) == "## Refused\nNot now.\n"
     log = parser.read_log()
     assert log is not None
     assert log["repository"] == "acme/widgets"

@@ -5,7 +5,15 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 from fake_github import FakeGitHub
-from helpers import PLAN, FakeAgentRuns, git, publish_first, read_log, writes
+from helpers import (
+    PLAN,
+    FakeAgentRuns,
+    StoredPlan,
+    git,
+    publish_first,
+    read_log,
+    writes,
+)
 
 from wonka import cli
 from wonka.git import Comment
@@ -32,7 +40,7 @@ def test_a_step_runs_with_the_default_branchs_file(
 
     agent_runs.script = [reads_develop]
     assert cli.main(["plan", planned_issue]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     planned = read_log(plan)["settings"]
     assert planned["values"]["pull_requests.base_branch"] == {
         "value": "develop",
@@ -76,7 +84,7 @@ def test_an_invalid_file_is_commented_once_and_the_work_goes_on(
 ) -> None:
     agent_runs.script = [lambda tools: PLAN]
     assert cli.main(["plan", planned_issue]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     push_to_origin(".wonka.yaml", "version: 1\nmerging:\n  auto_merge: yolo\n")
 
     publish_first(plan, agent_runs)

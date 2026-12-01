@@ -8,7 +8,8 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterator
-from dataclasses import replace
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -21,7 +22,10 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
+from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
+from wonka.store import open_store
+from wonka.workspace.issue import IssueWorkspace
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
 
@@ -297,8 +301,79 @@ def printed(output: str) -> list[str]:
     return [line for line in output.splitlines() if not _STEP.fullmatch(line)]
 
 
-def read_log(plan: Path) -> Any:
-    return json.loads((plan.parent / "log.json").read_text(encoding="utf-8"))
+def issue_at(folder: Path) -> IssueWorkspace:
+    """The issue whose folder is `<workspace>/<owner>/<repository>/<number>`."""
+    reference = IssueReference(
+        folder.parent.parent.name, folder.parent.name, int(folder.name)
+    )
+    store = open_store(folder.parents[2], settings.github_host())
+    return IssueWorkspace(folder, reference, store)
+
+
+@dataclass(frozen=True)
+class StoredPlan:
+    """A planned issue's plan in the store, read and written as a file's text.
+
+    `str()` gives the issue's URL, which `wonka apply` takes, and `parent` the
+    issue's folder, which holds its clone.
+    """
+
+    parent: Path
+    issue_url: str | None = None
+    """The issue's URL; by default, on the configured host."""
+
+    @property
+    def workspace(self) -> IssueWorkspace:
+        return issue_at(self.parent)
+
+    @property
+    def url(self) -> str:
+        if self.issue_url is not None:
+            return self.issue_url
+        reference = self.workspace.issue
+        return (
+            f"{settings.github_host().web_url}/{reference.slug}/issues/"
+            f"{reference.number}"
+        )
+
+    def __str__(self) -> str:
+        return self.url
+
+    def read_text(self, encoding: str = "utf-8") -> str:
+        workspace = self.workspace
+        plan = workspace.store.plan(workspace.issue)
+        assert plan is not None, f"{self.url} has no plan"
+        return plan
+
+    def write_text(self, text: str, encoding: str = "utf-8") -> int:
+        workspace = self.workspace
+        workspace.store.save_plan(workspace.issue, text)
+        return len(text)
+
+    def exists(self) -> bool:
+        workspace = self.workspace
+        return workspace.store.plan(workspace.issue) is not None
+
+    def held(self) -> bool:
+        workspace = self.workspace
+        return workspace.store.held(workspace.issue)
+
+    def hold(self) -> AbstractContextManager[None]:
+        """Hold the issue, as another process working on it would."""
+        workspace = self.workspace
+        return workspace.store.hold(workspace.issue)
+
+
+def read_log(issue: StoredPlan | Path) -> Any:
+    """The log of a planned issue, or of the issue whose folder is given."""
+    workspace = issue_at(issue.parent if isinstance(issue, StoredPlan) else issue)
+    return workspace.store.log(workspace.issue)
+
+
+def write_log(issue: StoredPlan | Path, log: Any) -> None:
+    """Replace the log of a planned issue, or of the issue whose folder is given."""
+    workspace = issue_at(issue.parent if isinstance(issue, StoredPlan) else issue)
+    workspace.store.save_log(workspace.issue, log)
 
 
 def assert_timed_in_order(*steps: Any) -> None:
@@ -310,7 +385,7 @@ def assert_timed_in_order(*steps: Any) -> None:
 
 
 def publish_first(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     implement: Step | None = None,
     review: Step | None = None,

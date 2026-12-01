@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, printed, steps
+from helpers import FakeAgentRuns, StoredPlan, printed, steps
 from langchain_core.exceptions import ModelAuthenticationError
 
 from wonka import cli
@@ -14,6 +13,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
+from wonka.store import SchemaChangedError
 from wonka.work import command as work_command
 
 ISSUE = IssueReference("acme", "widgets", 42)
@@ -99,7 +99,7 @@ def test_a_failed_issue_does_not_stop_the_others(
 
 
 def test_a_fatal_failure_stops_further_issues(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -115,6 +115,29 @@ def test_a_fatal_failure_stops_further_issues(
     output = capsys.readouterr()
     assert "rejected the API key" in output.err
     assert printed(output.out) == [f"Issue {ISSUE.url}"]
+
+
+def test_a_schema_upgraded_by_a_newer_wonka_stops_the_pass(
+    labelled: StoredPlan,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The pass takes no further issue and exits 1, to run again upgraded."""
+    later = IssueReference("acme", "widgets", 43)
+    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
+    taken: list[IssueReference] = []
+
+    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+        taken.append(reference)
+        raise SchemaChangedError("wonka.db has schema version 2. Upgrade Wonka.")
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert cli.main(["work", "acme/widgets", "--workers", "1"]) == 1
+
+    assert taken == [ISSUE]
+    assert "error: wonka.db has schema version 2" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("workers", ["0", "x"])

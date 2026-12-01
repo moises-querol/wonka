@@ -38,11 +38,11 @@ When a command fails, see the FAQ.
 
 Wonka plans an issue, implements the plan, tests and reviews its own work, and
 opens a pull request. Every call works out what to do next from GitHub and its
-own files, so you can stop and run a command again at any time.
+own records, so you can stop and run a command again at any time.
 
 ### Plans, runs, rounds, and steps
 
-- **Plan**: `plan.md`, what Wonka will do for an issue, with the acceptance
+- **Plan**: what Wonka will do for an issue, with the acceptance
   criteria its work is reviewed against.
 - **Run**: one call of `apply` that changes the work, such as carrying out the
   plan or addressing review comments. A run is made of rounds.
@@ -174,9 +174,12 @@ prove them.
 
 ## Plan an issue
 
-`wonka plan <issue-url>` writes `plan.md` in the issue's workspace folder. The
-plan is yours to edit: `apply` carries out whatever it says, and running `plan`
-again replaces it.
+`wonka plan <issue-url>` writes the plan, saves it in Wonka's database, and
+prints it. The plan is yours to edit: `wonka plan --edit <issue-url>` opens it
+in `$VISUAL` or `$EDITOR` (`vi` without either) and saves it when the editor
+exits successfully, unless you left it empty. `apply` carries out whatever it
+says, and running `plan` again replaces it. Editing holds the issue, so no
+other command works on it until the editor closes.
 
 The review checks the work against the plan's `## Acceptance criteria`. They
 keep any criteria the issue lists, except those that only ask for the tests,
@@ -195,7 +198,7 @@ by hand.
 - or has nothing to do with the repository.
 
 The plan then holds only a `## Refused` heading and the reason, and `plan`
-exits 1. `apply` will not carry it out unless you replace `plan.md`.
+exits 1. `apply` will not carry it out unless you replace the plan with `--edit`.
 
 **Issues that need several pull requests.** When the issue needs more than one
 pull request, the plan holds only a `## Split` section, with one `### <title>`
@@ -210,7 +213,7 @@ split; `work` files its pieces instead:
   text is the piece's section and a line `Part of <owner>/<repo>#<number>`.
 - Each one is a GitHub sub-issue of the issue, and a piece with `After:` is
   blocked by the pieces it names.
-- Wonka renames each piece's heading in `plan.md` after its issue, such as
+- Wonka renames each piece's heading in the plan after its issue, such as
   `### Add the setting (acme/tracker#43)`. A piece named this way is never
   filed again, so a `work` that was interrupted files only the rest.
 - `work` and `serve` take the sub-issues of a labelled issue as if they were
@@ -253,7 +256,7 @@ until a new plan.
 
 ## Pull requests
 
-`wonka apply <plan.md>` carries out the plan. The pull request opens once the
+`wonka apply <issue-url>` carries out the issue's plan. The pull request opens once the
 tests pass and every acceptance criterion is met. A cleanup of the code that
 keeps everything passing follows as a second commit.
 
@@ -410,7 +413,7 @@ Run the same command again whenever something changed:
 | CI checks still running | Names them and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
-| You edited `plan.md` | Applies the plan again on top of the existing work |
+| You edited the plan with `wonka plan --edit` | Applies the plan again on top of the existing work |
 | The pull request waits in the merge queue | Prints that it waits, and does nothing |
 | The merge queue took the pull request out | Prints why, then fixes and requeues it, as Merging small pull requests explains |
 | The pull request is merged | Closes the issue if it is still open, prints the merged status and URL, and stops successfully |
@@ -424,7 +427,7 @@ a run, one model call reads the comments of people with a role in
 `[github]` `trusted_associations`, and may waive, reword, or add criteria. Bots and
 logins trusted only through `trusted_logins` cannot amend a plan.
 
-- `plan.md` keeps every change under `## Amended criteria`, and the pull request
+- The plan keeps every change under `## Amended criteria`, and the pull request
   gets a comment listing them.
 - Wonka does not merge a pull request whose plan was amended, whatever
   `auto_merge` says. Merge it yourself once you have read the changes.
@@ -437,7 +440,7 @@ logins trusted only through `trusted_logins` cannot amend a plan.
   permissions, stays whatever the comments say. The pull request gets a comment
   naming each such criterion and why it stays; this alone does not stop a merge.
 
-To undo a change, edit `plan.md`, which applies the plan again, or leave another
+To undo a change, edit the plan, which applies it again, or leave another
 comment.
 
 ### Keeping up with the base branch
@@ -797,7 +800,9 @@ Read their logs with `journalctl --user -u wonka-serve` and
 `journalctl --user -u wonka-work`, and `journalctl --user -u wonka-clean`,
 and see when the next pass and clean run with `systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
 then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
-new version by itself.
+new version by itself. Upgrading is safe while Wonka runs, as
+[Workspace](#workspace) describes, but restart `serve` right after anyway, so
+it runs the new version at once.
 
 ### In a container
 
@@ -870,7 +875,8 @@ the container may use the socket and the mounted folder. Read the logs of
 `serve` with `podman logs wonka-serve`. To upgrade, run
 `podman pull ghcr.io/moises-querol/wonka:latest`, then
 `podman rm -f wonka-serve` and start it again; the next `work` runs the new
-image by itself.
+image by itself. Upgrading is safe while Wonka runs, as
+[Workspace](#workspace) describes.
 
 ### Run from cron
 
@@ -1000,9 +1006,8 @@ reads a clone of each and decides: a plan for one pull request names its
 repository under `## Repository`, and the issue changes that one; an issue
 that needs changes in several ends in a `## Split`, with one piece per pull
 request and repository, which Wonka files as sub-issues in the issue's
-repository. Once a run has started, the repository stays, even if
-the labels change. To move an issue, delete its workspace folder and label it
-again.
+repository. Once a run has started, the repository stays, even if the labels
+change.
 
 What happens where:
 
@@ -1030,34 +1035,31 @@ Without `code_repositories`, every issue changes its own repository.
 ## Lessons
 
 Wonka learns from what went wrong on a repository so later issues avoid it.
-Each lesson is a line starting `- Always` or `- Never`, in
-`~/.wonka/workspace/<owner>/<repository>/lessons/` of the repository the
-issue changed:
+Each lesson is a line starting `- Always` or `- Never`, kept in Wonka's
+database for the repository the issue changed, in one of two kinds:
 
-| File | Learned from |
+| Kind | Learned from |
 | --- | --- |
-| `implement.md` | Rounds whose tests or review failed, and failed CI checks. Learned once the work publishes, or, for work that stopped unfinished, once `clean` or `apply` finds its pull request merged; a pull request closed without merging teaches nothing |
-| `review.md` | Pull request comments that asked for a change |
+| `implement` | Rounds whose tests or review failed, and failed CI checks. Learned once the work publishes, or, for work that stopped unfinished, once `clean` or `apply` finds its pull request merged; a pull request closed without merging teaches nothing |
+| `review` | Pull request comments that asked for a change |
 
 - At most three are added per run, each ending with its issue, such as
   `(#42)`, or `(acme/tracker#42)` for an issue of another repository.
-- Wonka prints how many it added and to which file; `--debug` prints each one.
+- Wonka prints how many it added and of which kind; `--debug` prints each one.
 - Every agent follows them, and the review checks the review lessons as one
   more criterion.
 
-The files are yours to edit: Wonka reads only the `- Always` and `- Never`
-lines, and keeps at most 40 per file. Delete the lessons you do not want.
+`wonka lessons <owner>/<repository>` prints a repository's lessons of each
+kind. They cannot be edited for now. Wonka keeps at most 40 of each kind.
 
-**Compiling.** When a file has no room for three more, Wonka compiles its
+**Compiling.** When a kind has no room for three more, Wonka compiles its
 older lessons before learning:
 
 - One model call rewrites them as at most half as many, each ending
   `(compiled)`, merging the ones that say the same thing.
-- The newest 20 lessons Wonka learned, and every lesson you wrote (a line
-  without `(#…)` or `(compiled)`), stay as they are.
-- The lessons it replaced are appended to `implement.archive.md` or
-  `review.archive.md` in the same folder, which no agent reads; copy one back
-  if it was lost.
+- The newest 20 lessons Wonka learned, and any lesson without `(#…)` or
+  `(compiled)`, stay as they are.
+- The lessons it replaced are archived in the database, which no agent reads.
 - A compilation that is not all valid lessons, or has too many, changes
   nothing.
 
@@ -1081,10 +1083,11 @@ whole run.
 Add `--debug` for the full log: every `git`, `gh`, and `podman` command, tool call, test
 result, review verdict, and commit.
 
-Follow a run in the issue's `log.json` as it is written:
+Follow a run in the issue's log as it is written. `wonka log <issue-url>`
+prints it as JSON:
 
 ```bash
-jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
+wonka log https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
 ```
 
 - `status` is the current phase, such as `implementing`, `testing`, or
@@ -1105,7 +1108,7 @@ jq '{status, updated_at}' ~/.wonka/workspace/acme/widgets/42/log.json
 
 ### Token usage
 
-`log.json` records the tokens of every model request, by model, as the
+The log records the tokens of every model request, by model, as the
 provider reported them:
 
 - `usage` in each `planning` entry, for a plan call;
@@ -1138,9 +1141,9 @@ prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:
 
 ```bash
-jq '[.. | objects | select(has("input_tokens"))]
-    | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}' \
-  ~/.wonka/workspace/<owner>/<repository>/<number>/log.json
+wonka log https://github.com/<owner>/<repository>/issues/<number> \
+  | jq '[.. | objects | select(has("input_tokens"))]
+    | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}'
 ```
 
 `wonka status` shows the totals for each issue, split by how providers bill
@@ -1159,36 +1162,91 @@ a run, the issue's status comment shows the tokens counted for it.
 ### Workspace
 
 ```text
-~/.wonka/workspace/<owner>/<repository>/
-  lessons/      # shared by every issue that changes the repository
-  baseline      # base-branch tree whose tests last passed
-  <number>/     # an issue of this repository, whichever one it changes
+~/.wonka/workspace/
+  wonka.db      # every issue's plan and log, and each repository's
+                # lessons, test baseline, and daily token count
+  wonka.db.v<N>.backup  # the database as it was before an upgrade or a
+                        # downgrade changed its schema from revision N
+  locks/        # one file per issue a command holds, and the schema's two
+  <owner>/<repository>/<number>/
     repo/       # the issue's clone, on its branch
-    plan.md     # the plan
-    log.json    # progress, state, and token usage
-    report.md   # the latest implementation report
+    candidates/ # the clones a plan read when it may change several
 ```
 
-- Deleting an issue's folder starts that issue from scratch.
-- Deleting `baseline` makes the next `apply` run the tests before any change
-  again.
-- Deleting `~/.wonka/workspace/out_of_credit.json` makes the next `work` call
-  or `serve` action go on without checking the model that ran out of credit.
+- Deleting an issue's folder only deletes its clones: the next call clones
+  again and goes on from the issue's log.
+- `wonka.db` is SQLite; its tables, for a look with `sqlite3`:
+  - `repositories`: each repository, by host, owner, and name.
+  - `issues`: each issue's log and plan, its parent issue when Wonka filed it
+    for a split, and when it was first saved, last saved, and finished; its
+    `title`, `status`, `branch`, and `pull_request` columns are read from the
+    log.
+  - `lessons`: each lesson, its kind, its status (`active`, `archived`, or
+    `disabled`), and where it came from: the issue it was learned on, a
+    compilation, or a person.
+  - `baselines`: the default-branch tree whose tests last passed.
+  - `budgets`: the tokens spent per repository and UTC day.
+  - `outages`: each model whose provider refused, why, and since when.
+  - `alembic_version`: the revision of the schema.
+- An issue a lesson was learned on keeps an empty row after `clean --purge`,
+  so the lesson still names it.
+- An existing workspace's files from before the database are not read, so its
+  issues start from scratch.
+- A Wonka that changes the database's schema upgrades it on its first command
+  and keeps a copy from before, which it checks before it changes anything.
+- Upgrading is safe while Wonka runs. The first command of the new Wonka waits
+  for the running steps to finish, while no new step starts, then upgrades.
+- A command of the older Wonka still running then stops with an error that
+  says to upgrade and exits 1. `serve` keeps the deliveries it had not
+  finished, and systemd starts it again on the new version; the next pass of
+  `work` runs the new version.
+- To go back to the older Wonka, downgrade the database with the newer one
+  first, as `wonka db` below describes.
+- When a downgrade fails, or you would rather lose the work done since the
+  upgrade, stop every Wonka command, delete `wonka.db-wal` and `wonka.db-shm`
+  if they are there, and put the copy back as `wonka.db` instead.
 
-**`status`** reads only the local logs, so it works offline. It knows a pull
+**`wonka db`** shows and changes the schema revision of the configured
+workspace's database, or of `--workspace PATH`:
+
+```bash
+wonka db current            # the database's revision, and this Wonka's head
+wonka db history            # every revision, oldest first, marking the current one
+wonka db upgrade [<rev>]    # upgrade now, to the head or to <rev>
+wonka db downgrade <rev>    # take it back to an older <rev>, or to base
+```
+
+- `upgrade` is rarely needed: every command upgrades the database to its head
+  when it first opens it.
+- `downgrade` prints the revisions it undoes and asks before it starts, since
+  it drops what the older schema cannot hold, such as a new column's data;
+  `--yes` skips the question, which a run without a terminal needs.
+- Both wait for running steps and copy the database first, as an upgrade
+  does, and print the copy's path. A downgrade to `base` drops every table.
+- To go back to an older Wonka: stop `wonka serve` and the `work` and `clean`
+  timers, run `wonka db downgrade <rev>` with the newer Wonka, naming the
+  revision the older Wonka's `wonka db current` printed as its head, then
+  install the older Wonka and start them again.
+- Run in the other order, the downgrade is undone: a newer Wonka upgrades the
+  database again when it opens it. A newer Wonka still running stops with an
+  error naming both revisions and exits 1.
+
+**`status`** reads only the database, so it works offline. It knows a pull
 request was merged or closed only once `clean` has looked it up, so until then
 it lists the issue with its last status, such as `pr_open`.
 
-**`clean`** keeps `log.json`, `plan.md`, and `report.md`, and leaves open pull
+**`clean`** keeps the issue's log and plan, and leaves open pull
 requests, issues without one, folders in use, and GitHub branches alone. It
 also clears the leftover sandbox containers and pulls the toolchain images
-again, as [Safety](#safety) describes.
+again, as [Safety](#safety) describes, and refreshes the database's query
+statistics.
 Before it deletes the clone of unfinished work whose pull request merged, it
 learns implement lessons from it with the `lessons` role's model; when that
 fails, the clone stays and the next `clean` tries again. A pull request it
 cannot look up, such as one on a repository the GitHub App is not installed
 on, is named and keeps its clone, and the other issues are still cleaned. To
-delete the whole folders, logs included:
+delete the whole folders, and the issues' logs and plans with them, and those of
+the sub-issues Wonka filed for them:
 
 ```bash
 wonka clean --purge

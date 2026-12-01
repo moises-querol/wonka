@@ -32,7 +32,7 @@ def _split_issue_42() -> None:
         for title, number in (("Add the parser", 42), ("Add the command", 43))
     )
     parent = write_log(PARENT, "acme/widgets", "Ship the tool")
-    parent.plan.write_text(f"## Split\n\n{pieces}", encoding="utf-8")
+    parent.store.save_plan(parent.issue, f"## Split\n\n{pieces}")
     pull_request = {"number": 3, "url": SIBLING_PR}
     write_log(SIBLING, "acme/widgets", pull_request=pull_request)
 

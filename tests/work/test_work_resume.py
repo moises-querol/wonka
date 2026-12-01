@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
@@ -15,6 +14,7 @@ from helpers import (
     SMALLER_PLAN,
     SPLIT_PLAN,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     failed,
     fenced,
@@ -34,6 +34,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
+from wonka.store import open_store
 from wonka.work import command as work_command
 from wonka.work import credit as work_credit
 from wonka.workspace.log import Log
@@ -53,7 +54,7 @@ def _fails_twice(
 
 
 def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
@@ -112,7 +113,7 @@ def _outage(tools: object) -> str:
 
 
 def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [
         lambda tools: PLAN,
@@ -137,7 +138,7 @@ def test_a_run_a_third_party_stopped_is_not_counted_as_unfinished(
 
 
 def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
@@ -172,11 +173,11 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     ]
     assert github.created
     assert "Paused" not in github.status()
-    assert not (tmp_path / "workspace" / work_credit.OUTAGE_FILE).exists()
+    assert open_store(tmp_path / "workspace").outages() == []
 
 
 def test_a_new_refusal_after_an_outage_starts_another(
-    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, tmp_path: Path
 ) -> None:
     agent_runs.script = [lambda tools: PLAN, spent, spent]
     with pytest.raises(SystemExit):
@@ -190,27 +191,25 @@ def test_a_new_refusal_after_an_outage_starts_another(
 
     runs = read_log(labelled)["runs"]
     assert [run["outcome"] for run in runs] == ["out_of_credit"] * 2
-    assert (tmp_path / "workspace" / work_credit.OUTAGE_FILE).is_file()
+    assert open_store(tmp_path / "workspace").outages() != []
 
 
-def test_an_unreadable_outage_record_is_replaced_by_the_next_refusal(
-    labelled: Path, agent_runs: FakeAgentRuns, tmp_path: Path
+def test_a_refusal_records_the_model_it_refused(
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, tmp_path: Path
 ) -> None:
-    record = tmp_path / "workspace" / work_credit.OUTAGE_FILE
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text("not json", encoding="utf-8")
     agent_runs.script = [lambda tools: PLAN, spent]
 
     with pytest.raises(SystemExit):
         cli.main(["work", "acme/widgets"])
 
-    assert json.loads(record.read_text(encoding="utf-8"))["model"] == (
-        settings.model_settings()["implement"].label
-    )
+    (outage,) = open_store(tmp_path / "workspace").outages()
+    assert outage.model == settings.model_settings()["implement"].label
+    assert outage.reason == "out_of_credit"
+    assert outage.detail
 
 
 def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -230,7 +229,7 @@ def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
 
 
 def test_a_spent_balance_stops_the_pass_before_the_next_issue(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -255,7 +254,7 @@ def test_a_refused_run_a_person_started_is_tried_again_without_them() -> None:
 
 
 def test_a_lasting_failure_still_counts_as_unfinished(
-    labelled: Path, agent_runs: FakeAgentRuns
+    labelled: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     def refused(tools: object) -> str:
         raise GitError("gh failed: gh: Bad credentials (HTTP 401)")
@@ -269,7 +268,7 @@ def test_a_lasting_failure_still_counts_as_unfinished(
 
 
 def test_too_many_runs_a_third_party_stopped_wait_for_a_person(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [lambda tools: PLAN, *[_outage] * 9]
 
@@ -281,7 +280,7 @@ def test_too_many_runs_a_third_party_stopped_wait_for_a_person(
 
 
 def test_an_interrupted_run_is_not_counted_as_unfinished(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
@@ -314,7 +313,7 @@ def _person(identifier: int, body: str, *, bot: bool = False) -> Comment:
 
 
 def test_a_person_s_comment_on_the_draft_resumes_the_stopped_work(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
@@ -347,7 +346,7 @@ def test_a_person_s_comment_on_the_draft_resumes_the_stopped_work(
 
 
 def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
@@ -408,7 +407,7 @@ def _plans_again(
 
 @pytest.mark.parametrize("plan", ["person_only", "already_done"])
 def test_a_new_plan_with_nothing_to_code_goes_on_with_the_open_pull_request(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str
 ) -> None:
     _publishes(agent_runs)
     cli.main(["work", "acme/widgets"])
@@ -443,7 +442,7 @@ def test_a_new_plan_with_nothing_to_code_goes_on_with_the_open_pull_request(
 
 
 def test_a_refused_new_plan_keeps_the_open_pull_request(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _publishes(agent_runs)
     cli.main(["work", "acme/widgets"])
@@ -487,7 +486,7 @@ def _replaced_by_unfinished_work(
 
 
 def test_a_new_plan_with_nothing_to_code_takes_back_the_superseded_pull_request(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     github: FakeGitHub,
@@ -508,7 +507,7 @@ def test_a_new_plan_with_nothing_to_code_takes_back_the_superseded_pull_request(
 
 
 def test_planning_again_replaces_a_split_plan_none_of_whose_pieces_is_filed(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,

@@ -55,7 +55,7 @@ def write_log(
 def file_split(docs_filed: bool = True) -> None:
     """Plan the parent as the split and give each filed piece its log."""
     workspace = write_log(PARENT, "acme/tracker", "Ship the tool")
-    workspace.plan.write_text(split_plan(docs_filed), encoding="utf-8")
+    workspace.store.save_plan(workspace.issue, split_plan(docs_filed))
     write_log(PARSER, "acme/widgets")
     write_log(COMMAND, "acme/gadgets")
     if docs_filed:

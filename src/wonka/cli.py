@@ -28,6 +28,7 @@ from wonka.agent import StepLimitError, TimeLimitError
 from wonka.apply import command as apply_command
 from wonka.clean import command as clean_command
 from wonka.config import ROLES
+from wonka.db import command as db_command
 from wonka.doctor import command as doctor_command
 from wonka.git import AppError, GitError
 from wonka.models import builtin_providers, is_out_of_credit
@@ -38,22 +39,29 @@ from wonka.settings import config, load_home_env, model_settings
 from wonka.setup import command as setup_command
 from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
+from wonka.status import stored
+from wonka.store import SchemaChangedError
 from wonka.work import command as work_command
 
 _OUT_OF_CREDIT = (
     "The model provider account is out of credit. Top up its balance or switch "
     "to another model in the config file."
 )
+# The commands that need no model: they inspect, clean, set up, or edit.
+_LOCAL = ("status", "log", "lessons", "clean", "doctor", "setup", "sandbox", "db")
 COMMANDS = {
     "setup": "Guide the first run: write the config file and keys",
     "doctor": "Check the setup and repository access",
-    "plan": "Write the plan for an issue",
-    "apply": "Carry out a plan, or follow up on its pull request",
+    "plan": "Write the plan for an issue, or edit it with --edit",
+    "apply": "Carry out an issue's plan, or follow up on its pull request",
     "work": "Take the next action on every open issue labelled for Wonka",
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "status": "List the issues Wonka is working on",
+    "log": "Print an issue's log as JSON",
+    "lessons": "Print the lessons Wonka learned on a repository",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
     "sandbox": "Open an issue's clone in its sandbox, or run a command there",
+    "db": "Show, upgrade, or downgrade the schema of Wonka's database",
 }
 
 
@@ -151,9 +159,14 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     )
     plan = commands.add_parser("plan", parents=[debug], help=COMMANDS["plan"])
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
+    plan.add_argument(
+        "--edit",
+        action="store_true",
+        help="open the stored plan in $EDITOR instead, and save it on exit",
+    )
     plan.set_defaults(handler=plan_command.run)
     apply = commands.add_parser("apply", parents=[debug], help=COMMANDS["apply"])
-    apply.add_argument("plan", help="plan.md written by `wonka plan`")
+    apply.add_argument("issue", help="URL of the GitHub issue whose plan to apply")
     apply.set_defaults(handler=apply_command.run)
     work = commands.add_parser("work", parents=[debug], help=COMMANDS["work"])
     work.add_argument(
@@ -200,6 +213,12 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="also list issues whose pull request is merged or closed",
     )
     status.set_defaults(handler=status_command.run)
+    log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
+    log.add_argument("issue", help="URL of the GitHub issue")
+    log.set_defaults(handler=stored.print_log)
+    lessons = commands.add_parser("lessons", parents=[debug], help=COMMANDS["lessons"])
+    lessons.add_argument("repository", help="<owner>/<repository>")
+    lessons.set_defaults(handler=stored.print_lessons)
     clean = commands.add_parser("clean", parents=[debug], help=COMMANDS["clean"])
     clean.add_argument(
         "--purge",
@@ -236,6 +255,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "the root by default",
     )
     sandbox.set_defaults(handler=sandbox_command.run, arguments=[])
+    db_command.add_parser(commands, [debug], COMMANDS["db"])
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])
     setup.add_argument(
         "--non-interactive",
@@ -292,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse(parser, sys.argv[1:] if argv is None else argv)
         _configure_logging(args.debug)
-        if args.command not in ("status", "clean", "doctor", "setup", "sandbox"):
+        if args.command not in _LOCAL and not getattr(args, "edit", False):
             _offer_setup(dotenv)
             config()
             _require_keys(parser, args.command)
@@ -361,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
             "its role's limit in [max_agent_steps] in the config file to allow "
             "more.",
         )
+    except SchemaChangedError as error:
+        # A newer Wonka upgraded the database: this process stops, and a
+        # service manager starts it again on the new version.
+        print(f"{parser.prog}: error: {error}", file=sys.stderr)
+        return 1
     except (AppError, GitError, OSError, ValueError) as error:
         _fail(parser, str(error))
     except KeyboardInterrupt:

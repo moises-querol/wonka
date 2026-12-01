@@ -265,8 +265,7 @@ class _Commander:
 
     def filed(self) -> str:
         """The sub-issues the plan's pieces were filed as, one per line, if any."""
-        path = self.workspace.plan
-        plan = path.read_text(encoding="utf-8") if path.is_file() else ""
+        plan = self.workspace.store.plan(self.workspace.issue) or ""
         return "\n".join(
             f"- {piece.issue}: {piece.title}" for piece in filed_pieces(plan)
         )
@@ -280,7 +279,7 @@ class _Commander:
         code keeps the open pull request instead. The runs stay in the log.
         """
         data = self.log.data
-        plan = self.workspace.plan.read_text(encoding="utf-8")
+        plan = self.workspace.store.plan(self.workspace.issue) or ""
         if not carried_out(plan) and self.keep_pull_request(plan):
             return
         if not data.get("branch") and not data.get("pull_request"):
@@ -317,10 +316,9 @@ class _Commander:
 
     def apply(self) -> str | None:
         self.log.set(cancelled=False)
-        path = self.workspace.plan
-        if not path.is_file():
+        plan = self.workspace.store.plan(self.workspace.issue)
+        if plan is None:
             return "There is no plan yet; Wonka writes one at its next run."
-        plan = path.read_text(encoding="utf-8")
         if refusal(plan) is not None:
             return (
                 "The plan refuses the issue, so there is nothing to implement. "

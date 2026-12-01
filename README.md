@@ -146,12 +146,13 @@ To try Wonka before the whole team uses it, take one issue through by hand:
 wonka plan https://github.com/<owner>/<repository>/issues/<number>
 ```
 
-Wonka clones the repository and prints the path of the plan, such as
-`~/.wonka/workspace/<owner>/<repository>/<number>/plan.md`. Read it and edit
-anything you would do differently, then carry it out:
+Wonka clones the repository and prints the plan, which it keeps in its
+database. Change anything you would do differently with
+`wonka plan --edit <issue-url>`, which opens it in your `$EDITOR`, then carry
+it out:
 
 ```bash
-wonka apply ~/.wonka/workspace/<owner>/<repository>/<number>/plan.md
+wonka apply https://github.com/<owner>/<repository>/issues/<number>
 ```
 
 This takes a few minutes and prints its progress, then the URL of
@@ -164,13 +165,16 @@ again to have Wonka address your comments.
 | --- | --- |
 | `wonka setup` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
 | `wonka doctor [<url>]` | Checks the setup and repository access, and prints the settings a repository's `.wonka.yaml` resolves to |
-| `wonka plan <issue-url>` | Writes the plan for an issue |
-| `wonka apply <plan.md>` | Carries out a plan, or follows up on its pull request |
+| `wonka plan [--edit] <issue-url>` | Writes and prints the plan for an issue; `--edit` opens the saved plan in `$EDITOR` instead |
+| `wonka apply <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
-| `wonka clean` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind, and pulls the toolchain images again |
+| `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
+| `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
+| `wonka clean [--purge]` | Deletes the clones of issues whose pull request is merged or closed, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their log and plan too |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
+| `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

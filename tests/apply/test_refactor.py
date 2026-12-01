@@ -10,6 +10,7 @@ from helpers import (
     BRANCH,
     PYTHON_DEFAULTS,
     FakeAgentRuns,
+    StoredPlan,
     assert_timed_in_order,
     failed,
     fenced,
@@ -28,7 +29,7 @@ from wonka.workspace.audit import audit_log
 
 
 def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     agent_runs.script = [
         writes("feature.py", "VALUE = 1\n"),
@@ -81,7 +82,7 @@ def test_a_refactor_that_keeps_everything_passing_is_its_own_commit(
 
 
 def test_a_refactor_that_breaks_the_tests_is_reverted_and_the_work_published(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
@@ -114,7 +115,7 @@ def test_a_refactor_that_breaks_the_tests_is_reverted_and_the_work_published(
 
 
 def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
-    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     agent_runs.script = [
         writes("feature.py"),
@@ -133,7 +134,7 @@ def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
 
 
 def test_a_refactor_cut_short_by_the_step_limit_is_reverted(
-    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     def runs_out(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "HALF DONE\n")(tools)
@@ -149,7 +150,7 @@ def test_a_refactor_cut_short_by_the_step_limit_is_reverted(
 
 
 def test_a_refactor_with_nothing_to_change_runs_no_tests_or_review(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     origin: Path,
@@ -171,7 +172,7 @@ def test_a_refactor_with_nothing_to_change_runs_no_tests_or_review(
 
 
 def test_a_refactor_that_died_is_discarded_by_the_next_call(
-    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     def dies(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "HALF DONE\n")(tools)
@@ -200,7 +201,7 @@ def test_a_refactor_that_died_is_discarded_by_the_next_call(
 
 
 def test_the_review_of_a_refactor_sees_only_its_changes_and_the_earlier_verdicts(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         writes("feature.py", "VALUE = 1\n"),

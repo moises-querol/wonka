@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fake_github import FakeGitHub
 from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     read_log,
@@ -80,7 +79,7 @@ def steps(agent_runs: FakeAgentRuns) -> list[int]:
 
 
 def test_planning_uses_the_plan_role(
-    plan: Path, agent_runs: FakeAgentRuns, used: list[ModelSettings]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, used: list[ModelSettings]
 ) -> None:
     assert cli.main(["plan", ISSUE_URL]) == 0
 
@@ -91,7 +90,7 @@ def test_planning_uses_the_plan_role(
 
 
 def test_each_step_of_apply_uses_its_role(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     used: list[ModelSettings],

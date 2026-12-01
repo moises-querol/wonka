@@ -20,6 +20,7 @@ from wonka.git import (
 )
 from wonka.plan import command as plan_command
 from wonka.serve.events import Router
+from wonka.store import open_store
 from wonka.targets import (
     branch_issue,
     branch_stem,
@@ -203,7 +204,7 @@ def test_work_implements_a_tracker_issue_in_the_repository_it_names(
     assert cli.main(["work"]) == 0
 
     workspace = tmp_path / "workspace"
-    log = read_log(workspace / "acme" / "tracker" / "5" / "plan.md")
+    log = read_log(workspace / "acme" / "tracker" / "5")
     assert log["repository"] == "acme/widgets"
     assert log["branch"] == "wonka/acme/tracker/5-add-a-feature"
     assert set(cloned) == {"acme/widgets"}
@@ -217,8 +218,9 @@ def test_work_implements_a_tracker_issue_in_the_repository_it_names(
     assert "Closes acme/tracker#5" in str(created["body"])
     # The tests that passed before any change are remembered for the
     # repository changed, beside its own issues.
-    assert (workspace / "acme" / "widgets" / "baseline").is_file()
-    assert not (workspace / "acme" / "tracker" / "baseline").exists()
+    store = open_store(workspace)
+    assert store.baseline("acme/widgets") is not None
+    assert store.baseline("acme/tracker") is None
     # The status comment stays on the issue.
     assert "<!-- wonka:status -->" in github.status()
 
@@ -236,7 +238,7 @@ def test_a_later_label_does_not_move_the_repository(
 
     cli.main(["plan", TRACKER_ISSUE.url])
 
-    log = read_log(tmp_path / "workspace" / "acme" / "tracker" / "5" / "plan.md")
+    log = read_log(tmp_path / "workspace" / "acme" / "tracker" / "5")
     assert log["repository"] == "acme/widgets"
     assert set(cloned) == {"acme/widgets"}
 
@@ -277,7 +279,7 @@ def test_an_issue_with_several_labels_is_planned_and_changes_the_one_named(
     assert cli.main(["work"]) == 0
 
     folder = tmp_path / "workspace" / "acme" / "tracker" / "5"
-    log = read_log(folder / "plan.md")
+    log = read_log(folder)
     assert log["repository"] == "acme/gadgets"
     assert log["candidates"] == ["acme/gadgets", "acme/widgets"]
     assert "acme/gadgets, acme/widgets" in agent_runs.requests[0]
@@ -299,7 +301,7 @@ def test_an_issue_without_a_label_may_change_every_listed_repository(
     assert cli.main(["plan", TRACKER_ISSUE.url]) == 0
 
     folder = tmp_path / "workspace" / "acme" / "tracker" / "5"
-    assert read_log(folder / "plan.md")["repository"] == "acme/gadgets"
+    assert read_log(folder)["repository"] == "acme/gadgets"
     assert sorted(cloned) == ["acme/gadgets", "acme/widgets"]
     # The clone the work uses is made once the plan named its repository.
     assert not (folder / "repo").exists()

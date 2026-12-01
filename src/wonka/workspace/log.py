@@ -1,4 +1,4 @@
-"""The schema of an issue's `log.json`, and the outcomes a run can end with."""
+"""The schema of an issue's log, and the outcomes a run can end with."""
 
 from __future__ import annotations
 
@@ -358,7 +358,7 @@ class LogFields(TypedDict, total=False):
 
 
 class Log(LogFields):
-    """The whole of `log.json`.
+    """An issue's whole log, which the store keeps as one JSON object.
 
     `repository` is the `<owner>/<repository>` the issue's changes go to.
     `candidates`, when the issue may change several repositories, lists them

@@ -16,8 +16,6 @@ from pathlib import Path
 
 from wonka.git import GitHub, PullRequestFile
 from wonka.plan import sections
-from wonka.workspace.issue import LOG_FILE, PLAN_FILE, REPORT_FILE
-from wonka.workspace.lock import LOCK_FILE
 from wonka.workspace.log import MergedProfile, PlannedProfile
 
 # A repository file name in backticks: segments of letters, digits, `_`, `-`,
@@ -60,9 +58,9 @@ _ARTIFACTS = frozenset(
         "Vagrantfile",
     }
 )
-# Wonka's own files in an issue's folder are never repository files a plan
-# changes.
-_RUNTIME = frozenset({LOCK_FILE, LOG_FILE, PLAN_FILE, REPORT_FILE})
+# The names Wonka once gave an issue's own files, which a plan may mention but
+# never changes in the repository.
+_RUNTIME = frozenset({"run.lock", "log.json", "plan.md", "report.md"})
 
 
 @dataclass(frozen=True)

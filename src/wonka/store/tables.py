@@ -1,0 +1,145 @@
+"""The store's schema as it is at the head revision, declared for Alembic.
+
+Alembic compares these tables with a database to autogenerate a revision and
+to check that the revisions build exactly this schema. Nothing queries
+through them: the store's queries stay `sqlite3`. Types stay portable: ids
+and counts are INTEGER, and texts, JSON logs, and ISO 8601 UTC times are
+TEXT.
+
+A change to the schema changes this module first, then adds a revision that
+takes a database there. Every revision ships a `downgrade()` that restores the
+schema before it, keeping the data that schema can hold.
+"""
+
+from __future__ import annotations
+
+import sqlalchemy as sa
+
+# Names every constraint, so a revision can drop or alter it by name and
+# autogenerate renders the same names each time.
+NAMING_CONVENTION = {
+    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+metadata = sa.MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def _from_log(path: str) -> sa.Computed:
+    """A column SQLite computes from the issue's JSON log as it reads it."""
+    return sa.Computed(f"json_extract(log, '{path}')", persisted=False)
+
+
+repositories = sa.Table(
+    "repositories",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("host", sa.Text, nullable=False),
+    sa.Column("owner", sa.Text, nullable=False),
+    sa.Column("name", sa.Text, nullable=False),
+    # Its index also serves lookups by host and owner alone.
+    sa.UniqueConstraint("host", "owner", "name"),
+)
+
+# An issue row without a log or plan is a marker that keeps the issue a
+# lesson names, or the parent of such an issue. The columns read from the log
+# are computed as they are read; no index covers one, which would parse the
+# whole log on every save.
+issues = sa.Table(
+    "issues",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), nullable=False
+    ),
+    sa.Column("number", sa.Integer, nullable=False),
+    sa.Column("parent_id", sa.Integer, sa.ForeignKey("issues.id", ondelete="CASCADE")),
+    sa.Column("log", sa.Text),
+    sa.Column("plan", sa.Text),
+    sa.Column("created_at", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Text, nullable=False),
+    sa.Column("finished_at", sa.Text),
+    sa.Column("title", sa.Text, _from_log("$.issue.title")),
+    sa.Column("status", sa.Text, _from_log("$.status")),
+    sa.Column("branch", sa.Text, _from_log("$.branch")),
+    sa.Column("pull_request", sa.Integer, _from_log("$.pull_request.number")),
+    sa.UniqueConstraint("repository_id", "number"),
+    sa.Index(
+        "issues_by_finished",
+        "finished_at",
+        sqlite_where=sa.text("finished_at IS NOT NULL"),
+    ),
+    sa.Index(
+        "issues_by_parent", "parent_id", sqlite_where=sa.text("parent_id IS NOT NULL")
+    ),
+)
+
+# `lesson` is the rule alone; its source is in the other columns. A source
+# issue has no ON DELETE action, so a delete that would orphan it fails.
+lessons = sa.Table(
+    "lessons",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), nullable=False
+    ),
+    sa.Column("kind", sa.Text, nullable=False),
+    sa.Column("status", sa.Text, nullable=False, server_default="active"),
+    sa.Column("origin", sa.Text, nullable=False),
+    sa.Column("position", sa.Integer, nullable=False),
+    sa.Column("lesson", sa.Text, nullable=False),
+    sa.Column("source_issue_id", sa.Integer, sa.ForeignKey("issues.id")),
+    sa.Column("source_url", sa.Text),
+    sa.Column("created_at", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Text, nullable=False),
+    sa.CheckConstraint("kind IN ('implement', 'review')", name="kind"),
+    sa.CheckConstraint("status IN ('active', 'archived', 'disabled')", name="status"),
+    sa.CheckConstraint("origin IN ('learned', 'compiled', 'person')", name="origin"),
+    sa.CheckConstraint(
+        "(origin = 'learned') = (source_issue_id IS NOT NULL)", name="source"
+    ),
+    sa.Index("lessons_of_repository", "repository_id", "kind", "status", "position"),
+    # Finds the lessons an issue is the source of, as forgetting an issue and
+    # the foreign key check of deleting one do.
+    sa.Index(
+        "lessons_by_source",
+        "source_issue_id",
+        sqlite_where=sa.text("source_issue_id IS NOT NULL"),
+    ),
+)
+
+baselines = sa.Table(
+    "baselines",
+    metadata,
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), primary_key=True
+    ),
+    sa.Column("tree", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Text, nullable=False),
+)
+
+budgets = sa.Table(
+    "budgets",
+    metadata,
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), primary_key=True
+    ),
+    sa.Column("day", sa.Text, primary_key=True),
+    sa.Column("tokens", sa.Integer, nullable=False),
+    sa.CheckConstraint("tokens >= 0", name="tokens"),
+)
+
+outages = sa.Table(
+    "outages",
+    metadata,
+    sa.Column("model", sa.Text, primary_key=True),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("detail", sa.Text),
+    sa.Column("since", sa.Text, nullable=False),
+    sa.CheckConstraint(
+        "reason IN ('out_of_credit', 'unavailable', 'rate_limited', 'unauthorized')",
+        name="reason",
+    ),
+)

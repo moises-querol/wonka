@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import cast
 from unittest.mock import ANY
 
 import pytest
@@ -11,6 +12,7 @@ from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
     Step,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     failed,
@@ -30,10 +32,11 @@ from wonka.apply import work as apply_work
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.toolchain import Toolchain
 from wonka.workspace.audit import audit_log
+from wonka.workspace.log import Log
 
 
 def test_failing_tests_start_another_round(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
 ) -> None:
@@ -75,7 +78,7 @@ def test_failing_tests_start_another_round(
 
 
 def test_the_review_runs_once_the_tests_pass(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     order: list[str] = []
 
@@ -98,7 +101,7 @@ def test_the_review_runs_once_the_tests_pass(
 
 
 def test_a_failing_suite_gets_no_review(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -120,7 +123,7 @@ def test_a_failing_suite_gets_no_review(
 
 
 def test_unmet_criteria_start_another_round(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         writes("feature.py"),
@@ -158,7 +161,7 @@ def test_unmet_criteria_start_another_round(
 
 
 def test_a_review_without_verdicts_does_not_pass(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -173,7 +176,7 @@ def test_a_review_without_verdicts_does_not_pass(
 
 
 def test_a_round_that_hits_the_step_limit_still_gets_tested(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     def writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
         writes("feature.py")(tools)
@@ -183,8 +186,8 @@ def test_a_round_that_hits_the_step_limit_still_gets_tested(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert "step or time limit" in (plan.parent / "report.md").read_text()
     log = read_log(plan)
+    assert "step or time limit" in log["runs"][0]["rounds"][0]["report"]
     assert log["status"] == "pr_open"
     (entry,) = log["runs"][0]["rounds"]
     assert_timed_in_order(entry, entry["tests"])
@@ -212,7 +215,7 @@ def _writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
 
 
 def test_a_round_at_the_step_limit_is_reported_by_its_model_without_tools(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -254,7 +257,7 @@ def test_a_round_at_the_step_limit_is_reported_by_its_model_without_tools(
 
 @pytest.mark.parametrize("failure", [None, RuntimeError("the model is down")])
 def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
     failure: Exception | None,
@@ -278,7 +281,7 @@ def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
 
 
 def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -312,7 +315,7 @@ def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
 
 
 def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [
@@ -332,7 +335,7 @@ def test_work_that_stalls_before_changing_anything_opens_no_pull_request(
 
 
 def test_a_round_that_answers_without_changing_a_file_is_told_so(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [
         lambda tools: "## Summary\n\nThe plan, repeated instead of carried out.",
@@ -359,7 +362,7 @@ def _reads_until_the_step_limit(tools: dict[str, BaseTool]) -> str:
 
 
 def test_a_round_cut_short_while_reading_gets_one_more_round(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [
         _reads_until_the_step_limit,
@@ -380,7 +383,7 @@ def test_a_round_cut_short_while_reading_gets_one_more_round(
 
 
 def test_a_second_round_cut_short_without_a_change_stops_the_work(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure("[apply]\nmax_rounds = 5\n")
     agent_runs.script = [
@@ -399,7 +402,7 @@ def test_a_second_round_cut_short_without_a_change_stops_the_work(
 
 
 def test_each_step_logs_the_settings_it_ran_with(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [writes("feature.py", "VALUE = 1\n"), verdict()]
 
@@ -419,7 +422,7 @@ def test_each_step_logs_the_settings_it_ran_with(
 
 
 def test_a_round_stopped_by_a_limit_logs_which_one(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     def write_then_stop(tools: dict[str, BaseTool]) -> str:
         writes("feature.py", "VALUE = 1\n")(tools)
@@ -437,7 +440,7 @@ def _changing(value: int) -> Step:
 
 
 def test_a_criterion_unmet_in_three_rounds_stops_the_work_as_a_draft(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure("[apply]\nmax_rounds = 6\n")
     agent_runs.script = [
@@ -457,7 +460,7 @@ def test_a_criterion_unmet_in_three_rounds_stops_the_work_as_a_draft(
 
 
 def test_different_criteria_unmet_do_not_stop_the_rounds(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     configure("[apply]\nmax_rounds = 6\n")
     agent_runs.script = [
@@ -479,7 +482,7 @@ def test_different_criteria_unmet_do_not_stop_the_rounds(
 
 
 def test_reviews_without_a_verdict_do_not_stop_the_rounds(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     configure("[apply]\nmax_rounds = 6\n")
     agent_runs.script = [
@@ -499,7 +502,7 @@ def test_reviews_without_a_verdict_do_not_stop_the_rounds(
 
 
 def test_a_second_refused_workflow_edit_in_a_failed_round_stops_the_work(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     configure("[apply]\nmax_rounds = 6\n")
 
@@ -549,7 +552,7 @@ def adds_a_web_app(test_script: str = "vitest run") -> Callable[..., str]:
 
 
 def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[str] = []
     monkeypatch.setattr(
@@ -575,7 +578,7 @@ def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
 
 
 def test_a_failing_folder_names_its_command_in_the_tests_output(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     failures = ["web"]
 
@@ -595,3 +598,14 @@ def test_a_failing_folder_names_its_command_in_the_tests_output(
     first = read_log(plan)["runs"][0]["rounds"][0]
     assert first["tests"]["exit_code"] == 1
     assert first["tests"]["output_tail"] == "$ npm test in web/\n1 test failed\n"
+
+
+def test_the_latest_report_is_the_newest_round_that_has_one() -> None:
+    def run(*reports: str | None) -> dict[str, object]:
+        rounds = [{} if report is None else {"report": report} for report in reports]
+        return {"rounds": rounds}
+
+    log = cast(Log, {"runs": [run("first", "second"), run(None), run()]})
+
+    assert apply_work.latest_report(log) == "second"
+    assert apply_work.latest_report(cast(Log, {"runs": [run(), run(None)]})) == ""

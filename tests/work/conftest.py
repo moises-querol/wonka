@@ -7,7 +7,7 @@ from subprocess import CompletedProcess
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import configure
+from helpers import StoredPlan, configure
 
 from wonka.git import (
     IssueReference,
@@ -29,7 +29,7 @@ def labelled(
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
-) -> Path:
+) -> StoredPlan:
     """Issue 42 carries the label; return where its plan goes.
 
     `work` implements a plan right away, as it did before plan approval. The
@@ -41,4 +41,4 @@ def labelled(
     github.filed_issues_listed = False
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[42] = {"wonka"}
-    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    return StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")

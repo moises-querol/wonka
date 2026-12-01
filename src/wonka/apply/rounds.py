@@ -150,7 +150,7 @@ def _implement(work: Work, reason: str) -> tuple[Round, bool]:
         report = _step_limit_report(work, error.messages, entry)
         cut_short = True
     entry["report"] = report
-    work.workspace.report.write_text(report, encoding="utf-8")
+    work.log.save()
     return entry, cut_short
 
 

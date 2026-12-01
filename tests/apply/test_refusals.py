@@ -4,13 +4,12 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import BRANCH, FakeAgentRuns, git, read_log
+from helpers import BRANCH, ISSUE_URL, FakeAgentRuns, StoredPlan, git, read_log
 
 from wonka import cli
-from wonka.workspace.issue import IssueWorkspace
 
 
-def test_apply_requires_a_plan_made_by_wonka(
+def test_apply_takes_an_issue_url_not_a_plan_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     plan = tmp_path / "plan.md"
@@ -19,13 +18,33 @@ def test_apply_requires_a_plan_made_by_wonka(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["apply", str(plan)])
 
+    assert "Not a GitHub issue URL" in capsys.readouterr().err
+
+
+def test_apply_requires_a_plan(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["apply", ISSUE_URL])
+
+    assert f"Create it with `wonka plan {ISSUE_URL}` first" in capsys.readouterr().err
+
+
+def test_apply_requires_a_plan_made_by_wonka(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42").write_text(
+        "Implement it"
+    )
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["apply", ISSUE_URL])
+
     assert "wonka plan <issue-url>" in capsys.readouterr().err
 
 
 def test_apply_refuses_an_issue_another_process_works_on(
-    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with IssueWorkspace(plan.parent).lock(), pytest.raises(SystemExit, match="2"):
+    with plan.hold(), pytest.raises(SystemExit, match="2"):
         cli.main(["apply", str(plan)])
 
     assert "Another wonka process" in capsys.readouterr().err
@@ -33,7 +52,7 @@ def test_apply_refuses_an_issue_another_process_works_on(
 
 
 def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -51,7 +70,7 @@ def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
 
 
 def test_apply_does_not_carry_out_a_split_written_as_too_large(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -71,7 +90,7 @@ def test_apply_does_not_carry_out_a_split_written_as_too_large(
 
 
 def test_apply_does_not_carry_out_a_plan_that_leaves_everything_to_a_person(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -87,7 +106,7 @@ def test_apply_does_not_carry_out_a_plan_that_leaves_everything_to_a_person(
 
 
 def test_apply_does_not_carry_out_a_plan_that_finds_the_issue_already_done(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],

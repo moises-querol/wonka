@@ -83,3 +83,10 @@ def test_ci_builds_the_image_and_runs_each_tool_without_pushing() -> None:
         assert command not in text
     for credential in ("packages:", "secrets.", "github.token"):
         assert credential not in text
+
+
+def test_ci_opens_a_store_with_the_wheel_and_in_the_image() -> None:
+    jobs = _workflow("ci.yml")["jobs"]
+    for job in ("package", "image"):
+        commands = "\n".join(str(step.get("run", "")) for step in jobs[job]["steps"])
+        assert "scripts/check_installed_store.py" in commands, job

@@ -102,9 +102,13 @@ def _compile(work: Work, compilation: Compilation) -> None:
         _KINDS[compilation.kind],
         "Older lessons to compile, into at most "
         f"{compilation.limit}:\n"
-        + prompts.fence("lessons", "\n".join(compilation.lessons), kind="older"),
+        + prompts.fence(
+            "lessons", "\n".join(work.lessons.texts(compilation.lessons)), kind="older"
+        ),
         "Lessons that stay as they are:\n"
-        + prompts.fence("lessons", "\n".join(compilation.kept), kind="kept"),
+        + prompts.fence(
+            "lessons", "\n".join(work.lessons.texts(compilation.kept)), kind="kept"
+        ),
         work.guidelines,
     ]
     with work.model_call("lessons") as call:
@@ -114,16 +118,15 @@ def _compile(work: Work, compilation: Compilation) -> None:
             request=prompts.join(pieces),
         )
     compiled = work.lessons.compile(compilation, text)
-    path = work.lessons.path(compilation.kind)
+    name = work.lessons.name(compilation.kind)
     if not compiled:
-        logger.info("lessons: could not compile the older lessons of %s", path)
+        logger.info("lessons: could not compile the older ones of %s", name)
         return
     logger.info(
-        "lessons: compiled %d older lessons of %s into %d; the originals are in %s",
+        "lessons: compiled %d older ones of %s into %d; the originals are archived",
         len(compilation.lessons),
-        path,
+        name,
         len(compiled),
-        work.lessons.archive(compilation.kind),
     )
     for lesson in compiled:
         logger.debug("lessons: %s", lesson)
@@ -138,8 +141,9 @@ def _learn(
         _compile(work, compilation)
     if work.lessons.full(kind):
         print(
-            f"{work.lessons.path(kind)} holds {MAX_LESSONS} lessons and Wonka "
-            "could not compile them; delete some so it can learn new ones.",
+            f"Wonka holds {MAX_LESSONS} of {work.lessons.name(kind)} and could "
+            "not compile them, so it learns no new ones until a compilation "
+            "succeeds.",
             file=sys.stderr,
         )
         return []
@@ -149,10 +153,10 @@ def _learn(
             system_prompt=prompts.load("lessons.md"),
             request=_request(work, kind, runs, merged),
         )
-    lessons = work.lessons.add(kind, text, work.log.mention)
+    lessons = work.lessons.add(kind, text, work.workspace.issue)
     if lessons:
         logger.info(
-            "lessons: learned %d, added to %s", len(lessons), work.lessons.path(kind)
+            "lessons: learned %d, added to %s", len(lessons), work.lessons.name(kind)
         )
     for lesson in lessons:
         logger.debug("lessons: %s", lesson)
@@ -198,11 +202,7 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
     unpublished = _unpublished(runs, len(runs))
     learned: list[LearnedLesson] = []
     if _teaches_implement(unpublished):
-        plan = (
-            workspace.plan.read_text(encoding="utf-8")
-            if workspace.plan.is_file()
-            else ""
-        )
+        plan = workspace.store.plan(workspace.issue) or ""
         work = Work(
             repository=Repository(workspace.repository),
             workspace=workspace,

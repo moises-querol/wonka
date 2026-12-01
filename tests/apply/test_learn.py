@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import re
 from subprocess import CompletedProcess
 from typing import Any
 
@@ -10,6 +10,7 @@ from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
     Step,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     failed,
@@ -24,15 +25,34 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.apply.review import LESSONS_CRITERION, SECURITY_CRITERION
-from wonka.git import Check, Comment
-from wonka.lessons import MAX_LESSONS
+from wonka.git import Check, Comment, IssueReference
+from wonka.lessons import MAX_LESSONS, Lessons
+from wonka.store import Lesson
+from wonka.workspace.log import LessonKind
 
 FORMAT = "- Always run `ruff format` before finishing."
 CHANGELOG = "- Always update CHANGELOG.md for a user-facing change."
+SLUG = "acme/widgets"
+NAME = f"the implement lessons of {SLUG}"
 
 
-def lessons_file(plan: Path, kind: str) -> Path:
-    return plan.parent.parent / "lessons" / f"{kind}.md"
+def stored(plan: StoredPlan, kind: LessonKind) -> list[str]:
+    """The lessons of `kind` the store keeps for the issue's repository."""
+    return Lessons(plan.workspace.store, SLUG).read(kind)
+
+
+def _record(line: str) -> Lesson:
+    """A lesson as `line` shows it: learned on the issue it names, if any."""
+    found = re.fullmatch(r"(?P<text>.*) \(#(?P<number>\d+)\)", line)
+    if found is None:
+        return Lesson(line, "person")
+    source = IssueReference("acme", "widgets", int(found["number"]))
+    return Lesson(found["text"], "learned", source)
+
+
+def seed(plan: StoredPlan, kind: LessonKind, lessons: list[str]) -> None:
+    records = [_record(line) for line in lessons]
+    plan.workspace.store.add_lessons(SLUG, kind, lambda existing: records)
 
 
 def fenced_lessons(request: str, kind: str) -> str:
@@ -57,17 +77,17 @@ def lessons_verdict(met: bool = True) -> Step:
 
 
 def test_a_run_without_trouble_learns_nothing(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     publish_first(plan, agent_runs)
 
     assert lesson_requests(agent_runs) == []
-    assert not lessons_file(plan, "implement").exists()
+    assert stored(plan, "implement") == []
     assert "lessons" not in read_log(plan)["runs"][0]
 
 
 def test_a_blocked_round_teaches_an_implement_lesson(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     capsys: pytest.CaptureFixture[str],
@@ -92,10 +112,10 @@ def test_a_blocked_round_teaches_an_implement_lesson(
         "refactor",
     ]
     learned = f"{FORMAT} (#42)"
-    assert lessons_file(plan, "implement").read_text() == f"{learned}\n"
-    assert not lessons_file(plan, "review").exists()
+    assert stored(plan, "implement") == [learned]
+    assert stored(plan, "review") == []
     logged = steps(capsys.readouterr().out)
-    assert f"lessons: learned 1, added to {lessons_file(plan, 'implement')}" in logged
+    assert f"lessons: learned 1, added to {NAME}" in logged
     assert f"lessons: {learned}" not in logged
     run = read_log(plan)["runs"][0]
     assert run["lessons"] == [{"kind": "implement", "lesson": learned}]
@@ -106,7 +126,7 @@ def test_a_blocked_round_teaches_an_implement_lesson(
 
 
 def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
 ) -> None:
@@ -129,7 +149,7 @@ def test_a_failed_run_is_learned_from_once_a_later_run_publishes(
 
 
 def test_review_comments_teach_a_review_lesson_the_review_then_checks(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -146,7 +166,7 @@ def test_review_comments_teach_a_review_lesson_the_review_then_checks(
     assert request.startswith("Write review lessons.")
     assert "Add a changelog entry." in fenced(request, "comment")
     learned = f"{CHANGELOG} (#42)"
-    assert lessons_file(plan, "review").read_text() == f"{learned}\n"
+    assert stored(plan, "review") == [learned]
     assert read_log(plan)["runs"][1]["lessons"] == [
         {"kind": "review", "lesson": learned}
     ]
@@ -168,11 +188,10 @@ def test_review_comments_teach_a_review_lesson_the_review_then_checks(
 
 
 def test_lessons_reach_the_planning_implementation_and_refactor_agents(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
-    lessons_file(plan, "implement").parent.mkdir()
-    lessons_file(plan, "implement").write_text(f"{FORMAT}\n")
-    lessons_file(plan, "review").write_text(f"{CHANGELOG}\n")
+    seed(plan, "implement", [FORMAT])
+    seed(plan, "review", [CHANGELOG])
 
     assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
     agent_runs.script = [
@@ -196,33 +215,31 @@ def test_lessons_reach_the_planning_implementation_and_refactor_agents(
     ]
 
 
-def test_a_full_lessons_file_is_not_added_to(
-    plan: Path,
+def test_full_lessons_are_not_added_to(
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    path = lessons_file(plan, "implement")
-    path.parent.mkdir()
-    path.write_text("".join(f"- Never break rule {n}.\n" for n in range(MAX_LESSONS)))
+    seed(plan, "implement", [f"- Never break rule {n}." for n in range(MAX_LESSONS)])
     suite_results.append(failed("broken"))
     agent_runs.script = [writes("feature.py"), writes("feature.py"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 0
 
     assert lesson_requests(agent_runs) == []
-    assert f"{path} holds {MAX_LESSONS} lessons" in capsys.readouterr().err
+    assert f"Wonka holds {MAX_LESSONS} of {NAME}" in capsys.readouterr().err
 
 
-def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
-    plan: Path,
+def test_full_lessons_compile_their_older_ones_to_learn_a_new_one(
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
 ) -> None:
-    path = lessons_file(plan, "implement")
-    path.parent.mkdir()
-    path.write_text(
-        "".join(f"- Never break rule {n}. (#{n})\n" for n in range(MAX_LESSONS))
+    seed(
+        plan,
+        "implement",
+        [f"- Never break rule {n}. (#{n})" for n in range(MAX_LESSONS)],
     )
     suite_results.append(failed("broken"))
     agent_runs.model.answers["compile_lessons.md"] = "- Never break rules 0 to 19."
@@ -241,12 +258,12 @@ def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
     assert fenced_lessons(request, "older").splitlines()[0] == (
         "- Never break rule 0. (#0)"
     )
-    lines = path.read_text().splitlines()
+    lines = stored(plan, "implement")
     assert lines[0] == "- Never break rules 0 to 19. (compiled)"
     assert lines[1] == "- Never break rule 20. (#20)"
     assert lines[-1] == f"{FORMAT} (#42)"
     assert len(lines) == 22
-    archive = path.with_name("implement.archive.md").read_text().splitlines()
+    archive = plan.workspace.store.archived_lessons(SLUG, "implement")
     assert len(archive) == 20
     calls = [
         call
@@ -258,7 +275,7 @@ def test_a_full_file_compiles_its_older_lessons_to_learn_a_new_one(
 
 
 def test_failed_ci_checks_teach_an_implement_lesson(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.checks_ran_on(read_log(plan)["head_commit"])
@@ -272,11 +289,11 @@ def test_failed_ci_checks_teach_an_implement_lesson(
     (request,) = lesson_requests(agent_runs)
     assert request.startswith("Write implement lessons.")
     assert "E501 line too long" in fenced(request, "ci_check")
-    assert lessons_file(plan, "implement").read_text() == f"{FORMAT} (#42)\n"
+    assert stored(plan, "implement") == [f"{FORMAT} (#42)"]
 
 
 @pytest.fixture
-def stalled(plan: Path, agent_runs: FakeAgentRuns) -> Path:
+def stalled(plan: StoredPlan, agent_runs: FakeAgentRuns) -> StoredPlan:
     """A plan whose work was published unfinished, its review blocking it."""
     unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
@@ -287,7 +304,7 @@ def stalled(plan: Path, agent_runs: FakeAgentRuns) -> Path:
 
 @pytest.mark.parametrize("command", ["apply", "clean"])
 def test_unfinished_work_teaches_implement_lessons_once_its_pull_request_merges(
-    stalled: Path,
+    stalled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -306,12 +323,10 @@ def test_unfinished_work_teaches_implement_lessons_once_its_pull_request_merges(
     history = json.loads(fenced(request, "audit_log"))
     assert {item["run"] for item in history["rounds"]} == {1}
     learned = f"{FORMAT} (#42)"
-    assert lessons_file(stalled, "implement").read_text() == f"{learned}\n"
-    assert not lessons_file(stalled, "review").exists()
+    assert stored(stalled, "implement") == [learned]
+    assert stored(stalled, "review") == []
     logged = steps(capsys.readouterr().out)
-    assert (
-        f"lessons: learned 1, added to {lessons_file(stalled, 'implement')}" in logged
-    )
+    assert f"lessons: learned 1, added to {NAME}" in logged
     log = read_log(stalled)
     assert log["status"] == "merged"
     assert log["merged_lessons"] == [{"kind": "implement", "lesson": learned}]
@@ -324,7 +339,7 @@ def test_unfinished_work_teaches_implement_lessons_once_its_pull_request_merges(
 
 @pytest.mark.parametrize("command", ["apply", "clean"])
 def test_unfinished_work_whose_pull_request_closed_teaches_nothing(
-    stalled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, command: str
+    stalled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, command: str
 ) -> None:
     agent_runs.model.answers["lessons.md"] = FORMAT
     github.pull_request_states[read_log(stalled)["pull_request"]["number"]] = "closed"
@@ -333,12 +348,12 @@ def test_unfinished_work_whose_pull_request_closed_teaches_nothing(
     assert cli.main(arguments) == 0
 
     assert lesson_requests(agent_runs) == []
-    assert not lessons_file(stalled, "implement").exists()
+    assert stored(stalled, "implement") == []
     assert "merged_lessons" not in read_log(stalled)
 
 
 def test_a_failed_lesson_after_a_merge_keeps_the_clone_for_the_next_clean(
-    stalled: Path,
+    stalled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,

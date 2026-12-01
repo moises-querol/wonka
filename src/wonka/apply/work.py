@@ -46,9 +46,22 @@ def settle_daily_spend(workspace: IssueWorkspace, log: Log) -> None:
     counted = log.get("budget_counted", 0)
     if spent <= counted:
         return
-    record_daily_tokens(workspace, log["repository"], spent - counted)
+    record_daily_tokens(workspace.store, log["repository"], spent - counted)
     log["budget_counted"] = spent
     workspace.write_log(log)
+
+
+def latest_report(log: Log) -> str:
+    """The report of the newest round that has one, in any run; empty if none."""
+    return next(
+        (
+            entry["report"]
+            for run in reversed(log["runs"])
+            for entry in reversed(run["rounds"])
+            if "report" in entry
+        ),
+        "",
+    )
 
 
 @dataclass(frozen=True)
@@ -84,7 +97,7 @@ class Work:
         limit = max_tokens_per_repository_per_day()
         if (
             limit is not None
-            and daily_tokens_spent(self.workspace, self.log.code_slug) >= limit
+            and daily_tokens_spent(self.workspace.store, self.log.code_slug) >= limit
         ):
             raise DailyBudgetError
 
@@ -100,7 +113,7 @@ class Work:
 
     @property
     def lessons(self) -> Lessons:
-        return Lessons(self.workspace.lessons(self.log.code_slug))
+        return Lessons(self.workspace.store, self.log.code_slug)
 
     @property
     def toolchains(self) -> tuple[Toolchain, ...]:
@@ -130,7 +143,7 @@ class Work:
 
     def report(self) -> str:
         """Return the implementation agent's latest report."""
-        return self.workspace.report.read_text(encoding="utf-8")
+        return latest_report(self.log.data)
 
     @contextmanager
     def model_call(self, role: str) -> Iterator[ModelCall]:

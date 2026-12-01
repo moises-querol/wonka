@@ -37,6 +37,34 @@ is written from the code; after changing a key, write it again with
 `uv run python -m wonka.repository_schema > docs/schema/wonka.v1.json`, or a
 test fails.
 
+## Add a schema migration
+
+The store's schema changes only through an Alembic revision; the rules a
+revision follows are in `docs/ARCHITECTURE.md`.
+
+1. Change the tables in `src/wonka/store/tables.py` first.
+2. Bring a scratch database to the current head, and let Alembic write the
+   revision from the difference, with the next number:
+
+   ```bash
+   uv run alembic upgrade head
+   uv run alembic revision --autogenerate -m "<what changes>" --rev-id 0002
+   ```
+
+3. Review the generated `upgrade()` and `downgrade()`. Autogenerate misses
+   changes to CHECKs, generated columns, and partial indexes' `WHERE`, so add
+   those by hand; write data moves with `op.execute(...)`; alter tables with
+   `op.batch_alter_table(...)`, as SQLite alters little in place.
+4. Make `downgrade()` restore the schema before, keeping the data it can hold.
+5. Add a test in `tests/store/test_sqlite_migrations.py` that builds a
+   populated database at the revision before with the `database_at` fixture,
+   opens a store on it to upgrade it, and checks every row survived. The
+   round trip of every revision in `tests/store/test_sqlite_downgrades.py`
+   picks up the new one by itself.
+6. Check that `uv run alembic heads` prints one head and `uv run alembic
+   check` finds nothing to do, then try `uv run alembic downgrade -1` and
+   `uv run alembic upgrade head` on the scratch database.
+
 ## Release a version
 
 Wonka is published to PyPI as `wonka-factory`; the import package and the

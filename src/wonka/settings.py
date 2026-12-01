@@ -34,6 +34,7 @@ from wonka.config import (
 from wonka.config_file import load_config
 from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
 from wonka.models import ModelSettings
+from wonka.store import Store, open_store
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
 
@@ -393,6 +394,11 @@ def configured_images() -> list[str]:
 def workspace_root() -> Path:
     """Return the folder that holds one sub-folder per issue."""
     return config().paths.workspace
+
+
+def workspace_store() -> Store:
+    """Return the store of the configured workspace."""
+    return open_store(workspace_root(), github_host())
 
 
 def prompts_root() -> Path:

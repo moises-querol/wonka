@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, configure, publish_first, read_log, verdict, writes
+from helpers import (
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER
@@ -38,7 +45,9 @@ def _signed(text: str) -> str:
 
 
 @pytest.fixture
-def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+def published(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> StoredPlan:
     publish_first(plan, agent_runs)
     github.threads = list(THREADS)
     agent_runs.script = [writes("feature.py", "RENAMED = 1\n"), verdict()]
@@ -46,7 +55,7 @@ def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path
 
 
 def test_file_comments_are_answered_in_their_threads_and_the_rest_once(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [PERSON, BOT, CONVERSATION, SUMMARY]
     agent_runs.model.answers["reply.md"] = (
@@ -68,7 +77,7 @@ def test_file_comments_are_answered_in_their_threads_and_the_rest_once(
 
 
 def test_a_reply_formatted_with_bullets_is_posted_whole(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [PERSON]
     formatted = "**Done.**\n- Renamed `old` in `app.py`.\n- Updated `docs/GUIDE.md`."
@@ -80,7 +89,7 @@ def test_a_reply_formatted_with_bullets_is_posted_whole(
 
 
 def test_no_conversation_reply_when_every_comment_was_on_a_file(
-    published: Path, github: FakeGitHub
+    published: StoredPlan, github: FakeGitHub
 ) -> None:
     github.comments = [PERSON]
 
@@ -91,7 +100,7 @@ def test_no_conversation_reply_when_every_comment_was_on_a_file(
 
 
 def test_a_reply_in_a_thread_answers_the_thread_and_wonkas_own_is_not_read(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [
         Comment(
@@ -132,7 +141,7 @@ def test_a_reply_in_a_thread_answers_the_thread_and_wonkas_own_is_not_read(
     [(None, ["T2"]), ("bots", ["T2"]), ("always", ["T1", "T2"]), ("never", [])],
 )
 def test_threads_changed_for_are_resolved_as_the_setting_allows(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     policy: str | None,
@@ -149,7 +158,7 @@ def test_threads_changed_for_are_resolved_as_the_setting_allows(
 
 
 def test_declined_and_resolved_threads_are_left_alone(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nresolve_threads = "always"\n')
     github.threads = [
@@ -165,7 +174,7 @@ def test_declined_and_resolved_threads_are_left_alone(
 
 
 def test_a_comment_the_answer_leaves_out_is_declined_with_a_plain_reply(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [BOT]
     agent_runs.model.answers["reply.md"] = "I renamed everything."
@@ -178,7 +187,7 @@ def test_a_comment_the_answer_leaves_out_is_declined_with_a_plain_reply(
 
 @pytest.mark.parametrize("failure", ["thread_reply", "threads", "resolve", "comment"])
 def test_a_failed_reply_or_resolution_is_printed_and_the_run_succeeds(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     failure: str,
@@ -212,7 +221,7 @@ def _follow_up(comment_id: int, body: str) -> Comment:
 
 
 def test_a_thread_with_several_new_comments_gets_one_reply_to_its_newest(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.threads = [
         ReviewThread("T2", resolved=False, bot=True, comments=frozenset({2, 8, 9}))
@@ -232,7 +241,7 @@ def test_a_thread_with_several_new_comments_gets_one_reply_to_its_newest(
 
 
 def test_a_run_that_commits_nothing_says_not_changed_and_resolves_nothing(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nresolve_threads = "always"\n')
     agent_runs.script = [lambda tools: "Already renamed.", verdict()]
@@ -248,7 +257,7 @@ def test_a_run_that_commits_nothing_says_not_changed_and_resolves_nothing(
 
 
 def test_a_run_that_commits_nothing_never_points_to_changes_in_a_fallback_reply(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [lambda tools: "Already renamed.", verdict()]
     github.comments = [PERSON]
@@ -262,7 +271,7 @@ def test_a_run_that_commits_nothing_never_points_to_changes_in_a_fallback_reply(
 
 
 def test_the_reply_is_told_the_pull_requests_status(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [CONVERSATION]
     agent_runs.model.answers["reply.md"] = "1: changed\nUpdated the guide."
@@ -275,7 +284,7 @@ def test_the_reply_is_told_the_pull_requests_status(
 
 
 def test_the_reply_is_told_a_person_owns_the_draft_state(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     assert github.pull_request is not None
     github.pull_request = replace(github.pull_request, draft=False)

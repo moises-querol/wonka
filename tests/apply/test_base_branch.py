@@ -10,6 +10,7 @@ from helpers import (
     BRANCH,
     PLAN,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     git,
     publish_first,
@@ -45,7 +46,7 @@ def test_work_starts_from_the_base_branch_and_goes_back_to_it(
 
     agent_runs.script = [reads_develop]
     assert cli.main(["plan", planned_issue]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
 
     publish_first(plan, agent_runs)
 
@@ -93,7 +94,7 @@ def test_a_missing_base_branch_stops_plan_before_any_model(
 
 
 def test_a_missing_base_branch_stops_apply_before_any_model(
-    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[github]\nbase_branch = "nope"\n')
 

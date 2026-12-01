@@ -25,6 +25,7 @@ from wonka.git import (
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
+from wonka.plan.editor import edit_text
 from wonka.plan.sections import (
     carried_out,
     missing_sections,
@@ -44,6 +45,7 @@ from wonka.settings import (
     repository_scope,
     trust,
     workspace_root,
+    workspace_store,
 )
 from wonka.targets import candidate_repositories, new_issue_log
 from wonka.tools import reading_tools
@@ -113,18 +115,15 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
     Empty when the last run finished, or there is no plan yet.
     """
     runs = deciding_runs(log["runs"])
-    if (
-        not runs
-        or runs[-1]["outcome"] in ("published", "cancelled")
-        or not workspace.plan.is_file()
-    ):
+    plan = workspace.store.plan(workspace.issue)
+    if not runs or runs[-1]["outcome"] in ("published", "cancelled") or plan is None:
         return ""
     failure = runs[-1].get("failure") or runs[-1].get("error") or "No reason was kept."
     return prompts.join(
         [
             "An earlier plan of this issue was carried out and did not finish. "
             "Write a new plan that avoids what stopped it.",
-            prompts.fence("plan", workspace.plan.read_text(encoding="utf-8")),
+            prompts.fence("plan", plan),
             "Why its last run stopped:\n" + prompts.fence("failure", failure),
         ]
     )
@@ -182,20 +181,19 @@ def _save_log(
     return log, entry, unplanned
 
 
-def plan_issue(reference: IssueReference) -> Path:
-    """Write the issue's plan into its folder and return the plan's path.
+def plan_issue(reference: IssueReference) -> str:
+    """Save the issue's plan in the store and return it.
 
     The issue is read first, so a wrong URL leaves no folder behind.
     """
     account = github_account()
     github = GitHub(account)
     issue = github.issue(reference)
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-    with workspace.lock(), repository_scope():
+    with workspace_store().hold(reference), repository_scope():
         return _write_plan(reference, issue, github, None)
 
 
-def plan_held(reference: IssueReference, guidance: Comment | None = None) -> Path:
+def plan_held(reference: IssueReference, guidance: Comment | None = None) -> str:
     """Plan the issue as `plan_issue` does, for a caller that holds its lock.
 
     `guidance` is a person's `/wonka plan` comment for the planning agent.
@@ -251,7 +249,7 @@ def _read_guidance(
         named = f"For the repository {slug}:\n" if len(repositories) > 1 else ""
         if found := guidelines_section(repository):
             guidelines.append(named + found)
-        if found := Lessons(workspace.lessons(slug)).section("implement", "review"):
+        if found := Lessons(workspace.store, slug).section("implement", "review"):
             lessons.append(named + found)
     return prompts.join(guidelines), prompts.join(lessons)
 
@@ -298,7 +296,7 @@ def _write_plan(
     issue: Issue,
     github: GitHub,
     guidance: Comment | None,
-) -> Path:
+) -> str:
     account = github.account
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.info(
@@ -372,18 +370,48 @@ def _write_plan(
         # The issue changes the repository its plan names.
         log["repository"] = named
         workspace.write_log(log)
-    workspace.plan.write_text(plan, encoding="utf-8")
-    logger.debug("plan: wrote %d characters to %s", len(plan), workspace.plan)
+    workspace.store.save_plan(reference, plan)
+    logger.debug("plan: saved %d characters", len(plan))
     if unplanned:
         log["status"] = "planned"
         workspace.write_log(log)
-    return workspace.plan
+    return plan
+
+
+def edit_plan(reference: IssueReference) -> int:
+    """Open the issue's stored plan in `$EDITOR`, and save it once it closes.
+
+    The issue is held meanwhile, so no call carries out a plan being edited.
+    A changed plan is applied again by the next `apply` or `work`, since its
+    fingerprint changed. An editor that fails, or leaves the plan empty,
+    changes nothing.
+    """
+    store = workspace_store()
+    with store.hold(reference):
+        plan = store.plan(reference)
+        if plan is None:
+            raise ValueError(
+                f"{reference.url} has no plan. Create it with `wonka plan "
+                f"{reference.url}` first."
+            )
+        edited = edit_text(plan, f"wonka-plan-{reference.number}-")
+        if not edited.strip():
+            raise ValueError("The edited plan is empty, so the plan was kept.")
+        if edited == plan:
+            print("The plan is unchanged.")
+            return 0
+        store.save_plan(reference, edited)
+    print(f"Saved the plan of {reference.url}.")
+    return 0
 
 
 def run(args: argparse.Namespace) -> int:
-    path = plan_issue(IssueReference.parse(args.issue, github_host()))
-    print(path)
-    reason = refusal(path.read_text(encoding="utf-8"))
+    reference = IssueReference.parse(args.issue, github_host())
+    if args.edit:
+        return edit_plan(reference)
+    plan = plan_issue(reference)
+    print(plan)
+    reason = refusal(plan)
     if reason is None:
         return 0
     print(f"The issue was refused: {reason}", file=sys.stderr)

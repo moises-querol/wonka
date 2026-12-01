@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import FakePodman, container, printed
+from helpers import FakePodman, StoredPlan, container, printed
 
 from wonka.sandbox import (
     ListedContainer,
@@ -18,7 +17,6 @@ from wonka.sandbox import (
     runs_image,
 )
 from wonka.sandbox.podman import labelled_containers
-from wonka.workspace.issue import IssueWorkspace
 
 LISTING = ["podman", "ps", "-a", "--format", "json"]
 
@@ -106,7 +104,7 @@ def test_a_container_whose_issue_is_in_use_stays(
         container("def", "acme/widgets/43"),
     ]
 
-    with IssueWorkspace(busy).lock():
+    with StoredPlan(busy).hold():
         assert remove_leftover_containers() == 1
 
     assert fake_podman.removed == ["def"]
@@ -115,18 +113,12 @@ def test_a_container_whose_issue_is_in_use_stays(
     ]
 
 
-def test_a_container_whose_lock_names_a_dead_process_is_removed(
-    tmp_path: Path,
-    fake_podman: FakePodman,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_container_whose_issue_was_released_is_removed(
+    tmp_path: Path, fake_podman: FakePodman
 ) -> None:
     abandoned = _issue_folder(tmp_path, "acme", "widgets", "42")
-    (abandoned / "run.lock").write_text("12345", encoding="utf-8")
-
-    def no_such_process(process: int, signal: int) -> None:
-        raise ProcessLookupError
-
-    monkeypatch.setattr(os, "kill", no_such_process)
+    with StoredPlan(abandoned).hold():
+        pass
     fake_podman.containers = [container("abc", "acme/widgets/42")]
 
     assert remove_leftover_containers() == 1
