@@ -192,7 +192,6 @@ _GETTERS: dict[str, Callable[[], object]] = {
     "branch_update": settings.branch_update,
     "base_branch": settings.base_branch,
     "resolve_threads": settings.resolve_threads,
-    "read_check": settings.read_check,
     "auto_merge": settings.auto_merge,
     "skip_checks": settings.skipped_checks,
 }

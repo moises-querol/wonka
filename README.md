@@ -68,8 +68,6 @@ base branch, not on one of your issues.
   the pull request.
 - **Merges small work itself** once checks pass, with `[github] auto_merge`
   set, through the merge queue where the base branch requires one.
-- **Asks for proof of a read.** With `[github] read_check`, a pull request
-  stays a draft until a reviewer replies with a word hidden in its comments.
 - **Learns your repository.** Mistakes caught in review become lessons that
   later issues follow.
 - **Follows your rules** in `AGENTS.md`, `CONTRIBUTING.md`, and the Agent

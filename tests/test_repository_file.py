@@ -216,7 +216,6 @@ def test_the_log_records_each_setting_and_its_source(
     values = entry["values"]
     assert values["pull_requests.draft"] == {"value": "never", "source": "repository"}
     assert values["pull_requests.squash"] == {"value": False, "source": "config"}
-    assert values["pull_requests.read_check"] == {"value": False, "source": "default"}
     # Capped at the operator's value, which is what applies.
     assert values["merging.auto_merge"] == {"value": "S", "source": "config"}
     assert values["merging.skip_checks"] == {

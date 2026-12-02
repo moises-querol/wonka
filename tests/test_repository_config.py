@@ -53,7 +53,6 @@ pull_requests:
   branch_update: merge
   base_branch: develop
   resolve_threads: never
-  read_check: true
 merging:
   auto_merge: S
   skip_checks: ["Vercel*", "lint"]
@@ -75,7 +74,6 @@ toolchains:
         branch_update="merge",
         base_branch="develop",
         resolve_threads="never",
-        read_check=True,
         auto_merge="S",
         skip_checks=("Vercel*", "lint"),
         roles={"implement": "opus-high", "review": "sonnet-medium"},
@@ -142,7 +140,7 @@ def test_an_unknown_key_names_its_path_and_the_keys_there(operator: Config) -> N
 
     assert problem == (
         "pull_requests.drafts: is not a key here; use one of draft, squash, "
-        "branch_update, base_branch, resolve_threads, read_check"
+        "branch_update, base_branch, resolve_threads"
     )
 
 
@@ -151,7 +149,10 @@ def test_an_unknown_key_names_its_path_and_the_keys_there(operator: Config) -> N
     [
         ("pull_requests:\n  draft: sometimes\n", "pull_requests.draft: must be one of"),
         ("pull_requests:\n  squash: 'yes'\n", "pull_requests.squash: must be true or"),
-        ("pull_requests:\n  read_check: 1\n", "pull_requests.read_check: must be true"),
+        (
+            "pull_requests:\n  read_check: true\n",
+            "pull_requests.read_check: is not a key",
+        ),
         ("pull_requests:\n  branch_update: squash\n", "pull_requests.branch_update:"),
         ("pull_requests:\n  resolve_threads: all\n", "pull_requests.resolve_threads:"),
         ("pull_requests:\n  base_branch: ''\n", "pull_requests.base_branch: must be"),

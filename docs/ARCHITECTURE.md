@@ -553,7 +553,7 @@ run goes on.
 By default a pull request stays a draft until its checks pass, and the other
 draft settings leave its state alone. Green is never judged in the call that
 pushed, since CI may not have registered its checks yet, and a
-token that cannot read checks never sees them pass. A commit with no checks is
+token that cannot see checks never sees them pass. A commit with no checks is
 judged from the run's log rather than counting as green, by the rules in
 `GUIDE.md`. Wonka compares the pull request's state with the
 one it last gave it, so a person's change is noticed and respected from then
@@ -584,13 +584,6 @@ theirs, a conflict or failed checks becomes the reason of the next run, which
 first tests the updated branch with no agent, and anything else queues the
 same head again, at most twice per head. A host that cannot say whether the
 branch has a queue gets the direct merge.
-
-With the read check on, a green pull request also waits, as a draft, for a
-trusted reply holding a word Wonka hid in its review comments. The word
-belongs to the pull request's changes, identified by their stable `git
-patch-id`, so a rebase onto the base branch keeps it and any other change of
-the diff retires it. The word is drawn with `secrets`, and the comment holding
-it carries the same signature and hidden marker as the others.
 
 The merge also waits while the base branch's latest commit has a failed check,
 or while its checks cannot be read. That is judged from the base branch's own

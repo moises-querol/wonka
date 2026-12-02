@@ -7,7 +7,6 @@ import binascii
 import json
 import re
 import urllib.parse
-from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Literal, cast
@@ -427,50 +426,6 @@ class GitHub(Merging):
             "--method",
             "POST",
             f"repos/{slug}/pulls/{number}/comments/{comment_id}/replies",
-            fields={"body": body},
-        )
-
-    def add_review(
-        self,
-        slug: str,
-        number: int,
-        commit: str,
-        comments: Sequence[tuple[str, int, str]],
-    ) -> tuple[Comment, ...]:
-        """Comment on lines of a pull request in one review; return its comments.
-
-        Each comment is a path, a line of the file at `commit`, and a text.
-        Grouped in one review, they notify once.
-        """
-        payload = json.loads(
-            self._api(
-                slug,
-                "--method",
-                "POST",
-                f"repos/{slug}/pulls/{number}/reviews",
-                fields={
-                    "commit_id": commit,
-                    "event": "COMMENT",
-                    "comments": [
-                        {"path": path, "line": line, "side": "RIGHT", "body": body}
-                        for path, line, body in comments
-                    ],
-                },
-            )
-        )
-        return self._comments(
-            slug,
-            f"repos/{slug}/pulls/{number}/reviews/{payload['id']}/comments",
-            "review_comment",
-        )
-
-    def edit_review_comment(self, slug: str, comment_id: int, body: str) -> None:
-        """Replace the text of a comment on a file of a pull request."""
-        self._api(
-            slug,
-            "--method",
-            "PATCH",
-            f"repos/{slug}/pulls/comments/{comment_id}",
             fields={"body": body},
         )
 

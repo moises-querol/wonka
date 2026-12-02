@@ -42,7 +42,7 @@ def test_without_a_file_the_operators_settings_apply() -> None:
 def test_the_file_replaces_the_settings_the_repository_owns() -> None:
     configure(
         '[github]\ndraft = "always"\nsquash = true\nbranch_update = "rebase"\n'
-        'base_branch = "main"\nresolve_threads = "always"\nread_check = true\n'
+        'base_branch = "main"\nresolve_threads = "always"\n'
         'skip_checks = ["Netlify*"]\n'
     )
 
@@ -52,7 +52,6 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
         branch_update="merge",
         base_branch="develop",
         resolve_threads="bots",
-        read_check=False,
         skip_checks=("Vercel*",),
     ):
         assert settings.draft_mode() == "never"
@@ -60,7 +59,6 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
         assert settings.branch_update() == "merge"
         assert settings.base_branch() == "develop"
         assert settings.resolve_threads() == "bots"
-        assert settings.read_check() is False
         assert settings.skipped_checks() == ("Vercel*",)
         assert settings.is_skipped_check("Vercel Preview")
         assert not settings.is_skipped_check("Netlify deploy")
@@ -70,11 +68,11 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
 
 
 def test_keys_the_file_leaves_out_keep_the_operators() -> None:
-    configure('[github]\ndraft = "always"\nread_check = true\n')
+    configure('[github]\ndraft = "always"\nresolve_threads = "always"\n')
 
     with repository(squash=False):
         assert settings.draft_mode() == "always"
-        assert settings.read_check() is True
+        assert settings.resolve_threads() == "always"
         assert settings.skipped_checks() == (".github/dependabot.yml",)
 
 

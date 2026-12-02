@@ -6,7 +6,6 @@ import logging
 from typing import Literal
 
 from wonka.apply.merge_queue import enqueue
-from wonka.apply.read_check import is_open
 from wonka.config import YOLO
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
 from wonka.plan.sections import SIZES, amended, for_a_person
@@ -135,8 +134,7 @@ def release(
 ) -> bool:
     """Mark a draft ready for review once every check on its head passed.
 
-    Work that stalled unfinished stays a draft until a later run finishes it,
-    and one whose read check is open stays a draft until a person passes it.
+    Work that stalled unfinished stays a draft until a later run finishes it.
     Returns whether it was marked ready.
     """
     if (
@@ -144,7 +142,6 @@ def release(
         or not pull_request.draft
         or not passed
         or log.data["runs"][-1]["outcome"] != "published"
-        or is_open(log)
         or not _managed(log, pull_request)
     ):
         return False
@@ -219,8 +216,6 @@ def status_note(
             "It stays a draft until every check on its latest commit passes; "
             "Wonka then marks it ready for review."
         )
-    if is_open(log):
-        lines.append("It also waits for a person to pass Wonka's read check.")
     if auto_merge() == "never":
         lines.append('Wonka does not merge it, as `auto_merge = "never"` says.')
     elif reason := _left_to_a_person(github, repository, slug, pull_request, plan):
@@ -278,12 +273,11 @@ def merge(
 
     Only a ready pull request whose draft state Wonka still manages is merged,
     and only when the size its change measures is within `[github]`
-    `auto_merge`, its read check, if on, passed, and nothing leaves it to a
-    person. A base branch with a merge queue gets it added to the queue, which
-    merges it with its own method, as `enqueue` says; any other is
-    squash-merged at the head whose checks passed. A refusal is recorded,
-    ends the command successfully, and is not retried. Returns `merged` or
-    `queued`, or None when it did neither.
+    `auto_merge` and nothing leaves it to a person. A base branch with a merge
+    queue gets it added to the queue, which merges it with its own method, as
+    `enqueue` says; any other is squash-merged at the head whose checks passed.
+    A refusal is recorded, ends the command successfully, and is not retried.
+    Returns `merged` or `queued`, or None when it did neither.
     """
     policy = auto_merge()
     if (
@@ -293,7 +287,6 @@ def merge(
         or not passed
         or policy == "never"
         or log.data.get("merge_refused")
-        or is_open(log)
         or not _managed(log, pull_request)
     ):
         return None

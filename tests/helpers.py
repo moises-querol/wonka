@@ -100,7 +100,6 @@ class FakeModel:
         self.answers = {
             "pull_request.md": "feat: add the feature\n\nAdds the feature.",
             "reply.md": "1: changed\nRenamed it as asked.",
-            "read_check.md": "1: The plan asks for the feature in its own module.",
             # Without verdicts every comment is acted on.
             "triage.md": "",
             "amend.md": "none",
