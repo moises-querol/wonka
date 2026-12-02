@@ -83,11 +83,6 @@ KEYS: Mapping[str, Mapping[str, Key]] = {
             "Whose review threads Wonka resolves once it changed code for them.",
             get_args(ResolveThreads),
         ),
-        "read_check": Key(
-            "boolean",
-            "Whether a person must reply with the word hidden in Wonka's review "
-            "comments before it marks a pull request ready or merges it.",
-        ),
     },
     "merging": {
         "auto_merge": Key(
@@ -195,7 +190,6 @@ def parse_file(name: str, blob: str, text: str, config: Config) -> RepositoryFil
         branch_update=cast("UpdateMethod | None", values.get("branch_update")),
         base_branch=cast("str | None", values.get("base_branch")),
         resolve_threads=cast("ResolveThreads | None", values.get("resolve_threads")),
-        read_check=cast("bool | None", values.get("read_check")),
         auto_merge=cast("AutoMerge | None", values.get("auto_merge")),
         skip_checks=cast("tuple[str, ...] | None", values.get("skip_checks")),
         roles=cast("dict[str, str]", values.get("roles", {})),

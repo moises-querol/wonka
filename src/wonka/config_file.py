@@ -71,7 +71,6 @@ _GITHUB_FIELDS = {
     "draft",
     "squash",
     "auto_merge",
-    "read_check",
     "max_open_pull_requests",
     "skip_checks",
     "trusted_associations",
@@ -384,7 +383,6 @@ class _Parser:
             draft=draft,
             squash=squash,
             auto_merge=auto_merge,
-            read_check=self.boolean("read_check", table, defaults.read_check),
             max_open_pull_requests=self.positive(
                 "[github]", "max_open_pull_requests", table
             )

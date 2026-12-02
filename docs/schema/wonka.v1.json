@@ -49,10 +49,6 @@
             "always",
             "never"
           ]
-        },
-        "read_check": {
-          "description": "Whether a person must reply with the word hidden in Wonka's review comments before it marks a pull request ready or merges it.",
-          "type": "boolean"
         }
       }
     },

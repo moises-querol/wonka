@@ -301,33 +301,6 @@ review stay separate on top, so reviewers see what changed since they looked.
 - A branch holding someone else's commit is not squashed.
 - Set `[github]` `squash = false` to keep every commit.
 
-### Read check
-
-`[github]` `read_check = true` asks for proof that a person read the pull
-request before Wonka marks it ready or merges it. Like `auto_merge`, it needs
-`[github]` `draft` to be `until-green`, the default.
-
-Once the pull request is green, Wonka posts two to four review comments on its
-changed lines, saying why it made those changes. One of them, picked at
-random, holds one word that does not belong in its sentence. To pass the
-check, **reply on the pull request with the word that doesn't belong**: in a
-thread, in the conversation, or in a review, anywhere in your comment, in any
-case. Wonka then marks the pull request ready, records who replied and on
-which commit, and merges it when `auto_merge` allows.
-
-- Only a person Wonka trusts, as `trusted_associations` and `trusted_logins`
-  say, passes the check. A reply in the thread of one of the read check's
-  comments that does not pass it is told the check is still open, without a
-  hint of where the word is.
-- A push that changes the pull request's changes, Wonka's or a person's,
-  takes the word out of its comment and drops any earlier reply that passed;
-  Wonka hides a new word in new comments once the pull request is green
-  again. A push that only brings the branch up to date with its base keeps
-  both.
-- The comments are written by the `reply` role.
-- It is a soft gate: a person can still mark the pull request ready and merge
-  it by hand.
-
 ### Merging small pull requests
 
 `[github]` `auto_merge` lets Wonka squash-merge its own small pull requests
@@ -496,7 +469,7 @@ collaborators.
   reply, even one that seems to ask for nothing, such as a question about
   the pull request's state. Replies answer such questions from what keeps it
   a draft or unmerged: the draft setting, a person's change to the draft
-  state, the read check, and the reasons a merge is left to a person.
+  state, and the reasons a merge is left to a person.
 - A bot's edit to a comment Wonka already read does not make it new again; a
   person's edit does.
 - A person's comment that links a CodeRabbit Verify scenario, whose page needs
@@ -1455,7 +1428,7 @@ Each agent has a role, named after its prompt:
 | Roles | Kind |
 | --- | --- |
 | `plan`, `implement`, `review`, `refactor`, `rebase` | Agents, each with a step limit |
-| `triage`, `amend`, `pull_request`, `commit`, `reply`, `lessons` | A single call, with no step limit; `reply` also writes the read check's comments |
+| `triage`, `amend`, `pull_request`, `commit`, `reply`, `lessons` | A single call, with no step limit |
 
 - A role cannot change its profile's tuning: to run a role at another effort,
   define another profile and point the role at it.
@@ -1607,7 +1580,6 @@ Relative paths are relative to the config file.
 | `[github]` `draft` | `until-green` | `until-green`, `always`, or `never` |
 | `[github]` `squash` | `true` | Squash the branch into one commit when Wonka marks it ready |
 | `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges, or adds to the merge queue where the base branch requires one: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
-| `[github]` `read_check` | `false` | Keep a green pull request a draft, and unmerged, until a trusted person replies with the word hidden in Wonka's review comments; Read check explains the rule |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
@@ -1760,7 +1732,6 @@ toolchains:
 | `pull_requests.branch_update` | Repository | `rebase` or `merge`; replaces `[github]` `branch_update` |
 | `pull_requests.base_branch` | Repository | A branch the repository has; replaces `[github]` `base_branch`. The file itself is still read from the default branch |
 | `pull_requests.resolve_threads` | Repository | `bots`, `always`, or `never`; replaces `[github]` `resolve_threads` |
-| `pull_requests.read_check` | Repository | `true` or `false`; replaces `[github]` `read_check` |
 | `merging.skip_checks` | Repository | A list of check names, `*` as wildcard; replaces your `[github]` `skip_checks` for this repository |
 | `merging.auto_merge` | You limit it | `never`, `S`, or `M`, capped at your `[github]` `auto_merge` (`never` < `S` < `M` < `yolo`); `yolo` is an error |
 | `roles.<role>` | You limit it | The name of a profile your `profiles` folder defines, never a provider, model, address, or key; the roles it leaves out keep yours, and `default` is an error |

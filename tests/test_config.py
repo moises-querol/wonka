@@ -274,7 +274,7 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
-        ("[github]\nread_check = 1\n", "needs `read_check` as true or false"),
+        ("[github]\nread_check = true\n", "has unknown field(s): read_check"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         (
             '[github]\ntrusted_associations = ["CONTRIBUTOR"]\n',
