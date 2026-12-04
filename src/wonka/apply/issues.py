@@ -2,8 +2,10 @@
 
 The agent cannot reach GitHub, so its `open_issue` tool only records the
 request in the run's log. Wonka opens the recorded issues after the rounds,
-labelled with their kind and never with the label that makes Wonka work an
-issue, so a person decides whether Wonka takes one on.
+labelled with their kind. A person decides whether Wonka takes one on, unless
+`[apply]` `work_filed_bugs` gives a bug the label that makes Wonka work it.
+Even then a bug filed while working on a filed issue does not get it, so
+filed work cannot start more filed work.
 """
 
 from __future__ import annotations
@@ -18,9 +20,9 @@ from langchain.tools import BaseTool
 
 from wonka import bot, confined
 from wonka.apply.work import Work
-from wonka.git import GitHub, PullRequest
+from wonka.git import GitHub, IssueReference, PullRequest
 from wonka.redact import redact
-from wonka.settings import max_opened_issues
+from wonka.settings import label, max_opened_issues, work_filed_bugs
 from wonka.tools import agent_tool
 from wonka.workspace.log import RequestedIssue, Run
 
@@ -33,6 +35,9 @@ DEFAULT_HEADINGS = {
     "question": ("Question", "Context", "Notes"),
 }
 _HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+# Ends the body of every issue Wonka files. Text a person writes can only
+# copy it, which keeps the work label off, never puts it on.
+FILED_MARKER = "<!-- wonka:filed -->"
 
 
 def required_headings(repository: Path, kind: str) -> list[str]:
@@ -102,7 +107,21 @@ def issue_tool(work: Work) -> BaseTool:
 def _body(request: RequestedIssue, origin: str) -> str:
     """The agent's body, without credentials, and where the issue came from."""
     body = redact(request["body"]).rstrip()
-    return f"{body}\n\n---\n\nOpened while working on {origin}."
+    return f"{body}\n\n---\n\nOpened while working on {origin}.\n\n{FILED_MARKER}"
+
+
+def _labels_bugs(github: GitHub, work: Work) -> bool:
+    """Whether bugs filed now get the work label: on, and not from a filed issue.
+
+    A failed read of the worked issue counts as filed, so it keeps the label off.
+    """
+    if not work_filed_bugs():
+        return False
+    reference = IssueReference.from_slug(
+        work.workspace.slug, work.log.data["issue"]["number"], github.host
+    )
+    issue = bot.post(f"read {reference.url}", partial(github.issue_details, reference))
+    return issue is not None and FILED_MARKER not in issue.body
 
 
 def open_requested(
@@ -117,9 +136,15 @@ def open_requested(
     origin = work.log.mention
     if pull_request is not None:
         origin = f"{origin}, in {pull_request.url}"
-    for request in work.log.data["runs"][-1].get("issues", []):
-        if "url" in request:
-            continue
+    requests = [
+        request
+        for request in work.log.data["runs"][-1].get("issues", [])
+        if "url" not in request
+    ]
+    work_bugs = any(request["kind"] == "bug" for request in requests) and (
+        _labels_bugs(github, work)
+    )
+    for request in requests:
         existing = bot.post(
             f"list the open {request['kind']} issues",
             partial(github.labelled_issues, slug, request["kind"]),
@@ -149,6 +174,11 @@ def open_requested(
             f"label {reference.url} {request['kind']}",
             partial(github.add_label, slug, reference.number, request["kind"]),
         )
+        if work_bugs and request["kind"] == "bug":
+            bot.post(
+                f"label {reference.url} {label()}",
+                partial(github.add_label, slug, reference.number, label()),
+            )
 
 
 def opened_issues(runs: Iterable[Run]) -> list[RequestedIssue]:

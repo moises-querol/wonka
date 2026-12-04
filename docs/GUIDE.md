@@ -514,8 +514,11 @@ as "open an issue for the cache expiry, we'll look at it later". Wonka opens
 the issue and links it in its reply.
 
 - The issue is labelled `bug` or `question`; GitHub creates the label when the
-  repository lacks it. It never gets the `wonka` label, so Wonka works on it
-  only once you label it.
+  repository lacks it. By default it never gets the `wonka` label, so Wonka
+  works on it only once you label it.
+- With `[apply]` `work_filed_bugs = true`, a bug also gets the `wonka` label,
+  so Wonka takes it on at once. A bug filed while working on an issue Wonka
+  filed does not, so the chain stops there. A question never gets it.
 - Its body follows the repository's `.github/ISSUE_TEMPLATE/bug.md` or
   `question.md`, keeping every `##` heading, or a few fixed headings without
   one. It ends with a link to the issue and pull request it came from.
@@ -1557,6 +1560,7 @@ Relative paths are relative to the config file.
 | `[apply]` `command_timeout_seconds` | `300` | Time limit of one test, git, install, or agent command |
 | `[apply]` `agent_timeout_seconds` | `3600` | Time limit of one agent: a planning, or one round's implementation, review, refactor, or conflict resolution. Unlike `timeout_seconds`, it also stops a model that keeps answering |
 | `[apply]` `max_opened_issues` | `3` | Bug or question issues one run may open for later |
+| `[apply]` `work_filed_bugs` | `false` | Give the bugs a run files the `wonka` label, unless the run works on a filed issue |
 
 **Budget**
 

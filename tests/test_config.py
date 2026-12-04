@@ -164,7 +164,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         'auto_merge = "S"\n'
         'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
-        "agent_timeout_seconds = 900\nmax_opened_issues = 1\n"
+        "agent_timeout_seconds = 900\nmax_opened_issues = 1\nwork_filed_bugs = true\n"
         "[budget]\nmax_tokens_per_repository_per_day = 9000\n"
         '[paths]\nworkspace = "~/issues"\nprompts = "prompts"\n',
         encoding="utf-8",
@@ -180,7 +180,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         skip_checks=("lint", "deploy-*"),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
-    assert loaded.apply == ApplySettings(2, 60, 900, 1)
+    assert loaded.apply == ApplySettings(2, 60, 900, 1, work_filed_bugs=True)
     assert loaded.budget == BudgetSettings(max_tokens_per_repository_per_day=9000)
     assert settings.max_tokens_per_repository_per_day() == 9000
     assert loaded.paths == Paths(
@@ -274,6 +274,10 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ('[github]\nauto_merge = "XL"\n', "has auto_merge 'XL'"),
         ("[github]\nmax_open_pull_requests = 0\n", "positive integer"),
         ('[github]\nsquash = "yes"\n', "needs `squash` as true or false"),
+        (
+            '[apply]\nwork_filed_bugs = "yes"\n',
+            "[apply] needs `work_filed_bugs` as true or false",
+        ),
         ("[github]\nread_check = true\n", "has unknown field(s): read_check"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
         (

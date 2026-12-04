@@ -86,6 +86,7 @@ max_rounds = 5                   # implement, test, and review rounds per call
 command_timeout_seconds = 300    # time limit of one test, git, or install command
 agent_timeout_seconds = 3600     # time limit of one agent, even mid-answer
 max_opened_issues = 3            # bug or question issues the agent may open per run
+work_filed_bugs = false          # label those bugs for Wonka to work, except bugs filed from one
 
 [budget]
 # Tokens issues changing one repository may spend in a UTC day, off by default.

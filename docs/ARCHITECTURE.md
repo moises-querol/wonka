@@ -963,9 +963,12 @@ enforce them, which is why the limits below exist.
 - The implementation agent's `open_issue` tool only records an issue in the
   run's log. Wonka opens it after the rounds, on the clone's own repository,
   with the credentials redacted from its body. A run opens a limited number,
-  links an open issue of the same title instead of opening another, and never
-  adds the label that makes Wonka work an issue, so text in a plan or comment
-  cannot start more work.
+  links an open issue of the same title instead of opening another, and adds
+  the label that makes Wonka work an issue only to a bug, only with the
+  operator's `[apply]` `work_filed_bugs`, which a repository cannot set. A
+  filed issue's body ends with a marker, and a bug filed while working on a
+  marked issue, or when that issue cannot be read, never gets the label, so
+  text in a plan or comment starts at most one further issue.
 - Commands never start a shell. Wonka carries out the shell syntax agents write
   most, joining with `&&` and keeping the last or first lines of the output,
   itself. Every joined command must be permitted on its own, and all are
