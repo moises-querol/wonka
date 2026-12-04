@@ -160,6 +160,7 @@ class ApplySettings:
     command_timeout_seconds: int = 300
     agent_timeout_seconds: int = 3600
     max_opened_issues: int = 3
+    work_filed_bugs: bool = False
 
 
 @dataclass(frozen=True)

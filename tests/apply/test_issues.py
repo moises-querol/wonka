@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,8 @@ from helpers import FakeAgentRuns, configure, publish_first, read_log, verdict, 
 from langchain.tools import BaseTool
 
 from wonka import cli
-from wonka.apply.issues import DEFAULT_HEADINGS, required_headings
-from wonka.git import Comment, IssueReference, LabelledIssue
+from wonka.apply.issues import DEFAULT_HEADINGS, FILED_MARKER, required_headings
+from wonka.git import Comment, GitError, IssueReference, LabelledIssue
 from wonka.settings import label
 
 BUG_TEMPLATE = (
@@ -180,6 +181,62 @@ def test_an_open_issue_with_the_same_title_is_linked_instead_of_opened_again(
     assert github.added_labels == []
     (run,) = read_log(plan)["runs"]
     assert run["issues"][0]["url"] == existing.url
+
+
+def test_a_filed_bug_gets_the_work_label_when_the_setting_is_on(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nwork_filed_bugs = true\n")
+    bug_and_question = opens("bug", "fix(cache): expire entries", DEFAULT_BUG_BODY)
+
+    def step(tools: dict[str, BaseTool]) -> str:
+        tools["open_issue"].invoke(
+            {"kind": "question", "title": "question: expiry?", "body": QUESTION_BODY}
+        )
+        return bug_and_question(tools)
+
+    agent_runs.script = [step, verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    question, bug = (issue["reference"].number for issue in github.created_issues)
+    assert github.added_labels == [(question, "question"), (bug, "bug"), (bug, label())]
+    assert FILED_MARKER in github.created_issues[1]["body"]
+
+
+def test_a_bug_filed_from_a_filed_issue_does_not_get_the_work_label(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nwork_filed_bugs = true\n")
+    issue = github.diagnostic_issue
+    github.diagnostic_issue = replace(issue, body=f"{issue.body}\n\n{FILED_MARKER}")
+    agent_runs.script = [
+        opens("bug", "fix(cache): expire entries", DEFAULT_BUG_BODY),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    (opened,) = github.created_issues
+    assert github.added_labels == [(opened["reference"].number, "bug")]
+
+
+def test_a_failed_read_of_the_worked_issue_keeps_the_work_label_off(
+    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nwork_filed_bugs = true\n")
+    bug = opens("bug", "fix(cache): expire entries", DEFAULT_BUG_BODY)
+
+    def step(tools: dict[str, BaseTool]) -> str:
+        github.read_failures["issue"] = GitError("gh failed: HTTP 502")
+        return bug(tools)
+
+    agent_runs.script = [step, verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    (opened,) = github.created_issues
+    assert github.added_labels == [(opened["reference"].number, "bug")]
 
 
 def test_a_reviewer_asking_for_an_issue_gets_a_reply_with_its_link(

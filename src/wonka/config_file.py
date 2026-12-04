@@ -90,6 +90,7 @@ _APPLY_FIELDS = {
     "command_timeout_seconds",
     "agent_timeout_seconds",
     "max_opened_issues",
+    "work_filed_bugs",
 }
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
@@ -423,10 +424,16 @@ class _Parser:
             )
         return cast(_Choice, given)
 
-    def boolean(self, name: str, table: dict[str, object], default: bool) -> bool:
+    def boolean(
+        self,
+        name: str,
+        table: dict[str, object],
+        default: bool,
+        section: str = "[github]",
+    ) -> bool:
         value = table.get(name, default)
         if not isinstance(value, bool):
-            raise self.fail(f"[github] needs `{name}` as true or false.")
+            raise self.fail(f"{section} needs `{name}` as true or false.")
         return value
 
     def apply(self, table: dict[str, object]) -> ApplySettings:
@@ -445,6 +452,9 @@ class _Parser:
             or defaults.agent_timeout_seconds,
             max_opened_issues=self.positive("[apply]", "max_opened_issues", table)
             or defaults.max_opened_issues,
+            work_filed_bugs=self.boolean(
+                "work_filed_bugs", table, defaults.work_filed_bugs, "[apply]"
+            ),
         )
 
     def budget(self, table: dict[str, object]) -> BudgetSettings:

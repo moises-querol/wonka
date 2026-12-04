@@ -153,6 +153,7 @@ OPERATOR_KEYS = frozenset(
         "trusted_associations",
         "trusted_logins",
         "url",
+        "work_filed_bugs",
         "workspace",
         "yolo",
     }

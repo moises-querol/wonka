@@ -142,6 +142,11 @@ def max_opened_issues() -> int:
     return config().apply.max_opened_issues
 
 
+def work_filed_bugs() -> bool:
+    """Whether a bug issue the agent files gets the label `work` takes on."""
+    return config().apply.work_filed_bugs
+
+
 def max_tokens_per_repository_per_day() -> int | None:
     """Return the tokens issues changing one repository may spend a UTC day."""
     return config().budget.max_tokens_per_repository_per_day

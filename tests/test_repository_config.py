@@ -118,6 +118,7 @@ def test_invalid_yaml_is_an_error_naming_the_file(operator: Config) -> None:
         ("merging:\n  max_bot_runs: 9\n", "merging.max_bot_runs"),
         ("merging:\n  trusted_logins: [me]\n", "merging.trusted_logins"),
         ("trusted_associations: [NONE]\n", "trusted_associations"),
+        ("work_filed_bugs: true\n", "work_filed_bugs"),
         ("max_agent_steps:\n  implement: 999\n", "max_agent_steps"),
         ("paths:\n  workspace: /\n", "paths"),
         ("github:\n  app_id: 1\n", "github"),

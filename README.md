@@ -65,7 +65,7 @@ base branch, not on one of your issues.
 - **Splits large issues**, even across repositories, into sub-issues it files
   and works on.
 - **Files what it cannot solve** as `bug` or `question` issues, linked from
-  the pull request.
+  the pull request, and works the bugs itself when configured to.
 - **Merges small work itself** once checks pass, with `[github] auto_merge`
   set, through the merge queue where the base branch requires one.
 - **Learns your repository.** Mistakes caught in review become lessons that
