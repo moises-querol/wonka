@@ -9,6 +9,7 @@ from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     git,
     publish_first,
@@ -36,7 +37,9 @@ FAILED_STATUS = Check(
 
 
 @pytest.fixture
-def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+def published(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> StoredPlan:
     """A plan whose pull request is open, with checks on the commit Wonka pushed."""
     publish_first(plan, agent_runs)
     github.checks_ran_on(read_log(plan)["head_commit"])
@@ -44,7 +47,7 @@ def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path
 
 
 def test_failed_checks_of_the_pull_request_are_fixed_and_pushed(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     pushed = read_log(published)["head_commit"]
     github.check_runs = [LINT, TESTS]
@@ -76,7 +79,7 @@ def test_failed_checks_of_the_pull_request_are_fixed_and_pushed(
 
 
 def test_checks_that_are_still_running_start_no_run(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -94,7 +97,7 @@ def test_checks_that_are_still_running_start_no_run(
 
 
 def test_a_queued_dependabot_check_holds_nothing_by_default(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -111,7 +114,7 @@ def test_a_queued_dependabot_check_holds_nothing_by_default(
 
 
 def test_failed_checks_of_a_head_someone_else_pushed_are_fixed(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -140,7 +143,7 @@ def test_failed_checks_of_a_head_someone_else_pushed_are_fixed(
 
 
 def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     github.check_runs = [LINT]
     agent_runs.script = [lambda tools: "The workflow itself is broken.", verdict()]
@@ -155,7 +158,7 @@ def test_a_failure_that_could_not_be_fixed_is_not_taken_up_again(
 
 
 def test_checks_the_token_may_not_read_are_skipped_and_said_so(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -172,7 +175,7 @@ def test_checks_the_token_may_not_read_are_skipped_and_said_so(
 
 
 def test_review_comments_and_failed_checks_are_handled_in_one_run(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     github.check_runs = [LINT]
     github.comments = [
@@ -191,7 +194,7 @@ def test_review_comments_and_failed_checks_are_handled_in_one_run(
 
 
 def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     jobs = [
         Check(number, f"job-{number}", "completed", "failure", actions=True)
@@ -223,7 +226,7 @@ def test_checks_text_says_when_github_reports_nothing() -> None:
 
 
 def test_a_failed_commit_status_starts_a_repair_round_without_its_log(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     pushed = read_log(published)["head_commit"]
     github.check_statuses = [FAILED_STATUS]
@@ -246,7 +249,7 @@ def test_a_failed_commit_status_starts_a_repair_round_without_its_log(
 
 
 def test_a_failed_status_context_named_in_skip_checks_counts_as_green(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nskip_checks = ["ci/*"]\n')
     github.check_statuses = [FAILED_STATUS]
@@ -260,7 +263,7 @@ def test_a_failed_status_context_named_in_skip_checks_counts_as_green(
 
 
 def test_checks_named_in_the_skip_setting_are_ignored(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -281,7 +284,7 @@ def test_checks_named_in_the_skip_setting_are_ignored(
 
 
 def test_a_commit_whose_only_checks_are_skipped_counts_as_green(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],

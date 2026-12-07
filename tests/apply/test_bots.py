@@ -1,10 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, configure, publish_first, read_log, verdict, writes
+from helpers import (
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli
 from wonka.bot import REPLY_MARKER
@@ -24,14 +30,14 @@ def _person(identifier: int, body: str = "Please rename it.") -> Comment:
 
 
 @pytest.fixture
-def published(plan: Path, agent_runs: FakeAgentRuns) -> Path:
+def published(plan: StoredPlan, agent_runs: FakeAgentRuns) -> StoredPlan:
     configure(f'[github]\ntrusted_logins = ["{RABBIT}"]\nmax_bot_runs = 2\n')
     publish_first(plan, agent_runs)
     return plan
 
 
 def _answer(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, *comments: Comment
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, *comments: Comment
 ) -> int:
     """Run `apply` once with the comments added, editing a file each time."""
     github.comments.extend(comments)
@@ -43,7 +49,7 @@ def _answer(
 
 
 def test_the_settings_decide_whose_comments_reach_the_agent(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure(
         '[github]\ntrusted_associations = ["OWNER"]\n'
@@ -66,7 +72,7 @@ def test_the_settings_decide_whose_comments_reach_the_agent(
 
 
 def test_runs_started_only_by_bots_stop_at_the_limit(
-    published: Path,
+    published: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -90,7 +96,7 @@ def test_runs_started_only_by_bots_stop_at_the_limit(
 
 
 def test_a_persons_comment_resets_the_count_and_lets_bots_back_in(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _answer(published, agent_runs, github, _bot(1))
     _answer(published, agent_runs, github, _bot(2))
@@ -111,7 +117,7 @@ def test_a_persons_comment_resets_the_count_and_lets_bots_back_in(
 
 
 def test_a_changed_plan_resets_the_count(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _answer(published, agent_runs, github, _bot(1))
     _answer(published, agent_runs, github, _bot(2))
@@ -125,7 +131,7 @@ def test_a_changed_plan_resets_the_count(
 
 
 def test_runs_that_fix_ci_failures_leave_the_count_alone(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _answer(published, agent_runs, github, _bot(1))
     github.checks_ran_on(read_log(published)["head_commit"])
@@ -139,7 +145,7 @@ def test_runs_that_fix_ci_failures_leave_the_count_alone(
 
 
 def test_bots_teach_no_lessons(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _answer(published, agent_runs, github, _bot(1))
 
@@ -147,7 +153,9 @@ def test_bots_teach_no_lessons(
 
 
 @pytest.fixture
-def stopped(published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+def stopped(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> StoredPlan:
     """Issue 42 carries the label and one more bot run reaches the stop."""
     _answer(published, agent_runs, github, _bot(1))
     github.labelled = [LabelledIssue(IssueReference("acme", "widgets", 42))]
@@ -159,7 +167,7 @@ def stopped(published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> P
 
 
 def test_work_keeps_the_label_and_says_so_once(
-    stopped: Path, github: FakeGitHub
+    stopped: StoredPlan, github: FakeGitHub
 ) -> None:
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -175,7 +183,7 @@ def test_work_keeps_the_label_and_says_so_once(
 
 
 def test_bots_stay_ignored_after_the_stop_is_announced(
-    stopped: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    stopped: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     assert cli.main(["work", "acme/widgets"]) == 0
     github.comments.append(_bot(3))

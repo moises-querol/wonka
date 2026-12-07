@@ -12,7 +12,16 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fake_github import FakeGitHub
-from helpers import ISSUE_URL, FakeAgentRuns, configure, git, read_log, verdict, writes
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    git,
+    read_log,
+    verdict,
+    writes,
+)
 
 from wonka import cli, settings
 from wonka.apply import command as apply_command
@@ -401,7 +410,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
         lambda account: setattr(github, "account", account) or github,
     )
     assert cli.main(["plan", planned_issue, "--debug"]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
     assert cli.main(["apply", str(plan), "--debug"]) == 0
@@ -414,7 +423,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
     assert api.issued == ["ghs_secret0", "ghs_secret1"]
     assert {env["GH_TOKEN"] for env in network} == set(api.issued)
     debug = capsys.readouterr().err
-    log_text = (plan.parent / "log.json").read_text(encoding="utf-8")
+    log_text = json.dumps(read_log(plan))
     for text in (log_text, debug):
         assert "ghs_secret" not in text
         assert "PRIVATE KEY" not in text

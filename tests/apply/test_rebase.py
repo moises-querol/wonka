@@ -11,6 +11,7 @@ from helpers import (
     BRANCH,
     FakeAgentRuns,
     Step,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     failed,
@@ -20,6 +21,7 @@ from helpers import (
     read_log,
     subjects,
     verdict,
+    write_log,
     writes,
 )
 from langchain_core.messages import AIMessage
@@ -33,8 +35,8 @@ RESOLVED = "VALUE = 9\nOTHER = 1\n"
 
 @pytest.fixture
 def conflicted(
-    plan: Path, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
-) -> Path:
+    plan: StoredPlan, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
+) -> StoredPlan:
     """A published plan whose branch now conflicts with the default branch."""
     publish_first(plan, agent_runs)
     push_to_origin("feature.py", "VALUE = 9\n")
@@ -43,7 +45,7 @@ def conflicted(
 
 
 def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
-    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
@@ -90,7 +92,7 @@ def test_conflicts_with_the_default_branch_are_resolved_checked_and_pushed(
 
 
 def test_an_implementation_round_fixes_what_resolved_conflicts_broke(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         writes("feature.py", RESOLVED, "Kept both values."),
@@ -116,8 +118,8 @@ def test_an_implementation_round_fixes_what_resolved_conflicts_broke(
 
 @pytest.fixture
 def stalled_conflicted(
-    plan: Path, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
-) -> Path:
+    plan: StoredPlan, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
+) -> StoredPlan:
     """A plan published unfinished, whose branch now conflicts with main."""
     unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
@@ -128,7 +130,7 @@ def stalled_conflicted(
 
 
 def test_unfinished_work_whose_tests_pass_after_the_update_is_only_pushed(
-    stalled_conflicted: Path,
+    stalled_conflicted: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -160,7 +162,7 @@ def test_unfinished_work_whose_tests_pass_after_the_update_is_only_pushed(
 
 
 def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
-    stalled_conflicted: Path,
+    stalled_conflicted: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
 ) -> None:
@@ -181,7 +183,7 @@ def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
 
 
 def test_conflict_markers_left_behind_get_another_attempt(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         lambda tools: "Tried.",
@@ -201,7 +203,7 @@ def test_conflict_markers_left_behind_get_another_attempt(
 
 
 def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
-    conflicted: Path,
+    conflicted: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
     capsys: pytest.CaptureFixture[str],
@@ -229,7 +231,7 @@ def test_conflicts_that_stay_unresolved_fail_the_run_and_leave_the_branch(
 
 
 def test_conflicts_are_resolved_before_review_comments_are_addressed(
-    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     github.comments = [
         Comment(1, "conversation", "maintainer", "OWNER", "Rename it.", "t1")
@@ -252,7 +254,7 @@ def test_conflicts_are_resolved_before_review_comments_are_addressed(
 
 
 def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
-    conflicted: Path, agent_runs: FakeAgentRuns, origin: Path
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     configure('[github]\nbranch_update = "merge"\n')
     pushed = git(origin, "rev-parse", BRANCH)
@@ -282,7 +284,7 @@ def test_a_merge_update_resolves_conflicts_and_pushes_without_force(
 
 
 def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
-    conflicted: Path,
+    conflicted: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
     capsys: pytest.CaptureFixture[str],
@@ -308,7 +310,7 @@ def test_a_merge_whose_conflicts_stay_gives_up_and_pushes_nothing(
 
 
 def test_cancel_during_conflict_resolution_aborts_without_pushing(
-    conflicted: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     before = git(origin, "rev-parse", BRANCH)
 
@@ -343,7 +345,7 @@ def writes_logged(name: str, content: str, report: str = "Moved it.") -> Step:
 
 
 def test_writing_a_file_that_did_not_conflict_keeps_the_full_review(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     def resolve(tools: dict[str, BaseTool]) -> str | AIMessage | None:
         writes("feature.py", RESOLVED)(tools)
@@ -359,7 +361,7 @@ def test_writing_a_file_that_did_not_conflict_keeps_the_full_review(
 
 
 def test_writing_only_the_conflicted_file_keeps_the_narrow_review(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [writes_logged("feature.py", RESOLVED), verdict()]
 
@@ -369,11 +371,11 @@ def test_writing_only_the_conflicted_file_keeps_the_narrow_review(
 
 
 def test_earlier_verdicts_with_an_unmet_one_keep_the_full_review(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     log = read_log(conflicted)
     log["criteria"][0]["met"] = False
-    (conflicted.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(conflicted.parent, log)
     agent_runs.script = [writes("feature.py", RESOLVED), verdict()]
 
     assert cli.main(["apply", str(conflicted)]) == 0
@@ -383,7 +385,7 @@ def test_earlier_verdicts_with_an_unmet_one_keep_the_full_review(
 
 
 def test_a_failed_narrow_review_goes_back_to_the_full_review(
-    conflicted: Path, agent_runs: FakeAgentRuns
+    conflicted: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [
         writes("feature.py", RESOLVED),
@@ -401,8 +403,8 @@ def test_a_failed_narrow_review_goes_back_to_the_full_review(
 
 @pytest.fixture
 def branch_deleted(
-    plan: Path, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
-) -> Path:
+    plan: StoredPlan, agent_runs: FakeAgentRuns, push_to_origin: Callable[..., None]
+) -> StoredPlan:
     """A published branch that deleted a file the default branch then changed."""
 
     def move(tools: dict[str, BaseTool]) -> str | AIMessage | None:
@@ -417,7 +419,7 @@ def branch_deleted(
 
 @pytest.mark.parametrize("method", ["rebase", "merge"])
 def test_a_file_the_branch_deleted_stays_deleted_though_the_agent_edits_nothing(
-    branch_deleted: Path, agent_runs: FakeAgentRuns, origin: Path, method: str
+    branch_deleted: StoredPlan, agent_runs: FakeAgentRuns, origin: Path, method: str
 ) -> None:
     configure(f'[github]\nbranch_update = "{method}"\n')
     agent_runs.script = [lambda tools: "Nothing to carry over.", verdict()]
@@ -435,7 +437,7 @@ def test_a_file_the_branch_deleted_stays_deleted_though_the_agent_edits_nothing(
 
 @pytest.mark.parametrize("method", ["rebase", "merge"])
 def test_a_file_the_base_deleted_stays_deleted_and_the_change_moves(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     origin: Path,
     push_to_origin: Callable[..., None],

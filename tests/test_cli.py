@@ -294,7 +294,7 @@ def test_commands_log_only_their_steps_without_debug(
 
     output = capsys.readouterr()
     assert output.err == ""
-    assert printed(output.out)[-1].endswith("plan.md")
+    assert "# Generated plan" in printed(output.out)
     logged = steps(output.out)
     assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
     assert logged[1:] == ["planning agent: started, limit of 40 steps"]
@@ -306,13 +306,14 @@ def test_debug_logs_every_detail(
     assert cli.main(["plan", planned_issue, "--debug"]) == 0
 
     output = capsys.readouterr()
-    assert printed(output.out)[-1].endswith("plan.md")
+    assert "# Generated plan" in printed(output.out)
     logged = steps(output.out)
     assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
     assert any(step.startswith("$ git ") and " clone " in step for step in logged)
     assert "planning agent: started, limit of 40 steps" in logged
     assert any(
-        step.startswith("plan: wrote ") and " characters to " in step for step in logged
+        step.startswith("plan: saved ") and step.endswith(" characters")
+        for step in logged
     )
 
 

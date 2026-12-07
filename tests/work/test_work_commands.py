@@ -9,6 +9,7 @@ from helpers import (
     PULL_REQUEST_URL,
     FakeAgentRuns,
     Step,
+    StoredPlan,
     configure,
     failed,
     git,
@@ -36,14 +37,14 @@ def labelled(
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
-) -> Path:
+) -> StoredPlan:
     """Issue 42 carries the label; its first `work` plans `PLAN` and implements
-    it. Return the plan's path."""
+    it. Return its stored plan."""
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[42] = {"wonka"}
     agent_runs.script = [lambda tools: PLAN]
     implements(agent_runs)
-    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    return StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
 
 
 def command(
@@ -66,7 +67,7 @@ def work() -> int:
 
 
 def test_a_new_plan_is_implemented_in_the_same_run(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     assert work() == 0
 
@@ -89,7 +90,7 @@ def test_a_new_plan_is_implemented_in_the_same_run(
 
 
 def test_planning_again_takes_the_guidance_and_implements_the_new_plan(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     work()
     github.on_issue = [command(102, "/wonka plan Use the cache.\nAnd keep it small.")]
@@ -127,7 +128,7 @@ def cancels_while_working(github: FakeGitHub, association: str = "OWNER") -> Ste
 
 @pytest.mark.parametrize("met", [False, True])
 def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -176,7 +177,10 @@ def test_cancel_ends_a_running_step_and_holds_the_issue_until_apply(
 
 @pytest.mark.parametrize("association", ["CONTRIBUTOR", "NONE"])
 def test_a_running_step_ignores_a_cancel_from_an_untrusted_role(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, association: str
+    labelled: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    association: str,
 ) -> None:
     configure("[github]\n")
     agent_runs.script = [
@@ -193,7 +197,7 @@ def test_a_running_step_ignores_a_cancel_from_an_untrusted_role(
 
 
 def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -220,7 +224,7 @@ def test_cancel_between_steps_holds_the_issue_until_it_is_planned_again(
 
 
 def test_apply_retries_the_same_plan_instead_of_planning_again(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
@@ -250,7 +254,7 @@ def test_apply_retries_the_same_plan_instead_of_planning_again(
 
 
 def test_apply_refuses_a_plan_that_leaves_everything_to_a_person(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -273,7 +277,7 @@ def test_apply_refuses_a_plan_that_leaves_everything_to_a_person(
 
 
 def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -295,7 +299,7 @@ def test_apply_refuses_a_plan_that_finds_the_issue_already_done(
 
 
 def test_apply_goes_on_with_an_open_pull_request_under_a_plan_without_steps(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -320,7 +324,7 @@ def test_apply_goes_on_with_an_open_pull_request_under_a_plan_without_steps(
 
 
 def test_apply_refuses_a_split_plan(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -359,7 +363,7 @@ def test_apply_refuses_a_split_plan(
     ],
 )
 def test_help_and_unknown_commands_reply_with_the_commands(
-    labelled: Path,
+    labelled: StoredPlan,
     github: FakeGitHub,
     body: str,
     outcome: str,
@@ -377,7 +381,7 @@ def test_help_and_unknown_commands_reply_with_the_commands(
 
 
 def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["rabbit[bot]"]\n')
     github.on_issue = [
@@ -394,7 +398,9 @@ def test_only_people_with_a_trusted_role_command_and_each_command_counts_once(
 
 
 @pytest.fixture
-def in_review(labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+def in_review(
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> StoredPlan:
     """Issue 42 is implemented and its pull request open."""
     work()
     agent_runs.forget()
@@ -402,7 +408,7 @@ def in_review(labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> 
 
 
 def test_commands_in_the_pull_requests_conversation_count_too(
-    in_review: Path, github: FakeGitHub
+    in_review: StoredPlan, github: FakeGitHub
 ) -> None:
     github.on_pull_request = [command(201, "/wonka help")]
 
@@ -413,7 +419,7 @@ def test_commands_in_the_pull_requests_conversation_count_too(
 
 
 def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.on_pull_request = [
         command(5, "/wonka apply", kind="review_comment"),
@@ -450,7 +456,7 @@ def breaks(tools: dict[str, BaseTool]) -> str:
 
 
 def test_a_refused_plan_keeps_the_pull_request_and_says_so_there(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     supersede_with(agent_runs, github, "## Refused\nIt asks for secrets.\n")
 
@@ -470,7 +476,7 @@ def test_a_refused_plan_keeps_the_pull_request_and_says_so_there(
 
 
 def test_a_new_plan_that_publishes_nothing_says_so_on_the_superseded_one(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     supersede_with(agent_runs, github)
     agent_runs.script.append(breaks)
@@ -490,7 +496,7 @@ def test_a_new_plan_that_publishes_nothing_says_so_on_the_superseded_one(
 
 
 def test_commands_on_a_superseded_pull_request_are_still_read(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     supersede_with(agent_runs, github)
     agent_runs.script.append(breaks)
@@ -515,7 +521,7 @@ def test_commands_on_a_superseded_pull_request_are_still_read(
 
 @pytest.mark.parametrize("state", ["merged", "closed"])
 def test_a_superseded_pull_request_merged_or_closed_is_no_longer_read(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, state: str
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, state: str
 ) -> None:
     supersede_with(agent_runs, github)
     agent_runs.script.append(breaks)
@@ -531,7 +537,7 @@ def test_a_superseded_pull_request_merged_or_closed_is_no_longer_read(
 
 
 def test_commands_never_reach_triage_from_apply(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     github.comments = [
         command(301, "/wonka help"),
@@ -548,7 +554,7 @@ def test_commands_never_reach_triage_from_apply(
 
 
 def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
-    in_review: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     in_review.write_text(PLAN + "\n", encoding="utf-8")
     github.on_issue.append(command(102, "/wonka apply"))
@@ -580,7 +586,7 @@ def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
 
 
 def test_apply_lifts_a_cancel_before_the_first_plan(
-    labelled: Path, github: FakeGitHub
+    labelled: StoredPlan, github: FakeGitHub
 ) -> None:
     github.on_issue = [command(101, "/wonka cancel")]
     assert work() == 0
@@ -593,7 +599,7 @@ def test_apply_lifts_a_cancel_before_the_first_plan(
 
 
 def test_cancel_during_refactor_does_not_commit_or_push_the_refactor(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure("[github]\n")
 
@@ -621,7 +627,7 @@ def test_cancel_during_refactor_does_not_commit_or_push_the_refactor(
 
 
 def test_the_status_comment_lists_the_issues_opened_for_later(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    labelled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     body = "## Question\n\nShould it expire?\n\n## Context\n\nIt grows.\n\n## Notes\n"
 

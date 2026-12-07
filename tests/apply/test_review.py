@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, configure, fenced, read_log, verdict, writes
+from helpers import (
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    fenced,
+    read_log,
+    verdict,
+    writes,
+)
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
@@ -76,7 +83,7 @@ class ReviewRuns:
 
 
 def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     others = ["`wonka --help` lists the new command", "**Docs** are updated."]
     reviews = ReviewRuns(
@@ -114,7 +121,7 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
 
 
 def test_a_second_review_gets_the_first_ones_transcript_instead_of_the_audit_log(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     others = ["`wonka --help` lists the new command", "**Docs** are updated."]
     reviews = ReviewRuns(
@@ -141,7 +148,7 @@ def test_a_second_review_gets_the_first_ones_transcript_instead_of_the_audit_log
 
 @pytest.mark.parametrize("second_finishes", [False, True])
 def test_a_review_still_unfinished_after_the_second_one_fails_the_round(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -174,7 +181,7 @@ def test_a_review_still_unfinished_after_the_second_one_fails_the_round(
         assert "step or time limit" in unmet[-1]["evidence"]
 
 
-def test_review_agent_reads_only(plan: Path, agent_runs: FakeAgentRuns) -> None:
+def test_review_agent_reads_only(plan: StoredPlan, agent_runs: FakeAgentRuns) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 0
@@ -204,7 +211,7 @@ Add a feature.
 
 
 def test_a_review_that_skips_a_required_criterion_does_not_pass(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     def judges_one_criterion(tools: dict[str, BaseTool]) -> str:
         tools["record_criterion"].invoke(
@@ -233,7 +240,7 @@ def test_a_review_that_skips_a_required_criterion_does_not_pass(
 
 
 def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     def judges_every_criterion(tools: dict[str, BaseTool]) -> str:
         for criterion in [

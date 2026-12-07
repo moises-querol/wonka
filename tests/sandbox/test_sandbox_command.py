@@ -7,13 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import NODE_IMAGE, PYTHON_IMAGE, SANDBOX_IMAGE, sandbox
+from helpers import NODE_IMAGE, PYTHON_IMAGE, SANDBOX_IMAGE, StoredPlan, sandbox
 
 from wonka import cli
 from wonka.sandbox import podman
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.workspace.issue import IssueWorkspace
-from wonka.workspace.lock import LOCK_FILE, lock_held
 
 
 @pytest.fixture
@@ -33,7 +31,11 @@ def podman_calls(
 
     def fake_run(arguments: list[str], **kwargs: object) -> object:
         calls.append(
-            {"arguments": arguments, "locked": lock_held(issue_folder), **kwargs}
+            {
+                "arguments": arguments,
+                "locked": StoredPlan(issue_folder).held(),
+                **kwargs,
+            }
         )
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
@@ -206,7 +208,7 @@ def test_the_issue_is_held_only_while_the_container_runs(
     cli.main(["sandbox", "acme/widgets/42"])
 
     assert podman_calls[0]["locked"]
-    assert not (issue_folder / LOCK_FILE).exists()
+    assert not StoredPlan(issue_folder).held()
 
 
 def test_the_lock_is_released_when_podman_is_missing(
@@ -224,7 +226,7 @@ def test_the_lock_is_released_when_podman_is_missing(
 
     assert stopped.value.code == 2
     assert "podman is required" in capsys.readouterr().err
-    assert not (issue_folder / LOCK_FILE).exists()
+    assert not StoredPlan(issue_folder).held()
 
 
 def test_an_issue_wonka_works_on_is_refused(
@@ -232,7 +234,7 @@ def test_an_issue_wonka_works_on_is_refused(
     issue_folder: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with IssueWorkspace(issue_folder).lock(), pytest.raises(SystemExit) as stopped:
+    with StoredPlan(issue_folder).hold(), pytest.raises(SystemExit) as stopped:
         cli.main(["sandbox", "acme/widgets/42"])
 
     assert stopped.value.code == 2

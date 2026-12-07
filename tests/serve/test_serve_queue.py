@@ -9,6 +9,7 @@ from deliveries import ISSUE, _ignore, comment, deliver, waiting
 from fake_github import FakeGitHub
 from helpers import (
     PLAN,
+    StoredPlan,
     configure,
     printed,
     publish_first,
@@ -22,7 +23,7 @@ from helpers import (
 from wonka import settings
 from wonka.git import Comment, IssueReference
 from wonka.serve.command import Receiver, StepQueue
-from wonka.work import credit as work_credit
+from wonka.store import open_store
 from wonka.work.command import commands_step, step
 from wonka.workspace.issue import IssueWorkspace
 
@@ -183,14 +184,14 @@ def test_a_spent_balance_pauses_serve_steps_until_it_is_topped_up(
     assert log is not None
     assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"]
     assert len(github.blocking_lookups) == lookups
-    assert (tmp_path / "workspace" / work_credit.OUTAGE_FILE).is_file()
+    assert open_store(tmp_path / "workspace").outages() != []
 
     agent_runs.model.probe_outcome = "tool_call"
     queue.add(ISSUE)
     queue.run_next()
 
     assert len(github.created) == 1
-    assert not (tmp_path / "workspace" / work_credit.OUTAGE_FILE).exists()
+    assert open_store(tmp_path / "workspace").outages() == []
 
 
 def test_step_skips_an_issue_without_the_label(
@@ -310,7 +311,7 @@ def test_cancel_on_an_issue_without_the_label_is_still_acknowledged(
 
 
 def test_cancel_in_a_pr_conversation_removes_waiting_work(
-    receiver: Receiver, plan: Path, agent_runs: Any, github: FakeGitHub
+    receiver: Receiver, plan: StoredPlan, agent_runs: Any, github: FakeGitHub
 ) -> None:
     github.issue_labels[42] = {"wonka"}
     publish_first(plan, agent_runs)

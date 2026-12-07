@@ -10,6 +10,7 @@ from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
     Step,
+    StoredPlan,
     configure,
     failed,
     fenced,
@@ -114,7 +115,7 @@ def test_every_agent_receives_the_guidelines_and_the_review_checks_them(
     tmp_path: Path,
 ) -> None:
     assert cli.main(["plan", planned_issue]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     agent_runs.script = [
         writes("feature.py"),
         guidelines_verdict(),
@@ -147,7 +148,7 @@ def test_the_plan_implement_and_review_agents_get_the_skill_index(
 ) -> None:
     push_to_origin(".claude/skills/release/SKILL.md", SKILL)
     assert cli.main(["plan", planned_issue]) == 0
-    plan = tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     agent_runs.script = [
         writes("feature.py"),
         guidelines_verdict(),
@@ -166,7 +167,7 @@ def test_the_plan_implement_and_review_agents_get_the_skill_index(
 
 
 def test_lessons_are_learned_against_the_guidelines(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     guided: None,
@@ -187,7 +188,7 @@ def test_lessons_are_learned_against_the_guidelines(
 
 
 def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
-    plan: Path, agent_runs: FakeAgentRuns, guided: None
+    plan: StoredPlan, agent_runs: FakeAgentRuns, guided: None
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -203,7 +204,7 @@ def test_a_review_without_a_verdict_on_the_guidelines_does_not_pass(
 
 
 def test_commits_follow_the_repository_s_own_message_format(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     guided: None,
@@ -237,7 +238,7 @@ def test_commits_follow_the_repository_s_own_message_format(
 
 
 def test_a_commit_message_that_cannot_be_used_falls_back_to_wonka_s_own(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -253,7 +254,7 @@ def test_a_commit_message_that_cannot_be_used_falls_back_to_wonka_s_own(
 
 @pytest.mark.parametrize("guidelines", [AGENTS, ""])
 def test_a_message_wrapped_in_a_code_block_is_unwrapped(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,

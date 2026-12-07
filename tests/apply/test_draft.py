@@ -18,6 +18,7 @@ from fake_github import (
 from helpers import (
     BRANCH,
     FakeAgentRuns,
+    StoredPlan,
     config_file,
     configure,
     git,
@@ -43,7 +44,9 @@ from wonka.git import github as github_module
 
 
 @pytest.fixture
-def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path:
+def published(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> StoredPlan:
     """A plan whose draft pull request is open, with checks on Wonka's commit."""
     publish_first(plan, agent_runs)
     github.checks_ran_on(read_log(plan)["head_commit"])
@@ -52,7 +55,7 @@ def published(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> Path
 
 
 def test_a_draft_is_marked_ready_once_every_check_passed(
-    published: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+    published: StoredPlan, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert github.created[0]["draft"] is True
     assert read_log(published)["draft_state"] == "draft"
@@ -72,7 +75,7 @@ def test_a_draft_is_marked_ready_once_every_check_passed(
     assert github.drafts == [False]
 
 
-def fix_ci(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> None:
+def fix_ci(plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub) -> None:
     """Have a run fix a failed check, leaving the draft two commits long."""
     github.check_runs = [FAILED]
     github.logs = {3: "feature.py:1:1: E501 line too long"}
@@ -84,7 +87,7 @@ def fix_ci(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> None:
 
 
 def test_marking_ready_squashes_the_commits_once(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     fix_ci(published, agent_runs, github)
     assert subjects(origin) == [
@@ -116,7 +119,7 @@ def test_marking_ready_squashes_the_commits_once(
 
 
 def test_a_draft_github_updated_is_marked_ready_once_its_head_passed(
-    published: Path,
+    published: StoredPlan,
     github: FakeGitHub,
     origin: Path,
     tmp_path: Path,
@@ -136,7 +139,7 @@ def test_a_draft_github_updated_is_marked_ready_once_its_head_passed(
 
 
 def test_a_clone_whose_files_differ_from_the_passed_head_is_not_squashed(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     first = read_log(published)["head_commit"]
     fix_ci(published, agent_runs, github)
@@ -150,7 +153,7 @@ def test_a_clone_whose_files_differ_from_the_passed_head_is_not_squashed(
 
 
 def test_squash_false_keeps_every_commit(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     configure("[github]\nsquash = false\n")
     fix_ci(published, agent_runs, github)
@@ -163,7 +166,7 @@ def test_squash_false_keeps_every_commit(
 
 @pytest.mark.parametrize("checks", [[PASSED, RUNNING], [PASSED, FAILED]])
 def test_a_draft_stays_one_while_a_check_runs_or_failed(
-    published: Path, github: FakeGitHub, checks: list[Check]
+    published: StoredPlan, github: FakeGitHub, checks: list[Check]
 ) -> None:
     github.check_runs = checks
 
@@ -174,7 +177,7 @@ def test_a_draft_stays_one_while_a_check_runs_or_failed(
 
 
 def test_a_draft_whose_only_check_is_a_passing_status_is_marked_ready(
-    published: Path, github: FakeGitHub
+    published: StoredPlan, github: FakeGitHub
 ) -> None:
     github.check_statuses = [PASSED_STATUS]
 
@@ -185,7 +188,7 @@ def test_a_draft_whose_only_check_is_a_passing_status_is_marked_ready(
 
 
 def test_a_failed_status_on_the_head_keeps_the_draft_and_blocks_the_merge(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "M"\n')
     github.check_statuses = [FAILED_STATUS]
@@ -209,7 +212,7 @@ def test_a_failed_status_on_the_head_keeps_the_draft_and_blocks_the_merge(
 
 
 def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     cli.main(["apply", str(published)])
     github.comments = [
@@ -225,7 +228,7 @@ def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
 
 
 def test_a_state_a_person_set_is_left_alone(
-    published: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+    published: StoredPlan, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.main(["apply", str(published)])
     assert github.pull_request is not None
@@ -243,7 +246,7 @@ def test_a_state_a_person_set_is_left_alone(
 
 
 def test_a_change_github_applied_but_reported_as_failed_stays_wonkas(
-    published: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     cli.main(["apply", str(published)])
     github.comments = [
@@ -269,7 +272,7 @@ def test_a_change_github_applied_but_reported_as_failed_stays_wonkas(
 
 
 def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -289,7 +292,7 @@ def test_never_opens_the_pull_request_ready_and_always_keeps_it_a_draft(
 
 
 def test_an_unknown_draft_setting_stops_the_command(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -326,7 +329,7 @@ def test_set_draft_goes_through_graphql(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_a_draft_of_stalled_work_stays_one_when_every_check_passed(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     unmet = verdict(False, "Docs are updated", "README has no section")
     agent_runs.script = [writes("feature.py"), unmet, lambda tools: "Stuck.", unmet]
@@ -351,7 +354,9 @@ feat, S
 """
 
 
-def ready_to_merge(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> str:
+def ready_to_merge(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> str:
     """Publish a small plan, mark its green draft ready, and return its head."""
     configure('[github]\nauto_merge = "M"\n')
     plan.write_text(QUEUE_PLAN, encoding="utf-8")
@@ -364,7 +369,7 @@ def ready_to_merge(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) ->
 
 
 def test_a_base_branch_with_a_merge_queue_gets_the_pull_request_queued(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -388,7 +393,7 @@ def test_a_base_branch_with_a_merge_queue_gets_the_pull_request_queued(
 
 
 def test_a_base_branch_without_a_queue_is_still_squash_merged(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     head = ready_to_merge(plan, agent_runs, github)
     github.queue_branches = {"release"}
@@ -403,7 +408,7 @@ def test_a_base_branch_without_a_queue_is_still_squash_merged(
 
 
 def test_a_queue_that_cannot_be_looked_up_gets_the_direct_merge(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     head = ready_to_merge(plan, agent_runs, github)
     github.queue_lookup_error = GitError("gh failed: GraphQL: no field mergeQueue")
@@ -415,7 +420,7 @@ def test_a_queue_that_cannot_be_looked_up_gets_the_direct_merge(
 
 
 def test_a_draft_is_never_queued(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     ready_to_merge(plan, agent_runs, github)
     github.queue_branches = {"main"}
@@ -431,7 +436,7 @@ def test_a_draft_is_never_queued(
 
 
 def test_a_refusal_to_queue_is_printed_with_githubs_message_and_not_retried(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],

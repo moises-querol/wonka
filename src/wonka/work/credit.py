@@ -1,29 +1,23 @@
 """Pause `work` and `serve` while a model provider's account is out of credit.
 
 A pass or step that ends out of credit records the refused model in the
-workspace. Each later one first asks that model for a short answer, and stops
-before it touches any issue while the provider still refuses for lack of
-credit.
+workspace, one outage per model. Each later one first asks each such model
+for a short answer, and stops before it touches any issue while a provider
+still refuses for lack of credit.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 
 from wonka.models import ModelFactory, ModelSettings, is_out_of_credit, spent_model
-from wonka.settings import model_settings, workspace_root
+from wonka.settings import model_settings, workspace_store
+from wonka.store import Outage
 
-OUTAGE_FILE = "out_of_credit.json"
 _CHECK_REQUEST = "Reply with the word OK and nothing else."
-
-
-def _outage_path() -> Path:
-    return workspace_root() / OUTAGE_FILE
 
 
 @contextmanager
@@ -37,27 +31,13 @@ def recording_outage() -> Iterator[None]:
 
 
 def _record_outage(error: BaseException) -> None:
-    """Record the model `error` says ran out, unless an outage is under way."""
+    """Record the model `error` says ran out, unless its outage is under way."""
     label = spent_model(error)
-    path = _outage_path()
-    if label is None or path.is_file():
+    if label is None:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
     since = datetime.now(UTC).isoformat(timespec="seconds")
-    outage = {"model": label, "since": since}
-    path.write_text(json.dumps(outage, indent=2) + "\n", encoding="utf-8")
-
-
-def _read_outage() -> dict[str, str] | None:
-    try:
-        outage = json.loads(_outage_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(outage, dict) or not all(
-        isinstance(outage.get(key), str) for key in ("model", "since")
-    ):
-        return None
-    return outage
+    detail = str(error) or type(error).__name__
+    workspace_store().record_outage(Outage(label, since, "out_of_credit", detail))
 
 
 def _checked_model(label: str) -> ModelSettings | None:
@@ -72,21 +52,24 @@ def _checked_model(label: str) -> ModelSettings | None:
 
 
 def pause_reason() -> str | None:
-    """Why an outage holds back this pass or step, or None once it does not.
+    """Why an outage of credit holds back this pass or step, or None.
 
-    The outage ends once its provider answers, fails for another reason, or no
-    longer runs any role; a record that cannot be read ends it too.
+    A model's outage ends once its provider answers, fails for another
+    reason, or no longer runs any role.
     """
-    outage = _read_outage()
-    model = _checked_model(outage["model"]) if outage else None
-    if outage and model and _still_spent(model):
-        return (
-            f"Paused: the provider account of {model.label} is out of credit "
-            f"since {outage['since']}, so no issue was touched. Top up its "
-            "balance or switch to another model in the config file; the next "
-            "`wonka work` or webhook delivery goes on by itself."
-        )
-    _outage_path().unlink(missing_ok=True)
+    store = workspace_store()
+    for outage in store.outages():
+        if outage.reason != "out_of_credit":
+            continue
+        model = _checked_model(outage.model)
+        if model and _still_spent(model):
+            return (
+                f"Paused: the provider account of {model.label} is out of credit "
+                f"since {outage.since}, so no issue was touched. Top up its "
+                "balance or switch to another model in the config file; the "
+                "next `wonka work` or webhook delivery goes on by itself."
+            )
+        store.end_outage(outage.model)
     return None
 
 

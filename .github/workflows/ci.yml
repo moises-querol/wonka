@@ -19,6 +19,21 @@ jobs:
           python-version: "3.11"
       - name: Lint
         run: make lint
+      - name: Migrations
+        # One line of schema revisions, which build exactly the schema of
+        # tables.py, and whose downgrades take it all back down again.
+        run: |
+          heads=$(uv run alembic heads)
+          if [ "$(printf '%s\n' "$heads" | grep -c .)" -ne 1 ]; then
+            echo "::error::The schema revisions need exactly one head, found:"
+            printf '%s\n' "$heads"
+            exit 1
+          fi
+          url="url=sqlite:///$RUNNER_TEMP/wonka.db"
+          uv run alembic -x "$url" upgrade head
+          uv run alembic -x "$url" check
+          uv run alembic -x "$url" downgrade base
+          uv run alembic -x "$url" upgrade head
       - name: Test
         run: make test
 
@@ -41,6 +56,12 @@ jobs:
           wheel=$(ls dist/*.whl)
           uv run --isolated --no-project --with "$wheel" wonka --version
           uv run --isolated --no-project --with "$wheel" wonka --help
+      - name: Open a store with the installed wheel
+        # Proves the wheel ships the schema revisions that create wonka.db.
+        run: |
+          wheel=$(ls dist/*.whl)
+          uv run --isolated --no-project --with "$wheel" \
+            python scripts/check_installed_store.py "$RUNNER_TEMP/workspace"
 
   image:
     # Builds the container image from the wheel as a release would, and runs
@@ -64,3 +85,8 @@ jobs:
           docker run --rm --entrypoint gh wonka --version
           docker run --rm --entrypoint uv wonka --version
           docker run --rm --entrypoint podman wonka --version
+      - name: Open a store in the image
+        # The image installs the same wheel; this proves its revisions run there.
+        run: |
+          docker run --rm -v "$PWD/scripts:/scripts:ro" --entrypoint python \
+            wonka /scripts/check_installed_store.py /tmp/workspace

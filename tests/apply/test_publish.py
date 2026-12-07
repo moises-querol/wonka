@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import cast
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import ISSUE_URL, FakeAgentRuns, fenced, read_log, verdict, writes
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    StoredPlan,
+    fenced,
+    read_log,
+    verdict,
+    writes,
+)
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
@@ -15,7 +22,7 @@ from wonka.plan.sections import FOR_A_PERSON
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -31,11 +38,11 @@ def test_an_agent_that_changes_nothing_opens_no_pull_request(
     assert log["status"] == "failed"
     assert log["runs"][0]["outcome"] == "error"
     assert "changed nothing" in log["runs"][0]["error"]
-    assert not (plan.parent / "run.lock").exists()
+    assert not plan.workspace.store.held(plan.workspace.issue)
 
 
 def test_pull_request_uses_the_template_from_the_repository(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     push_to_origin: Callable[..., None],
 ) -> None:
@@ -95,7 +102,7 @@ def test_pull_request_text_drops_the_writers_for_a_person_section(
 
 
 def test_the_for_a_person_section_ends_the_description_after_the_notes(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     plan.write_text(
         "# Generated plan\n\n## Steps\n1. Add feature.py.\n\n"
@@ -118,7 +125,7 @@ def test_the_for_a_person_section_ends_the_description_after_the_notes(
 
 
 def test_a_plan_without_the_section_adds_none_to_the_description(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 

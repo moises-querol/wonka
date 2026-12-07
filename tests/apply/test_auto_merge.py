@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +12,7 @@ from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     failed,
     git,
@@ -20,6 +20,7 @@ from helpers import (
     publish_first,
     read_log,
     verdict,
+    write_log,
     writes,
 )
 
@@ -31,7 +32,7 @@ from wonka.profiles import merged_profile
 
 
 def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],
@@ -54,7 +55,7 @@ def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
 
 
 def test_no_checks_without_ci_merges_only_on_clean_evidence(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "M"\n')
     publish(plan, agent_runs, github)
@@ -69,7 +70,7 @@ def test_no_checks_without_ci_merges_only_on_clean_evidence(
 
 
 def test_a_head_pushed_after_the_clone_was_updated_is_not_merged(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -94,7 +95,7 @@ def test_a_head_pushed_after_the_clone_was_updated_is_not_merged(
 
 
 def test_no_checks_prints_the_blocking_condition_and_keeps_merge_refused_unset(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -146,7 +147,7 @@ def _last_round(log: dict[str, Any]) -> dict[str, Any]:
     ],
 )
 def test_no_checks_stays_a_draft_when_the_log_lacks_evidence(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -157,7 +158,7 @@ def test_no_checks_stays_a_draft_when_the_log_lacks_evidence(
     publish(plan, agent_runs, github)
     log = read_log(plan)
     spoil(log)
-    (plan.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(plan.parent, log)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
@@ -179,7 +180,7 @@ def test_no_checks_stays_a_draft_when_the_log_lacks_evidence(
     ids=["tests", "review"],
 )
 def test_no_checks_ignores_a_reverted_refactor(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
@@ -208,7 +209,7 @@ def test_no_checks_ignores_a_reverted_refactor(
 
 
 def test_a_pull_request_wonka_would_not_change_prints_no_blocking_condition(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],
@@ -240,7 +241,7 @@ TITLE = "feat: add the feature (#42)"
 
 
 def publish(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     text: str = PLAN,
@@ -252,13 +253,13 @@ def publish(
     agent_runs.forget()
 
 
-def mark_ready(plan: Path) -> None:
+def mark_ready(plan: StoredPlan) -> None:
     """Take the call that marks the published, green draft ready for review."""
     assert cli.main(["apply", str(plan)]) == 0
     assert read_log(plan)["draft_state"] == "ready"
 
 
-def assert_not_merged(plan: Path, github: FakeGitHub, output: str) -> None:
+def assert_not_merged(plan: StoredPlan, github: FakeGitHub, output: str) -> None:
     """Check that no merge was attempted and the pull request stayed open."""
     assert github.merges == []
     assert read_log(plan)["status"] == "pr_open"
@@ -266,7 +267,7 @@ def assert_not_merged(plan: Path, github: FakeGitHub, output: str) -> None:
 
 
 def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -290,7 +291,7 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
 
 
 def test_a_plan_a_comment_amended_is_left_to_a_person(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "M"\n')
     publish(plan, agent_runs, github)
@@ -300,7 +301,7 @@ def test_a_plan_a_comment_amended_is_left_to_a_person(
     plan.write_text(amended, encoding="utf-8")
     log = read_log(plan)
     log["plan_sha256"] = plan_hash(amended)
-    (plan.parent / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(plan.parent, log)
 
     assert cli.main(["apply", str(plan)]) == 0
 
@@ -313,7 +314,7 @@ def test_a_plan_a_comment_amended_is_left_to_a_person(
     ids=["a larger plan size", "no plan size"],
 )
 def test_the_measured_change_not_the_plan_size_decides_the_merge(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, text: str
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, text: str
 ) -> None:
     configure('[github]\nauto_merge = "S"\n')
     github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
@@ -326,7 +327,7 @@ def test_the_measured_change_not_the_plan_size_decides_the_merge(
 
 
 def test_a_change_over_the_policy_is_left_open(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -350,7 +351,7 @@ def test_a_change_over_the_policy_is_left_open(
 
 
 def test_tests_do_not_count_toward_the_size_merged(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "S"\n')
     github.pull_request_file_list = (
@@ -366,7 +367,7 @@ def test_tests_do_not_count_toward_the_size_merged(
 
 
 def test_a_plan_with_a_for_a_person_section_is_left_open(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -382,7 +383,7 @@ def test_a_plan_with_a_for_a_person_section_is_left_open(
 
 
 def test_auto_merge_yolo_merges_any_size(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -404,7 +405,7 @@ def test_auto_merge_yolo_merges_any_size(
 
 
 def test_auto_merge_yolo_skips_for_a_person(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -422,7 +423,7 @@ def test_auto_merge_yolo_skips_for_a_person(
 
 
 def test_a_person_who_changed_the_draft_state_blocks_the_merge(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -440,7 +441,7 @@ def test_a_person_who_changed_the_draft_state_blocks_the_merge(
 
 
 def test_a_review_requesting_changes_blocks_the_merge(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -459,7 +460,7 @@ def test_a_review_requesting_changes_blocks_the_merge(
 
 
 def test_a_reviewer_who_approved_after_requesting_changes_does_not_block_it(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -478,7 +479,7 @@ def test_a_reviewer_who_approved_after_requesting_changes_does_not_block_it(
 
 
 def test_a_commit_wonka_did_not_write_blocks_the_merge(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -498,7 +499,7 @@ def test_a_commit_wonka_did_not_write_blocks_the_merge(
 
 
 def test_a_merge_github_refuses_is_recorded_and_left_open(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -525,7 +526,7 @@ def test_a_merge_github_refuses_is_recorded_and_left_open(
 
 
 def test_auto_merge_never_merges_a_pull_request(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -540,7 +541,7 @@ def test_auto_merge_never_merges_a_pull_request(
 
 
 def test_a_ready_pull_request_is_not_merged_while_the_base_fails(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -564,7 +565,7 @@ def test_a_ready_pull_request_is_not_merged_while_the_base_fails(
 
 
 def test_a_ready_pull_request_is_not_merged_while_a_base_status_fails(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "M"\n')
     publish(plan, agent_runs, github)
@@ -584,7 +585,7 @@ def test_a_ready_pull_request_is_not_merged_while_a_base_status_fails(
 
 
 def test_a_failed_base_check_that_skip_checks_names_holds_no_merge(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\nauto_merge = "M"\nskip_checks = ["ci/*"]\n')
     publish(plan, agent_runs, github)
@@ -601,7 +602,7 @@ def test_a_failed_base_check_that_skip_checks_names_holds_no_merge(
 
 
 def test_a_ready_pull_request_is_not_merged_when_the_base_checks_cannot_be_read(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -9,11 +8,13 @@ from helpers import (
     PLAN,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     printed,
     publish_first,
     read_log,
     verdict,
+    write_log,
     writes,
 )
 
@@ -23,13 +24,12 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
-from wonka.workspace.issue import IssueWorkspace
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
 
 def test_work_plans_and_implements_a_new_issue(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -54,7 +54,7 @@ def test_work_plans_and_implements_a_new_issue(
 
 
 def test_work_continues_a_planned_issue_without_planning_again(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -73,7 +73,7 @@ def test_work_continues_a_planned_issue_without_planning_again(
 
 
 def test_work_skips_an_issue_whose_label_was_removed_after_listing(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -92,7 +92,7 @@ def test_work_skips_an_issue_whose_label_was_removed_after_listing(
 
 
 def test_work_reports_a_failure_when_the_label_cannot_be_read(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -118,7 +118,7 @@ def test_work_reports_a_failure_when_the_label_cannot_be_read(
 
 @pytest.mark.parametrize("state", ["merged", "closed"])
 def test_work_continues_after_a_finished_pull_request(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -127,12 +127,11 @@ def test_work_continues_after_a_finished_pull_request(
     cli.main(["plan", ISSUE.url])
     publish_first(labelled, agent_runs)
     agent_runs.forget()
-    log_file = labelled.parent / "log.json"
-    log = json.loads(log_file.read_text(encoding="utf-8"))
+    log = read_log(labelled.parent)
     if state == "merged":
         log["status"] = state
         log["issue_closed"] = True
-        log_file.write_text(json.dumps(log), encoding="utf-8")
+        write_log(labelled.parent, log)
     else:
         github.pull_request_states[7] = state
     following = IssueReference("acme", "widgets", 43)
@@ -154,8 +153,8 @@ def test_work_continues_after_a_finished_pull_request(
         f"Pull request merged: {PULL_REQUEST_URL}. Nothing more to do."
         if state == "merged"
         else f"Pull request closed without merging: {PULL_REQUEST_URL}. Reopen it "
-        "on GitHub to continue the work, or delete the issue's folder and "
-        "branch to start over."
+        "on GitHub to continue the work, or run `wonka clean --purge` and "
+        "delete the branch to start over."
     )
     assert terminal in output.out
     assert printed(output.out)[:3] == [
@@ -165,7 +164,7 @@ def test_work_continues_after_a_finished_pull_request(
     ]
     assert output.err == ""
     assert agent_runs.requests[1].startswith("Implement the plan below")
-    assert read_log(labelled.parent.parent / "43" / "plan.md")["status"] == "pr_open"
+    assert read_log(labelled.parent.parent / "43")["status"] == "pr_open"
     assert len(github.created) == 2
     if state == "closed":
         assert github.state_lookups == [("acme/widgets", 7)]
@@ -174,7 +173,7 @@ def test_work_continues_after_a_finished_pull_request(
 
 
 def test_work_moves_on_when_one_issue_fails(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
@@ -191,7 +190,7 @@ def test_work_moves_on_when_one_issue_fails(
         lambda tools: "Clean.",
     ]
 
-    with IssueWorkspace(folder).lock():
+    with StoredPlan(folder).hold():
         assert cli.main(["work", "acme/widgets"]) == 1
 
     output = capsys.readouterr()
@@ -204,7 +203,7 @@ def test_work_moves_on_when_one_issue_fails(
 
 
 def test_work_leaves_an_issue_a_serve_step_holds(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
@@ -221,7 +220,7 @@ def test_work_leaves_an_issue_a_serve_step_holds(
         lambda tools: "Clean.",
     ]
 
-    with IssueWorkspace(folder).lock():
+    with StoredPlan(folder).hold():
         assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
 
     output = capsys.readouterr()

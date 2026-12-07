@@ -1,0 +1,208 @@
+"""The interface to Wonka's state: logs, plans, lessons, and the rest.
+
+It is the only way any other module reads or writes that state. It names the
+operations Wonka needs and exposes no query language, transaction, or
+connection, so a later implementation on another database changes only the
+store. Each operation that reads before it writes is atomic within itself.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+from wonka.git import IssueReference
+from wonka.workspace.log import LessonKind
+
+# Where a lesson came from: an issue Wonka learned it on, a compilation of
+# older lessons, or a person.
+LessonOrigin = Literal["learned", "compiled", "person"]
+# Why a model is out: its provider refused for lack of credit, was down,
+# limited the rate, or rejected the key.
+OutageReason = Literal["out_of_credit", "unavailable", "rate_limited", "unauthorized"]
+
+
+class IssueHeldError(ValueError):
+    """Another process holds the issue."""
+
+
+class SchemaChangedError(Exception):
+    """The database's schema is not the one this Wonka reads.
+
+    A newer Wonka upgraded it while this process ran, so the process must stop
+    and run again on the new version. It is no `ValueError`, so a command that
+    goes on past the failure of one issue stops on it instead.
+    """
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """A lesson's rule, and where it came from.
+
+    `text` is the rule alone, such as `- Always run the tests.`. A learned
+    lesson names the issue it was learned on in `source`, and `source_url`
+    the review comment or CI run it came from, when known.
+    """
+
+    text: str
+    origin: LessonOrigin
+    source: IssueReference | None = None
+    source_url: str | None = None
+
+
+@dataclass(frozen=True)
+class Outage:
+    """A model that is out, why, and since when.
+
+    `since` is an ISO 8601 time in UTC; `detail` says more, such as the
+    provider's message, with credentials redacted.
+    """
+
+    model: str
+    since: str
+    reason: OutageReason = "out_of_credit"
+    detail: str | None = None
+
+
+class Store(ABC):
+    """Wonka's state, kept per issue, per repository, and for the workspace.
+
+    An issue is named by its repository and number; a repository by its
+    `<owner>/<repository>` slug. Both are on the store's one GitHub host,
+    whatever host a reference names.
+    """
+
+    # Issues.
+
+    @abstractmethod
+    def issues(self) -> list[tuple[str, int]]:
+        """The `(slug, number)` of every issue with a stored log or plan, by
+        slug and then number."""
+
+    @abstractmethod
+    def log(self, issue: IssueReference) -> dict[str, object] | None:
+        """The issue's log, or None when none was saved."""
+
+    @abstractmethod
+    def save_log(self, issue: IssueReference, log: Mapping[str, object]) -> None:
+        """Replace the issue's log as a whole."""
+
+    @abstractmethod
+    def plan(self, issue: IssueReference) -> str | None:
+        """The issue's plan, or None when none was saved."""
+
+    @abstractmethod
+    def save_plan(self, issue: IssueReference, plan: str) -> None:
+        """Replace the issue's plan."""
+
+    @abstractmethod
+    def set_parent(self, issue: IssueReference, parent: IssueReference) -> None:
+        """Record that `issue` is a sub-issue of `parent`."""
+
+    @abstractmethod
+    def forget(self, issue: IssueReference) -> None:
+        """Delete the log and plan of the issue and of its sub-issues.
+
+        An issue a lesson names as its source stays as an empty record, and
+        so does its parent, so the lesson still names it.
+        """
+
+    @abstractmethod
+    def hold(self, issue: IssueReference) -> AbstractContextManager[None]:
+        """Hold the issue for this process while the block runs.
+
+        Raises `IssueHeldError` at once when another process holds it. A
+        holder that dies, even by `SIGKILL`, releases it, so a dead holder
+        never blocks the next one and no lock is ever judged stale. While a
+        process holds an issue, no other one upgrades the schema: an upgrade
+        waits for every hold to end, and a new hold waits for the upgrade.
+        """
+
+    @abstractmethod
+    def held(self, issue: IssueReference) -> bool:
+        """Whether a process holds the issue right now, as `hold` would refuse."""
+
+    # Repositories.
+
+    @abstractmethod
+    def lessons(self, slug: str, kind: LessonKind) -> list[Lesson]:
+        """The repository's active lessons of one kind, oldest first."""
+
+    @abstractmethod
+    def archived_lessons(self, slug: str, kind: LessonKind) -> list[Lesson]:
+        """The lessons a compilation replaced, in the order they were archived."""
+
+    @abstractmethod
+    def add_lessons(
+        self,
+        slug: str,
+        kind: LessonKind,
+        choose: Callable[[list[Lesson]], Sequence[Lesson]],
+    ) -> list[Lesson]:
+        """Append the lessons `choose` picks given the active ones; return them.
+
+        No other change to the same lessons comes between the read `choose`
+        sees and the append, so concurrent calls never lose each other's. A
+        learned lesson's source issue is recorded, as an empty one when the
+        store holds nothing of it.
+        """
+
+    @abstractmethod
+    def compile_lessons(
+        self,
+        slug: str,
+        kind: LessonKind,
+        seen: Sequence[Lesson],
+        replaced: Sequence[Lesson],
+        compiled: Sequence[str],
+    ) -> bool:
+        """Archive `replaced` and put `compiled` where the first of them was.
+
+        Changes nothing and returns False when the active lessons are no
+        longer `seen`, as another call changed them since.
+        """
+
+    @abstractmethod
+    def baseline(self, slug: str) -> str | None:
+        """The default-branch tree of the repository whose tests last passed."""
+
+    @abstractmethod
+    def save_baseline(self, slug: str, tree: str) -> None:
+        """Record the tree whose tests passed."""
+
+    @abstractmethod
+    def daily_tokens(self, slug: str, day: date) -> int:
+        """The tokens issues changing the repository spent on a UTC day."""
+
+    @abstractmethod
+    def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
+        """Add tokens to the repository's total of a UTC day.
+
+        Raises `ValueError` naming the repository and day for a negative
+        number of tokens.
+        """
+
+    # The workspace.
+
+    @abstractmethod
+    def outages(self) -> list[Outage]:
+        """The outages under way, one per model, oldest first."""
+
+    @abstractmethod
+    def record_outage(self, outage: Outage) -> None:
+        """Record a model's outage, unless one of that model is under way."""
+
+    @abstractmethod
+    def end_outage(self, model: str) -> None:
+        """Forget the model's outage, if any."""
+
+    @abstractmethod
+    def optimize(self) -> None:
+        """Keep lookups fast as the state grows, as a cleanup does at its end.
+
+        Raises `ValueError` when it fails; the state stays as it was.
+        """

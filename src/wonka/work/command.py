@@ -47,6 +47,7 @@ from wonka.settings import (
     set_yolo,
     trust,
     workspace_root,
+    workspace_store,
 )
 from wonka.targets import (
     WorkspacePlans,
@@ -192,11 +193,11 @@ def _next_step(
     if log.data.get("cancelled"):
         print("Cancelled by `/wonka cancel`; comment `/wonka apply` to go on.")
         return "cancelled", 0
-    if not workspace.plan.is_file():
+    plan = workspace.store.plan(reference)
+    if plan is None:
         logger.debug("issue #%d: no plan yet", reference.number)
-        plan_held(reference)
+        plan = plan_held(reference)
         log.reload()
-    plan = workspace.plan.read_text(encoding="utf-8")
     reason = refusal(plan)
     if reason is not None:
         print(
@@ -230,10 +231,10 @@ def _next_step(
         )
         return "attention", 0
     # Unfinished work on a pull request goes on when a person comments there.
-    code = apply_held(workspace.plan, waiting=waiting)
+    code = apply_held(reference, waiting=waiting)
     log.reload()
     # A person's comment may have amended the plan.
-    plan = workspace.plan.read_text(encoding="utf-8")
+    plan = _plan_text(workspace) or plan
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == BUDGET:
@@ -282,7 +283,7 @@ def _close_done(
 
     An issue a person reopens stays open until a new plan.
     """
-    plan = plan_hash(workspace.plan.read_text(encoding="utf-8"))
+    plan = plan_hash(_plan_text(workspace) or "")
     if log.data.get("closed_as_done") == plan:
         return
     github.close_issue(reference.slug, reference.number)
@@ -290,8 +291,7 @@ def _close_done(
 
 
 def _plan_text(workspace: IssueWorkspace) -> str | None:
-    path = workspace.plan
-    return path.read_text(encoding="utf-8") if path.is_file() else None
+    return workspace.store.plan(workspace.issue)
 
 
 def commands_step(github: GitHub, reference: IssueReference) -> int:
@@ -319,7 +319,7 @@ def _work_on(
 ) -> int:
     """Act on the issue's commands, take its next step, and show its status."""
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-    with workspace.lock():
+    with workspace.store.hold(reference):
         log = _open_log(github, reference, workspace)
         replan = partial(plan_held, reference)
         trusted = trust()
@@ -380,7 +380,7 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
     The issue keeps its label: a person's comment or a new plan ends the stop.
     """
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-    with workspace.lock():
+    with workspace.store.hold(reference):
         log = workspace.read_log()
         if log is None or log.get("bot_stop") != "stopped":
             return
@@ -519,8 +519,7 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
         daily = max_tokens_per_repository_per_day()
         if daily is not None:
             changed = in_review.slug_of(reference)
-            workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-            spent = daily_tokens_spent(workspace, changed)
+            spent = daily_tokens_spent(workspace_store(), changed)
             if spent >= daily:
                 print(
                     f"Waiting: issues changing {changed} spent {spent} tokens "

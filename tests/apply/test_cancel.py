@@ -1,15 +1,16 @@
-from pathlib import Path
-
 import pytest
 from fake_github import FakeGitHub
+from helpers import StoredPlan
 
 from wonka.apply.cancel import cancel_check
 from wonka.git import Comment, IssueReference, Trust
-from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.issue import IssueLog
 
 
-def test_cancel_uses_revisions_not_clock_order(plan: Path, github: FakeGitHub) -> None:
-    log = IssueLog.load(IssueWorkspace(plan.parent))
+def test_cancel_uses_revisions_not_clock_order(
+    plan: StoredPlan, github: FakeGitHub
+) -> None:
+    log = IssueLog.load(plan.workspace)
     log.begin_run("plan")
     reference = IssueReference.parse(log.data["issue"]["url"])
     old = Comment(
@@ -41,9 +42,9 @@ def test_cancel_uses_revisions_not_clock_order(plan: Path, github: FakeGitHub) -
     ],
 )
 def test_only_trusted_conversation_cancels_are_seen(
-    plan: Path, github: FakeGitHub, kind: str, association: str, body: str
+    plan: StoredPlan, github: FakeGitHub, kind: str, association: str, body: str
 ) -> None:
-    log = IssueLog.load(IssueWorkspace(plan.parent))
+    log = IssueLog.load(plan.workspace)
     log.begin_run("plan")
     reference = IssueReference.parse(log.data["issue"]["url"])
     check = cancel_check(github, reference, None, log, Trust())  # type: ignore[arg-type]

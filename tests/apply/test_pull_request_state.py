@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,11 +10,13 @@ from helpers import (
     ISSUE_URL,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     git,
     printed,
     publish_first,
     read_log,
     verdict,
+    write_log,
     writes,
 )
 
@@ -25,7 +26,7 @@ from wonka.git import Check, Comment, GitError, PullRequestFile
 
 
 def test_a_merged_pull_request_is_a_successful_terminal_outcome(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -73,18 +74,17 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
 
 
 def test_a_recorded_merged_pull_request_needs_no_github_activity(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     publish_first(plan, agent_runs)
-    log_file = plan.parent / "log.json"
-    log = json.loads(log_file.read_text(encoding="utf-8"))
+    log = read_log(plan.parent)
     log["status"] = "merged"
     log["issue_closed"] = True
-    log_file.write_text(json.dumps(log), encoding="utf-8")
+    write_log(plan.parent, log)
     agent_runs.model.calls.clear()
     monkeypatch.setattr(
         apply_command,
@@ -109,14 +109,13 @@ def test_a_recorded_merged_pull_request_needs_no_github_activity(
 
 
 def _merged_and_recorded(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Publish, then record the pull request as merged, as Wonka's own merge does."""
     publish_first(plan, agent_runs)
-    log_file = plan.parent / "log.json"
-    log = json.loads(log_file.read_text(encoding="utf-8"))
+    log = read_log(plan.parent)
     log["status"] = "merged"
-    log_file.write_text(json.dumps(log), encoding="utf-8")
+    write_log(plan.parent, log)
     monkeypatch.setattr(
         apply_command,
         "_prepare_repository",
@@ -125,7 +124,7 @@ def _merged_and_recorded(
 
 
 def test_an_issue_github_closed_after_the_merge_is_left_alone(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -145,7 +144,7 @@ def test_an_issue_github_closed_after_the_merge_is_left_alone(
 
 
 def test_an_issue_reopened_after_wonka_closed_it_stays_open(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -159,7 +158,7 @@ def test_an_issue_reopened_after_wonka_closed_it_stays_open(
 
 
 def test_a_failed_issue_read_after_a_merge_is_printed_and_retried(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -182,7 +181,7 @@ def test_a_failed_issue_read_after_a_merge_is_printed_and_retried(
 
 
 def test_a_failed_files_read_of_a_merge_is_printed_and_retried_by_a_later_apply(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -217,7 +216,7 @@ def test_a_failed_files_read_of_a_merge_is_printed_and_retried_by_a_later_apply(
 
 
 def test_a_closed_pull_request_stops_without_examining_new_work(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -245,7 +244,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
     assert PULL_REQUEST_URL in line
     assert "closed without merging" in line
     assert "Reopen it on GitHub to continue" in line
-    assert "delete the issue's folder and branch to start over" in line
+    assert "run `wonka clean --purge` and delete the branch to start over" in line
     assert read_log(plan)["status"] == "closed"
     assert github.state_lookups == [("acme/widgets", 7)]
     assert agent_runs.requests == []
@@ -263,7 +262,7 @@ def test_a_closed_pull_request_stops_without_examining_new_work(
 @pytest.mark.parametrize("cleaned", [False, True])
 @pytest.mark.parametrize("trigger", ["pr_comments", "ci_failures", "plan_updated"])
 def test_a_reopened_pull_request_resumes_on_the_same_branch(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -304,7 +303,7 @@ def test_a_reopened_pull_request_resumes_on_the_same_branch(
 
 
 def test_an_issue_without_a_pull_request_makes_no_state_lookup(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 

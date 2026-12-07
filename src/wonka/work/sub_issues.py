@@ -1,7 +1,7 @@
 """A split plan's pieces, filed as sub-issues of the issue and followed there.
 
 Wonka files each piece of a `## Split` as an issue of the parent's repository
-and names it in the piece's heading in the parent's `plan.md`, which is all
+and names it in the piece's heading in the parent's stored plan, which is all
 it records: a piece named that way is never filed again. The sub-issues carry
 no label; the parent's label covers them.
 """
@@ -16,7 +16,7 @@ from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.plan.sections import Piece, filed_pieces, pieces, with_filed_piece
 from wonka.settings import label, workspace_root
 from wonka.targets import issue_name, parent_plan, piece_issue
-from wonka.workspace.issue import IssueWorkspace, replace_file
+from wonka.workspace.issue import IssueWorkspace
 
 logger = logging.getLogger(__name__)
 
@@ -49,20 +49,23 @@ def file_pieces(
     Each new issue is named in the plan as soon as it exists, so a `work`
     that is interrupted files only the rest when it runs again. A piece is
     made a sub-issue last, after its blocked-by links, so one GitHub lists as
-    a sub-issue never starts before the pieces it waits for. Returns every
-    piece with its sub-issue.
+    a sub-issue never starts before the pieces it waits for. The store records
+    each filed piece's parent, so forgetting the parent forgets the pieces
+    too. Returns every piece with its sub-issue.
     """
-    plan = workspace.plan.read_text(encoding="utf-8")
+    plan = workspace.store.plan(workspace.issue) or ""
     for piece in pieces(plan):
         if piece.issue:
             continue
         filed = github.create_issue(parent.slug, piece.title, piece_body(piece, parent))
         plan = with_filed_piece(plan, piece.title, issue_name(filed))
-        replace_file(workspace.plan, plan)
+        workspace.store.save_plan(workspace.issue, plan)
         print(f"Filed {filed.url} for the piece {piece.title!r}.")
     listed = github.sub_issues(parent)
     linked = {issue.reference for issue in listed}
     found = _filed(plan, github)
+    for _, reference in found:
+        workspace.store.set_parent(reference, parent)
     missing = [(piece, issue) for piece, issue in found if issue not in linked]
     ids: dict[IssueReference, int] = {}
     for piece, reference in missing:

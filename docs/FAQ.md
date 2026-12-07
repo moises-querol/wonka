@@ -1,7 +1,7 @@
 # When something goes wrong
 
-Run `wonka doctor` on the issue or repository first. The issue's clone and
-`log.json` are in its workspace folder.
+Run `wonka doctor` on the issue or repository first. The issue's clone is in
+its workspace folder, and `wonka log <issue-url>` prints its log.
 
 ## The tests fail before any change, or pytest is missing
 
@@ -23,7 +23,8 @@ The error names the failing tests or criteria; nothing was pushed and the
 changes stay in the clone. Then either:
 
 - run `apply` again for `max_rounds` more rounds;
-- edit `plan.md` to clarify what keeps failing;
+- edit the plan with `wonka plan --edit <issue-url>` to clarify what keeps
+  failing;
 - or fix the code in the clone without committing and run `apply` to continue
   from it.
 
@@ -40,7 +41,7 @@ and the command exits 1. Once a run, the first round that changes no file gets
 one more round first: told that it changed nothing, or, when it ran out of steps while
 still reading, starting from what it found.
 
-Comment on the pull request to have Wonka try again, edit `plan.md`, or finish
+Comment on the pull request to have Wonka try again, edit the plan, or finish
 the work yourself. It stays a draft until a later run finishes the work or you
 mark it ready.
 
@@ -107,16 +108,16 @@ and Wonka posts nothing about it.
 `apply` prints this and exits 0:
 
 ```text
-Pull request closed without merging: <url>. Reopen it on GitHub to continue the work, or delete the issue's folder and branch to start over.
+Pull request closed without merging: <url>. Reopen it on GitHub to continue the work, or run `wonka clean --purge` and delete the branch to start over.
 ```
 
-Reopen it on GitHub and run `apply` to continue the same work, or delete the
-issue's folder and branch and run `plan` to start over.
+Reopen it on GitHub and run `apply` to continue the same work, or run
+`wonka clean --purge`, delete the branch, and run `plan` to start over.
 
 ## Report a problem
 
-Open a bug report with the issue's `log.json` and `plan.md` from its workspace
-folder. Secrets in command output are removed on a best effort, but both files
-hold plan text, issue titles, file names, and test output, so read them first.
+Open a bug report with the issue's log and plan, from `wonka log <issue-url>`
+and `wonka plan --edit <issue-url>`. Secrets in command output are removed on a
+best effort, but both hold plan text, issue titles, file names, and test output, so read them first.
 If they are private, say so in the report without attaching them, and a
 maintainer will arrange another way to send them.

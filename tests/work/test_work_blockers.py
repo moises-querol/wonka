@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fake_github import FakeGitHub
-from helpers import PLAN, FakeAgentRuns, read_log, steps, verdict, writes
+from helpers import PLAN, FakeAgentRuns, StoredPlan, read_log, steps, verdict, writes
 
 from wonka import cli
 from wonka.git import (
@@ -17,7 +15,7 @@ ISSUE = IssueReference("acme", "widgets", 42)
 
 
 def test_work_skips_an_issue_with_an_open_blocker(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -40,7 +38,7 @@ def test_work_skips_an_issue_with_an_open_blocker(
 
 
 def test_work_proceeds_when_all_blockers_are_closed(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -61,7 +59,7 @@ def test_work_proceeds_when_all_blockers_are_closed(
 
 
 def test_work_prints_a_cross_repository_blocker_url(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -77,7 +75,7 @@ def test_work_prints_a_cross_repository_blocker_url(
 
 
 def test_work_continues_after_a_blocker_read_failure(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -101,7 +99,7 @@ def test_work_continues_after_a_blocker_read_failure(
 
 
 def test_work_debug_logs_open_blockers_including_an_empty_result(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],

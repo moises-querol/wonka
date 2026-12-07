@@ -38,7 +38,7 @@ def run(args: argparse.Namespace) -> int:
     log = workspace.read_log()
     # The changes of an issue may go to another repository than its own.
     slug = log["repository"] if log and "repository" in log else reference.slug
-    with workspace.lock():
+    with workspace.store.hold(reference):
         return environment.open_sandbox(
             workspace.repository,
             slug,

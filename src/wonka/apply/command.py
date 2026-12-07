@@ -9,7 +9,6 @@ import re
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
 from wonka.apply.amend import amend_criteria
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
@@ -71,6 +70,8 @@ from wonka.settings import (
     repository_scope,
     status_label_prefix,
     trust,
+    workspace_root,
+    workspace_store,
 )
 from wonka.targets import branch_naming
 from wonka.toolchain import Toolchain
@@ -116,8 +117,7 @@ def _check_baseline(
     Returns the run's times, or None when it was skipped.
     """
     tree = repository.base_tree()
-    record = workspace.baseline(log.code_slug)
-    if record.is_file() and record.read_text(encoding="utf-8").strip() == tree:
+    if workspace.store.baseline(log.code_slug) == tree:
         logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
         return None
     logger.info("baseline: running the tests before any change")
@@ -128,8 +128,7 @@ def _check_baseline(
             check_baseline(repository.path, toolchains, command_timeout())
         finally:
             repository.check_protected(committed=False)
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text(f"{tree}\n", encoding="utf-8")
+    workspace.store.save_baseline(log.code_slug, tree)
     return times
 
 
@@ -369,8 +368,8 @@ def _finished(
             log.set(status="closed")
             print(
                 f"Pull request closed without merging: {url}. Reopen it on "
-                "GitHub to continue the work, or delete the issue's folder "
-                "and branch to start over."
+                "GitHub to continue the work, or run `wonka clean --purge` and "
+                "delete the branch to start over."
             )
             return True
         if state == "open":
@@ -468,7 +467,7 @@ def _amend_plan(
         trust=trusted,
     )
     if amended != plan:
-        workspace.plan.write_text(amended, encoding="utf-8")
+        workspace.store.save_plan(workspace.issue, amended)
         # Wonka's own change is no edit of a person's, so it does not reapply the plan.
         if log.data.get("plan_sha256") == plan_hash(plan):
             log.set(plan_sha256=plan_hash(amended))
@@ -686,35 +685,40 @@ def _apply_run(
     return _finish_run(work, pull_request, ci, updated, unfinished)
 
 
-def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
-    """Carry the issue of a plan as far as it can go in one call.
+def apply_held(reference: IssueReference, *, waiting: bool = False) -> int:
+    """Carry the issue as far as its plan can go in one call.
 
-    The caller holds the issue's lock. `waiting` says the work stopped
-    unfinished and waits for a person, so only a person's new comments on its
-    pull request start a run.
+    The caller holds the issue. `waiting` says the work stopped unfinished and
+    waits for a person, so only a person's new comments on its pull request
+    start a run.
     """
-    plan_path = plan_path.resolve()
-    plan = plan_path.read_text(encoding="utf-8")
+    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    plan = workspace.store.plan(reference)
+    if plan is None:
+        raise ValueError(
+            f"{reference.url} has no plan. Create it with `wonka plan "
+            f"{reference.url}` first."
+        )
+    edit = f"`wonka plan --edit {reference.url}`"
     reason = refusal(plan)
     if reason is not None:
         raise ValueError(
-            f"The plan refuses its issue: {reason} Replace {plan_path} with a "
-            "plan to implement it."
+            f"The plan refuses its issue: {reason} Replace it with a plan to "
+            f"implement it with {edit}."
         )
     pieces = split(plan)
     if pieces is not None:
         print(
             "The plan splits the issue into these pull requests, which `wonka "
             f"work` files as sub-issues of it. Replace the `{SPLIT}` section "
-            f"of {plan_path} with an "
-            f"implementation plan to implement it as one:\n{pieces}",
+            f"with an implementation plan with {edit} to implement it as "
+            f"one:\n{pieces}",
             file=sys.stderr,
         )
         return 1
-    workspace = IssueWorkspace(plan_path.parent)
     log = IssueLog.load(workspace)
     # An open pull request goes on under a plan with nothing to code.
-    if not has_open_pull_request(log.data) and _without_steps(plan, plan_path):
+    if not has_open_pull_request(log.data) and _without_steps(plan, edit):
         return 1
     log.start_call()
     with recording(log.code_step), repository_scope():
@@ -723,14 +727,14 @@ def apply_held(plan_path: Path, *, waiting: bool = False) -> int:
     return result
 
 
-def _without_steps(plan: str, plan_path: Path) -> bool:
+def _without_steps(plan: str, edit: str) -> bool:
     """Say why a plan that leaves everything to a person or finds the issue
     already done is not carried out; return whether it is one."""
     tasks = person_only(plan)
     if tasks is not None:
         print(
             "The plan has no steps: it leaves everything to a person. Do these "
-            f"by hand, or add steps to {plan_path} to implement it:\n{tasks}",
+            f"by hand, or add steps with {edit} to implement it:\n{tasks}",
             file=sys.stderr,
         )
         return True
@@ -738,7 +742,7 @@ def _without_steps(plan: str, plan_path: Path) -> bool:
     if evidence is not None:
         print(
             "The plan has no steps: it finds the issue already done. Close the "
-            f"issue, or add steps to {plan_path} to implement it:\n{evidence}",
+            f"issue, or add steps with {edit} to implement it:\n{evidence}",
             file=sys.stderr,
         )
         return True
@@ -746,6 +750,6 @@ def _without_steps(plan: str, plan_path: Path) -> bool:
 
 
 def run(args: argparse.Namespace) -> int:
-    plan_path = Path(args.plan)
-    with IssueWorkspace(plan_path.resolve().parent).lock():
-        return apply_held(plan_path)
+    reference = IssueReference.parse(args.issue, github_host())
+    with workspace_store().hold(reference):
+        return apply_held(reference)

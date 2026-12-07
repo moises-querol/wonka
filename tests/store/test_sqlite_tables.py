@@ -1,0 +1,102 @@
+"""The schema declared in `tables.py` is the one the revisions build."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+
+from alembic.autogenerate import compare_metadata
+from alembic.runtime.migration import MigrationContext
+from sqlalchemy import create_engine
+
+from wonka.store import tables
+
+Schema = Callable[[Path], dict[str, object]]
+
+
+def test_autogenerate_finds_no_difference_from_the_head(
+    tmp_path: Path, database_at: Callable[[Path, str], None]
+) -> None:
+    """What `alembic check` checks: a new revision would have nothing to do."""
+    path = tmp_path / "wonka.db"
+    database_at(path, "head")
+
+    database = create_engine(f"sqlite:///{path}")
+    try:
+        with database.connect() as connection:
+            context = MigrationContext.configure(
+                connection,
+                opts={"compare_type": True, "compare_server_default": True},
+            )
+            assert compare_metadata(context, tables.metadata) == []
+    finally:
+        database.dispose()
+
+
+def test_the_head_is_exactly_what_the_declared_tables_create(
+    tmp_path: Path, database_at: Callable[[Path, str], None], schema_of: Schema
+) -> None:
+    """Also what autogenerate misses: CHECKs, generated columns, partial indexes."""
+    upgraded, created = tmp_path / "upgraded.db", tmp_path / "created.db"
+    database_at(upgraded, "head")
+    database = create_engine(f"sqlite:///{created}")
+    try:
+        tables.metadata.create_all(database)
+    finally:
+        database.dispose()
+
+    assert schema_of(upgraded) == schema_of(created)
+
+
+def test_an_integer_primary_key_is_the_rowid(
+    tmp_path: Path, database_at: Callable[[Path, str], None]
+) -> None:
+    """So ids are SQLite's own row ids, as `INTEGER PRIMARY KEY` makes them."""
+    path = tmp_path / "wonka.db"
+    database_at(path, "head")
+
+    with closing(sqlite3.connect(path)) as connection:
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN SELECT * FROM repositories WHERE id = 1"
+        ).fetchall()
+    assert "USING INTEGER PRIMARY KEY" in " ".join(str(row[3]) for row in plan)
+
+
+def test_the_lessons_of_a_source_issue_are_found_by_index(
+    tmp_path: Path, database_at: Callable[[Path, str], None]
+) -> None:
+    """As `forget` and the foreign key check of deleting an issue look them up."""
+    path = tmp_path / "wonka.db"
+    database_at(path, "head")
+
+    with closing(sqlite3.connect(path)) as connection:
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN DELETE FROM issues WHERE id = ? "
+            "AND NOT EXISTS (SELECT 1 FROM lessons "
+            "WHERE lessons.source_issue_id = issues.id)",
+            (1,),
+        ).fetchall()
+    details = [str(row[3]) for row in plan]
+    assert any("lessons_by_source" in detail for detail in details), details
+    assert not any(detail.startswith("SCAN lessons") for detail in details), details
+
+
+def test_no_index_covers_a_column_computed_from_the_log(
+    tmp_path: Path, database_at: Callable[[Path, str], None]
+) -> None:
+    """Each would parse the whole log on every save."""
+    path = tmp_path / "wonka.db"
+    database_at(path, "head")
+
+    with closing(sqlite3.connect(path)) as connection:
+        indexed = {
+            str(row[2])
+            for (index,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' "
+                "AND tbl_name = 'issues'"
+            ).fetchall()
+            for row in connection.execute(f"PRAGMA index_info({index})")
+        }
+    assert indexed.isdisjoint({"title", "status", "branch", "pull_request"})

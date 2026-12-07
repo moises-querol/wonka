@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -10,10 +9,12 @@ from fake_github import FakeGitHub
 from helpers import (
     SPLIT_PLAN,
     FakeAgentRuns,
+    StoredPlan,
     configure,
     printed,
     read_log,
     verdict,
+    write_log,
     writes,
 )
 from langchain_core.tools import BaseTool
@@ -25,28 +26,27 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
+from wonka.store import open_store
 from wonka.work import command as work_command
+from wonka.workspace import budget as budget_module
 from wonka.workspace.budget import daily_tokens_spent
-from wonka.workspace.issue import IssueWorkspace
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
 
 def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[ISSUE.number] = {"wonka"}
-    budget = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE).budget(
-        "acme/widgets"
-    )
-    today = datetime.now(UTC).date().isoformat()
-    budget.write_text(json.dumps({"day": today, "tokens": 100}), encoding="utf-8")
+    today = datetime.now(UTC).date()
+    open_store(tmp_path / "workspace").add_daily_tokens("acme/widgets", today, 100)
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -58,9 +58,7 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
     assert "acme/widgets" in waiting[0]
     assert "max_tokens_per_repository_per_day" in waiting[0]
 
-    budget.write_text(
-        json.dumps({"day": "2000-01-01", "tokens": 100}), encoding="utf-8"
-    )
+    monkeypatch.setattr(budget_module, "_today", lambda: today + timedelta(days=1))
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
     assert cli.main(["work", "acme/widgets"]) == 0
@@ -70,19 +68,15 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
 
 
 def test_serve_steps_wait_for_the_daily_budget_too(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
-    budget = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE).budget(
-        "acme/widgets"
-    )
-    budget.parent.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(UTC).date().isoformat()
-    budget.write_text(json.dumps({"day": today, "tokens": 100}), encoding="utf-8")
+    today = datetime.now(UTC).date()
+    open_store(tmp_path / "workspace").add_daily_tokens("acme/widgets", today, 100)
 
     assert work_command.step(cast(GitHub, github), ISSUE) is False
 
@@ -91,7 +85,7 @@ def test_serve_steps_wait_for_the_daily_budget_too(
 
 
 def test_a_plan_that_no_apply_follows_counts_toward_the_daily_budget(
-    labelled: Path,
+    labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
@@ -103,12 +97,12 @@ def test_a_plan_that_no_apply_follows_counts_toward_the_daily_budget(
 
     cli.main(["work", "acme/widgets"])
 
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE)
-    assert daily_tokens_spent(workspace, "acme/widgets") == 42
+    store = open_store(tmp_path / "workspace")
+    assert daily_tokens_spent(store, "acme/widgets") == 42
 
 
 def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     tmp_path: Path,
@@ -117,19 +111,16 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[ISSUE.number] = {"wonka"}
-    log_path = plan.parent / "log.json"
-    log = json.loads(log_path.read_text(encoding="utf-8"))
+    log = read_log(plan.parent)
     log["planning"][-1]["usage"] = {"input_tokens": 40, "output_tokens": 10}
-    log_path.write_text(json.dumps(log), encoding="utf-8")
-    budget = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE).budget(
-        "acme/widgets"
-    )
-    today = datetime.now(UTC).date().isoformat()
+    write_log(plan.parent, log)
+    store = open_store(tmp_path / "workspace")
 
     def spends_the_day(tools: dict[str, BaseTool]) -> str:
         writes("feature.py")(tools)
         # Another serve worker spends the rest of the day's budget mid-round.
-        budget.write_text(json.dumps({"day": today, "tokens": 100}), encoding="utf-8")
+        spent = daily_tokens_spent(store, "acme/widgets")
+        store.add_daily_tokens("acme/widgets", datetime.now(UTC).date(), 100 - spent)
         return "Changed files."
 
     agent_runs.script = [spends_the_day, verdict(met=False)]

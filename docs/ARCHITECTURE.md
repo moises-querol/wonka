@@ -48,7 +48,7 @@ tidy, configure, and check an installation.
   │   agents ── tools ── the issue's clone              │
   └────────────┬────────────────────────────────────────┘
                ▼
-     ~/.wonka/workspace: clone, plan.md, log.json, lessons
+     ~/.wonka/workspace: clones, and wonka.db (store/)
 ```
 
 ### Principles
@@ -57,9 +57,10 @@ tidy, configure, and check an installation.
   reviewing, refactoring, and resolving conflicts are tool-calling agents that
   work on a clone. Every git and GitHub operation is Wonka's own code, in one
   package.
-- **State lives in files.** The clone, the issue's log, and the repository's
-  lessons carry everything between calls. Agents keep no conversation between
-  runs, so any call can resume where the last stopped.
+- **State lives in the store.** The clone, and the issue's log and the
+  repository's lessons in the store, carry everything between calls. Agents
+  keep no conversation between runs, so any call can resume where the last
+  stopped.
 - **One mechanism per job.** There is no custom tool dispatcher, output schema,
   agent graph, worktree, or rollback. The optional Podman sandbox is one wrapper
   around the processes that run a clone's code.
@@ -88,7 +89,15 @@ src/wonka/          # the package
     log.py          #   the schema of an issue's log, and the outcomes of a run
     audit.py        #   the history of runs rendered for an agent
     budget.py       #   the daily token budget of a repository
-    lock.py         #   the issue lock that keeps two processes off one issue
+  store/            # the only code that reads or writes Wonka's state:
+    __init__.py     #   `open_store`, the one place that names an implementation
+    store.py        #   the `Store` interface: its operations, no SQL or transactions
+    sqlite.py       #   its SQLite implementation of the operations
+    tables.py       #   the schema at the head, declared for Alembic to compare against
+    schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
+    batch.py        #   Alembic's SQLite batch copies, made to skip generated columns
+    migrations/     #   Alembic's environment, and the schema's revisions in versions/
+    flock.py        #   `flock`s: holding an issue, and the gate an upgrade waits on
   environment.py    # running a clone's own code: install, tests, linter, tools
   install_record.py # what a clone's last installs read, so an unchanged one is skipped
   targets.py        # which repository an issue changes, and its branch names
@@ -285,29 +294,165 @@ repository, stops the command before anything is cloned.
 
 ## Workspace and state
 
-Each issue has its own folder under its own repository, whose layout is in the
-user guide. Issues that change one repository share only that repository's
-lessons, test baseline, and daily token budget. Walking the workspace skips
-anything that is not an issue folder, and never follows a link out of it.
+Each issue has its own folder of clones under its own repository, whose
+layout is in the user guide. Everything else Wonka keeps lives behind the
+`Store` interface in `store/`, the only code allowed to read or write it.
+Commands ask it for a log, plan, lessons, baseline, budget, hold, or outage
+by name; it exposes no SQL, transaction, or connection. Issues that
+change one repository share only that repository's lessons, test baseline, and
+daily token budget. `status`, `clean`, and `work` find issues in the store,
+never by walking folders.
 
-**The lock.** A command that changes an issue takes a kernel `flock` on
-`run.lock` in its folder, so two commands never change one issue at once. The
-kernel releases it when the holder dies, even by `SIGKILL`, so a lock a killed
-run left behind does not block the next command. The file records the holder's
-pid, for the refusal message only.
+**Getting the store.** Commands call `settings.workspace_store()`, the store
+of the configured workspace and GitHub host; code given a workspace path calls
+`store.open_store(path, host)`. `open_store` is the only code that names an
+implementation and returns one store per workspace and host, so moving the
+state to another database changes `store/` alone. Callers name repositories by
+slug; the store adds its host. `store.substitute(path, store)` puts
+another store in its place while a block runs, for a test double.
 
-**The daily budget.** `budget.json`, beside the lessons, holds the tokens
-issues changing one repository spent in the current UTC day. Each spend
-settles under `budget.lock`, which concurrent `serve` workers wait for, and
-the file is replaced atomically; a file from an earlier day counts nothing.
+**The store.** Its implementation keeps one SQLite database, `wonka.db`, at
+the root of the workspace, through the standard library's `sqlite3`:
 
-**An outage.** `out_of_credit.json`, at the root of the workspace, names the
-model whose provider refused a `work` call or `serve` action for lack of
-credit, and since when. The next calls and actions check that model before
-anything else, and remove the file once its provider answers or no role runs
-on it.
+- WAL mode, so readers never wait for a writer.
+- Tables: `repositories` (host, owner, name), `issues` (log, plan,
+  timestamps, parent), `lessons`, `baselines`, `budgets`, `outages`, and
+  Alembic's `alembic_version`.
+- An issue's `title`, `status`, `branch`, and `pull_request` are generated
+  columns read from its log, for queries; the log stays the one source.
+- An issue records `created_at` at its first log or plan, `updated_at` at
+  every save, and `finished_at` at the first merged or closed status, until a
+  later status is neither.
+- A sub-issue Wonka filed for a split names its parent; deleting a parent
+  deletes its sub-issues.
+- `forget` clears an issue's log and plan and those of its sub-issues, and
+  deletes each row no lesson names and no other row has as parent, deepest
+  first; the others stay as empty markers.
+- A lesson keeps its rule alone, its status (`active`, `archived`, or
+  `disabled`), and its origin: `learned`, with the issue it was learned on
+  and the URL that taught it when one did, `compiled`, or `person`. Only
+  active lessons reach agents and compilation. `lessons.py` adds the source
+  back when it shows a lesson, as `(#N)`, `(owner/repository#N)`, or
+  `(compiled)`.
+- An outage is one row per model, with a reason and a detail whose
+  credentials are redacted.
+- `CHECK` constraints keep known values in the enumerated columns, a source
+  issue on learned lessons alone, and budgets from going negative.
+- Indexes beyond the keys and unique constraints: `issues_by_finished` and
+  `issues_by_parent` (partial, on non-null values), `lessons_of_repository`
+  (repository, kind, status, position), and `lessons_by_source` (partial),
+  which `forget` and the foreign key check of deleting an issue use.
+- No index covers a generated column: it would parse the whole log on every
+  save. The unique (host, owner, name) index serves lookups by host and owner.
+- `wonka clean` ends with `Store.optimize`, which runs `PRAGMA optimize`, so
+  the planner's statistics follow the tables as they grow; a failure is
+  logged only.
+- Each operation opens its own connection, so threads and forked processes
+  share the store safely.
+- An operation that reads before it writes, such as adding or compiling
+  lessons, adding to the daily budget, or saving a log, is one `BEGIN
+  IMMEDIATE` transaction, so concurrent `serve` workers and `work` passes never
+  lose each other's writes. Callers never open one.
+- The schema stays portable to Postgres, the intended second implementation:
+  a log is JSON text, times are ISO 8601 UTC text, ids are plain integer keys,
+  conflicts use `ON CONFLICT`, and nothing relies on SQLite's type affinity.
+- The store's tests take the implementation from one fixture, so a later one
+  runs them unchanged.
 
-**The log.** `log.json` is the issue's status and the state `apply` resumes
+**Migrations.** The schema changes only through Alembic revisions in
+`src/wonka/store/migrations/versions/`, shipped in the package. The store
+uses SQLAlchemy only for Alembic, its engine and the declared schema; its
+queries stay `sqlite3`.
+
+- `store/tables.py` declares the schema at the head as SQLAlchemy Core
+  tables, no ORM: generated columns as `Computed(..., persisted=False)`,
+  CHECKs as named `CheckConstraint`s, partial indexes with `sqlite_where`.
+- Its naming convention names every constraint, so autogenerate renders the
+  same names and a revision can drop one by name.
+- Autogenerate writes a revision from the difference between `tables.py`
+  and a database at the head; `alembic check` fails on any difference.
+- Autogenerate does not compare CHECKs, generated columns' expressions, or
+  partial indexes' `WHERE`; a test compares the head's `sqlite_master` with
+  what `tables.py` creates, which covers them.
+- Revisions alter tables in batch mode, as SQLite alters little in place.
+  `batch.py` makes a batch copy leave generated columns to SQLite, which
+  refuses inserts into them.
+- Migrations run with foreign keys off, since a batch copy drops a table
+  others point at; `PRAGMA foreign_key_check` runs before the transaction
+  commits and fails it on any broken key.
+- Revision `0001` creates the schema from nothing. A database records the
+  revision it reached in the one row of `alembic_version`.
+- The store configures Alembic in code, from the installed package's path;
+  `alembic.ini` at the root is for developers only.
+- Never edit a revision a release shipped: a database records only the
+  revision it reached, so an edited one never runs where it is needed.
+- Prefer additive revisions: add the new shape and move the data in one
+  release, and drop the old shape in a later one.
+- Every new revision gets a test that builds a populated database at the
+  revision before it, upgrades it, and checks every row survived.
+- Every revision ships a `downgrade()` that restores the schema before it,
+  keeping the data that schema can hold. A test over every shipped revision
+  upgrades a populated database one step, downgrades it, and compares the
+  schema and rows with those before.
+- The revisions form one line, with one head; CI fails on more than one.
+- `wonka db downgrade` takes a database back to an older revision or to
+  `base`, with the upgrade's safeguards: it refuses while its own process
+  holds an issue, takes both lock files, reads the revision again, and
+  refuses a target not below it.
+- A downgrade copies the database to `wonka.db.v<revision>.backup` and checks
+  the copy first, then runs every step, newest first, in one transaction; a
+  failing step is named and leaves the database as it was.
+- A store upgrades a database older than its head again when it opens it, so
+  a downgrade sticks once the older Wonka is installed.
+- A store upgrades the schema once per process, when it first opens the
+  database, before it holds any issue; a process that holds one refuses to
+  upgrade rather than wait on itself.
+- The upgrader takes `locks/upgrade.lock` exclusively, to announce itself,
+  then `locks/schema.lock` exclusively, which waits for every hold to end.
+- Every hold takes `schema.lock` shared for its whole duration, after briefly
+  taking `upgrade.lock` shared, so a new hold waits while an upgrade is
+  announced.
+- The upgrader then begins one `BEGIN IMMEDIATE` transaction and reads the
+  revision again in it, as another process may have upgraded meanwhile.
+- A database that held data is copied to `wonka.db.v<revision>.backup`, and
+  the copy must pass `PRAGMA quick_check`; a bad copy is deleted and stops
+  the upgrade.
+- Every pending revision runs in that one transaction, so a failing revision
+  is named with the database and leaves it as it was, tables and revision.
+- SQLite's DDL is transactional there because the engine turns off
+  pysqlite's own transaction handling and begins each transaction itself.
+  It turns foreign keys off, as above, and pools no connection.
+- Every transaction reads `alembic_version` first, on its own `sqlite3`
+  connection. A revision other than the code's head, read once per process
+  from the revisions, raises `SchemaChangedError`, which names the database
+  and both revisions. A revision this Wonka does not know is a newer Wonka's,
+  so it says to upgrade Wonka; an older one, as after a downgrade, says to
+  run Wonka again or install the older Wonka.
+- `SchemaChangedError` is no `ValueError`, so nothing that goes on past one
+  issue's failure swallows it: a `work` pass takes no further issue, `serve`
+  takes no new action and shuts down, and every command exits 1.
+- The sandbox mounts only the clone and caches, so no agent can reach the
+  database; agents get the plan, lessons, and audit log, which holds each
+  round's report, in their requests.
+
+**The hold.** A command that changes an issue holds it through the store, so
+two commands never change one issue at once. The SQLite store takes a kernel
+`flock` on the issue's file in `locks/`, which the kernel releases when the
+holder dies, even by `SIGKILL`, so a hold never needs a host or pid to be
+judged stale. Postgres would use a session advisory lock, which the server
+releases when the connection drops. The file records the holder's pid, for
+the refusal message only.
+
+**The daily budget.** The store keeps the tokens issues changing one
+repository spent on each UTC day; a spend is added in one step.
+
+**An outage.** The store keeps each model whose provider refused a `work`
+call or `serve` action for lack of credit, and since when; a second refusal
+of that model keeps the first. The next calls and actions check those models
+before anything else, and end a model's outage once its provider answers or
+no role runs on it.
+
+**The log.** The log is the issue's status and the state `apply` resumes
 from. It records the issue, each run with its rounds, tests, and verdicts, the
 comments already handled, the labels and comment Wonka put on the issue, and
 token usage, per agent and per model request. Each agent and model call records the profile and effort it ran
@@ -317,8 +462,8 @@ on, apart from `status`, whose values decide what the next call does. `code_step
 records every process Wonka runs of the clone's code, with its command, times, exit
 code, and failed output; a person's `wonka sandbox` session stays out of it. Any
 command output or error the log saves is cut to its last 4000 characters, after removing the credentials Wonka can recognize; that
-is a net, not a boundary. The log is replaced atomically after every agent step
-and phase change, so a crash loses at most one step. A log of another version
+is a net, not a boundary. The log is saved whole after every agent step and
+phase change, so a crash loses at most one step. A log of another version
 is refused.
 
 **Profiles.** The log also records a profile of the plan a run applies, from
@@ -332,7 +477,7 @@ size limit the oldest rounds are dropped, and the latest is always kept.
 
 ## Planning
 
-`plan` takes an issue and writes `plan.md`:
+`plan` takes an issue and saves its plan in the store:
 
 1. It reads the issue and its trusted comments, and prepares a clone. A clone
    on another branch than the base is left alone, because that branch holds
@@ -593,28 +738,28 @@ refused, and a later call merges once the branch is green.
 
 ## Lessons
 
-Each repository has one file of implementation lessons and one of review
-lessons, kept outside the clone. Agents that write code read both, and the
+Each repository has implementation lessons and review lessons, kept in the
+store, outside the clone. Agents that write code read both, and the
 review agent reads the review lessons.
 
 **Learning.** After a run publishes, one model call per kind looks at that run
 and the unpublished runs before it, because a run whose rounds ran out shows
 what blocked it but not what fixed it. Failed rounds and checks teach
 implementation lessons; people's comments teach review lessons, and bots' teach
-nothing. Only well-formed lines that say something new are kept, and each write
-is one append, so concurrent runs lose nothing and people's edits survive.
+nothing. Only well-formed lines that say something new are kept, and the store
+reads and appends them in one step, so concurrent runs lose nothing.
 
 Work that stopped unfinished teaches nothing when it stops, since no one yet
 knows whether it was any good. It is learned from once a person merges it.
 
-**Compiling.** A full file has its older lessons rewritten into fewer by one
-model call. The result is accepted only if the file has not changed meanwhile,
-and the lessons it replaced are archived first.
+**Compiling.** A full kind has its older lessons rewritten into fewer by one
+model call. The store accepts the result only if the lessons have not changed
+meanwhile, and archives the ones it replaced in the same step.
 
 ## Working on many issues
 
-`work` keeps no state of its own: what each issue needs comes from its folder,
-so a call can be repeated at any time. A failed issue or repository does not
+`work` keeps no state of its own: what each issue needs comes from its log in
+the store, so a call can be repeated at any time. A failed issue or repository does not
 stop the others.
 
 **Parallel issues.** `work --workers N` takes each issue's action on one of `N`
@@ -631,8 +776,8 @@ is read with one search, which is capped and lags a new label by a few minutes,
 so later issues simply wait for a later call. The label is the only filter, so
 only people who can label issues decide what Wonka works on.
 
-**Split issues.** The parent's `plan.md` is the only record of a split's
-sub-issues: no log field or file is added. Each piece's heading is renamed
+**Split issues.** The parent's stored plan is the only record of a split's
+sub-issues: no log field or table is added. Each piece's heading is renamed
 after its issue as soon as the issue exists, so a call that was interrupted
 files only the rest. A piece becomes a sub-issue only after its blocked-by
 links are in place, so one GitHub lists as a sub-issue never starts before the
@@ -663,7 +808,7 @@ change across repositories (`branch_naming` in `targets.py`):
   `## Split`'s order, before the slug, so a slug ending in a number is not
   read as one.
 - `branch_issue` reads such a branch as the parent, then the parent's
-  `plan.md` gives the sub-issue: the piece filed for the delivery's
+  stored plan gives the sub-issue: the piece filed for the delivery's
   repository, picked by the piece number when several share it. A parent
   that filed nothing there keeps the branch as its own.
 - Webhooks, the open pull request limit and `clean` therefore count each pull
@@ -755,6 +900,11 @@ still running is abandoned with its daemon thread, and its deliveries stay
 stored. `wonka-serve.service` sets `KillMode=mixed`, so systemd's `SIGTERM`
 reaches only `serve` and not the sandbox and tools its actions run.
 
+**A newer schema.** An action or routing that raises `SchemaChangedError`
+stops `serve` as a signal does, keeps its deliveries stored, and makes `serve`
+exit 1, so systemd's `Restart=on-failure` starts it again on the new version,
+which routes the stored deliveries again.
+
 The router works out which issues the event concerns, using as little of the
 payload as it can: a label, a comment, a pull request's branch, a finished
 check or status, or a push to the base branch. A sub-issue Wonka filed counts
@@ -783,8 +933,9 @@ acknowledges the hold, without starting a run. The deliveries that waited on
 the removed action then wait on the acknowledgement. A running action notices the
 cancel by itself.
 
-Issues that change one repository share its lessons and baseline. Lesson writes
-take a lock, and a half-read baseline only runs the tests again. The pull
+Issues that change one repository share its lessons and baseline. Each lesson
+write is atomic in the store, and a baseline saved by another issue meanwhile
+only runs the tests again. The pull
 request limit is checked when an action starts, so actions that start together
 may overshoot it.
 
@@ -910,9 +1061,8 @@ repository files. Two kinds need more:
 - **Lessons** outlive their issue and reach every later issue of the
   repository. They are learned only from trusted people's comments and Wonka's
   own log, and may not concern credentials, the environment, the network, CI
-  workflows, Wonka's tools, or its security rules. They live outside the clone,
-  so no agent can write them, and Wonka names the file each new one went to,
-  where a person may delete it.
+  workflows, Wonka's tools, or its security rules. They live in the store, outside
+  the clone, so no agent can write them, and `wonka lessons` shows them.
 
 The security rules take precedence over all of that text. Code an agent plans,
 writes, or runs must not touch credentials or the environment as a whole, read
@@ -1023,7 +1173,7 @@ container, never on the host. What bounds that code:
   though another address of a host with several interfaces still does.
 - **Labels and cleanup.** Every container that runs a clone's code carries the
   label `io.wonka.issue=<owner>/<repository>/<number>`, and a labelled
-  container is removed once no process holds its issue's `run.lock`, so a
+  container is removed once no process holds its issue, so a
   killed run or a reboot leaves nothing behind.
 - **Resource limits.** A container is limited to 4 GB of memory and to the
   host's CPUs divided by `--workers` for `work` and by `[serve]` `workers` for

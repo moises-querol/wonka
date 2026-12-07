@@ -164,7 +164,7 @@ def test_organisation_search_failure_is_reported(
     assert "No open issues" not in output.out
 
 
-def test_each_selected_repository_keeps_its_workspace_and_lessons(
+def test_each_selected_repository_keeps_its_workspace(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -195,6 +195,3 @@ def test_each_selected_repository_keeps_its_workspace_and_lessons(
             tmp_path / "workspace", IssueReference(owner, name, number)
         )
         assert workspace.root == tmp_path / "workspace" / Path(slug) / str(number)
-        assert workspace.lessons(slug) == (
-            tmp_path / "workspace" / Path(slug) / "lessons"
-        )

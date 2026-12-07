@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import UTC, datetime
 
-from wonka.settings import workspace_root
+from wonka.settings import github_host, workspace_root
 from wonka.workspace.issue import IssueWorkspace, tokens
 from wonka.workspace.log import FINISHED
 
@@ -45,18 +45,18 @@ def _count(tokens: int) -> str:
 
 def _row(workspace: IssueWorkspace, now: datetime) -> tuple[str | None, list[str]]:
     """One workspace's recorded status and its columns, never failing on a bad log."""
-    issue = f"{workspace.slug}#{workspace.root.name}"
+    issue = f"{workspace.slug}#{workspace.issue.number}"
     try:
         log = workspace.read_log()
         if log is None:
-            return None, [issue, "log.json missing", *[""] * (len(HEADER) - 2)]
+            return None, [issue, "log missing", *[""] * (len(HEADER) - 2)]
         status = log.get("status")
         pull_request = log.get("pull_request")
         url = pull_request["url"] if pull_request is not None else ""
         if not isinstance(status, str) or not isinstance(url, str):
-            raise ValueError(f"{workspace.log} has an invalid status or URL.")
+            raise ValueError(f"The log of {issue} has an invalid status or URL.")
     except (OSError, ValueError, KeyError, TypeError):
-        return None, [issue, "log.json unreadable", *[""] * (len(HEADER) - 2)]
+        return None, [issue, "log unreadable", *[""] * (len(HEADER) - 2)]
     updated = _ago(log.get("updated_at"), now)
     totals = tokens(log)
     cells = [_count(totals[kind]) for kind in TOKEN_KINDS]
@@ -64,14 +64,14 @@ def _row(workspace: IssueWorkspace, now: datetime) -> tuple[str | None, list[str
 
 
 def run(args: argparse.Namespace) -> int:
-    """Print the locally recorded state of every issue workspace as a table.
+    """Print the recorded state of every issue in the store as a table.
 
     Issues whose pull request is recorded as merged or closed are left out
     unless `--all` asks for them.
     """
     now = datetime.now(UTC)
     rows: list[list[str]] = [list(HEADER)]
-    for workspace in IssueWorkspace.all(workspace_root()):
+    for workspace in IssueWorkspace.all(workspace_root(), github_host()):
         status, row = _row(workspace, now)
         if args.all or status not in FINISHED:
             rows.append(row)

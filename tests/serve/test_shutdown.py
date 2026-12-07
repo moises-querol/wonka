@@ -20,6 +20,7 @@ from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Router
 from wonka.serve.store import DeliveryStore
+from wonka.store import SchemaChangedError
 
 DELIVERY = "72d3162e-cc78-11e3-81ab-4c9367dc0958"
 LABELLED = {
@@ -176,3 +177,67 @@ def test_serve_gives_running_steps_a_minute_unless_set_otherwise() -> None:
     assert settings.serve_shutdown_seconds() == 60
     configure("[serve]\nshutdown_seconds = 20\n")
     assert settings.serve_shutdown_seconds() == 20
+
+
+class StoppableServer:
+    """Serves until `shutdown`, as the real server does."""
+
+    def __init__(self, address: tuple[str, int], receiver: Receiver) -> None:
+        self.stopped = threading.Event()
+
+    def __enter__(self) -> StoppableServer:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        return None
+
+    def serve_forever(self) -> None:
+        assert self.stopped.wait(5)
+
+    def shutdown(self) -> None:
+        self.stopped.set()
+
+
+def test_a_schema_upgraded_by_a_newer_wonka_stops_serve_with_1_keeping_the_delivery(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """systemd starts serve again on the new version, which routes it again."""
+    monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
+    monkeypatch.setattr(serve_command.sandbox, "remove_leftover_containers", list)
+    monkeypatch.setattr(serve_command, "GitHub", lambda account: github)
+    monkeypatch.setattr(serve_command, "Server", StoppableServer)
+
+    def take(github: object, reference: IssueReference) -> None:
+        raise SchemaChangedError("wonka.db has schema version 2. Upgrade Wonka.")
+
+    monkeypatch.setattr(serve_command, "step", take)
+    DeliveryStore(settings.workspace_root()).add(DELIVERY, "issues", LABELLED)
+
+    assert cli.main(["serve"]) == 1
+
+    [delivery] = DeliveryStore(settings.workspace_root()).pending()
+    assert delivery.id == DELIVERY
+    err = capsys.readouterr().err
+    assert "Stopping: wonka.db has schema version 2" in err
+    assert "error: wonka.db has schema version 2" in err
+
+
+def test_routing_that_finds_the_schema_upgraded_stops_serve(
+    github: FakeGitHub, store: DeliveryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def route(*args: object) -> list[IssueReference]:
+        raise SchemaChangedError("upgraded")
+
+    router = Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
+    monkeypatch.setattr(Router, "route", route)
+    receiver = Receiver(SECRET, router, StepQueue(_ignore, _ignore), store)
+    body, signature = signed_body()
+    receiver.deliver("issues", signature, body, DELIVERY)
+
+    assert receiver.route_next() == "stopped"
+
+    assert receiver.stopping.is_set()
+    assert str(receiver.schema_error) == "upgraded"
+    assert [delivery.id for delivery in store.pending()] == [DELIVERY]

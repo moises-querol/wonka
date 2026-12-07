@@ -30,6 +30,7 @@ from wonka.settings import (
     status_label_prefix,
     workspace_root,
 )
+from wonka.store import SchemaChangedError
 from wonka.work.command import commands_step, issues_in_review, step
 
 PATH = "/webhook"
@@ -51,6 +52,9 @@ class StepQueue:
 
     Each waiting step remembers the deliveries that wait on it, and once every
     step a delivery waits on has finished, `finished` gets its id.
+
+    A step that finds the database upgraded by a newer Wonka keeps its
+    deliveries stored and calls `schema_changed`, which stops serve.
     """
 
     def __init__(
@@ -61,6 +65,7 @@ class StepQueue:
         self.take = take
         self.commands = commands
         self.finished: Callable[[list[str]], object] = lambda deliveries: None
+        self.schema_changed: Callable[[SchemaChangedError], object] = lambda error: None
         self.controls: list[IssueReference] = []
         self.waiting: list[IssueReference] = []
         self.running: set[IssueReference] = set()
@@ -164,6 +169,8 @@ class StepQueue:
         try:
             take(reference)
             ended = True
+        except SchemaChangedError as error:
+            self.schema_changed(error)
         except Exception as error:  # a failed step must not stop the server
             ended = True
             print(
@@ -234,6 +241,10 @@ class Receiver:
         self.sleep = sleep or self.stopping.wait
         self.deliveries: Queue[Delivery | None] = Queue()
         self.thread = threading.Thread(target=self.route_forever, daemon=True)
+        # Why serve must exit to run again on a newer Wonka, once it must.
+        self.schema_error: SchemaChangedError | None = None
+        self.on_stop: Callable[[], object] = self.stop
+        queue.schema_changed = self.schema_changed
 
     def deliver(
         self, event: str, signature: str, body: bytes, delivery: str = ""
@@ -291,6 +302,9 @@ class Receiver:
             attempt += 1
             try:
                 outcome, held = self._route(delivery)
+            except SchemaChangedError as error:
+                self.schema_changed(error)
+                return "stopped"
             except (KeyError, TypeError, ValueError, AttributeError) as error:
                 outcome, held = f"dropped {name}: unreadable payload ({error})", False
             except GitError as error:
@@ -328,6 +342,16 @@ class Receiver:
         self.stopping.set()
         self.queue.stop()
         self.deliveries.put(None)
+
+    def schema_changed(self, error: SchemaChangedError) -> None:
+        """Stop serve, so it exits and runs again on the newer Wonka.
+
+        The deliveries not done stay stored, and the next start routes them.
+        """
+        if self.schema_error is None:
+            self.schema_error = error
+            print(f"Stopping: {error}", file=sys.stderr, flush=True)
+        self.on_stop()
 
     def alive(self) -> bool:
         """Whether serve is not stopping and every one of its threads runs."""
@@ -427,13 +451,10 @@ def run(args: argparse.Namespace) -> int:
         lambda reference: commands_step(github, reference),
     )
     receiver = Receiver(secret, router, queue, DeliveryStore(workspace_root()))
-    receiver.recover()
-    queue.start(serve_workers())
-    receiver.start()
     host, port = serve_address()
     server = Server((host, port), receiver)
 
-    def stop(signum: int, frame: object) -> None:
+    def shut_down() -> None:
         """Stop taking work, and end `serve_forever` from another thread."""
         if receiver.stopping.is_set():
             return
@@ -441,6 +462,14 @@ def run(args: argparse.Namespace) -> int:
         receiver.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
+    def stop(signum: int, frame: object) -> None:
+        shut_down()
+
+    # A step or routing that finds the schema upgraded shuts serve down too.
+    receiver.on_stop = shut_down
+    receiver.recover()
+    queue.start(serve_workers())
+    receiver.start()
     handlers = {name: signal.signal(name, stop) for name in _STOP_SIGNALS}
     print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
     try:
@@ -457,4 +486,7 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
             flush=True,
         )
+    if receiver.schema_error is not None:
+        # A service manager starts serve again, on the newer Wonka.
+        raise receiver.schema_error
     return 0

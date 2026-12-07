@@ -10,6 +10,7 @@ from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     fenced,
@@ -29,7 +30,7 @@ from wonka.workspace.log import AddressedComment
 
 
 def test_new_review_comments_are_addressed_and_answered_once(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -112,7 +113,7 @@ def test_new_review_comments_are_addressed_and_answered_once(
 
 
 def test_an_edited_comment_is_addressed_again(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -133,7 +134,7 @@ def test_an_edited_comment_is_addressed_again(
 
 
 def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -164,7 +165,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
 
 
 def test_a_comment_that_mentions_wonka_is_never_skipped(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     question = f"@{github.account.name()} why is this not ready for review?"
@@ -186,7 +187,7 @@ def test_a_comment_that_mentions_wonka_is_never_skipped(
 
 
 def test_only_comments_that_ask_for_something_reach_the_agent(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -237,7 +238,7 @@ def test_comments_text_names_the_author_and_place() -> None:
 
 
 def test_comments_addressed_only_to_trusted_bots_are_not_read(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["coderabbitai[bot]", "renovate[bot]"]\n')
     publish_first(plan, agent_runs)
@@ -274,7 +275,7 @@ def test_comments_addressed_only_to_trusted_bots_are_not_read(
 
 
 def test_comments_opening_with_people_or_wonka_are_read(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["coderabbitai[bot]"]\n')
     publish_first(plan, agent_runs)
@@ -340,7 +341,7 @@ def test_a_bots_edited_comment_stays_checked_but_a_persons_edit_is_new() -> None
 
 
 def test_a_linked_coderabbit_scenario_reaches_triage_and_the_agent(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure('[github]\ntrusted_logins = ["coderabbitai[bot]"]\n')
     publish_first(plan, agent_runs)

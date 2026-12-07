@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from helpers import PULL_REQUEST_URL
+from helpers import PULL_REQUEST_URL, StoredPlan, write_log
 
 from wonka import cli
 from wonka.status.command import _ago, _count
@@ -30,7 +29,7 @@ def _log(
         data["updated_at"] = updated_at
     if pull_request:
         data["pull_request"] = {"number": 7, "url": PULL_REQUEST_URL}
-    (folder / "log.json").write_text(json.dumps(data), encoding="utf-8")
+    write_log(folder, data)
 
 
 def table(capsys: pytest.CaptureFixture[str]) -> list[list[str]]:
@@ -130,7 +129,7 @@ def test_status_adds_up_the_tokens_of_every_model_request(
         ],
     }
     folder = _folder(tmp_path, 4)
-    (folder / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(folder, log)
 
     assert cli.main(["status"]) == 0
 
@@ -163,7 +162,7 @@ def test_status_takes_cache_reads_and_writes_out_of_the_input(
         "runs": [{"rounds": [{"usage": {"model-a": cached, "model-b": uncached}}]}],
     }
     folder = _folder(tmp_path, 4)
-    (folder / "log.json").write_text(json.dumps(log), encoding="utf-8")
+    write_log(folder, log)
 
     assert cli.main(["status"]) == 0
 
@@ -229,35 +228,27 @@ def test_status_leaves_out_finished_issues_unless_asked_for_all(
 def test_status_reports_bad_logs_and_continues(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _folder(tmp_path, 1)
-    malformed = _folder(tmp_path, 2)
-    incomplete = _folder(tmp_path, 3)
-    malformed_pr = _folder(tmp_path, 4)
-    missing_url = _folder(tmp_path, 5)
-    valid = _folder(tmp_path, 6)
-    (malformed / "log.json").write_text("not json", encoding="utf-8")
-    (incomplete / "log.json").write_text(
-        json.dumps({"version": LOG_VERSION}), encoding="utf-8"
+    # A plan without a log, as an interrupted first `plan` may leave.
+    StoredPlan(_folder(tmp_path, 1)).write_text("## Summary\n")
+    write_log(_folder(tmp_path, 2), {"version": 99, "status": "planned"})
+    write_log(_folder(tmp_path, 3), {"version": LOG_VERSION})
+    write_log(
+        _folder(tmp_path, 4),
+        {"version": LOG_VERSION, "status": "pr_open", "pull_request": 7},
     )
-    (malformed_pr / "log.json").write_text(
-        json.dumps({"version": LOG_VERSION, "status": "pr_open", "pull_request": 7}),
-        encoding="utf-8",
+    write_log(
+        _folder(tmp_path, 5),
+        {"version": LOG_VERSION, "status": "pr_open", "pull_request": {"number": 7}},
     )
-    (missing_url / "log.json").write_text(
-        json.dumps(
-            {"version": LOG_VERSION, "status": "pr_open", "pull_request": {"number": 7}}
-        ),
-        encoding="utf-8",
-    )
-    _log(valid, "planned")
+    _log(_folder(tmp_path, 6), "planned")
 
     assert cli.main(["status"]) == 0
 
     assert table(capsys)[1:] == [
-        ["acme/widgets#1", "log.json missing"],
-        ["acme/widgets#2", "log.json unreadable"],
-        ["acme/widgets#3", "log.json unreadable"],
-        ["acme/widgets#4", "log.json unreadable"],
-        ["acme/widgets#5", "log.json unreadable"],
+        ["acme/widgets#1", "log missing"],
+        ["acme/widgets#2", "log unreadable"],
+        ["acme/widgets#3", "log unreadable"],
+        ["acme/widgets#4", "log unreadable"],
+        ["acme/widgets#5", "log unreadable"],
         ["acme/widgets#6", "planned", "0", "0", "0", "0"],
     ]

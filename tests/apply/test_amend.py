@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,6 +8,7 @@ from helpers import (
     PLAN,
     FakeAgentRuns,
     Step,
+    StoredPlan,
     configure,
     publish_first,
     read_log,
@@ -52,7 +52,7 @@ def _comment(
 
 
 @pytest.fixture
-def four(plan: Path, agent_runs: FakeAgentRuns) -> Path:
+def four(plan: StoredPlan, agent_runs: FakeAgentRuns) -> StoredPlan:
     """A plan of four criteria whose pull request is open."""
     plan.write_text(FOUR, encoding="utf-8")
     publish_first(plan, agent_runs, review=_met(*CRITERIA))
@@ -60,7 +60,7 @@ def four(plan: Path, agent_runs: FakeAgentRuns) -> Path:
 
 
 def _comment_on(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     answer: str,
@@ -78,7 +78,7 @@ def _comment_on(
 
 
 def test_a_comment_that_overrules_a_criterion_changes_what_the_review_judges(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     text = _comment_on(
         four,
@@ -119,7 +119,7 @@ def test_a_comment_that_overrules_a_criterion_changes_what_the_review_judges(
 
 
 def test_an_amendment_starts_no_second_run(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _comment_on(
         four,
@@ -140,13 +140,13 @@ def test_an_amendment_starts_no_second_run(
 
 
 def test_most_comments_leave_the_plan_as_it_is(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     assert _comment_on(four, agent_runs, github, "none") == FOUR
 
 
 def test_a_comment_that_changes_too_much_needs_a_new_plan(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     text = _comment_on(four, agent_runs, github, "waive 1: a\nwaive 2: b\nwaive 3: c")
 
@@ -159,7 +159,7 @@ def test_a_comment_that_changes_too_much_needs_a_new_plan(
     [{"association": "NONE"}, {"bot": True}, {"association": "NONE", "author": "ok"}],
 )
 def test_only_people_with_a_trusted_role_amend_the_plan(
-    four: Path,
+    four: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     fields: dict[str, Any],
@@ -210,7 +210,7 @@ def test_rewording_keeps_a_criterion_so_only_waiving_counts_as_too_large() -> No
 
 
 def test_a_refused_criterion_stays_and_the_pull_request_says_why(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     text = _comment_on(four, agent_runs, github, "refuse 2: the limit stops abuse")
 
@@ -226,7 +226,7 @@ def test_a_refused_criterion_stays_and_the_pull_request_says_why(
 
 
 def test_a_refused_criterion_stays_beside_one_a_comment_waives(
-    four: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     text = _comment_on(
         four,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,9 +14,9 @@ from split_fixtures import write_log
 from wonka.git import IssueReference, LabelledIssue, PullRequest
 from wonka.plan.sections import with_filed_piece
 from wonka.serve.events import Router
-from wonka.settings import workspace_root
+from wonka.settings import workspace_store
+from wonka.store import Store
 from wonka.work.command import issues_in_review
-from wonka.workspace.issue import IssueWorkspace
 
 PARSER = IssueReference("acme", "widgets", 100)
 COMMAND = IssueReference("acme", "widgets", 101)
@@ -28,9 +27,7 @@ def router(github: FakeGitHub) -> Router:
     """Issue 42 is split into the parser, #100, and the command after it, #101."""
     plan = with_filed_piece(SPLIT, "Add the parser", "acme/widgets#100")
     plan = with_filed_piece(plan, "Add the command", "acme/widgets#101")
-    workspace = IssueWorkspace.for_issue(workspace_root(), ISSUE)
-    workspace.root.mkdir(parents=True)
-    workspace.plan.write_text(plan, encoding="utf-8")
+    workspace_store().save_plan(ISSUE, plan)
     return Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
 
 
@@ -109,21 +106,19 @@ def test_a_delivery_reads_each_plan_once_for_every_issue_it_concerns(
     router: Router, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     others = [IssueReference("acme", "widgets", number) for number in (7, 8)]
+    store = workspace_store()
     for reference in others:
-        workspace = IssueWorkspace.for_issue(workspace_root(), reference)
-        workspace.root.mkdir(parents=True)
-        workspace.plan.write_text("## Summary\nDo it.\n", encoding="utf-8")
+        store.save_plan(reference, "## Summary\nDo it.\n")
     pushed = Router(github, "wonka", "wonka/", None, lambda slug: [*others, PARSER])  # type: ignore[arg-type]
-    reads: Counter[str] = Counter()
-    read_text = Path.read_text
+    reads: Counter[int] = Counter()
+    read_plan = type(store).plan
 
-    def counted(path: Path, *args: Any, **kwargs: Any) -> str:
-        if path.name == "plan.md":
-            reads[str(path.parent.name)] += 1
-        return read_text(path, *args, **kwargs)
+    def counted(self: Store, issue: IssueReference) -> str | None:
+        reads[issue.number] += 1
+        return read_plan(self, issue)
 
-    monkeypatch.setattr(Path, "read_text", counted)
+    monkeypatch.setattr(type(store), "plan", counted)
     payload = {"repository": REPOSITORY, "ref": "refs/heads/main"}
 
     assert pushed.route("push", payload) == [*others, PARSER, ISSUE]
-    assert reads == {"7": 1, "8": 1, "42": 1}
+    assert reads == {7: 1, 8: 1, 42: 1}

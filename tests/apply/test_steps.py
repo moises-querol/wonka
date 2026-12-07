@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -8,6 +9,7 @@ from helpers import (
     BRANCH,
     PYTHON_IMAGE,
     FakeAgentRuns,
+    StoredPlan,
     read_log,
     steps,
     verdict,
@@ -25,7 +27,7 @@ def failed_process(arguments: list[str]) -> CompletedProcess[str]:
 
 
 def test_a_run_records_each_process_that_ran_the_clones_code(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -56,7 +58,7 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
 
 
 def test_a_failed_install_is_the_last_step_though_no_run_has_started(
-    plan: Path, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(repository: Path, toolchain: object, timeout: int) -> None:
         raise ValueError("uv sync failed: no solution")
@@ -74,7 +76,7 @@ def test_a_failed_install_is_the_last_step_though_no_run_has_started(
 
 
 def test_a_step_a_process_dies_in_stays_open_in_the_log(
-    plan: Path, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def dies(repository: Path, toolchain: object, timeout: int) -> None:
         last_step = read_log(plan)["last_step"]
@@ -91,7 +93,7 @@ def test_a_step_a_process_dies_in_stays_open_in_the_log(
 
 
 def test_a_failed_commit_stays_the_last_step_after_the_run_ends(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(*args: object) -> None:
         raise ValueError("cannot commit")
@@ -109,7 +111,7 @@ def test_a_failed_commit_stays_the_last_step_after_the_run_ends(
 
 
 def test_no_saved_test_output_or_error_keeps_a_password(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -125,7 +127,7 @@ def test_no_saved_test_output_or_error_keeps_a_password(
     with pytest.raises(SystemExit):
         cli.main(["apply", str(plan)])
 
-    saved = plan.parent.joinpath("log.json").read_text(encoding="utf-8")
+    saved = json.dumps(read_log(plan))
     assert "hunter2" not in saved
     log = read_log(plan)
     (tests,) = [entry["tests"] for entry in log["runs"][0]["rounds"][:1]]
@@ -134,7 +136,7 @@ def test_no_saved_test_output_or_error_keeps_a_password(
 
 
 def test_a_published_run_ends_with_its_status_as_the_last_step(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict()]
 
@@ -147,7 +149,7 @@ def test_a_published_run_ends_with_its_status_as_the_last_step(
 
 
 def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(repository: Path, toolchain: object, test: str, timeout: int) -> None:
         raise SandboxError("podman could not run the image")
@@ -166,7 +168,7 @@ def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
 
 
 def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
-    plan: Path, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(repository: Path, toolchain: object, timeout: int) -> None:
         raise ValueError("uv sync failed")
@@ -185,7 +187,7 @@ def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
 
 
 def test_debug_shows_the_steps_of_an_implementation(
-    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
@@ -215,7 +217,7 @@ def test_debug_shows_the_steps_of_an_implementation(
 
 
 def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
-    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     agent_runs.script = [
         writes("feature.py"),

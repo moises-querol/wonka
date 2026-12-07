@@ -1,16 +1,23 @@
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakePodman, configure, container, printed
+from helpers import (
+    FakePodman,
+    StoredPlan,
+    configure,
+    container,
+    printed,
+    read_log,
+    write_log,
+)
 
 from wonka import cli
 from wonka.git import AppError, GitError, PullRequestFile
-from wonka.workspace.issue import IssueWorkspace
+from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.log import LOG_VERSION
 
 
@@ -18,12 +25,12 @@ def _folder(tmp_path: Path, number: int | str) -> Path:
     """An issue folder with a clone in it."""
     folder = tmp_path / "workspace" / "acme" / "widgets" / str(number)
     (folder / "repo").mkdir(parents=True)
-    (folder / "plan.md").write_text("## Summary\n", encoding="utf-8")
+    StoredPlan(folder).write_text("## Summary\n")
     return folder
 
 
 def _status(folder: Path) -> str:
-    return json.loads((folder / "log.json").read_text(encoding="utf-8"))["status"]
+    return read_log(folder)["status"]
 
 
 def _log(folder: Path, pull_request: int | None = 7) -> None:
@@ -34,7 +41,7 @@ def _log(folder: Path, pull_request: int | None = 7) -> None:
     }
     if pull_request is not None:
         data["pull_request"] = {"number": pull_request, "url": "https://example/pr"}
-    (folder / "log.json").write_text(json.dumps(data), encoding="utf-8")
+    write_log(folder, data)
 
 
 def test_clean_removes_a_leftover_container_before_it_cleans_issues(
@@ -110,7 +117,7 @@ def test_clean_deletes_only_the_clone_of_finished_pull_requests(
     assert cli.main(["clean"]) == 0
 
     assert (folder / "repo").exists() is not deleted
-    assert (folder / "plan.md").exists()
+    assert StoredPlan(folder).exists()
     assert _status(folder) == (state if deleted else "pr_open")
     output = capsys.readouterr().out
     assert (str(folder / "repo") in output) is deleted
@@ -131,7 +138,7 @@ def test_clean_deletes_the_clones_a_plan_read_across_repositories(
 
     assert not (folder / "repo").exists()
     assert not (folder / "candidates").exists()
-    assert (folder / "plan.md").exists()
+    assert StoredPlan(folder).exists()
     assert printed(capsys.readouterr().out) == [
         str(folder / "repo"),
         str(folder / "candidates"),
@@ -162,16 +169,15 @@ def test_clean_keeps_the_time_of_the_last_update(
 ) -> None:
     folder = _folder(tmp_path, 42)
     _log(folder)
-    log_file = folder / "log.json"
-    data = json.loads(log_file.read_text(encoding="utf-8"))
+    data = read_log(folder)
     data["updated_at"] = "2026-10-01T12:00:00+00:00"
-    log_file.write_text(json.dumps(data), encoding="utf-8")
+    write_log(folder, data)
     github.pull_request_states[7] = "merged"
     github.pull_request_file_list = (PullRequestFile("src/app.py", "added", 3, 0),)
 
     assert cli.main(["clean"]) == 0
 
-    data = json.loads(log_file.read_text(encoding="utf-8"))
+    data = read_log(folder)
     assert data["status"] == "merged"
     assert data["updated_at"] == "2026-10-01T12:00:00+00:00"
     assert data["merged"] == {
@@ -206,7 +212,7 @@ def test_a_failed_files_read_after_a_merge_keeps_the_clone_for_the_next_clean(
     assert cli.main(["clean"]) == 0
 
     assert not (folder / "repo").exists()
-    data = json.loads((folder / "log.json").read_text(encoding="utf-8"))
+    data = read_log(folder)
     assert data["status"] == "merged"
     assert data["merged"]["changed"] == ["feature.py"]
     assert github.file_lookups == [("acme/widgets", 7)] * 2
@@ -257,8 +263,13 @@ def test_purge_deletes_the_whole_folder_of_finished_pull_requests(
     assert cli.main(["clean", "--purge"]) == 0
 
     assert not finished.exists()
+    assert read_log(finished) is None
+    assert not StoredPlan(finished).exists()
     assert (open_one / "repo").exists()
+    assert StoredPlan(open_one).exists()
     assert capsys.readouterr().out == f"{finished}\n"
+    assert cli.main(["status", "--all"]) == 0
+    assert "acme/widgets#42" not in capsys.readouterr().out
     lookups = [("acme/widgets", 7), ("acme/widgets", 8)]
     assert github.state_lookups == lookups + ([("acme/widgets", 8)] * cleaned_before)
 
@@ -268,9 +279,9 @@ def test_clean_keeps_folders_without_a_usable_pull_request_log(
 ) -> None:
     folders = [_folder(tmp_path, number) for number in range(1, 6)]
     _log(folders[0], pull_request=None)
-    (folders[2] / "log.json").write_text("not json", encoding="utf-8")
-    (folders[3] / "log.json").write_text('{"version": 99}', encoding="utf-8")
-    (folders[4] / "log.json").write_text("[]", encoding="utf-8")
+    write_log(folders[2], {"version": LOG_VERSION, "pull_request": "none"})
+    write_log(folders[3], {"version": 99, "pull_request": {"number": 7}})
+    write_log(folders[4], {"version": LOG_VERSION, "pull_request": {}})
 
     assert cli.main(["clean"]) == 0
 
@@ -298,9 +309,7 @@ def test_clean_preserves_a_busy_folder_and_continues(
     finished = _folder(tmp_path, 2)
     _log(finished, 8)
     github.pull_request_states.update({7: "merged", 8: "merged"})
-    workspace = IssueWorkspace(busy)
-
-    with workspace.lock():
+    with StoredPlan(busy).hold():
         assert cli.main(["clean"]) == 0
 
     assert (busy / "repo").exists()
@@ -318,3 +327,42 @@ def test_clean_reports_an_empty_workspace(
 
     assert capsys.readouterr().out == "Nothing to delete.\n"
     assert github.state_lookups == []
+
+
+def test_clean_optimizes_the_store_at_its_end(
+    tmp_path: Path, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finished = _folder(tmp_path, 7)
+    _log(finished)
+    github.pull_request_states[7] = "closed"
+    optimized: list[Path] = []
+    monkeypatch.setattr(
+        SQLiteStore, "optimize", lambda store: optimized.append(store.path)
+    )
+
+    assert cli.main(["clean"]) == 0
+
+    assert optimized == [tmp_path / "workspace" / "wonka.db"]
+
+
+def test_a_store_that_fails_to_optimize_is_logged_and_the_clean_succeeds(
+    tmp_path: Path,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    finished = _folder(tmp_path, 7)
+    _log(finished)
+    github.pull_request_states[7] = "closed"
+
+    def fail(store: SQLiteStore) -> None:
+        raise ValueError(f"{store.path}: PRAGMA optimize failed: disk I/O error")
+
+    monkeypatch.setattr(SQLiteStore, "optimize", fail)
+
+    assert cli.main(["clean"]) == 0
+
+    assert not (finished / "repo").exists()
+    output = capsys.readouterr().out
+    assert "clean: could not optimize the store" in output
+    assert "disk I/O error" in output

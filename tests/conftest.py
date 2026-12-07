@@ -10,7 +10,16 @@ from subprocess import CompletedProcess
 
 import pytest
 from fake_github import FakeGH, FakeGitHub
-from helpers import ISSUE_URL, FakeAgentRuns, FakePodman, commit_file, configure, git
+from helpers import (
+    ISSUE_URL,
+    FakeAgentRuns,
+    FakePodman,
+    StoredPlan,
+    commit_file,
+    configure,
+    git,
+)
+from revisions import add_revision  # noqa: F401  (a fixture for every folder)
 
 from wonka import agent, cli, environment
 from wonka import settings as settings_module
@@ -305,9 +314,10 @@ def plan(
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-) -> Path:
+) -> StoredPlan:
     """A planned issue, ready to implement against fakes."""
     cli.main(["plan", planned_issue])
     agent_runs.forget()
     capsys.readouterr()
-    return tmp_path / "workspace" / "acme" / "widgets" / "42" / "plan.md"
+    folder = tmp_path / "workspace" / "acme" / "widgets" / "42"
+    return StoredPlan(folder, planned_issue)

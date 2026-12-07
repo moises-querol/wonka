@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wonka import confined
+from wonka.git import IssueReference
 from wonka.sandbox.caches import (
     NPM_VARIABLES,
     cargo_cache,
@@ -31,9 +32,8 @@ from wonka.sandbox.caches import (
     uv_pythons,
 )
 from wonka.sandbox.rust import image_toolchain
-from wonka.settings import serve_workers, workspace_root
+from wonka.settings import serve_workers, workspace_store
 from wonka.toolchain import Toolchain
-from wonka.workspace.lock import lock_held
 
 logger = logging.getLogger(__name__)
 # The label every container that runs a clone's code carries, so a killed run
@@ -685,21 +685,21 @@ def runs_image(found: ListedContainer, image: str) -> bool:
     return listed == wanted or listed.endswith(f"/{wanted}")
 
 
-def _issue_folder(identity: str) -> Path | None:
-    """Return the issue folder a label names, or None when it names none."""
+def _labelled_issue(identity: str) -> IssueReference | None:
+    """Return the issue a label names, or None when it names none."""
     try:
         owner, repository, number = identity.split("/")
     except ValueError:
         return None
     if not number.isdigit():
         return None
-    return workspace_root() / owner / repository / number
+    return IssueReference(owner, repository, int(number))
 
 
 def issue_in_use(identity: str) -> bool:
     """Whether a process holds the issue a label names."""
-    folder = _issue_folder(identity)
-    return folder is not None and lock_held(folder)
+    issue = _labelled_issue(identity)
+    return issue is not None and workspace_store().held(issue)
 
 
 def _remove_container(identifier: str) -> bool:

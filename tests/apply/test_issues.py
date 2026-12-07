@@ -6,7 +6,15 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, configure, publish_first, read_log, verdict, writes
+from helpers import (
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    publish_first,
+    read_log,
+    verdict,
+    writes,
+)
 from langchain.tools import BaseTool
 
 from wonka import cli
@@ -62,7 +70,7 @@ def asks_questions(titles: tuple[str, ...], outcomes: list[str]) -> Step:
 
 
 def test_an_issue_the_agent_asks_for_is_opened_labelled_and_linked(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],
@@ -90,7 +98,7 @@ def test_an_issue_the_agent_asks_for_is_opened_labelled_and_linked(
 
 
 def test_a_body_without_the_templates_headings_is_refused(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     push_to_origin: Callable[..., None],
@@ -112,7 +120,7 @@ def test_a_body_without_the_templates_headings_is_refused(
 
 
 def test_only_a_bug_or_a_question_may_be_asked_for(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     outcomes: list[str] = []
     agent_runs.script = [opens("feature", "feat: more", "Text.", outcomes), verdict()]
@@ -124,7 +132,7 @@ def test_only_a_bug_or_a_question_may_be_asked_for(
 
 
 def test_a_title_asked_for_twice_in_a_run_is_refused_the_second_time(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     outcomes: list[str] = []
 
@@ -147,7 +155,7 @@ def test_a_title_asked_for_twice_in_a_run_is_refused_the_second_time(
 
 
 def test_a_run_opens_no_more_issues_than_the_configured_limit(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     configure("[apply]\nmax_opened_issues = 1\n")
     outcomes: list[str] = []
@@ -166,7 +174,7 @@ def test_a_run_opens_no_more_issues_than_the_configured_limit(
 
 
 def test_an_open_issue_with_the_same_title_is_linked_instead_of_opened_again(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     existing = IssueReference.from_slug("acme/widgets", 9, github.host)
     github.labelled = [LabelledIssue(existing, title="question: Cache expiry?")]
@@ -240,7 +248,7 @@ def test_a_failed_read_of_the_worked_issue_keeps_the_work_label_off(
 
 
 def test_a_reviewer_asking_for_an_issue_gets_a_reply_with_its_link(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [
@@ -268,7 +276,7 @@ def test_a_reviewer_asking_for_an_issue_gets_a_reply_with_its_link(
 
 
 def test_an_untrusted_comment_asking_for_an_issue_opens_none(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     publish_first(plan, agent_runs)
     github.comments = [

@@ -10,6 +10,7 @@ from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
     FakeAgentRuns,
+    StoredPlan,
     assert_timed_in_order,
     configure,
     failed,
@@ -19,6 +20,7 @@ from helpers import (
     publish_first,
     read_log,
     verdict,
+    write_log,
     writes,
 )
 
@@ -32,11 +34,10 @@ from wonka.git import (
     PullRequestFile,
     QueueRemoval,
 )
-from wonka.workspace.issue import IssueWorkspace
 
 
 def test_first_run_publishes_a_pull_request(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     origin: Path,
@@ -70,8 +71,8 @@ def test_first_run_publishes_a_pull_request(
         }
     ]
     assert github.replies == []
-    assert (plan.parent / "report.md").read_text(encoding="utf-8") == "Changed files."
-    assert not (plan.parent / "run.lock").exists()
+    assert read_log(plan)["runs"][0]["rounds"][0]["report"] == "Changed files."
+    assert not plan.workspace.store.held(plan.workspace.issue)
     log = read_log(plan)
     assert log["status"] == "pr_open"
     assert log["branch"] == BRANCH
@@ -106,7 +107,7 @@ def test_first_run_publishes_a_pull_request(
 
 
 def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
-    plan: Path, agent_runs: FakeAgentRuns
+    plan: StoredPlan, agent_runs: FakeAgentRuns
 ) -> None:
     plan.write_text(
         "# Generated plan\n"
@@ -139,23 +140,25 @@ def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
 
 
 def test_an_enterprise_plan_resumes_through_its_stored_host_url(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
 ) -> None:
-    log_path = plan.parent / "log.json"
-    log = json.loads(log_path.read_text(encoding="utf-8"))
+    log = read_log(plan.parent)
+    text = plan.read_text()
     log["issue"]["url"] = "https://ghe.example.com/acme/widgets/issues/42"
-    log_path.write_text(json.dumps(log), encoding="utf-8")
     agent_runs.script = [writes("feature.py"), verdict()]
     configure('[github]\nurl = "https://ghe.example.com"\n')
+    # The store keeps the issues of the configured host.
+    write_log(plan.parent, log)
+    plan.write_text(text)
 
-    assert cli.main(["apply", str(plan)]) == 0
+    assert cli.main(["apply", log["issue"]["url"]]) == 0
 
     assert read_log(plan)["status"] == "pr_open"
 
 
 def test_commits_use_the_configured_email_domain(
-    plan: Path, agent_runs: FakeAgentRuns, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, origin: Path
 ) -> None:
     configure('[github]\ncommit_email_domain = "acme.com"\n')
     agent_runs.script = [writes("feature.py"), verdict()]
@@ -168,7 +171,7 @@ def test_commits_use_the_configured_email_domain(
 
 
 def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -194,7 +197,7 @@ def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
 
 
 def test_running_out_of_rounds_fails_without_publishing_then_resumes(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
@@ -236,7 +239,7 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
 
 
 def test_an_edited_plan_is_applied_to_the_existing_pull_request(
-    plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     publish_first(plan, agent_runs)
     plan.write_text("# Generated plan\n\nAlso add docs.\n", encoding="utf-8")
@@ -254,7 +257,7 @@ def test_an_edited_plan_is_applied_to_the_existing_pull_request(
 
 
 def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
-    plan: Path, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
+    plan: StoredPlan, agent_runs: FakeAgentRuns, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def interrupt(tools: object) -> str:
         raise KeyboardInterrupt
@@ -271,17 +274,17 @@ def test_an_interrupted_run_is_logged_and_stops_without_a_traceback(
     assert log["status"] == "planned"
     assert log["runs"][0]["outcome"] == "interrupted"
     assert "error" not in log["runs"][0]
-    assert not (plan.parent / "run.lock").exists()
+    assert not plan.workspace.store.held(plan.workspace.issue)
 
 
 def test_a_run_the_budget_stopped_resumes_on_an_open_pull_request(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
     assert cli.main(["apply", str(plan)]) == 0
-    workspace = IssueWorkspace(plan.parent)
+    workspace = plan.workspace
     log = read_log(plan)
     log["runs"][-1]["outcome"] = "budget"
     workspace.write_log(log)
@@ -304,7 +307,7 @@ feat, S
 """
 
 
-def queue(plan: Path, agent_runs: FakeAgentRuns, github: FakeGitHub) -> str:
+def queue(plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub) -> str:
     """Publish a small plan, mark it ready, and have it join the merge queue."""
     configure('[github]\nauto_merge = "M"\n')
     github.queue_branches = {"main"}
@@ -323,7 +326,7 @@ def removed(reason: str, *, by_person: bool = False) -> MergeQueueState:
 
 
 def test_a_queued_pull_request_starts_no_run_and_is_not_queued_again(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -351,7 +354,7 @@ def test_a_queued_pull_request_starts_no_run_and_is_not_queued_again(
 
 
 def test_a_queued_merge_is_recorded_once_github_reports_it_merged(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -383,7 +386,7 @@ def test_a_queued_merge_is_recorded_once_github_reports_it_merged(
     ],
 )
 def test_a_removal_a_run_can_fix_is_told_to_the_run_and_the_new_commit_queued(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     suite_results: list[CompletedProcess[str]],
@@ -429,7 +432,7 @@ def test_a_removal_a_run_can_fix_is_told_to_the_run_and_the_new_commit_queued(
 
 
 def test_a_fix_run_that_finds_nothing_to_fix_queues_the_same_head_again(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
@@ -451,7 +454,7 @@ def test_a_fix_run_that_finds_nothing_to_fix_queues_the_same_head_again(
 
 
 def test_another_removal_queues_the_same_head_again_at_most_twice(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -491,7 +494,7 @@ def test_another_removal_queues_the_same_head_again_at_most_twice(
     ],
 )
 def test_a_pull_request_a_person_took_out_of_the_queue_is_left_to_them(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -513,7 +516,7 @@ def test_a_pull_request_a_person_took_out_of_the_queue_is_left_to_them(
 
 
 def test_an_unreadable_queue_ends_the_call_without_a_run(
-    plan: Path,
+    plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
