@@ -25,14 +25,22 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.redact import redact
 from wonka.store import schema
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.plan_document import decode_plan, encode_plan
-from wonka.store.store import Lesson, LessonOrigin, Outage, OutageReason, Store
+from wonka.store.store import (
+    HistoryRow,
+    Lesson,
+    LessonOrigin,
+    Outage,
+    OutageReason,
+    Outcome,
+    Store,
+)
 from wonka.workspace.log import FINISHED, LessonKind
 
 # The database a workspace's store keeps, at the root of the workspace.
@@ -86,6 +94,40 @@ _INSERT_LESSON = (
 )
 # The status of the lessons a read or an append is about.
 LessonStatus = Literal["active", "archived"]
+# The columns of a history row after its repository, in `HistoryRow`'s order.
+_HISTORY_COLUMNS = (
+    "number",
+    "model",
+    "tokens",
+    "outcome",
+    "planned_size",
+    "measured_size",
+    "toolchains",
+    "runs",
+    "working_seconds",
+    "review_rounds",
+    "pull_request",
+    "issue_opened_at",
+    "started_at",
+    "pull_request_opened_at",
+    "ended_at",
+)
+_ADD_HISTORY = (
+    f"INSERT INTO history (repository_id, {', '.join(_HISTORY_COLUMNS)}, "  # noqa: S608
+    f"recorded_at) VALUES ({', '.join('?' * (len(_HISTORY_COLUMNS) + 2))}) "
+    "ON CONFLICT (repository_id, number, model) DO UPDATE SET "
+    + ", ".join(
+        f"{column} = excluded.{column}"
+        for column in (*_HISTORY_COLUMNS[2:], "recorded_at")
+    )
+)
+_HISTORY = (
+    "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
+    f"{', '.join(f'history.{column}' for column in _HISTORY_COLUMNS)} "
+    "FROM history JOIN repositories ON repositories.id = history.repository_id "
+    "WHERE repositories.host = ? AND repositories.owner = ? "
+    "ORDER BY repositories.name, history.number, history.model"
+)
 # How many issues this process holds per locks folder, so a store never
 # upgrades the schema under a hold of its own process, which would wait on it.
 _holds: Counter[Path] = Counter()
@@ -106,6 +148,21 @@ def _split(slug: str) -> tuple[str, str]:
     if not owner or not name or "/" in name:
         raise ValueError(f"Not a repository: {slug}. Expected <owner>/<repository>.")
     return owner, name
+
+
+def _history_row(row: Sequence[object]) -> HistoryRow:
+    """A history row as `_HISTORY` reads it: its slug, then `_HISTORY_COLUMNS`."""
+    values = dict(zip(_HISTORY_COLUMNS, row[1:], strict=True))
+    toolchains = str(values.pop("toolchains"))
+    return HistoryRow(
+        slug=str(row[0]),
+        number=int(cast(int, values.pop("number"))),
+        model=str(values.pop("model")),
+        tokens=int(cast(int, values.pop("tokens"))),
+        outcome=cast(Outcome, values.pop("outcome")),
+        toolchains=tuple(toolchains.split(",")) if toolchains else (),
+        **cast(dict[str, Any], values),
+    )
 
 
 class SQLiteStore(Store):
@@ -625,6 +682,37 @@ class SQLiteStore(Store):
                 "DO UPDATE SET tokens = budgets.tokens + excluded.tokens",
                 (repository, day.isoformat(), tokens),
             )
+
+    def add_history(self, rows: Sequence[HistoryRow]) -> None:
+        for row in rows:
+            counts = (row.tokens, row.runs, row.working_seconds, row.review_rounds)
+            if min(counts) < 0:
+                raise ValueError(
+                    f"Cannot keep the history of {row.slug}#{row.number} for "
+                    f"{row.model}: its tokens, runs, working seconds, and review "
+                    f"rounds are never negative, but they are {counts}."
+                )
+        recorded = _now()
+        with self._writing() as connection:
+            for row in rows:
+                connection.execute(
+                    _ADD_HISTORY,
+                    (
+                        self._repository(connection, row.slug),
+                        *(
+                            ",".join(row.toolchains)
+                            if column == "toolchains"
+                            else getattr(row, column)
+                            for column in _HISTORY_COLUMNS
+                        ),
+                        recorded,
+                    ),
+                )
+
+    def history(self, owner: str) -> list[HistoryRow]:
+        with self._reading() as connection:
+            rows = connection.execute(_HISTORY, (self.host.hostname, owner)).fetchall()
+        return [_history_row(row) for row in rows]
 
     def outages(self) -> list[Outage]:
         with self._reading() as connection:

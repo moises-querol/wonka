@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from wonka.git.host import GITHUB_COM, GitHubHost
 
@@ -110,7 +111,8 @@ class IssueReference:
 
 @dataclass(frozen=True)
 class LabelledIssue:
-    """An issue from a listing: its blocker count, body, state, comments, labels."""
+    """An issue from a listing: its blocker count, body, state, comments, labels,
+    and the title of its milestone, empty without one."""
 
     reference: IssueReference
     total_blocked_by: int = 0
@@ -120,6 +122,7 @@ class LabelledIssue:
     open: bool = True
     comments: int = 0
     labels: tuple[str, ...] = ()
+    milestone: str = ""
 
 
 @dataclass(frozen=True)
@@ -182,12 +185,27 @@ class ReviewThread:
 
 @dataclass(frozen=True)
 class Issue:
+    """An issue; `created_at` is when it was opened, as GitHub's ISO 8601 time."""
+
     reference: IssueReference
     title: str
     body: str
     comments: tuple[Comment, ...]
     labels: tuple[str, ...] = ()
     open: bool = True
+    created_at: str = ""
+
+
+@dataclass(frozen=True)
+class PullRequestTimes:
+    """How a pull request stands, and when it opened and merged or closed.
+
+    Times are GitHub's ISO 8601 ones; `ended_at` is None while it is open.
+    """
+
+    state: Literal["merged", "closed", "open"]
+    opened_at: str
+    ended_at: str | None
 
 
 @dataclass(frozen=True)

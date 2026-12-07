@@ -375,7 +375,7 @@ def _work_on(
             last_failure(log),
             found or None,
         )
-        finish(workspace)
+        finish(workspace, github)
         return code
 
 

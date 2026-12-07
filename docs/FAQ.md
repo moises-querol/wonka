@@ -118,7 +118,8 @@ Reopen it on GitHub and run `apply` to continue the same work, or run
 
 Not for long. By default Wonka deletes an issue's clone when the issue
 finishes and forgets its log and plan 30 days later. Set `record_days = 0` and
-`lessons = false` in `[retention]` to keep nothing once an issue finishes. The
+`lessons = false` in `[retention]` to keep only its history, the tokens and
+times `wonka estimate` reads, once an issue finishes. The
 user guide's "Data Wonka keeps" section lists what Wonka keeps, where, and for
 how long.
 

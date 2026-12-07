@@ -31,7 +31,8 @@ Wonka turns a GitHub issue into a reviewed pull request. Two commands do the
 work on one issue, `plan` and `apply`, and two more drive them for many: `work`
 takes the next action on every labelled issue once, and `serve` on the issues a
 webhook delivery concerns. `status`, `clean`, `setup`, and `doctor` inspect,
-tidy, configure, and check an installation.
+tidy, configure, and check an installation, and `estimate` forecasts the
+work left from the history of the work done.
 
 ```text
           GitHub (issues, pull requests, checks, comments)
@@ -112,6 +113,14 @@ src/wonka/          # the package
   bot.py            # the name Wonka gives to what it does automatically
   spinner.py        # a spinner that shows a model request is still running
   plan/ apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  estimate/         # the `estimate` command:
+    command.py      #   its three phases, from the CLI's arguments
+    history.py      #   a finished issue's history rows, from its log and GitHub
+    sizing.py       #   each open issue's size, toolchain, and blockers
+    figures.py      #   the figures of a size, model, and toolchain, and the built-in table
+    forecast.py     #   each issue's figures and its schedule
+    schedule.py     #   scheduling over "blocked by" links, and the longest chain
+    output.py       #   the estimate as a table
   work/             # the `work` command:
     command.py      #   picking each labelled issue and taking its next step
     output.py       #   the issue in front of each line when several run at once
@@ -323,8 +332,12 @@ the root of the workspace, through the standard library's `sqlite3`:
 
 - WAL mode, so readers never wait for a writer.
 - Tables: `repositories` (host, owner, name), `issues` (log, plan,
-  timestamps, parent), `lessons`, `baselines`, `budgets`, `outages`, and
-  Alembic's `alembic_version`.
+  timestamps, parent), `lessons`, `baselines`, `budgets`, `outages`,
+  `history`, and Alembic's `alembic_version`.
+- `history` holds one row per finished issue and model, keyed by repository,
+  issue number, and model label, with no link to `issues`, so `forget` leaves
+  it. It is derived data: `estimate` rebuilds a missing row from the log and
+  GitHub while the log is kept.
 - An issue's `title`, `status`, `branch`, and `pull_request` are generated
   columns read from its log, for queries; the log stays the one source.
 - `issues.plan` holds the plan as JSON:
@@ -1000,6 +1013,11 @@ under `[retention]` and deletes it, and nothing else does:
 - `expire` runs under the caller's hold, and deletes the issue's folder before
   its records, so a folder that cannot be deleted keeps the records that let
   `clean` find it again.
+- Before `expire` forgets an issue's records, it writes the issue's history
+  rows from its log and its pull request on GitHub, so every way an issue's
+  records go, `record_days = 0` and `--purge` included, keeps them for
+  `estimate`. A failure there is logged and the records still go; rows are
+  upserted on their repository, number, and model.
 - A repository's shared caches go once its folder holds nothing else and no
   other issue of it is held, as that issue's step may be about to install.
 - The finishing step: `apply` and `work`'s step, which `serve` runs too, call
@@ -1010,6 +1028,25 @@ under `[retention]` and deletes it, and nothing else does:
   through `Store` operations; no command deletes a row or opens the database.
 - `lessons = false` is read in `Lessons.section`, the one place lessons reach
   a prompt, and at the start of `learn` and `learn_merged`.
+**`estimate`** works in three phases:
+
+1. **Gather history.** For each issue of the repository with a log and a pull
+   request but no history row, it reads the pull request's state and times,
+   the issue's opening time, and its reviews from GitHub, and the planned and
+   measured size, tokens per model, runs, working time, and toolchains from the
+   log, then adds one row per model.
+2. **Size.** Each open issue in scope takes its stored plan's size, or one
+   from a sizing-only call of the `plan` role's model on the issue's text,
+   whose system prompt is `prompts/size.md` followed by `plan.md`'s
+   `## Category` rules, so the planner's rules stay the one source. Nothing is
+   kept, and the planner is unchanged. A split counts as its unfiled pieces.
+   The toolchain comes from the folders the plan names, read from GitHub's
+   tree, else from GitHub's main language.
+3. **Estimate.** Each figure comes from merged rows of the same planned size,
+   model, and toolchain: the project's when it has five, else the owner's,
+   else the built-in table in `figures.py`. Issues are scheduled over their
+   open "blocked by" links, holding a worker only for Wonka's working time,
+   once with median times and once with 80th percentiles.
 
 **`setup`** is the guided first run, with menus on a terminal and plain
 questions otherwise. It changes settings one line at a time, keeping every

@@ -24,6 +24,8 @@ LessonOrigin = Literal["learned", "compiled", "person"]
 # Why a model is out: its provider refused for lack of credit, was down,
 # limited the rate, or rejected the key.
 OutageReason = Literal["out_of_credit", "unavailable", "rate_limited", "unauthorized"]
+# How a finished issue's pull request ended.
+Outcome = Literal["merged", "closed"]
 
 
 class IssueHeldError(ValueError):
@@ -66,6 +68,37 @@ class Outage:
     since: str
     reason: OutageReason = "out_of_credit"
     detail: str | None = None
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    """What one model spent on one finished issue, and how long the issue took.
+
+    `model` is the label the log records, such as `anthropic:claude-x`. The
+    other fields are the issue's, the same on each of its models' rows:
+    `toolchains` its runs used, sorted; `runs` and `working_seconds`, Wonka's
+    own time on it; and `review_rounds`, the reviews on its pull request that
+    commented or asked for changes. Times are ISO 8601 UTC, or None when
+    unknown; `started_at` is when Wonka first worked on it and `ended_at` when
+    its pull request merged or closed.
+    """
+
+    slug: str
+    number: int
+    model: str
+    tokens: int
+    outcome: Outcome
+    planned_size: str | None = None
+    measured_size: str | None = None
+    toolchains: tuple[str, ...] = ()
+    runs: int = 0
+    working_seconds: int = 0
+    review_rounds: int = 0
+    pull_request: int | None = None
+    issue_opened_at: str | None = None
+    started_at: str | None = None
+    pull_request_opened_at: str | None = None
+    ended_at: str | None = None
 
 
 class Store(ABC):
@@ -232,6 +265,21 @@ class Store(ABC):
         Raises `ValueError` naming the repository and day for a negative
         number of tokens.
         """
+
+    # History.
+
+    @abstractmethod
+    def add_history(self, rows: Sequence[HistoryRow]) -> None:
+        """Keep each row, replacing the one kept for its issue and model.
+
+        The rows outlive `forget`, so an estimate still reads an issue's
+        record after `clean --purge` deleted its log. Raises `ValueError`
+        naming the issue and model of a row with a negative count.
+        """
+
+    @abstractmethod
+    def history(self, owner: str) -> list[HistoryRow]:
+        """Every row of the owner's repositories, by slug, number, and model."""
 
     # The workspace.
 

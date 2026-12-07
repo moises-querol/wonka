@@ -1197,6 +1197,67 @@ A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
 a run, the issue's status comment shows the tokens counted for it.
 
+### Estimate a milestone
+
+`wonka estimate` tells how many tokens a repository's open issues labelled
+`wonka` will use, and when they will be merged:
+
+```bash
+wonka estimate --milestone "v1" --workers 2 <owner>/<repository>
+```
+
+- `--milestone` keeps one milestone's issues, and fails naming the milestones
+  there are when the name is not one of them.
+- `--workers` is how many issues Wonka works on at once, `[serve] workers` by
+  default. An issue holds a worker only while Wonka works on it, not while
+  its pull request waits for review.
+- It needs the `plan` role's key: an issue with no plan yet is sized by one
+  call of that model on the issue's text, by the planner's size rules. The
+  answer is not kept, and the issue is planned as usual when its turn comes.
+- First it records the history of the repository's issues that finished
+  since the last estimate, read from their logs and their pull requests.
+
+It prints one row per issue, then the totals:
+
+```text
+Issue   Size   Toolchain   Blocked by           Tokens openai:gpt-5.6   Work   Review wait   Finish             Finish (80%)       Source
+#1      M      python      -                    2.0M                    2.0h   1.0d          2026-12-08 11:00   2026-12-08 11:00   project
+#2      S*     python      #1, acme/widgets#9   1.5M                    20m    1.0d          2026-12-09 11:20   2026-12-09 11:20   built-in
+
+Total tokens: openai:gpt-5.6 3.5M
+Finish: 2026-12-09 11:20 (median), 2026-12-09 11:20 (80th percentile)
+Longest blocked chain: #1 -> #2
+```
+
+- **Size** is the plan's `## Category` size; `*` marks one the model gave an
+  issue without a plan. A plan that splits its issue shows each piece not yet
+  filed as an issue, such as `#4.1`, as an `L`.
+- **Toolchain** is that of the folders the plan names, or else the
+  repository's; a repository with no toolchain files yet takes its main
+  language's, as GitHub counts it.
+- **Blocked by** lists the issue's open "blocked by" issues. One the
+  estimate does not cover is assumed to finish first, and the totals name it.
+- **Tokens** has one column per model the roles run. A model's figure is the
+  median of what it spent on merged issues of the same planned size and
+  toolchain.
+- **Work** is Wonka's own working time and **Review wait** the rest of the
+  time until the merge, both medians. **Finish** is when the pull request
+  merges if every issue takes its median time, and **Finish (80%)** if every
+  issue takes its 80th percentile.
+- **Source** says where the row's figures came from, the least trusted of
+  them:
+  - `project`: five or more merged issues of the same size, model, and
+    toolchain in this repository;
+  - `owner`: five or more in the repositories of the same owner this Wonka
+    worked on, never another owner's;
+  - `built-in`: neither, so a table built into Wonka gives the figures, with
+    the 80th percentile equal to the median. It holds a whole issue's tokens,
+    counted against the `implement` role's model.
+- **Longest blocked chain** is the chain of blockers that ends with the last
+  merge: the issues that hold the finish back.
+
+Running the estimate again as issues merge moves rows towards `project`.
+
 ### Workspace
 
 ```text
@@ -1229,6 +1290,8 @@ a run, the issue's status comment shows the tokens counted for it.
   - `baselines`: the default-branch tree whose tests last passed.
   - `budgets`: the tokens spent per repository and UTC day.
   - `outages`: each model whose provider refused, why, and since when.
+  - `history`: one row per finished issue and model, which `wonka estimate`
+    reads; the logs and GitHub can rebuild it.
   - `alembic_version`: the revision of the schema.
 - An issue a lesson was learned on keeps an empty row after `clean --purge`,
   so the lesson still names it.
@@ -1355,6 +1418,7 @@ merged or closed.
 | --- | --- | --- |
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
 | Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the log was last updated |
+| History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the issue's log and plan are deleted, `--purge` included |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
 | Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` | With the repository's last issue folder |

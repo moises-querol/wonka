@@ -75,10 +75,13 @@ base branch, not on one of your issues.
   Skills in `.agents/skills/` or `.claude/skills/`.
 - **Picks a model for each job**, so a strong model plans while a cheaper one
   writes commit messages.
-- **Shows what each issue cost**, in tokens by model.
+- **Shows what each issue cost**, in tokens by model, and **estimates a
+  milestone** before it starts: its tokens and finish date, from the
+  project's own history.
 - **Keeps a budget**: an optional daily token limit for each repository.
 - **Keeps little**: it deletes an issue's clone when the issue finishes and
-  its records 30 days later, and `[retention]` can keep nothing at all.
+  its records 30 days later, and `[retention]` can keep nothing but the
+  history estimates read.
 
 ## Set up Wonka for your team
 
@@ -172,10 +175,11 @@ again to have Wonka address your comments.
 | `wonka apply <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
+| `wonka estimate [--milestone <name>] [--workers N] <owner>/<repository>` | Estimates the tokens and finish date of every open issue labelled `wonka`, or of one milestone's, with `N` worked at once |
 | `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |
 | `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
 | `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
-| `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now |
+| `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
 | `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
 
