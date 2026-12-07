@@ -46,6 +46,7 @@ from wonka.git import (
     UnreachableError,
     is_passing,
 )
+from wonka.issue_base import check_kept_base
 from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
 from wonka.plan.sections import (
     SPLIT,
@@ -208,6 +209,9 @@ def _prepare_repository(
         )
         repository.fetch()
         loaded = configure(repository, slug)
+        # The base the plan was made on outranks the file and the config.
+        if base := log.data.get("base"):
+            repository.base = base
     with log.step("branch"):
         discard_unfinished(repository, log)
         conflicted = not _prepare_branch(repository, reference, log)
@@ -506,6 +510,7 @@ def _apply_run(
         else (reference.slug, reference.number)
     )
     report(github, log.data, loaded, target, number)
+    check_kept_base(github, log.data, reference, repository.base_branch())
     log.save()
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)

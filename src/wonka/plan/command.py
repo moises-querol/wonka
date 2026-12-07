@@ -23,6 +23,7 @@ from wonka.git import (
     Trust,
 )
 from wonka.guidelines import guidelines_section
+from wonka.issue_base import named_base, report_kept_base
 from wonka.lessons import Lessons
 from wonka.models import ModelFactory, ModelSettings
 from wonka.plan.editor import edit_text
@@ -132,25 +133,38 @@ def _earlier_attempt(workspace: IssueWorkspace, log: Log) -> str:
 
 
 def _prepare_repository(
-    path: Path, slug: str, account: Account, configured: bool = False
+    path: Path,
+    slug: str,
+    account: Account,
+    base: str | None,
+    issue: IssueReference,
+    configured: bool = False,
 ) -> tuple[Repository, Loaded]:
     """Return the clone at `path` of the repository `slug` on its base branch.
 
     With `configured`, the `.wonka.yaml` of its fetched default branch applies
-    to the rest of the call, and what was read of it is returned too. A clone
-    already on the issue's branch holds work in progress, so it is used as it
-    is.
+    to the rest of the call, and what was read of it is returned too. `base`,
+    the `issue`'s own base branch, overrides both the file and the config. A
+    clone already on the issue's branch holds work in progress, so it is used
+    as it is.
     """
     repository = Repository.open_or_clone(
         RepositoryReference.from_slug(slug, account.host).clone_url,
         path,
         command_timeout(),
         credentials=lambda: account.environment(slug),
-        base=base_branch(),
+        base=base or base_branch(),
     )
     repository.fetch()
     loaded = configure(repository, slug) if configured else Loaded()
-    repository.require_base()
+    if base:
+        repository.base = base
+    try:
+        repository.require_base()
+    except GitError as error:
+        if not base:
+            raise
+        raise GitError(f"{issue.url}: its Base: line names {base!r}. {error}") from None
     branch = repository.current_branch()
     if branch in (repository.default_branch(), repository.base_branch()):
         repository.switch_to_base()
@@ -308,11 +322,19 @@ def _write_plan(
         len(issue.comments),
         workspace.root,
     )
-    slugs = _candidates(issue, workspace.read_log())
+    earlier_log = workspace.read_log()
+    slugs = _candidates(issue, earlier_log)
+    # The base is fixed once the issue has a plan; until then its `Base:`
+    # line names it.
+    planned = workspace.store.plan(reference) is not None
+    if planned and earlier_log is not None:
+        base = earlier_log.get("base")
+    else:
+        base = named_base(reference, issue.body)
     toolchains: Sequence[toolchain.Toolchain] = ()
     if len(slugs) == 1:
         repository, loaded = _prepare_repository(
-            workspace.repository, slugs[0], account, configured=True
+            workspace.repository, slugs[0], account, base, reference, configured=True
         )
         # An unrecognized repository, or a Go one with no sandbox, stops here,
         # before the planning model is called.
@@ -325,7 +347,9 @@ def _write_plan(
         # plan names is cloned again for its work, so these stay as they are.
         # Until the plan names one, the operator's settings alone apply.
         repositories = {
-            slug: _prepare_repository(workspace.candidates / slug, slug, account)[0]
+            slug: _prepare_repository(
+                workspace.candidates / slug, slug, account, base, reference
+            )[0]
             for slug in slugs
         }
         readable, clones = workspace.candidates, True
@@ -333,6 +357,13 @@ def _write_plan(
     guidelines, lessons = _read_guidance(workspace, repositories)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, model)
+    if planned:
+        kept = base or next(iter(repositories.values())).base_branch()
+        report_kept_base(github, log, reference, issue.body, kept)
+    elif base:
+        log["base"] = base
+    else:
+        log.pop("base", None)
     record(log, loaded, toolchains)
     report(github, log, loaded, reference.slug, reference.number)
     workspace.write_log(log)
