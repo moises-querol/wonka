@@ -70,7 +70,8 @@ def test_a_merged_pull_request_is_a_successful_terminal_outcome(
     assert github.checked_commits == []
     assert len(github.created) == 1
     assert github.replies == []
-    assert git(plan.parent / "repo", "status", "--porcelain") == ""
+    # The step that finished the issue deleted its folder, as retention keeps none.
+    assert not plan.parent.exists()
 
 
 def test_a_recorded_merged_pull_request_needs_no_github_activity(

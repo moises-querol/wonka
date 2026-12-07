@@ -165,6 +165,10 @@ def test_work_continues_after_a_finished_pull_request(
     assert output.err == ""
     assert agent_runs.requests[1].startswith("Implement the plan below")
     assert read_log(labelled.parent.parent / "43")["status"] == "pr_open"
+    # The step that found the issue finished deleted its folder, not its log.
+    assert not labelled.parent.exists()
+    assert read_log(labelled.parent)["status"] == state
+    assert (labelled.parent.parent / "43" / "repo").exists()
     assert len(github.created) == 2
     if state == "closed":
         assert github.state_lookups == [("acme/widgets", 7)]

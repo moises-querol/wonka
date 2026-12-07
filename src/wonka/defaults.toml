@@ -1,3 +1,11 @@
+# How long Wonka keeps what a finished issue leaves; the user's `[retention]`
+# table overrides each key on its own. 0 days deletes it when the issue
+# finishes.
+[retention]
+clone_days = 0
+record_days = 30
+lessons = true
+
 # The images Wonka runs each toolchain in, read under the user's config file:
 # each key a `[toolchains.<name>]` table there sets replaces the one here.
 # `{version}` in `image` is replaced by the version the folder declares, or

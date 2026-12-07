@@ -31,6 +31,7 @@ from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import DailyBudgetError, Work, settle_daily_spend
+from wonka.clean.retention import finish
 from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
     Account,
@@ -757,4 +758,6 @@ def _without_steps(plan: str, edit: str) -> bool:
 def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue, github_host())
     with workspace_store().hold(reference):
-        return apply_held(reference)
+        code = apply_held(reference)
+        finish(IssueWorkspace.for_issue(workspace_root(), reference))
+        return code

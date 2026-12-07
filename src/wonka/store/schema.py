@@ -362,6 +362,11 @@ def backup_path(path: Path, revision: str) -> Path:
     return path.with_name(f"{path.name}.v{revision}.backup")
 
 
+def backups(path: Path) -> list[Path]:
+    """Every copy changes made of the database at `path`, by name."""
+    return sorted(path.parent.glob(f"{path.name}.v*.backup"))
+
+
 def _copy(path: Path, target: Path) -> None:
     """Copy the database at `path` to `target`, as it is now.
 

@@ -18,6 +18,16 @@ Only the latest release on PyPI (`wonka-factory`) gets security fixes. Wonka is
 in alpha, so a fix ships in a new release rather than as a backport to an older
 one.
 
+## Data handling
+
+Wonka keeps on its own host the clones of the repositories it works on, and in
+its database each issue's log and plan and the lessons it learned. By default
+it deletes an issue's clone when the issue finishes, and its records 30 days
+later; `record_days = 0` and `lessons = false` in `[retention]` keep nothing
+once an issue finishes. The user guide's **Data Wonka keeps** section lists
+each kind of data and when it goes. What the model providers keep depends on
+the operator's agreement with each one.
+
 ## Scope
 
 In scope is anything that lets someone make Wonka act beyond what the user

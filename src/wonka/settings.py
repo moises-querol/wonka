@@ -29,6 +29,7 @@ from wonka.config import (
     RepositoryFile,
     RepositorySettings,
     ResolveThreads,
+    RetentionSettings,
     ToolchainImage,
 )
 from wonka.config_file import load_config
@@ -151,6 +152,16 @@ def work_filed_bugs() -> bool:
 def max_tokens_per_repository_per_day() -> int | None:
     """Return the tokens issues changing one repository may spend a UTC day."""
     return config().budget.max_tokens_per_repository_per_day
+
+
+def retention() -> RetentionSettings:
+    """Return how long Wonka keeps what a finished issue leaves."""
+    return config().retention
+
+
+def keeps_lessons() -> bool:
+    """Whether Wonka learns lessons, compiles them, and adds them to prompts."""
+    return config().retention.lessons
 
 
 def draft_mode() -> DraftMode:

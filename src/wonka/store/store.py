@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from wonka.git import IssueReference
@@ -117,6 +117,13 @@ class Store(ABC):
         """
 
     @abstractmethod
+    def finished_at(self, issue: IssueReference) -> datetime | None:
+        """When the issue's log was first saved merged or closed, in UTC.
+
+        None while its log has neither status, even when it had one before.
+        """
+
+    @abstractmethod
     def hold(self, issue: IssueReference) -> AbstractContextManager[None]:
         """Hold the issue for this process while the block runs.
 
@@ -186,6 +193,27 @@ class Store(ABC):
         """
 
     @abstractmethod
+    def lesson_repositories(self) -> list[str]:
+        """The slug of every repository with a lesson, active or archived,
+        in order."""
+
+    @abstractmethod
+    def forget_lessons(self, slug: str) -> int:
+        """Delete every lesson of the repository, active and archived.
+
+        Returns how many were deleted. An issue kept only as the source of a
+        deleted lesson goes with it, as `forget` would have deleted it.
+        """
+
+    @abstractmethod
+    def forget_archived_lessons(self, before: datetime) -> int:
+        """Delete every repository's lessons archived before `before`.
+
+        Returns how many were deleted, and drops the issues they alone kept,
+        as `forget_lessons` does.
+        """
+
+    @abstractmethod
     def baseline(self, slug: str) -> str | None:
         """The default-branch tree of the repository whose tests last passed."""
 
@@ -218,6 +246,14 @@ class Store(ABC):
     @abstractmethod
     def end_outage(self, model: str) -> None:
         """Forget the model's outage, if any."""
+
+    @abstractmethod
+    def forget_backups(self, before: datetime | None = None) -> list[str]:
+        """Delete the copies of the state taken before its schema changed.
+
+        Only those taken before `before`, or every one when it is None.
+        Returns what was deleted, named as people find it, such as a path.
+        """
 
     @abstractmethod
     def optimize(self) -> None:

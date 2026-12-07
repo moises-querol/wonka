@@ -20,7 +20,7 @@ import os
 import sqlite3
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -92,6 +92,11 @@ _holds_guard = threading.Lock()
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _utc(moment: datetime) -> str:
+    """A time as the store writes them, to compare with the ones it holds."""
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def _split(slug: str) -> tuple[str, str]:
@@ -348,6 +353,16 @@ class SQLiteStore(Store):
                 tree,
             )
 
+    def finished_at(self, issue: IssueReference) -> datetime | None:
+        with self._reading() as connection:
+            row = connection.execute(
+                f"SELECT issues.finished_at {_ISSUE}",
+                (*self._names(issue.slug), issue.number),
+            ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        return datetime.fromisoformat(row[0])
+
     def _lock_file(self, issue: IssueReference) -> Path:
         return self._locks / issue.owner / issue.repository / f"{issue.number}.lock"
 
@@ -520,6 +535,51 @@ class SQLiteStore(Store):
                     )
         return True
 
+    def lesson_repositories(self) -> list[str]:
+        with self._reading() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT repositories.owner || '/' || repositories.name "
+                "FROM lessons JOIN repositories "
+                "ON repositories.id = lessons.repository_id "
+                "WHERE repositories.host = ? ORDER BY 1",
+                (self.host.hostname,),
+            ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    def _delete_lessons(
+        self, connection: sqlite3.Connection, where: str, *values: object
+    ) -> int:
+        """Delete the lessons `where` picks, then the issues they alone kept."""
+        rows = connection.execute(
+            "SELECT lessons.id, lessons.source_issue_id FROM lessons "  # noqa: S608
+            "JOIN repositories ON repositories.id = lessons.repository_id "
+            f"WHERE repositories.host = ? AND {where}",
+            (self.host.hostname, *values),
+        ).fetchall()
+        connection.executemany(
+            "DELETE FROM lessons WHERE id = ?", [(row[0],) for row in rows]
+        )
+        _drop_markers(connection, {int(row[1]) for row in rows if row[1] is not None})
+        return len(rows)
+
+    def forget_lessons(self, slug: str) -> int:
+        owner, name = _split(slug)
+        with self._writing() as connection:
+            return self._delete_lessons(
+                connection,
+                "repositories.owner = ? AND repositories.name = ?",
+                owner,
+                name,
+            )
+
+    def forget_archived_lessons(self, before: datetime) -> int:
+        with self._writing() as connection:
+            return self._delete_lessons(
+                connection,
+                "lessons.status = 'archived' AND lessons.updated_at < ?",
+                _utc(before),
+            )
+
     def baseline(self, slug: str) -> str | None:
         with self._reading() as connection:
             row = connection.execute(
@@ -586,6 +646,22 @@ class SQLiteStore(Store):
         with self._writing() as connection:
             connection.execute("DELETE FROM outages WHERE model = ?", (model,))
 
+    def forget_backups(self, before: datetime | None = None) -> list[str]:
+        """Delete the copies an upgrade or downgrade made, by when they were
+        written, with the files SQLite may have left beside them."""
+        deleted = []
+        for backup in schema.backups(self.path):
+            written = datetime.fromtimestamp(backup.stat().st_mtime, UTC)
+            if before is not None and written >= before:
+                continue
+            for leftover in (
+                backup,
+                *(backup.with_name(backup.name + s) for s in ("-wal", "-shm")),
+            ):
+                leftover.unlink(missing_ok=True)
+            deleted.append(str(backup))
+        return deleted
+
     def optimize(self) -> None:
         # Refreshes the planner's statistics of the tables that changed most.
         if not self.path.exists():
@@ -596,3 +672,26 @@ class SQLiteStore(Store):
                 connection.execute("PRAGMA optimize")
         except sqlite3.Error as error:
             raise ValueError(f"{self.path}: PRAGMA optimize failed: {error}") from error
+
+
+def _drop_markers(connection: sqlite3.Connection, ids: Iterable[int]) -> None:
+    """Delete the issues of `ids` that are now empty markers, and then their
+    parents that are too, as `forget` keeps none that nothing names."""
+    pending = set(ids)
+    while pending:
+        parents = set()
+        for identifier in pending:
+            row = connection.execute(
+                "SELECT parent_id FROM issues WHERE id = ?", (identifier,)
+            ).fetchone()
+            deleted = connection.execute(
+                "DELETE FROM issues WHERE id = ? AND log IS NULL AND plan IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM lessons "
+                "WHERE lessons.source_issue_id = issues.id) "
+                "AND NOT EXISTS (SELECT 1 FROM issues AS child "
+                "WHERE child.parent_id = issues.id)",
+                (identifier,),
+            ).rowcount
+            if deleted and row is not None and row[0] is not None:
+                parents.add(int(row[0]))
+        pending = parents

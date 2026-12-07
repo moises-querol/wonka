@@ -28,6 +28,7 @@ from wonka.config import (
     Profile,
     RepositorySettings,
     ResolveThreads,
+    RetentionSettings,
     ServeSettings,
     ToolchainImage,
 )
@@ -47,6 +48,7 @@ _SECTIONS = {
     "serve",
     "repositories",
     "toolchains",
+    "retention",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -94,8 +96,10 @@ _APPLY_FIELDS = {
 }
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
-# The config Wonka ships, whose `[toolchains.<name>]` tables name each detected
-# toolchain's image; the file's own tables replace the keys they set.
+_RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
+# The config Wonka ships: its `[retention]` table, and its `[toolchains.<name>]`
+# tables, which name each detected toolchain's image. The file's own tables
+# replace the keys they set.
 DEFAULTS = Path(__file__).with_name("defaults.toml")
 _TOOLCHAIN_FIELDS = {"image", "default_version"}
 # The `[toolchains]` key of the patterns a repository's own image must match.
@@ -145,6 +149,15 @@ def shipped_toolchains() -> Mapping[str, Mapping[str, object]]:
     return tables
 
 
+@cache
+def shipped_retention() -> Mapping[str, object]:
+    """Return the `[retention]` table of the config Wonka ships."""
+    parser = _Parser(DEFAULTS)
+    table = parser.section("retention", _read_toml(DEFAULTS))
+    parser.fields("[retention]", table, _RETENTION_FIELDS)
+    return table
+
+
 def _profiles(folder: Path, providers: Mapping[str, Provider]) -> dict[str, Profile]:
     """Read every profile of the folder; a name may be defined only once."""
     profiles: dict[str, Profile] = {}
@@ -188,6 +201,7 @@ class _Parser:
             budget=self.budget(self.section("budget", data)),
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
+            retention=self.retention(self.section("retention", data)),
             repositories=self.repositories(data),
             toolchains=self.toolchains(data),
             allowed_images=self.allowed_images(data),
@@ -486,6 +500,24 @@ class _Parser:
         return ServeSettings(
             match["host"].strip("[]"), int(match["port"]), workers, shutdown
         )
+
+    def retention(self, table: dict[str, object]) -> RetentionSettings:
+        """Read `[retention]`: the shipped table with the keys set here."""
+        where = "[retention]"
+        self.fields(where, table, _RETENTION_FIELDS)
+        merged = {**shipped_retention(), **table}
+        return RetentionSettings(
+            clone_days=self.days(where, "clone_days", merged),
+            record_days=self.days(where, "record_days", merged),
+            lessons=self.boolean("lessons", merged, True, where),
+        )
+
+    def days(self, where: str, name: str, table: dict[str, object]) -> int:
+        """Read a number of days, 0 or more, which must be set."""
+        value = self.count(where, name, table)
+        if value is None:
+            raise self.fail(f"{where} needs `{name}` as a whole number, 0 or more.")
+        return value
 
     def paths(self, table: dict[str, object]) -> Paths:
         self.fields("[paths]", table, _PATH_FIELDS)

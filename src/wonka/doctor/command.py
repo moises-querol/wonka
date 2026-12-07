@@ -21,7 +21,7 @@ from langchain_core.exceptions import (
 from langchain_core.tools import tool
 
 from wonka import sandbox, settings
-from wonka.config import ROLES, SINGLE_CALL_ROLES, Config
+from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
@@ -149,6 +149,31 @@ def _workspace(checklist: Checklist, loaded: Config | None) -> None:
         probe,
         "Make [paths] workspace creatable and writable by this user.",
     )
+
+
+def retention_summary(retention: RetentionSettings) -> str:
+    """Say what `[retention]` keeps of a finished issue, in a few words."""
+    if retention == RetentionSettings(0, 0, lessons=False):
+        return "zero retention"
+    # A clone goes with its records at the latest.
+    clone_days = min(retention.clone_days, retention.record_days)
+    clones = (
+        "clones deleted when an issue finishes"
+        if clone_days == 0
+        else f"clones kept {clone_days} days"
+    )
+    records = (
+        "records deleted when an issue finishes"
+        if retention.record_days == 0
+        else f"records kept {retention.record_days} days"
+    )
+    lessons = "lessons kept" if retention.lessons else "no lessons"
+    return f"{clones}, {records}, {lessons}"
+
+
+def _retention(checklist: Checklist, loaded: Config | None) -> None:
+    if loaded is not None:
+        checklist.add(State.PASS, "retention", retention_summary(loaded.retention))
 
 
 def _prompts(checklist: Checklist, loaded: Config | None) -> None:
@@ -478,6 +503,7 @@ def local_checks(
         _version(checklist, executable)
     account = _identity(checklist)
     _workspace(checklist, loaded)
+    _retention(checklist, loaded)
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)
     _leftover_containers(checklist, loaded)

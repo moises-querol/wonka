@@ -27,6 +27,7 @@ from wonka.apply import command as apply_command
 from wonka.apply import rounds
 from wonka.apply import work as apply_work
 from wonka.clean import command as clean_command
+from wonka.clean import retention
 from wonka.doctor import command as doctor_command
 from wonka.doctor import repository as doctor_repository
 from wonka.git import (
@@ -92,7 +93,10 @@ def no_real_gh(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make each time the log records a second later than the one before."""
+    """Make each time the log records a second later than the one before.
+
+    Retention counts days to the day after the first.
+    """
     start = datetime(2026, 1, 1, tzinfo=UTC)
     ticks = iter(range(1_000_000))
     monkeypatch.setattr(
@@ -100,6 +104,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
         "_now",
         lambda: (start + timedelta(seconds=next(ticks))).isoformat(),
     )
+    monkeypatch.setattr(retention, "now", lambda: start + timedelta(days=1))
 
 
 @pytest.fixture(autouse=True)

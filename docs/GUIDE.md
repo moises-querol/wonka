@@ -28,6 +28,7 @@ README lists both. Then:
 | Run Wonka unattended, and steer it with `/wonka` commands | [Run Wonka for your team](#run-wonka-for-your-team) |
 | Teach it about your repository | [Lessons](#lessons) |
 | See progress and what an issue cost | [Track the work](#track-the-work) |
+| Know what Wonka keeps of your code and records, and for how long | [Data Wonka keeps](#data-wonka-keeps) |
 | Know the risks before you turn it on | [Safety](#safety) |
 | Use another model, or look up a setting | [Configuration](#configuration) |
 | Give Wonka its own account, or use GitHub Enterprise | [GitHub access](#github-access) |
@@ -160,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -747,10 +748,9 @@ The repository's `deploy/` folder holds five systemd units:
 `wonka-work.timer` starts `wonka-work.service`, one `wonka work` pass, every
 10 minutes, and `wonka-clean.timer` starts `wonka-clean.service`, one
 `wonka clean`, once a day. systemd never starts a pass while the last one
-runs, so the timers need no `flock`. `wonka clean` deletes the clones of
-finished issues so they do not fill the disk, and keeps their logs, as
-**`clean`** below describes; it skips an issue that a running `work` or
-`serve` step holds. When the host was off at midnight, the clean runs at the
+runs, so the timers need no `flock`. `wonka clean` deletes what finished
+issues leave once [Data Wonka keeps](#data-wonka-keeps) says it is due; it
+skips an issue that a running `work` or `serve` step holds. When the host was off at midnight, the clean runs at the
 next boot. They are user units, not system ones, because the sandbox is
 rootless Podman run as the user Wonka works as. They run
 `~/.local/bin/wonka` from that user's home folder and set no paths, so Wonka
@@ -1073,6 +1073,8 @@ older lessons before learning:
 - The newest 20 lessons Wonka learned, and any lesson without `(#…)` or
   `(compiled)`, stay as they are.
 - The lessons it replaced are archived in the database, which no agent reads.
+  How long they stay, and how to turn lessons off, is in
+  [Data Wonka keeps](#data-wonka-keeps).
 - A compilation that is not all valid lessons, or has too many, changes
   nothing.
 
@@ -1166,7 +1168,8 @@ them:
 - `CACHE READ` and `CACHE WRITE`: input tokens read from and written to it;
 - `OUTPUT`: output tokens.
 
-`wonka clean` keeps the logs, so both work after merging.
+`wonka clean` keeps the logs for `[retention]` `record_days`, so both work
+after merging.
 
 A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
@@ -1249,9 +1252,10 @@ wonka db downgrade <rev>    # take it back to an older <rev>, or to base
 request was merged or closed only once `clean` has looked it up, so until then
 it lists the issue with its last status, such as `pr_open`.
 
-**`clean`** keeps the issue's log and plan, and leaves open pull
-requests, issues without one, folders in use, and GitHub branches alone. It
-also clears the leftover sandbox containers and pulls the toolchain images
+**`clean`** looks up the pull request of each issue not yet finished, and
+deletes what [Data Wonka keeps](#data-wonka-keeps) says is due. It leaves open
+pull requests, issues without one, folders in use, and GitHub branches alone.
+It also clears the leftover sandbox containers and pulls the toolchain images
 again, as [Safety](#safety) describes, and refreshes the database's query
 statistics.
 Before it deletes the clone of unfinished work whose pull request merged, it
@@ -1259,8 +1263,8 @@ learns implement lessons from it with the `lessons` role's model; when that
 fails, the clone stays and the next `clean` tries again. A pull request it
 cannot look up, such as one on a repository the GitHub App is not installed
 on, is named and keeps its clone, and the other issues are still cleaned. To
-delete the whole folders, and the issues' logs and plans with them, and those of
-the sub-issues Wonka filed for them:
+delete every finished issue's folder, log, and plan now, with those of the
+sub-issues Wonka filed for them, and every database copy:
 
 ```bash
 wonka clean --purge
@@ -1314,6 +1318,69 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
   ```
 
 - **`.git` is read-only,** so commit from the clone on this machine.
+
+## Data Wonka keeps
+
+Wonka keeps a finished issue's code no longer than it needs it, and its
+records for a bounded time. An issue is finished once its pull request was
+merged or closed.
+
+| Data | Where | Deleted |
+| --- | --- | --- |
+| Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
+| Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the log was last updated |
+| Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
+| Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
+| Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` | With the repository's last issue folder |
+| Webhook payloads, with issue and comment bodies and logins | `serve_deliveries/pending/` | When the delivery's steps finish; only ids are kept |
+| Copies of the database from before a schema change | `wonka.db.v<N>.backup` | `record_days` after they were made |
+
+The `[retention]` table sets how long; each key the config file sets replaces
+only that key of the defaults Wonka ships:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `[retention]` `clone_days` | `0` | Days a finished issue's folder of clones is kept; `0` deletes it as the step that finishes the issue ends |
+| `[retention]` `record_days` | `30` | Days a finished issue's log and plan, archived lessons, and database copies are kept; `0` deletes the log and plan with the clone |
+| `[retention]` `lessons` | `true` | `false` learns and compiles no lessons, gives agents none, and has `clean` forget every lesson kept |
+
+To keep three days of clones and a year of records:
+
+```toml
+[retention]
+clone_days = 3
+record_days = 365
+```
+
+For **zero retention**, which keeps nothing once an issue finishes:
+
+```toml
+[retention]
+record_days = 0
+lessons = false
+```
+
+- The step that finishes an issue is the `work`, `serve`, or `apply` call
+  that finds or makes its pull request merged or closed. It learns from a
+  merged pull request's unfinished work before the clone goes.
+- A folder that cannot be deleted is logged and left to the next `clean`.
+- A clone goes with its records at the latest.
+- An unfinished issue, and an issue a running step holds, are never expired.
+- With `record_days = 0`, an issue whose pull request was closed without
+  merging and still has the `wonka` label is planned again from scratch on the
+  next pass; take the label off to stop it.
+- `wonka doctor` reports the retention in force, such as `clones deleted when
+  an issue finishes, records kept 30 days, lessons kept` or `zero retention`.
+
+**`clean`** deletes what is due: the clones and records of finished issues,
+lessons as above, database copies older than `record_days`, and the caches of
+a repository with no issue folder left. With `--purge`, every finished issue's
+folder and records are due at once, and every database copy goes. The
+`deploy/` timer runs `clean` once a day, so records expire within a day of
+their limit.
+
+What the model providers keep of the requests Wonka sends is set by the
+operator's agreement with each provider, not by Wonka.
 
 ## Safety
 
@@ -1641,6 +1708,12 @@ Relative paths are relative to the config file.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `[budget]` `max_tokens_per_repository_per_day` | Unset | Tokens issues changing one repository may spend in a UTC day; at the limit no new step starts, and running steps stop at their next round boundary. Unset, no limit |
+
+**Retention**
+
+`[retention]` `clone_days`, `record_days`, and `lessons` set how long Wonka
+keeps what a finished issue leaves, as [Data Wonka keeps](#data-wonka-keeps)
+describes.
 
 **GitHub**
 

@@ -382,3 +382,55 @@ def test_a_failed_lesson_after_a_merge_keeps_the_clone_for_the_next_clean(
     assert cli.main(["clean"]) == 0
     assert not (stalled.parent / "repo").exists()
     assert len(read_log(stalled)["merged_lessons"]) == 1
+
+
+def test_without_lessons_a_blocked_round_teaches_nothing(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    suite_results: list[CompletedProcess[str]],
+) -> None:
+    configure("[retention]\nlessons = false\n")
+    suite_results.append(failed("E   would reformat feature.py"))
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    agent_runs.script = [
+        writes("feature.py", report="First attempt."),
+        writes("feature.py", "VALUE = 2\n", "Formatted."),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert lesson_requests(agent_runs) == []
+    assert stored(plan, "implement") == []
+    assert "lessons" not in read_log(plan)["runs"][0]
+
+
+def test_without_lessons_no_agent_is_given_the_kept_ones(
+    plan: StoredPlan, agent_runs: FakeAgentRuns
+) -> None:
+    configure("[retention]\nlessons = false\n")
+    seed(plan, "implement", [FORMAT])
+    seed(plan, "review", [CHANGELOG])
+
+    assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert agent_runs.requests
+    for request in agent_runs.requests:
+        assert "<lessons" not in request
+
+
+def test_without_lessons_a_merge_teaches_nothing_and_its_clone_goes(
+    stalled: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[retention]\nlessons = false\n")
+    agent_runs.model.answers["lessons.md"] = FORMAT
+    github.pull_request_states[read_log(stalled)["pull_request"]["number"]] = "merged"
+
+    assert cli.main(["apply", str(stalled)]) == 0
+
+    assert lesson_requests(agent_runs) == []
+    assert stored(stalled, "implement") == []
+    assert read_log(stalled)["status"] == "merged"
+    assert not stalled.parent.exists()
