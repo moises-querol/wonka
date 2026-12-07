@@ -347,8 +347,9 @@ the root of the workspace, through the standard library's `sqlite3`:
 - `wonka clean` ends with `Store.optimize`, which runs `PRAGMA optimize`, so
   the planner's statistics follow the tables as they grow; a failure is
   logged only.
-- Each operation opens its own connection, so threads and forked processes
-  share the store safely.
+- Each thread keeps one connection, opened again after a fork or a failed
+  transaction, so threads and forked processes share the store safely and a
+  command reading every issue opens one connection, not one per read.
 - An operation that reads before it writes, such as adding or compiling
   lessons, adding to the daily budget, or saving a log, is one `BEGIN
   IMMEDIATE` transaction, so concurrent `serve` workers and `work` passes never

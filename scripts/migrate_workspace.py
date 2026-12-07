@@ -28,7 +28,7 @@ from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.lessons import lesson_lines, rule_words
 from wonka.settings import github_host, workspace_root
 from wonka.store import Lesson, Outage, Store, open_store
-from wonka.workspace.log import LOG_VERSION, LessonKind
+from wonka.workspace.log import LessonKind, unread_version
 
 # What the script imports, as its counts name them, in the order printed.
 COUNTED = (
@@ -74,11 +74,8 @@ def read_log(path: Path) -> dict[str, object]:
     log = _json(path)
     if not isinstance(log, dict):
         raise _UnreadableError("does not contain a JSON object")
-    if log.get("version") != LOG_VERSION:
-        raise _UnreadableError(
-            f"has log version {log.get('version')}; "
-            f"this Wonka reads version {LOG_VERSION}"
-        )
+    if (problem := unread_version(log)) is not None:
+        raise _UnreadableError(problem)
     return log
 
 
