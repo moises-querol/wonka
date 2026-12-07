@@ -198,3 +198,37 @@ def test_a_custom_root_cannot_fill_a_version(tmp_path: Path) -> None:
 
     with pytest.raises(ToolchainError, match=r'^\[repositories\."acme/widgets"\]'):
         resolve(tmp_path, SLUG)
+
+
+def linked_folder(tmp_path: Path) -> Path:
+    """Return a clone whose `web` folder links to a folder outside it."""
+    outside = tmp_path / "host-only-fixture"
+    outside.mkdir()
+    write(outside, ".nvmrc", "18\n")
+    write(outside, "package.json", json.dumps({"scripts": {"test": "jest"}}))
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    (clone / "web").symlink_to(outside)
+    return clone
+
+
+def test_a_version_file_through_a_linked_folder_is_not_read(tmp_path: Path) -> None:
+    clone = linked_folder(tmp_path)
+
+    assert node_version(folder_reader(clone, "web")) is None
+
+
+def test_a_linked_version_file_is_not_read(tmp_path: Path) -> None:
+    clone = linked_folder(tmp_path)
+    (clone / ".nvmrc").symlink_to(clone / "web" / ".nvmrc")
+
+    assert node_version(folder_reader(clone)) is None
+
+
+def test_a_linked_package_json_stops_the_node_toolchain(tmp_path: Path) -> None:
+    clone = linked_folder(tmp_path)
+    (clone / "package.json").symlink_to(clone / "web" / "package.json")
+    write(clone, "package-lock.json", "{}")
+
+    with pytest.raises(ToolchainError, match=r"package\.json"):
+        resolve(clone, SLUG)

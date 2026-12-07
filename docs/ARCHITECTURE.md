@@ -1045,10 +1045,12 @@ repository files. Two kinds need more:
   paths and steer only how code, tests, documentation, and commit messages
   are written.
 - **Repository files read on the host**, the guidelines, skills, pull request
-  and issue templates, and conflicted files, are opened one name at a time
-  below the clone without following a link. A link anywhere on the way, even
-  one that stays inside the clone, skips the file, and so does a link swapped
-  in while it is opened.
+  and issue templates, conflicted files, the files that pick a toolchain's
+  image version and Node's scripts, and those an install's fingerprint
+  hashes, are opened one name at a time below the clone without following a
+  link. A link anywhere on the way, even one that stays inside the clone,
+  skips the file, and so does a link swapped in while it is opened. A Node
+  folder whose `package.json` is skipped this way is an error.
 - **`.wonka.yaml`** is the one file that changes how Wonka acts, so it is
   read only from the default branch's commit as fetched, through git, never
   from the clone's files or a branch Wonka or a pull request changes: a pull
