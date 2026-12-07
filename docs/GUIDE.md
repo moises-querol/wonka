@@ -1168,6 +1168,28 @@ them:
 - `CACHE READ` and `CACHE WRITE`: input tokens read from and written to it;
 - `OUTPUT`: output tokens.
 
+`wonka status --json` prints the same issues as a JSON list, for scripts
+that compare issues or models; `--all` adds finished ones as for the table.
+Each object holds:
+
+- `issue` (`<owner>/<repository>#<number>`), `status`, `pull_request` (its
+  URL or null), and `updated_at`;
+- `tokens`: the exact `input`, `cache_read`, `cache_write`, and `output`
+  counts behind the table's columns;
+- `seconds`: the time the plan calls and runs that finished took; a run still
+  going adds nothing yet;
+- `runs`, `rounds` (in every run), and `steps` (the model requests of every
+  agent);
+- `criteria`: `met` and `total` of the latest review, or null before one;
+- `profiles`: the settings profiles the issue's calls ran with.
+
+An issue whose log is missing or unreadable has only `issue` and an `error`
+saying why.
+
+```bash
+wonka status --all --json | jq '.[] | {issue, status, seconds, tokens}'
+```
+
 `wonka clean` keeps the logs for `[retention]` `record_days`, so both work
 after merging.
 

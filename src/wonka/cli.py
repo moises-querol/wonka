@@ -212,6 +212,11 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="also list issues whose pull request is merged or closed",
     )
+    status.add_argument(
+        "--json",
+        action="store_true",
+        help="print a JSON list with exact totals per issue, for scripts",
+    )
     status.set_defaults(handler=status_command.run)
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")

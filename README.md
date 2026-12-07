@@ -172,7 +172,7 @@ again to have Wonka address your comments.
 | `wonka apply <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
 | `wonka work [--workers N] [--yolo] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
-| `wonka status [--all]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones |
+| `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |
 | `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
 | `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
 | `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now |
