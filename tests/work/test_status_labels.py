@@ -230,11 +230,11 @@ def test_long_failure_output_is_collapsed_in_the_status_and_the_notice(
 ) -> None:
     failure = "\n".join(f"line {number}" for number in range(11))
 
+    _show(github, log, "working")
     publish(github, ISSUE, log, PLAN, "error", failure)  # type: ignore[arg-type]
 
-    bodies = [body for _, body in github.posted.values()]
-    assert len(bodies) == 2
-    for body in bodies:
+    assert len(notices(github)) == 1
+    for body in [github.status(), *notices(github)]:
         assert (
             "<details>\n<summary>Output (11 lines)</summary>\n\n"
             f"```text\n{failure}\n```\n\n</details>" in body
@@ -244,11 +244,11 @@ def test_long_failure_output_is_collapsed_in_the_status_and_the_notice(
 def test_short_failure_output_stays_open(github: FakeGitHub, log: IssueLog) -> None:
     failure = "\n".join(f"line {number}" for number in range(10))
 
+    _show(github, log, "working")
     publish(github, ISSUE, log, PLAN, "error", failure)  # type: ignore[arg-type]
 
-    bodies = [body for _, body in github.posted.values()]
-    assert len(bodies) == 2
-    for body in bodies:
+    assert len(notices(github)) == 1
+    for body in [github.status(), *notices(github)]:
         assert f"```text\n{failure}\n```" in body
         assert "<details>" not in body
 
@@ -280,3 +280,61 @@ def test_a_status_comment_that_cannot_be_edited_is_not_posted_twice(
     assert log.data.get("status_comment_id") == first
     assert len(github.posted) == 1
     assert "Could not edit the status comment" in capsys.readouterr().err
+
+
+PERSON_ONLY = "## For a person\n- Run `uv add httpx`.\n"
+
+
+def test_a_first_status_comment_is_the_notice(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "person_only", plan=PERSON_ONLY)
+
+    assert len(github.posted) == 1
+    assert notices(github) == []
+    assert str(log.data.get("notice")).startswith("person_only:")
+
+
+def test_the_same_notice_is_not_posted_again(github: FakeGitHub, log: IssueLog) -> None:
+    _show(github, log, "person_only", "person_only", plan=PERSON_ONLY)
+
+    assert len(github.posted) == 1
+    assert len(github.edits) == 1
+
+
+def test_a_new_notice_after_an_edit_links_to_the_status_comment(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "working")
+    _show(github, log, "person_only", plan=PERSON_ONLY)
+
+    (notice,) = notices(github)
+    status_id = log.data.get("status_comment_id")
+    assert f"{ISSUE.url}#issuecomment-{status_id}" in notice
+    assert "uv add httpx" not in notice
+    assert "uv add httpx" in github.status()
+    assert str(log.data.get("notice")).startswith("person_only:")
+
+
+def test_a_notice_after_an_edit_leaves_out_the_split_pieces(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    _show(github, log, "working")
+    _show(github, log, "split", plan="## Too large\n- Add the parser.\n")
+
+    (notice,) = notices(github)
+    assert "Add the parser" not in notice
+
+
+def test_a_notice_still_goes_on_the_pull_request_with_the_first_status_comment(
+    github: FakeGitHub, log: IssueLog
+) -> None:
+    log.set(pull_request={"number": 7, "url": "https://github.com/acme/widgets/pull/7"})
+
+    publish(github, ISSUE, log, PLAN, "attention", "still broken")  # type: ignore[arg-type]
+
+    (notice,) = [
+        (number, body) for number, body in github.posted.values() if number == 7
+    ]
+    assert "Comment here with what to change" in notice[1]
+    assert "still broken" in notice[1]

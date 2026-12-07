@@ -161,8 +161,8 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     assert agent_runs.model.probe_requests == [work_credit._CHECK_REQUEST] * 3
     assert "Paused: the model provider is out of credit" in github.status()
     assert "wk-stuck" not in log["status_labels"]
-    assert len(notices(github)) == 1
-    assert "nothing here needs a comment" in notices(github)[0]
+    # The status comment was first posted paused, which notified by itself.
+    assert notices(github) == []
 
     agent_runs.model.probe_outcome = "tool_call"
     assert cli.main(["work", "acme/widgets"]) == 0

@@ -189,7 +189,9 @@ checks them anyway.
 **Steps only you can do.** A step the agents cannot do, under the limits in
 Safety, is not planned as work. The plan lists it under `## For a person`, and
 the pull request description ends with that list, so you see what is left to do
-by hand.
+by hand. A check that needs Docker or the network, which Wonka's sandbox lacks,
+is planned as a CI job, such as one with a `services:` container, rather than
+left to you to run; only the workflow edit is yours.
 
 **Refused issues.** Wonka refuses an issue whose purpose:
 
@@ -564,7 +566,7 @@ within each repository, and takes the next action on each:
 - **A run the model provider refused because the account is out of credit** is
   logged as `out_of_credit` and ends the `work` call with an error, so the next
   issues do not start. The status comment says the work is paused, and a notice
-  says so once per outage. Each later `work` call, and each action of `serve`,
+  says so once per outage when that comment was not just posted. Each later `work` call, and each action of `serve`,
   first sends the model that ran out one short request; while the provider
   still refuses it, it prints that the work is paused and stops without
   touching GitHub or any issue, so an outage adds one `out_of_credit` run
@@ -595,11 +597,12 @@ within each repository, and takes the next action on each:
   under the issue's label, as Plan says; the issue closes once all of them
   are closed.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
-- **An older `## Too large` plan** gets `wk-stuck` and a notice on the issue,
+- **An older `## Too large` plan** gets `wk-stuck` and its pieces in the
+  status comment, with a notice when that comment was edited,
   and `work` spends nothing on it until a person acts on it, as Plan says.
   `/wonka apply` is refused too.
 - **A plan only a person can carry out** is handled the same way, with what
-  to do by hand in its status comment and notice.
+  to do by hand in its status comment.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
   so once on the pull request and answers bots again once it addresses a
   person's comment or a new plan.
@@ -634,7 +637,9 @@ place:
 Editing a comment notifies no one. So when you have to act (a run that did
 not finish, a refused issue, an older split Wonka cannot file, a plan only a
 person can carry out, or a failure such as a failing
-baseline), Wonka also posts a short new comment saying so, once each time.
+baseline), Wonka also posts a short new comment saying so and linking to the
+status comment, once each time. A status comment posted new notifies by itself,
+so it gets no such comment.
 
 ### Status labels
 

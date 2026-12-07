@@ -149,6 +149,15 @@ the issue asks for belongs here, such as adding dependencies, leave out
 `## Steps`, `## Tests`, and `## Acceptance criteria`: the plan is not carried
 out, and a person is shown this section instead.
 
+Wonka's sandbox, not the repository's CI, has no Docker and no network
+access. An item that blames a missing tool names Wonka's sandbox as where it
+is missing, never "CI". A check that needs Docker or the network, such as
+tests against a database, is not left to a person to run by hand when the
+repository's CI can carry it, for example as a CI job with a `services:`
+container: plan that CI change. Write the code and tests under `## Steps`;
+only an edit under `.github/workflows` goes here, as one item naming the job
+to add.
+
 ## Already done
 When the repository already does everything the issue asks for, the evidence:
 the files, functions, and tests that do it. Omit the section when anything is
