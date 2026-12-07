@@ -389,6 +389,11 @@ def serve_shutdown_seconds() -> int:
     return config().serve.shutdown_seconds
 
 
+def sandbox_runtime() -> str | None:
+    """Return the OCI runtime of `[sandbox] runtime`, or None for podman's own."""
+    return config().sandbox.runtime
+
+
 def toolchain_image(name: str) -> ToolchainImage:
     """Return the image of `[toolchains.<name>]`, with the keys the file sets.
 

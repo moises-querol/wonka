@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that the login shell's installed Tab completion matches this version; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that the login shell's installed Tab completion matches this version; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -1565,6 +1565,9 @@ The sandbox needs the `podman` and `passt` packages, such as
 `sudo apt-get install podman passt`: `passt` provides the `pasta` command the
 install's network uses, and Podman's package may only recommend it. Add system
 libraries a repository needs in your own image, and set that instead.
+Every container shares the host's kernel unless `[sandbox]` `runtime` names
+another OCI runtime, such as `runsc` once gVisor is installed; run
+`wonka doctor` after setting it.
 `ARCHITECTURE.md` describes that container boundary, the
 issue label every such container carries, the narrowed install network, and
 when Wonka may remove a container left behind. `serve` and `work` remove the
@@ -1917,6 +1920,7 @@ describes.
 | `[serve]` `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
 | `[serve]` `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time |
 | `[serve]` `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
+| `[sandbox]` `runtime` | Unset: Podman's default | OCI runtime every container runs under, a name Podman knows or a path, such as `runsc` for gVisor, which puts a user-space kernel between the repository's code and the host's; `wonka doctor` checks that Podman finds it and probes the image under it |
 | `[paths]` `workspace` | `~/.wonka/workspace` | Folder of the issue folders |
 | `[paths]` `prompts` | `~/.wonka/prompts` | Folder of prompt overrides |
 | `[toolchains.<name>]` `image` | The shipped image, as [Safety](#safety) lists | Podman image the toolchain's install, tests, and guideline commands run in, for every repository of it; a repository's own `image` still wins. `{version}` in it becomes the version the folder declares, else `default_version`; an image with `{version}` and no version to put there stops the run naming the table. Name the registry, as in `docker.io/library/golang:{version}`: Wonka pulls only such a name, and a short one resolves only where Podman has an alias for it. Set `rust`'s to an image with clippy and rustfmt to lint Rust |

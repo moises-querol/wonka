@@ -109,6 +109,8 @@ def sandbox_arguments(
         else "--network=none"
     )
     arguments += [
+        "--cap-drop=all",
+        "--security-opt=no-new-privileges",
         "--memory=4g",
         "--pids-limit=512",
         "--cpus=6",
@@ -608,3 +610,88 @@ def test_a_linked_git_folder_stops_the_command_before_podman_runs(
         environment.run_program(clone, PYTHON, ["make", "lint"], 30)
 
     assert podman_calls == []
+
+
+def test_every_container_drops_all_capabilities_and_new_privileges(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
+    environment.run_program(tmp_path, GO, ["go", "test", "./..."], 30)
+    podman.install(tmp_path, SANDBOX_IMAGE, ["uv", "sync"], PYTHON, 30)
+
+    for call in podman_calls:
+        arguments = call["arguments"]
+        assert arguments[:2] == ["podman", "run"]
+        assert "--cap-drop=all" in arguments
+        assert "--security-opt=no-new-privileges" in arguments
+        assert not any(argument.startswith("--cap-add") for argument in arguments)
+
+
+def test_without_a_runtime_setting_podman_picks_its_own(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
+
+    (call,) = podman_calls
+    assert not any(argument.startswith("--runtime") for argument in call["arguments"])
+
+
+def test_the_runtime_setting_runs_every_container_under_that_runtime(
+    tmp_path: Path, podman_calls: list[dict[str, Any]]
+) -> None:
+    configure('[sandbox]\nruntime = "runsc"\n')
+
+    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
+    podman.install(tmp_path, SANDBOX_IMAGE, ["uv", "sync"], PYTHON, 30)
+
+    for call in podman_calls:
+        assert call["arguments"][:3] == ["podman", "--runtime=runsc", "run"]
+
+
+def test_the_runtime_check_reports_what_podman_runs_containers_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def info(arguments: list[str], **kwargs: object) -> object:
+        calls.append(arguments)
+        listed = (
+            '{"name":"runsc","path":"/usr/local/bin/runsc",'
+            '"version":"runsc version release-20261101.0\\nspec: 1.1.0"}'
+        )
+        return subprocess.CompletedProcess(arguments, 0, listed, "")
+
+    monkeypatch.setattr(environment.subprocess, "run", info)
+
+    assert podman.check_runtime("runsc") == (
+        "containers run under /usr/local/bin/runsc, runsc version release-20261101.0"
+    )
+    assert calls == [
+        [
+            "podman",
+            "--runtime=runsc",
+            "info",
+            "--format",
+            "{{json .Host.OCIRuntime}}",
+        ]
+    ]
+
+
+def test_a_runtime_podman_cannot_find_fails_with_podmans_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        environment.subprocess,
+        "run",
+        lambda arguments, **kwargs: subprocess.CompletedProcess(
+            arguments,
+            125,
+            "",
+            'Error: default OCI runtime "runsc" not found: invalid argument\n',
+        ),
+    )
+
+    with pytest.raises(
+        ValueError, match='podman cannot use the runtime "runsc": Error'
+    ):
+        podman.check_runtime("runsc")

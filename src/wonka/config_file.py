@@ -29,6 +29,7 @@ from wonka.config import (
     RepositorySettings,
     ResolveThreads,
     RetentionSettings,
+    SandboxSettings,
     ServeSettings,
     ToolchainImage,
 )
@@ -46,6 +47,7 @@ _SECTIONS = {
     "budget",
     "paths",
     "serve",
+    "sandbox",
     "repositories",
     "toolchains",
     "retention",
@@ -97,6 +99,7 @@ _APPLY_FIELDS = {
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
 _RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
+_SANDBOX_FIELDS = {"runtime"}
 # The config Wonka ships: its `[retention]` table, and its `[toolchains.<name>]`
 # tables, which name each detected toolchain's image. The file's own tables
 # replace the keys they set.
@@ -202,6 +205,7 @@ class _Parser:
             paths=self.paths(self.section("paths", data)),
             serve=self.serve(self.section("serve", data)),
             retention=self.retention(self.section("retention", data)),
+            sandbox=self.sandbox(self.section("sandbox", data)),
             repositories=self.repositories(data),
             toolchains=self.toolchains(data),
             allowed_images=self.allowed_images(data),
@@ -518,6 +522,11 @@ class _Parser:
         if value is None:
             raise self.fail(f"{where} needs `{name}` as a whole number, 0 or more.")
         return value
+
+    def sandbox(self, table: dict[str, object]) -> SandboxSettings:
+        """Read the OCI runtime, a name podman knows or a path, such as runsc."""
+        self.fields("[sandbox]", table, _SANDBOX_FIELDS)
+        return SandboxSettings(runtime=self.string("[sandbox]", "runtime", table))
 
     def paths(self, table: dict[str, object]) -> Paths:
         self.fields("[paths]", table, _PATH_FIELDS)

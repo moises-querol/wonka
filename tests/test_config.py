@@ -345,7 +345,7 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ("[paths]\nworkspace = 3\n", "non-empty string"),
         ("[toolchains.python]\nimage = 3\n", "needs `image` as a non-empty string"),
         ('[toolchains.python]\nimage = ""\n', "needs `image` as a non-empty string"),
-        ('[sandbox]\nimage = "x"\n', "the file has unknown field(s): sandbox"),
+        ('[sandbox]\nimage = "x"\n', "[sandbox] has unknown field(s): image"),
         (
             '[repositories."acme"]\ninstall = "make install"\n',
             "use <owner>/<repository> as the key",
@@ -599,3 +599,22 @@ def test_the_github_keys_the_file_sets_are_known(config_file: Path) -> None:
     config_file.write_text('[github]\ndraft = "never"\n', encoding="utf-8")
 
     assert settings.config().github.given == frozenset({"draft"})
+
+
+def test_the_sandbox_runtime_is_unset_unless_the_file_names_one(
+    config_file: Path,
+) -> None:
+    assert settings.sandbox_runtime() is None
+
+    config_file.write_text('[sandbox]\nruntime = "runsc"\n', encoding="utf-8")
+    assert settings.sandbox_runtime() == "runsc"
+
+
+@pytest.mark.parametrize("value", ['""', "1", '["runsc"]'])
+def test_a_sandbox_runtime_must_be_a_name_or_path(
+    config_file: Path, value: str
+) -> None:
+    config_file.write_text(f"[sandbox]\nruntime = {value}\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=r"\[sandbox\] needs `runtime`"):
+        settings.config()

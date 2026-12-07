@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import NODE_IMAGE, PYTHON_IMAGE, SANDBOX_IMAGE, StoredPlan, sandbox
+from helpers import (
+    NODE_IMAGE,
+    PYTHON_IMAGE,
+    SANDBOX_IMAGE,
+    StoredPlan,
+    configure,
+    sandbox,
+)
 
 from wonka import cli
 from wonka.sandbox import podman
@@ -379,3 +386,16 @@ def test_a_folder_without_a_toolchain_is_refused(
 
     assert "No toolchain runs in `docs`" in capsys.readouterr().err
     assert not [call for call in podman_calls if call["arguments"][0] == "podman"]
+
+
+def test_a_session_runs_under_the_configured_runtime(
+    podman_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    configure('[sandbox]\nruntime = "runsc"\n')
+
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    arguments = podman_calls[0]["arguments"]
+    assert arguments[:4] == ["podman", "--runtime=runsc", "run", "-i"]
+    assert "--cap-drop=all" in arguments

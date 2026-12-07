@@ -248,6 +248,13 @@ class RetentionSettings:
 
 
 @dataclass(frozen=True)
+class SandboxSettings:
+    """The OCI runtime podman runs containers with, its own default when None."""
+
+    runtime: str | None = None
+
+
+@dataclass(frozen=True)
 class Paths:
     """The folder of one sub-folder per issue, and of prompts that replace ours."""
 
@@ -277,6 +284,7 @@ class Config:
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
     retention: RetentionSettings = RetentionSettings()
+    sandbox: SandboxSettings = SandboxSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
     toolchains: Mapping[str, ToolchainImage] = field(default_factory=dict)
     allowed_images: tuple[str, ...] = ()

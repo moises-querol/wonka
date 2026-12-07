@@ -1346,7 +1346,18 @@ container, never on the host. What bounds that code:
   clone is mounted writable at its host path, or as an overlay whose writes
   are lost for a person's `wonka sandbox` session without `--write` or
   `--install`, with `.git` read-only, and only a short allowlist of
-  environment variables, so no proxy setting either.
+  environment variables, so no proxy setting either. It runs with
+  `--cap-drop=all` and `--security-opt=no-new-privileges`: with
+  `--userns=keep-id` every process, the install and the init process too,
+  runs as the host user's uid, never as root, so no image needs a capability.
+- **The runtime.** Podman's default OCI runtime shares the host's kernel, and
+  `--userns=keep-id` maps the container's user to Wonka's, so an escape
+  through the kernel or the runtime lands as the user that holds the GitHub
+  App key and the model keys. `[sandbox]` `runtime`, such as `runsc` for
+  gVisor, makes podman run every container under that runtime, with its
+  global `--runtime` option; `doctor` asks `podman info` for it, then probes
+  the image under it. Running the code as a separate unprivileged user
+  instead of `keep-id` is not evaluated yet.
 - **Mount sources.** Every folder a container mounts, the clone, its `.git`,
   and the caches, sits in the repository's folder, and Wonka refuses to start
   the container when a folder on the way down to one is a link. No container
@@ -1367,6 +1378,12 @@ container, never on the host. What bounds that code:
   `serve`, at least 2, so a runaway test cannot take the whole machine, and
   pytest-xdist starts one worker per CPU it may use. Podman stops the
   container at the command's timeout, even if Wonka has died.
+- **Output.** `sandbox/output.py` reads podman's stdout and stderr as they
+  come, both at once, so neither pipe fills and stalls the container, and
+  keeps only each stream's first 64 KiB and last 256 KiB, with a line saying
+  how much it left out, so a flood of output takes bounded memory. A timeout
+  kills podman with what was kept. The clones and caches have no disk or
+  inode budget yet.
 - **Shared caches and Go.** The install also mounts caches that the
   repository's issues share, uv's, npm's, or Go's module and build caches, so
   a hostile install can reach later installs of that repository. A Go test
