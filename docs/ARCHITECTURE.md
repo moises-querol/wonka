@@ -176,6 +176,12 @@ config file:
 - The base branch is set on the clone after the file is read, since the file
   may name it; the file itself always comes from the default branch, so this
   cannot loop.
+- An issue's `Base:` line is set on the clone after that, so it outranks the
+  file. `plan` reads it until the issue has a plan and records it in the
+  issue's log as `base`; `apply` sets the recorded one, so every reader of the
+  clone's base branch sees it. `src/wonka/issue_base.py` parses the line and
+  comments once when it is edited later (`base_reported` holds what was
+  reported).
 - One table of keys defines each setting's type and values; the validator and
   the JSON Schema published with the documentation site are both written from
   it, and a test fails when the committed schema differs.

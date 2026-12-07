@@ -275,8 +275,16 @@ Different issues can run at the same time, each in its own terminal.
 - Wonka's branches start from the base branch, and its pull requests target
   it: the repository's default branch, or the one `[github]` `base_branch`
   names, such as `develop`.
+- An issue can name its own base branch with a line of its own in its body,
+  such as `Base: release-2.x`. It overrides `.wonka.yaml` and `[github]` for
+  that issue alone. A line inside a fenced code block does not count.
+- The issue's base is fixed when its plan is made. If the `Base:` line changes
+  afterwards, Wonka keeps the base it planned on and says so in one comment on
+  the issue.
 - A base branch the repository lacks stops `plan`, `apply`, and `work` before
   any model is called.
+- Webhook events for checks and pushes follow the configured base branch, not
+  an issue's own.
 - GitHub closes an issue through the pull request's `Closes` line only when
   the pull request merges into the default branch. Whatever the base branch,
   Wonka closes an issue the merge left open the next time it looks at it, and

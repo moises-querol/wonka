@@ -317,6 +317,11 @@ class LogFields(TypedDict, total=False):
     """The top-level state of an issue that a command may change."""
 
     branch: str | None
+    # The branch an issue's `Base:` line named when it was planned; without
+    # one, the configured base branch applies.
+    base: str
+    # The `Base:` lines last reported as edited after the plan, one per line.
+    base_reported: str
     status: str
     updated_at: str
     plan_sha256: str
