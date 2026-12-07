@@ -48,8 +48,8 @@ def _open_folder(root: Path, names: tuple[str, ...]) -> int:
     return descriptor
 
 
-def read_text(root: Path, path: str | PurePath) -> str | None:
-    """Return a regular file's text below root, or None.
+def read_bytes(root: Path, path: str | PurePath) -> bytes | None:
+    """Return a regular file's bytes below root, or None.
 
     None when the file is missing, is not a regular file, or any folder on the
     way to it, or the file itself, is a link, even one that stays inside root.
@@ -66,8 +66,14 @@ def read_text(root: Path, path: str | PurePath) -> str | None:
     if not stat.S_ISREG(os.fstat(descriptor).st_mode):
         os.close(descriptor)
         return None
-    with os.fdopen(descriptor, encoding="utf-8", errors="replace") as file:
+    with os.fdopen(descriptor, "rb") as file:
         return file.read()
+
+
+def read_text(root: Path, path: str | PurePath) -> str | None:
+    """Return a regular file's text below root, or None, as `read_bytes`."""
+    data = read_bytes(root, path)
+    return None if data is None else data.decode("utf-8", errors="replace")
 
 
 def folder_names(root: Path, path: str | PurePath) -> list[str]:

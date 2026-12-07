@@ -18,6 +18,7 @@ from helpers import (
 
 from wonka import environment
 from wonka.environment import install_dependencies, recording
+from wonka.install_record import fingerprint
 from wonka.toolchain import Toolchain
 from wonka.workspace.log import CodeStep
 
@@ -173,3 +174,15 @@ def test_an_install_that_may_read_other_files_always_runs(
     install(clone, toolchain)
 
     assert install(clone, toolchain) == ["install"]
+
+
+def test_a_linked_lock_file_is_fingerprinted_as_missing(tmp_path: Path) -> None:
+    outside = tmp_path / "host-only-fixture"
+    outside.mkdir()
+    (outside / "uv.lock").write_text("dummy host-only text\n", encoding="utf-8")
+    clone = tmp_path / "repo"
+    clone.mkdir()
+    linked = fingerprint(clone, PYTHON_DEFAULTS)
+    (clone / "uv.lock").symlink_to(outside / "uv.lock")
+
+    assert fingerprint(clone, PYTHON_DEFAULTS) == linked

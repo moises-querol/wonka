@@ -17,8 +17,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 
+from wonka import confined
 from wonka.toolchain import (
     NODE_DEFAULTS,
     NODE_LOCK,
@@ -44,16 +45,16 @@ def fingerprint(repository: Path, toolchain: Toolchain) -> str | None:
     inputs = _INPUTS.get((toolchain.name, toolchain.install))
     if inputs is None:
         return None
-    directory = toolchain.directory(repository)
-    files = {
-        name: hashlib.sha256((directory / name).read_bytes()).hexdigest()
-        if (directory / name).is_file()
-        else None
-        for name in inputs
-    }
+    files = {name: _digest(repository, toolchain, name) for name in inputs}
     described = {"install": toolchain.install, "image": toolchain.image, **files}
     text = json.dumps(described, sort_keys=True)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _digest(repository: Path, toolchain: Toolchain, name: str) -> str | None:
+    """Hash a file of the toolchain's folder, or None for one missing or linked."""
+    data = confined.read_bytes(repository, PurePath(toolchain.folder, name))
+    return hashlib.sha256(data).hexdigest() if data is not None else None
 
 
 def is_current(repository: Path, toolchain: Toolchain, value: str | None) -> bool:

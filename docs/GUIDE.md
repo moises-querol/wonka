@@ -1262,7 +1262,9 @@ Wonka ships, with the version the repository declares in the image's tag:
 To change an image, set the key in your own `[toolchains.<name>]` table, as
 [Settings](#settings) lists; it replaces only that key. `node:lts` moves to a
 new major version each October, so a repository that must not move pins its
-version in `.nvmrc`. Podman keeps the copy of a tag it pulled first, so
+version in `.nvmrc`. A version file that is a symbolic link, or sits under a
+linked folder, names no version, and a `package.json` there is an error.
+Podman keeps the copy of a tag it pulled first, so
 `wonka clean` pulls every tag of each configured or shipped image found on
 this machine again, printing any pull that fails and cleaning on.
 

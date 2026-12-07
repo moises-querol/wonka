@@ -29,9 +29,9 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 
-from wonka import settings
+from wonka import confined, settings
 from wonka.config import RepositorySettings, SettingSource
 from wonka.git.process import execute
 
@@ -283,11 +283,13 @@ def _toolchain(
     directory = repository / folder
     if name == NODE:
         test = section.test if section else None
-        defaults = _node_defaults(directory, slug, folder, test)
+        defaults = _node_defaults(repository, slug, folder, test)
     else:
         defaults = _DEFAULTS[name]
     override = section.image if section else None
-    image, source = sourced_image(name, folder_reader(directory), slug, override)
+    image, source = sourced_image(
+        name, folder_reader(repository, folder), slug, override
+    )
     if (directory / NODE_PACKAGE).is_file():
         _check_node_modules_ignored(repository, slug, folder)
     if name == RUST:
@@ -295,16 +297,11 @@ def _toolchain(
     return replace(defaults, image=image, folder=folder, image_source=source)
 
 
-def folder_reader(directory: Path) -> Reader:
-    """Return a reader of one folder's files in a clone."""
+def folder_reader(repository: Path, folder: str = ROOT) -> Reader:
+    """Return a reader of one folder's files in a clone, through no link."""
 
     def read(name: str) -> str | None:
-        file = directory / name
-        return (
-            file.read_text(encoding="utf-8", errors="replace")
-            if file.is_file()
-            else None
-        )
+        return confined.read_text(repository, PurePath(folder, name))
 
     return read
 
@@ -558,7 +555,7 @@ def package_scripts(text: str) -> dict[str, object]:
 
 
 def _node_defaults(
-    directory: Path, slug: str, folder: str, test: str | None
+    repository: Path, slug: str, folder: str, test: str | None
 ) -> Toolchain:
     """Return Node's defaults for one folder, with the scripts its package.json has.
 
@@ -566,11 +563,15 @@ def _node_defaults(
     section names the test command; `npm run lint` only where it defines a lint
     script.
     """
-    package = directory / NODE_PACKAGE
+    where = "" if folder == ROOT else f" in {folder}/"
+    text = confined.read_text(repository, PurePath(folder, NODE_PACKAGE))
+    if text is None:
+        raise ToolchainError(
+            f"{slug}{where}: {NODE_PACKAGE} is a link or not a regular file."
+        )
     try:
-        scripts = package_scripts(package.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        where = "" if folder == ROOT else f" in {folder}/"
+        scripts = package_scripts(text)
+    except ValueError as error:
         raise ToolchainError(f"{slug}{where}: {error}") from error
     lint = (_NODE_LINT,) if scripts.get("lint") else ()
     has_test = test is not None or bool(scripts.get("test"))
