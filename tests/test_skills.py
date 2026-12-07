@@ -33,6 +33,10 @@ def _skills() -> list[Path]:
     return sorted(path.parent for path in SKILLS.glob("*/SKILL.md"))
 
 
+def _skill_text(skill: Path) -> str:
+    return (skill / "SKILL.md").read_text(encoding="utf-8")
+
+
 def _install(*targets: Path) -> list[str]:
     arguments = [part for target in targets for part in ("--target", str(target))]
     result = subprocess.run(
@@ -53,7 +57,7 @@ def test_wonka_ships_skills() -> None:
 
 
 def test_new_project_checks_the_owner_and_hands_over_to_plan_to_issues() -> None:
-    text = (SKILLS / "new-project" / "SKILL.md").read_text(encoding="utf-8")
+    text = _skill_text(SKILLS / "new-project")
 
     for command in (
         "gh api user/memberships/orgs",
@@ -73,7 +77,7 @@ def test_new_project_checks_the_owner_and_hands_over_to_plan_to_issues() -> None
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
 def test_each_skill_follows_the_agent_skills_format(skill: Path) -> None:
-    fields = frontmatter((skill / "SKILL.md").read_text(encoding="utf-8"))
+    fields = frontmatter(_skill_text(skill))
 
     assert set(fields) <= FIELDS
     assert fields["name"] == skill.name
