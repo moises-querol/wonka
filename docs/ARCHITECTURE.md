@@ -850,7 +850,9 @@ request of Wonka's goes unread.
 
 **Status.** One comment per issue is edited in place, and labels follow the
 situation. Since editing notifies no one, a situation that needs a person also
-posts a new comment, once for each thing asked. The labels Wonka put on are
+posts a new comment linking to the status comment, once for each thing asked,
+unless the status comment was just posted on the issue. On a pull request the
+notice repeats what to do, since the status comment is not there. The labels Wonka put on are
 recorded, so only a change costs requests and the issue's labels are never
 read. A failed write is printed and the work goes on.
 

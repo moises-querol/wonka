@@ -1,8 +1,9 @@
 """The status comment `work` keeps on each issue, notices that ask for a person,
 and the label that shows an issue waiting for one.
 
-Editing a comment notifies no one, so when a person has to act Wonka also
-posts a short new comment, once per thing to act on.
+Editing a comment notifies no one, so when a person has to act on an edited
+status comment Wonka also posts a short new comment that links to it, once per
+thing to act on. A newly posted status comment notifies by itself.
 """
 
 from __future__ import annotations
@@ -111,7 +112,8 @@ _SHOWN: dict[Situation, _Shown] = {
         "form Wonka cannot file, or comment `/wonka plan <guidance>` to plan it "
         "again.",
         "Wonka's plan splits this issue into several pull requests in a form it "
-        "cannot file; its pieces follow. File them as issues, or comment "
+        "cannot file; its status comment lists the pieces. File them as issues, "
+        "or comment "
         "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
         label="stuck",
@@ -130,7 +132,8 @@ _SHOWN: dict[Situation, _Shown] = {
         "Do what the list below says by hand and close the issue, or comment "
         "`/wonka plan <guidance>` to plan it again.",
         "Only a person can do this issue: the plan leaves Wonka nothing to "
-        "implement. Do what follows by hand and close the issue, or comment "
+        "implement. Do what its status comment lists by hand and close the "
+        "issue, or comment "
         "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
         label="stuck",
@@ -268,8 +271,9 @@ def publish(
     The status comment is posted the first time, then edited in place, and
     the status labels follow the plan and the situation. When the situation
     asks a person to act, and they were not asked about the same thing
-    before, a short notice is posted too. A failed write is printed and the
-    work goes on. The split's `sub_issues`, when the step just read them, are
+    before, a short notice is posted too, unless the status comment was just
+    posted on the issue, which notifies by itself. A failed write is printed
+    and the work goes on. The split's `sub_issues`, when the step just read them, are
     shown as they are instead of being read from GitHub again.
     """
     shown = _SHOWN[situation]
@@ -279,7 +283,7 @@ def publish(
             table(sub_issues) if sub_issues else status_table(github, reference, plan)
         )
     text = render(log, plan, situation, failure, filed)
-    _comment(github, reference, log, text)
+    written = _comment(github, reference, log, text)
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
     planned = "planned" if plan and carried_out(plan) else None
@@ -289,7 +293,7 @@ def publish(
     if shown.notice is not None:
         key = _notice_key(situation, plan, log, failure)
         listed = split_into if split_into is not None else tasks
-        _notice(github, reference, log, shown, key, failure, listed)
+        _notice(github, reference, log, shown, key, failure, listed, written)
 
 
 def _notice_key(
@@ -309,11 +313,11 @@ def _notice_key(
 
 def _comment(
     github: GitHub, reference: IssueReference, log: IssueLog, text: str
-) -> None:
-    """Edit the status comment the log records, or post one.
+) -> Literal["posted", "edited"] | None:
+    """Edit the status comment the log records, or post one, and say which.
 
     A recorded comment that is gone, because a person deleted it, is replaced
-    by a new one.
+    by a new one. None means the write failed.
     """
     body = bot.signed_reply(text, github.account.name())
     slug, number = reference.slug, reference.number
@@ -321,17 +325,19 @@ def _comment(
     if comment_id:
         try:
             github.edit_comment(slug, comment_id, body)
-            return
+            return "edited"
         except NotFoundError:
             logger.info("status comment %d is gone; posting a new one", comment_id)
         except GitError as error:
             print(f"Could not edit the status comment: {error}", file=sys.stderr)
-            return
+            return None
     posted = bot.post(
         "post the status comment", lambda: github.add_comment(slug, number, body)
     )
-    if posted is not None:
-        log.set(status_comment_id=posted)
+    if posted is None:
+        return None
+    log.set(status_comment_id=posted)
+    return "posted"
 
 
 def _labels(
@@ -380,13 +386,16 @@ def _notice(
     key: str,
     failure: str | None,
     listed: str | None,
+    written: Literal["posted", "edited"] | None,
 ) -> None:
     """Post a notice, unless the log shows the person was asked about `key`.
 
     Once the work has a pull request, the conversation is there, so the
     notice is too. Until a fresh plan opens one, it goes on the pull request
-    that plan superseded, where the person who asked for it is. A too-large
-    plan's proposed split, or what a plan leaves to a person, ends it.
+    that plan superseded, where the person who asked for it is. There, a
+    too-large plan's proposed split, or what a plan leaves to a person, ends
+    it. On the issue, a status comment just `written` as a new post is the
+    notice; otherwise the notice links to it.
     """
     if log.data.get("notice") == key:
         return
@@ -402,8 +411,15 @@ def _notice(
             f"replace this one. {shown.notice}"
         )
     else:
+        if written == "posted":
+            log.set(notice=key)
+            return
         slug, number = reference.slug, reference.number
         text = shown.notice or ""
+        status_id = log.data.get("status_comment_id")
+        if status_id:
+            text = f"{text}\n\nStatus comment: {reference.url}#issuecomment-{status_id}"
+        listed = None
     if listed is not None:
         text = f"{text}\n\n{_fenced(listed)}"
     if failure and shown.asks_about in ("runs", "failure"):

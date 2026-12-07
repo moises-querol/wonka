@@ -64,8 +64,10 @@ def test_work_leaves_an_older_split_it_cannot_file_to_a_person(
     status = github.status()
     assert "### Wonka: Split into several pull requests" in status
     assert "- Add the parser." in status
+    # The status comment was edited, so a notice points to it.
     (notice,) = [body for body in notices(github) if "cannot file" in body]
-    assert "- Add the parser." in notice
+    assert "#issuecomment-" in notice
+    assert "- Add the parser." not in notice
 
 
 def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
@@ -85,9 +87,8 @@ def test_work_does_not_implement_a_plan_that_leaves_everything_to_a_person(
     status = github.status()
     assert "### Wonka: Only a person can do this" in status
     assert "- Run `uv add httpx`." in status
-    (notice,) = notices(github)
-    assert "Only a person can do this issue" in notice
-    assert "- Run `uv add httpx`." in notice
+    # The new status comment notifies by itself; no notice repeats it.
+    assert notices(github) == []
 
 
 def test_work_closes_an_issue_its_plan_finds_already_done(
