@@ -798,3 +798,34 @@ def test_doctor_in_a_container_without_container_host_fails_naming_it(
     ]
     assert not check_lines(output, "python sandbox")
     assert not check_lines(output, doctor.LEFTOVER_CONTAINERS)
+
+
+@pytest.mark.parametrize(
+    ("table", "line"),
+    [
+        (
+            "",
+            "clones deleted when an issue finishes, records kept 30 days, lessons kept",
+        ),
+        (
+            "[retention]\nclone_days = 7\nlessons = false\n",
+            "clones kept 7 days, records kept 30 days, no lessons",
+        ),
+        (
+            "[retention]\nclone_days = 7\nrecord_days = 0\n",
+            "clones deleted when an issue finishes, records deleted when an "
+            "issue finishes, lessons kept",
+        ),
+        ("[retention]\nrecord_days = 0\nlessons = false\n", "zero retention"),
+    ],
+)
+def test_doctor_reports_the_retention_in_force(
+    table: str, line: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure(table)
+
+    assert cli.main(["doctor"]) == 0
+
+    assert check_lines(capsys.readouterr().out, "retention") == [
+        f"[PASS] retention: {line}"
+    ]

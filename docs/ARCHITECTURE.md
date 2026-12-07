@@ -334,6 +334,13 @@ the root of the workspace, through the standard library's `sqlite3`:
 - `forget` clears an issue's log and plan and those of its sub-issues, and
   deletes each row no lesson names and no other row has as parent, deepest
   first; the others stay as empty markers.
+- `forget_lessons` deletes a repository's lessons, `forget_archived_lessons`
+  every repository's lessons archived before a time, both then deleting the
+  empty marker rows only those lessons kept, and their parents that become
+  empty. `lesson_repositories` lists the repositories with a lesson.
+- `finished_at` reads an issue's `finished_at`, which `clone_days` counts from.
+- `forget_backups` deletes the copies an upgrade or downgrade made, older than
+  a time or all, by their files' modification time.
 - A lesson keeps its rule alone, its status (`active`, `archived`, or
   `disabled`), and its origin: `learned`, with the issue it was learned on
   and the URL that taught it when one did, `compiled`, or `person`. Only
@@ -966,12 +973,31 @@ leaving the leftover ones that the Code under test section describes to
 token columns come from the same counter the budget checks use, so both report
 one number for each issue.
 
-**`clean`** deletes clones only when GitHub says their pull request is merged
-or closed, holding the issue's lock throughout, so a lookup failure never
-deletes anything. Before it walks the workspace, it clears the sandbox
-containers that the Code under test section calls leftover. It learns from
-merged unfinished work first, and keeps the clone if that fails, so the next
-call can try again. It never looks at the issue's state.
+**`clean`** records an issue as finished only when GitHub says its pull
+request is merged or closed, holding the issue's lock throughout, so a lookup
+failure never deletes anything. Before it walks the store's issues, it clears
+the sandbox containers that the Code under test section calls leftover. It
+learns from merged unfinished work first, and keeps the clone if that fails,
+so the next call can try again. It never looks at the issue's state.
+
+**Retention.** `clean/retention.py` decides what of a finished issue is due
+under `[retention]` and deletes it, and nothing else does:
+
+- `expiry` reads only a finished issue's log and the store's `finished_at`;
+  an unfinished issue has nothing due, whatever its age.
+- `expire` runs under the caller's hold, and deletes the issue's folder before
+  its records, so a folder that cannot be deleted keeps the records that let
+  `clean` find it again.
+- A repository's shared caches go once its folder holds nothing else and no
+  other issue of it is held, as that issue's step may be about to install.
+- The finishing step: `apply` and `work`'s step, which `serve` runs too, call
+  `finish` last, still holding the issue, once the status comment is posted,
+  so nothing reads the log after it is forgotten.
+- `clean`'s retention pass reads the log again under the hold, then forgets
+  lessons and database copies, and sweeps caches left without clones, all
+  through `Store` operations; no command deletes a row or opens the database.
+- `lessons = false` is read in `Lessons.section`, the one place lessons reach
+  a prompt, and at the start of `learn` and `learn_merged`.
 
 **`setup`** is the guided first run, with menus on a terminal and plain
 questions otherwise. It changes settings one line at a time, keeping every

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from wonka import prompts
 from wonka.git import GitHubHost, IssueReference
+from wonka.settings import keeps_lessons
 from wonka.store import Lesson, Store
 from wonka.workspace.log import LessonKind
 
@@ -168,7 +169,12 @@ class Lessons:
         return [f"{lesson} {COMPILED}" for lesson in lessons] if saved else []
 
     def section(self, *kinds: LessonKind) -> str:
-        """Fence the lessons of each kind for an agent's request, if there are any."""
+        """Fence the lessons of each kind for an agent's request, if there are any.
+
+        With `[retention]` `lessons` false, no lesson goes into a request.
+        """
+        if not keeps_lessons():
+            return ""
         fenced = [
             prompts.fence("lessons", "\n".join(lessons), kind=kind)
             for kind in kinds

@@ -16,6 +16,7 @@ from wonka.config import (
     GitHubSettings,
     Paths,
     RepositorySettings,
+    RetentionSettings,
     ServeSettings,
     ToolchainImage,
 )
@@ -100,6 +101,35 @@ def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
         "node": ToolchainImage("docker.io/library/node:{version}", "lts"),
         "rust": ToolchainImage("docker.io/library/rust:{version}", "1"),
     }
+
+
+def test_without_a_config_file_the_shipped_retention_holds(tmp_path: Path) -> None:
+    loaded = load_config(tmp_path / "missing.toml", required=False)
+
+    assert loaded.retention == RetentionSettings(
+        clone_days=0, record_days=30, lessons=True
+    )
+    assert loaded.retention == RetentionSettings()
+
+
+@pytest.mark.parametrize(
+    ("toml", "expected"),
+    [
+        ("clone_days = 2", RetentionSettings(clone_days=2)),
+        ("record_days = 0", RetentionSettings(record_days=0)),
+        ("lessons = false", RetentionSettings(lessons=False)),
+        (
+            "clone_days = 0\nrecord_days = 0\nlessons = false",
+            RetentionSettings(0, 0, lessons=False),
+        ),
+    ],
+)
+def test_a_retention_key_the_file_sets_replaces_only_that_shipped_key(
+    config_file: Path, toml: str, expected: RetentionSettings
+) -> None:
+    config_file.write_text(f"[retention]\n{toml}\n", encoding="utf-8")
+
+    assert settings.retention() == expected
 
 
 def test_a_toolchain_key_the_file_sets_replaces_only_that_shipped_key(
@@ -329,6 +359,20 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
             '[repositories."acme/widgets"]\nlint = "ruff"\n',
             "needs `lint` as a list of strings",
         ),
+        (
+            "[retention]\nclone_days = -1\n",
+            "[retention] needs `clone_days` as a whole number, 0 or more",
+        ),
+        (
+            '[retention]\nrecord_days = "30"\n',
+            "[retention] needs `record_days` as a whole number, 0 or more",
+        ),
+        (
+            "[retention]\nrecord_days = 1.5\n",
+            "[retention] needs `record_days` as a whole number, 0 or more",
+        ),
+        ('[retention]\nlessons = "no"\n', "[retention] needs `lessons` as true"),
+        ("[retention]\nlogs_days = 3\n", "[retention] has unknown field(s)"),
     ],
 )
 def test_a_broken_config_file_stops_the_cli_before_any_work(

@@ -232,6 +232,21 @@ class BudgetSettings:
 
 
 @dataclass(frozen=True)
+class RetentionSettings:
+    """How long Wonka keeps what a finished issue leaves, as `[retention]` sets.
+
+    `clone_days` counts from when the issue finished and `record_days` from
+    its log's last update; 0 deletes at once, when the step that finishes the
+    issue ends. `lessons` False learns no lessons and forgets the kept ones.
+    The values here equal the shipped ones in `defaults.toml`.
+    """
+
+    clone_days: int = 0
+    record_days: int = 30
+    lessons: bool = True
+
+
+@dataclass(frozen=True)
 class Paths:
     """The folder of one sub-folder per issue, and of prompts that replace ours."""
 
@@ -260,6 +275,7 @@ class Config:
     budget: BudgetSettings = BudgetSettings()
     paths: Paths = field(default_factory=Paths)
     serve: ServeSettings = ServeSettings()
+    retention: RetentionSettings = RetentionSettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
     toolchains: Mapping[str, ToolchainImage] = field(default_factory=dict)
     allowed_images: tuple[str, ...] = ()

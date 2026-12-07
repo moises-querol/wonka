@@ -25,6 +25,13 @@ _GO_BUILD_CACHE = "build"
 _CARGO_CACHE_DIRECTORY = ".cargo-cache"
 # The npm cache of a repository, shared the same way.
 _NPM_CACHE_DIRECTORY = ".npm-cache"
+# Every cache a repository's issues share, which go with its last clone.
+CACHE_DIRECTORIES = (
+    _UV_CACHE_DIRECTORY,
+    _GO_CACHE_DIRECTORY,
+    _CARGO_CACHE_DIRECTORY,
+    _NPM_CACHE_DIRECTORY,
+)
 # npm stays quiet about its own updates and the registry's audit, which an
 # offline command could not reach anyway.
 NPM_VARIABLES = {

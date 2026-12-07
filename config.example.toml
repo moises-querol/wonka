@@ -100,6 +100,13 @@ address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or t
 workers = 2                      # issues `wonka serve` takes steps for at once
 shutdown_seconds = 60            # how long running steps get to finish on SIGTERM
 
+[retention]
+# How long Wonka keeps what a finished issue leaves; see "Data Wonka keeps" in
+# the guide. Each key set here replaces only that key of Wonka's defaults.toml.
+clone_days = 0                   # days a clone is kept; 0 deletes it when the issue finishes
+record_days = 30                 # days logs, plans, and archived lessons are kept; 0: at once
+lessons = true                   # false learns no lessons and forgets the kept ones
+
 [toolchains]
 # The Podman image each toolchain runs the repository's tests, its commands,
 # and its install (`uv sync`, `go mod download`, `cargo fetch`, `npm ci`) in,

@@ -20,6 +20,7 @@ from wonka import bot, sandbox
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
 from wonka.apply.work import settle_daily_spend
+from wonka.clean.retention import finish
 from wonka.config import YOLO
 from wonka.git import (
     GitError,
@@ -374,6 +375,7 @@ def _work_on(
             last_failure(log),
             found or None,
         )
+        finish(workspace)
         return code
 
 

@@ -14,7 +14,7 @@ from wonka.apply.work import Work
 from wonka.git import Comment, Repository
 from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
-from wonka.settings import model_settings
+from wonka.settings import keeps_lessons, model_settings
 from wonka.workspace.audit import audit_log, deciding_runs
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import LearnedLesson, LessonKind, Log, Round, Run
@@ -169,8 +169,11 @@ def learn(work: Work) -> None:
     Rounds stopped by the tests or the review, and failed CI checks, teach
     implement lessons. Review comments that asked for a change show what the
     review missed, and teach review lessons. Each lesson learned is logged
-    and kept in the run's log.
+    and kept in the run's log. With `[retention]` `lessons` false, nothing is
+    learned or compiled.
     """
+    if not keeps_lessons():
+        return
     runs = _unlearned(work.log.data["runs"])
     kinds: list[LessonKind] = []
     if _teaches_implement(runs):
@@ -192,8 +195,9 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
     published one teach nothing until a person decides their fate. They are
     learned from once: `merged_lessons` records it, even when none was
     learned. Returns False when learning failed, so a later call tries again.
+    With `[retention]` `lessons` false, there is nothing to learn.
     """
-    if "merged_lessons" in log.data:
+    if "merged_lessons" in log.data or not keeps_lessons():
         return True
     runs = log.data.get("runs", [])
     deciding = deciding_runs(runs)

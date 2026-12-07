@@ -1,23 +1,34 @@
-"""Clean up the issue workspaces whose pull requests have finished."""
+"""Delete what finished issues leave, as `[retention]` says, and refresh images."""
 
 from __future__ import annotations
 
 import argparse
 import logging
-import shutil
 import sys
+from datetime import datetime, timedelta
 
 from wonka import sandbox
 from wonka.apply.learn import learn_merged
+from wonka.clean import retention as policy
+from wonka.clean.retention import (
+    drop_caches,
+    expire,
+    expiry,
+    is_finished,
+    learned,
+)
+from wonka.config import RetentionSettings
 from wonka.git import AppError, GitError, GitHub
 from wonka.profiles import read_merged_profile
 from wonka.settings import (
     configured_images,
     github_account,
     github_host,
+    retention,
     workspace_root,
     workspace_store,
 )
+from wonka.store import IssueHeldError, Store
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import FINISHED, Log
 
@@ -69,25 +80,26 @@ def _record_ending(
 
 
 def run(args: argparse.Namespace) -> int:
-    """Delete the clones of idle issues whose pull request is merged or closed.
+    """Delete what finished issues leave once `[retention]` says, and refresh.
 
-    The clones are the issue's own and those its plan read when the issue may
-    change several repositories.
+    An issue whose recorded pull request ended is recorded as finished first:
+    a merge with its merged profile, read from its files on GitHub, once its
+    unfinished work is learned from. A read or a lesson that fails is printed
+    and keeps everything for the next call. Then each finished issue's folder
+    and records go when due, as `retention` says; `--purge` makes them due
+    now. Unfinished issues, and issues another process holds, are skipped.
 
-    The log and plan stay in the store, and the log records how the
-    pull request ended, so a cleaned issue is not looked up again. With
-    `--purge`, the issue's whole folder goes instead, and its log and plan
-    with it. A merged state is recorded with the
-    pull request's merged profile, read from its files on GitHub; unfinished
-    work that was merged is learned from first. A read or a lesson that fails
-    is printed and keeps the clone for the next call.
-
-    Then the store refreshes what keeps its lookups fast, and a failure there
-    is logged only. Last, every tag of a configured or shipped image found on
-    this machine is pulled again, so floating tags get upstream fixes; a pull
-    that fails is printed and the clean goes on.
+    Then the store forgets lessons, as `_forget_lessons` says, and the copies
+    of the database older than `record_days`, or all with `--purge`, and each
+    repository's caches go once no issue folder of it is left. The store
+    refreshes what keeps its lookups fast, and a failure there is logged
+    only. Last, every tag of a configured or shipped image found on this
+    machine is pulled again, so floating tags get upstream fixes; a pull that
+    fails is printed and the clean goes on.
     """
     sandbox.remove_leftover_containers()
+    settings = retention()
+    now = policy.now()
     deleted = 0
     github: GitHub | None = None
     for workspace in IssueWorkspace.all(workspace_root(), github_host()):
@@ -95,33 +107,75 @@ def run(args: argparse.Namespace) -> int:
         if found is None:
             continue
         log, number = found
-        cleaned = log.get("status") in FINISHED
-        clones = [workspace.repository, workspace.candidates]
-        targets = [workspace.root] if args.purge else clones
-        if cleaned and not args.purge and not any(t.exists() for t in targets):
+        due = expiry(workspace, log, settings, now, purge=args.purge)
+        # A finished issue with nothing due is not held, so it never shows in use.
+        if is_finished(log) and not (
+            due.records or (due.clone and workspace.root.exists())
+        ):
             continue
         try:
             with workspace.store.hold(workspace.issue):
-                if not cleaned:
+                # Read again under the hold: another process may have reopened it.
+                found = _recorded_pull_request(workspace)
+                if found is None:
+                    continue
+                log, number = found
+                if not is_finished(log):
                     github = github or GitHub(github_account())
                     if not _record_ending(workspace, log, number, github):
                         continue
-                removed = [target for target in targets if target.exists()]
-                for target in removed:
-                    shutil.rmtree(target)
-                if args.purge:
-                    workspace.store.forget(workspace.issue)
-        except ValueError as error:
+                due = expiry(workspace, log, settings, now, purge=args.purge)
+                if not learned(workspace, log):
+                    continue
+                removed = expire(workspace, due)
+        except IssueHeldError as error:
             print(f"{workspace.root} is in use: {error}")
             continue
-        for target in removed or targets[:1]:
-            print(target)
+        except OSError as error:
+            print(f"{workspace.root}: could not delete: {error}", file=sys.stderr)
+            continue
+        except ValueError as error:
+            # One issue that cannot be cleaned does not stop the others.
+            print(f"{workspace.root}: {error}", file=sys.stderr)
+            continue
+        for path in removed:
+            print(path)
+        if due.records:
+            print(f"Forgot the log and plan of {workspace.issue.url}")
+        if removed or due.records:
+            deleted += 1
+    store = workspace_store()
+    deleted += _forget_lessons(store, settings, now)
+    before = None if args.purge else now - timedelta(days=settings.record_days)
+    for backup in store.forget_backups(before):
+        print(backup)
         deleted += 1
+    for folder in sorted(workspace_root().glob("*/*")):
+        if folder.is_dir():
+            for cache in drop_caches(folder, store, github_host()):
+                print(cache)
+                deleted += 1
     if not deleted:
         print("Nothing to delete.")
     try:
-        workspace_store().optimize()
+        store.optimize()
     except (OSError, ValueError) as error:
         logger.warning("clean: could not optimize the store: %s", error)
     sandbox.refresh(configured_images())
     return 0
+
+
+def _forget_lessons(store: Store, settings: RetentionSettings, now: datetime) -> int:
+    """Forget every lesson when `lessons` is false, or else the archived ones
+    older than `record_days`; return how many repositories or lessons went."""
+    if not settings.lessons:
+        forgotten = 0
+        for slug in store.lesson_repositories():
+            count = store.forget_lessons(slug)
+            print(f"Forgot the {count} lesson(s) of {slug}")
+            forgotten += 1
+        return forgotten
+    count = store.forget_archived_lessons(now - timedelta(days=settings.record_days))
+    if count:
+        print(f"Forgot {count} archived lesson(s)")
+    return count

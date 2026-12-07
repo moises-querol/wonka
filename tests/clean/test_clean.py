@@ -103,7 +103,7 @@ def test_clean_goes_on_when_podman_is_missing(
 @pytest.mark.parametrize(
     ("state", "deleted"), [("merged", True), ("closed", True), ("open", False)]
 )
-def test_clean_deletes_only_the_clone_of_finished_pull_requests(
+def test_clean_deletes_only_the_folder_of_finished_pull_requests(
     tmp_path: Path,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
@@ -116,11 +116,11 @@ def test_clean_deletes_only_the_clone_of_finished_pull_requests(
 
     assert cli.main(["clean"]) == 0
 
-    assert (folder / "repo").exists() is not deleted
+    assert folder.exists() is not deleted
     assert StoredPlan(folder).exists()
     assert _status(folder) == (state if deleted else "pr_open")
     output = capsys.readouterr().out
-    assert (str(folder / "repo") in output) is deleted
+    assert (f"{folder}\n" in output) is deleted
     if not deleted:
         assert "Nothing to delete." in output
     assert github.state_lookups == [("acme/widgets", 7)]
@@ -136,13 +136,9 @@ def test_clean_deletes_the_clones_a_plan_read_across_repositories(
 
     assert cli.main(["clean"]) == 0
 
-    assert not (folder / "repo").exists()
-    assert not (folder / "candidates").exists()
+    assert not folder.exists()
     assert StoredPlan(folder).exists()
-    assert printed(capsys.readouterr().out) == [
-        str(folder / "repo"),
-        str(folder / "candidates"),
-    ]
+    assert printed(capsys.readouterr().out) == [str(folder)]
 
 
 def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
@@ -167,6 +163,7 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
 def test_clean_keeps_the_time_of_the_last_update(
     tmp_path: Path, github: FakeGitHub
 ) -> None:
+    configure("[retention]\nrecord_days = 100000\n")
     folder = _folder(tmp_path, 42)
     _log(folder)
     data = read_log(folder)
@@ -211,7 +208,7 @@ def test_a_failed_files_read_after_a_merge_keeps_the_clone_for_the_next_clean(
 
     assert cli.main(["clean"]) == 0
 
-    assert not (folder / "repo").exists()
+    assert not folder.exists()
     data = read_log(folder)
     assert data["status"] == "merged"
     assert data["merged"]["changed"] == ["feature.py"]
@@ -238,10 +235,10 @@ def test_a_failed_state_lookup_keeps_that_clone_and_cleans_the_others(
 
     assert (unreadable / "repo").exists()
     assert _status(unreadable) == "pr_open"
-    assert not (finished / "repo").exists()
+    assert not finished.exists()
     output = capsys.readouterr()
     assert f"{unreadable}: could not read the pull request: {error}" in output.err
-    assert output.out == f"{finished / 'repo'}\n"
+    assert output.out == f"{finished}\n"
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])
@@ -267,7 +264,10 @@ def test_purge_deletes_the_whole_folder_of_finished_pull_requests(
     assert not StoredPlan(finished).exists()
     assert (open_one / "repo").exists()
     assert StoredPlan(open_one).exists()
-    assert capsys.readouterr().out == f"{finished}\n"
+    assert printed(capsys.readouterr().out) == [
+        *([] if cleaned_before else [str(finished)]),
+        "Forgot the log and plan of https://github.com/acme/widgets/issues/42",
+    ]
     assert cli.main(["status", "--all"]) == 0
     assert "acme/widgets#42" not in capsys.readouterr().out
     lookups = [("acme/widgets", 7), ("acme/widgets", 8)]
@@ -313,10 +313,10 @@ def test_clean_preserves_a_busy_folder_and_continues(
         assert cli.main(["clean"]) == 0
 
     assert (busy / "repo").exists()
-    assert not (finished / "repo").exists()
+    assert not finished.exists()
     output = capsys.readouterr().out
     assert f"{busy} is in use" in output
-    assert str(finished / "repo") in output
+    assert f"{finished}\n" in output
     assert github.state_lookups == [("acme/widgets", 8)]
 
 

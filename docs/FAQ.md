@@ -1,7 +1,7 @@
 # When something goes wrong
 
-Run `wonka doctor` on the issue or repository first. The issue's clone is in
-its workspace folder, and `wonka log <issue-url>` prints its log.
+Run `wonka doctor` on the issue or repository first. An unfinished issue's
+clone is in its workspace folder, and `wonka log <issue-url>` prints its log.
 
 ## The tests fail before any change, or pytest is missing
 
@@ -114,10 +114,18 @@ Pull request closed without merging: <url>. Reopen it on GitHub to continue the 
 Reopen it on GitHub and run `apply` to continue the same work, or run
 `wonka clean --purge`, delete the branch, and run `plan` to start over.
 
+## Does Wonka keep my code or my team's data?
+
+Not for long. By default Wonka deletes an issue's clone when the issue
+finishes and forgets its log and plan 30 days later. Set `record_days = 0` and
+`lessons = false` in `[retention]` to keep nothing once an issue finishes. The
+user guide's "Data Wonka keeps" section lists what Wonka keeps, where, and for
+how long.
+
 ## Report a problem
 
 Open a bug report with the issue's log and plan, from `wonka log <issue-url>`
-and `wonka plan --edit <issue-url>`. Secrets in command output are removed on a
+and `wonka plan --edit <issue-url>`, while `[retention]` still keeps them. Secrets in command output are removed on a
 best effort, but both hold plan text, issue titles, file names, and test output, so read them first.
 If they are private, say so in the report without attaching them, and a
 maintainer will arrange another way to send them.
