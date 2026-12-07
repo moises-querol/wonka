@@ -96,3 +96,12 @@ def test_optimizing_keeps_every_value(store: Store) -> None:
 
     assert store.baseline(SLUG) == "abc123"
     assert store.daily_tokens(SLUG, DAY) == 120
+
+
+def test_a_store_exists_once_used_and_asking_creates_nothing(store: Store) -> None:
+    assert not store.exists()
+    assert not store.exists()
+
+    store.save_baseline(SLUG, "abc123")
+
+    assert store.exists()

@@ -76,6 +76,11 @@ class Store(ABC):
     whatever host a reference names.
     """
 
+    @abstractmethod
+    def exists(self) -> bool:
+        """Whether the store was created, as its first operation does; asking
+        creates nothing."""
+
     # Issues.
 
     @abstractmethod
@@ -149,6 +154,20 @@ class Store(ABC):
         sees and the append, so concurrent calls never lose each other's. A
         learned lesson's source issue is recorded, as an empty one when the
         store holds nothing of it.
+        """
+
+    @abstractmethod
+    def add_archived_lessons(
+        self,
+        slug: str,
+        kind: LessonKind,
+        choose: Callable[[list[Lesson]], Sequence[Lesson]],
+    ) -> list[Lesson]:
+        """Archive the lessons `choose` picks given the archived ones; return them.
+
+        They are archived after the others, in the order given, without
+        being active first. Like `add_lessons`, the read and the append are
+        one step, and a learned lesson's source issue is recorded.
         """
 
     @abstractmethod

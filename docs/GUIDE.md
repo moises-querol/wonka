@@ -1191,7 +1191,8 @@ a run, the issue's status comment shows the tokens counted for it.
 - An issue a lesson was learned on keeps an empty row after `clean --purge`,
   so the lesson still names it.
 - An existing workspace's files from before the database are not read, so its
-  issues start from scratch.
+  issues start from scratch until a script imports them once, as
+  `CONTRIBUTING.md` describes.
 - A Wonka that changes the database's schema upgrades it on its first command
   and keeps a copy from before, which it checks before it changes anything.
 - Upgrading is safe while Wonka runs. The first command of the new Wonka waits

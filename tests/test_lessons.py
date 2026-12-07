@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from wonka.git import IssueReference
-from wonka.lessons import MAX_LESSONS, WINDOW, Lessons, render
+from wonka.git import GitHubHost, IssueReference
+from wonka.lessons import MAX_LESSONS, WINDOW, Lessons, lesson_lines, parse, render
 from wonka.store import Lesson, open_store
 from wonka.workspace.log import LessonKind
 
@@ -224,4 +224,49 @@ def test_an_added_lesson_keeps_its_source_issue_and_url(lessons: Lessons) -> Non
     assert added == ["- Always check the docs. (acme/gadgets#3)"]
     assert lessons.store.lessons(SLUG, "review") == [
         Lesson("- Always check the docs.", "learned", other, url)
+    ]
+
+
+ENTERPRISE = GitHubHost("https://github.example.com")
+
+
+@pytest.mark.parametrize(
+    ("line", "lesson"),
+    [
+        (
+            "- Always a. (#3)",
+            Lesson(
+                "- Always a.",
+                "learned",
+                IssueReference("acme", "widgets", 3, ENTERPRISE),
+            ),
+        ),
+        (
+            "- Always a. (acme/gadgets#9)",
+            Lesson(
+                "- Always a.",
+                "learned",
+                IssueReference("acme", "gadgets", 9, ENTERPRISE),
+            ),
+        ),
+        ("- Always a. (compiled)", Lesson("- Always a.", "compiled")),
+        ("- Always a.", Lesson("- Always a.", "person")),
+        ("- Always a (b).", Lesson("- Always a (b).", "person")),
+    ],
+)
+def test_parse_reads_a_lesson_with_the_source_render_shows(
+    line: str, lesson: Lesson
+) -> None:
+    assert parse(line, SLUG, ENTERPRISE) == lesson
+    assert render(lesson, SLUG) == line
+
+
+def test_lesson_lines_keep_only_the_lessons_of_a_text() -> None:
+    text = "# Implement\n\n  - Always a. (#3)\nnot a lesson\n- Never b.\n- Maybe c.\n"
+
+    assert lesson_lines(text, SLUG, ENTERPRISE) == [
+        Lesson(
+            "- Always a.", "learned", IssueReference("acme", "widgets", 3, ENTERPRISE)
+        ),
+        Lesson("- Never b.", "person"),
     ]

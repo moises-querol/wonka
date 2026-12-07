@@ -74,10 +74,12 @@ _ARCHIVED_LESSONS = (
     _LESSONS + "ORDER BY lessons.updated_at, lessons.position, lessons.id"
 )
 _INSERT_LESSON = (
-    "INSERT INTO lessons (repository_id, kind, origin, position, lesson, "
+    "INSERT INTO lessons (repository_id, kind, status, origin, position, lesson, "
     "source_issue_id, source_url, created_at, updated_at) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
+# The status of the lessons a read or an append is about.
+LessonStatus = Literal["active", "archived"]
 # How many issues this process holds per locks folder, so a store never
 # upgrades the schema under a hold of its own process, which would wait on it.
 _holds: Counter[Path] = Counter()
@@ -124,6 +126,9 @@ class SQLiteStore(Store):
     ) -> SQLiteStore:
         """The store of the workspace at `workspace`: its `wonka.db`."""
         return cls(workspace / DATABASE, host)
+
+    def exists(self) -> bool:
+        return self.path.exists()
 
     def backup_path(self, revision: str) -> Path:
         """Where an upgrade copies the database from schema `revision` first."""
@@ -349,24 +354,25 @@ class SQLiteStore(Store):
             str(text), cast(LessonOrigin, origin), source, cast(str | None, url)
         )
 
-    def _active(
-        self, connection: sqlite3.Connection, slug: str, kind: LessonKind
+    def _read_lessons(
+        self,
+        connection: sqlite3.Connection,
+        slug: str,
+        kind: LessonKind,
+        status: LessonStatus = "active",
     ) -> list[tuple[int, Lesson]]:
-        rows = connection.execute(
-            _ACTIVE_LESSONS, (*self._names(slug), kind, "active")
-        ).fetchall()
+        query = _ACTIVE_LESSONS if status == "active" else _ARCHIVED_LESSONS
+        rows = connection.execute(query, (*self._names(slug), kind, status)).fetchall()
         return [(int(row[0]), self._lesson(row)) for row in rows]
 
     def lessons(self, slug: str, kind: LessonKind) -> list[Lesson]:
         with self._reading() as connection:
-            return [lesson for _, lesson in self._active(connection, slug, kind)]
+            return [lesson for _, lesson in self._read_lessons(connection, slug, kind)]
 
     def archived_lessons(self, slug: str, kind: LessonKind) -> list[Lesson]:
         with self._reading() as connection:
-            rows = connection.execute(
-                _ARCHIVED_LESSONS, (*self._names(slug), kind, "archived")
-            ).fetchall()
-        return [self._lesson(row) for row in rows]
+            rows = self._read_lessons(connection, slug, kind, "archived")
+        return [lesson for _, lesson in rows]
 
     def _insert_lesson(
         self,
@@ -375,6 +381,7 @@ class SQLiteStore(Store):
         kind: LessonKind,
         position: int,
         lesson: Lesson,
+        status: LessonStatus = "active",
     ) -> None:
         if (lesson.origin == "learned") != (lesson.source is not None):
             should = "must" if lesson.origin == "learned" else "must not"
@@ -393,6 +400,7 @@ class SQLiteStore(Store):
             (
                 repository,
                 kind,
+                status,
                 lesson.origin,
                 position,
                 lesson.text,
@@ -403,14 +411,16 @@ class SQLiteStore(Store):
             ),
         )
 
-    def add_lessons(
+    def _append_lessons(
         self,
         slug: str,
         kind: LessonKind,
         choose: Callable[[list[Lesson]], Sequence[Lesson]],
+        status: LessonStatus,
     ) -> list[Lesson]:
+        """Append the lessons `choose` picks given those of `status`, with it."""
         with self._writing() as connection:
-            existing = self._active(connection, slug, kind)
+            existing = self._read_lessons(connection, slug, kind, status)
             added = list(choose([lesson for _, lesson in existing]))
             if not added:
                 return []
@@ -422,9 +432,25 @@ class SQLiteStore(Store):
             ).fetchone()
             for offset, lesson in enumerate(added, start=1):
                 self._insert_lesson(
-                    connection, repository, kind, int(last) + offset, lesson
+                    connection, repository, kind, int(last) + offset, lesson, status
                 )
         return added
+
+    def add_lessons(
+        self,
+        slug: str,
+        kind: LessonKind,
+        choose: Callable[[list[Lesson]], Sequence[Lesson]],
+    ) -> list[Lesson]:
+        return self._append_lessons(slug, kind, choose, "active")
+
+    def add_archived_lessons(
+        self,
+        slug: str,
+        kind: LessonKind,
+        choose: Callable[[list[Lesson]], Sequence[Lesson]],
+    ) -> list[Lesson]:
+        return self._append_lessons(slug, kind, choose, "archived")
 
     def compile_lessons(
         self,
@@ -435,7 +461,7 @@ class SQLiteStore(Store):
         compiled: Sequence[str],
     ) -> bool:
         with self._writing() as connection:
-            existing = self._active(connection, slug, kind)
+            existing = self._read_lessons(connection, slug, kind)
             if [lesson for _, lesson in existing] != list(seen):
                 return False
             repository = self._repository(connection, slug)
