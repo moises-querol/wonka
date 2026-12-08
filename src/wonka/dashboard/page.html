@@ -7,186 +7,221 @@
 <style>
   :root {
     --bg: #ffffff;
-    --panel: #f9fafb;
-    --border: #e5e7eb;
-    --text: #111827;
-    --muted: #6b7280;
+    --panel: #fafafa;
+    --hover: #f2f2f3;
+    --border: #e7e7ea;
+    --text: #18181b;
+    --muted: #71717a;
+    --faint: #a1a1aa;
     --accent: #ff570a;
-    --passed: #16a34a;
-    --passed-bg: #f0fdf4;
-    --failed: #dc2626;
-    --failed-bg: #fef2f2;
-    --running: #ca8a04;
-    --running-bg: #fefce8;
-    --idle: #9ca3af;
-    --idle-bg: #f3f4f6;
+    --focus: #3b82f6;
+    --passed: #2f9e4f;
+    --passed-edge: #39aa56;
+    --passed-bg: #effaf2;
+    --failed: #d03b3b;
+    --failed-edge: #db4545;
+    --failed-bg: #fdf0f0;
+    --running: #a88a06;
+    --running-edge: #edde3f;
+    --running-bg: #fdfbe8;
+    --idle: #a1a1aa;
+    --idle-bg: #f4f4f5;
     --radius: 8px;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
+    font: 14px/1.45 Inter, "Noto Sans", ui-sans-serif, system-ui, -apple-system,
+      "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   a { color: inherit; text-decoration: none; }
   a:hover { text-decoration: underline; }
-  header {
+  svg { flex: none; }
+  .layout { display: flex; height: 100vh; }
+
+  /* Sidebar: brand, search, tabs, repositories, footer. */
+  aside {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    height: 48px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--border);
-  }
-  header .brand { font-weight: 600; font-size: 14px; }
-  header .brand span { color: var(--accent); }
-  header .spacer { flex: 1; }
-  header .refreshed { color: var(--muted); font-size: 12px; }
-  .toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    cursor: pointer;
-    user-select: none;
-    font-size: 12px;
-  }
-  .toggle input { margin: 0; accent-color: var(--accent); }
-  .layout { display: flex; min-height: calc(100vh - 48px); }
-  nav {
+    flex-direction: column;
     width: 280px;
     flex: none;
-    padding: 12px;
     border-right: 1px solid var(--border);
     background: var(--panel);
   }
-  nav h2, main h2 {
-    margin: 4px 4px 10px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .entry {
-    display: block;
-    margin-bottom: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--idle);
-    border-radius: var(--radius);
-    background: var(--bg);
-    cursor: pointer;
-  }
-  .entry:hover { text-decoration: none; border-color: #d1d5db; }
-  .entry.selected { box-shadow: 0 0 0 2px rgba(255, 87, 10, 0.25); }
-  .entry.running { border-left-color: var(--running); }
-  .entry.passed { border-left-color: var(--passed); }
-  .entry.failed { border-left-color: var(--failed); }
-  .entry .name { font-weight: 600; }
-  .entry .meta { display: flex; justify-content: space-between; color: var(--muted);
-    font-size: 12px; }
-  main { flex: 1; min-width: 0; padding: 16px 20px; }
-  .empty { color: var(--muted); padding: 24px 4px; }
-  .banner {
-    margin-bottom: 12px;
-    padding: 10px 12px;
-    border: 1px solid #fecaca;
-    border-radius: var(--radius);
-    background: var(--failed-bg);
-    color: var(--failed);
-  }
-  .card {
-    margin-bottom: 10px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-  }
-  .card.active { border-left: 4px solid var(--running); }
-  .card.error { border-left: 4px solid var(--failed); }
-  .card .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .card .number { color: var(--muted); }
-  .card .title { font-weight: 600; font-size: 14px; }
-  .card .top .spacer { flex: 1; }
-  .card .meta { margin-top: 2px; color: var(--muted); font-size: 12px; }
-  .card .meta .why { color: var(--failed); }
-  .badge {
-    display: inline-block;
-    padding: 1px 8px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 500;
-    background: var(--idle-bg);
-  }
-  .badge.running { color: var(--running); background: var(--running-bg);
-    border-color: #fde68a; }
-  .badge.failed { color: var(--failed); background: var(--failed-bg);
-    border-color: #fecaca; }
-  .badge.passed { color: var(--passed); background: var(--passed-bg);
-    border-color: #bbf7d0; }
-  .trace { display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    margin-top: 10px; }
-  .run { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px;
-    padding: 3px; border: 1px dashed var(--border); border-radius: var(--radius); }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 2px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-size: 12px;
-    white-space: nowrap;
-    background: var(--idle-bg);
-    color: var(--muted);
-  }
-  .chip::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--idle);
-  }
-  .chip.passed { background: var(--passed-bg); color: var(--passed);
-    border-color: #bbf7d0; }
-  .chip.passed::before { background: var(--passed); }
-  .chip.failed { background: var(--failed-bg); color: var(--failed);
-    border-color: #fecaca; }
-  .chip.failed::before { background: var(--failed); }
-  .chip.running { background: var(--running-bg); color: var(--running);
-    border-color: #fde68a; }
-  .chip.running::before { background: var(--running);
-    animation: pulse 1.2s ease-in-out infinite; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px;
+    font-weight: 600; font-size: 15px; }
+  .brand .logo { display: grid; place-items: center; width: 22px; height: 22px;
+    border-radius: 6px; background: var(--accent); color: #fff; font-size: 13px; }
+  .pill { padding: 1px 8px; border-radius: 999px; background: #ececef;
+    color: var(--muted); font-size: 12px; font-weight: 500; }
+  .search { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px;
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: #f1f1f3; color: var(--muted); }
+  .search:focus-within { border-color: var(--focus); background: var(--bg); }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none;
+    font: inherit; color: var(--text); }
+  .key { padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
+    font-size: 11px; color: var(--faint); }
+  .tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+  .tab { padding: 8px 8px 7px; border: 0; border-bottom: 2px solid transparent;
+    background: none; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+  #sidebar { flex: 1; overflow-y: auto; }
+  .entry { display: block; padding: 9px 14px 9px 12px; border-bottom: 1px solid var(--border);
+    border-left: 4px solid var(--idle); cursor: pointer; }
+  .entry:hover { text-decoration: none; background: var(--hover); }
+  .entry.selected { background: #ececef; }
+  .entry.running { border-left-color: var(--running-edge); }
+  .entry.passed { border-left-color: var(--passed-edge); }
+  .entry.failed { border-left-color: var(--failed-edge); }
+  .entry .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .entry .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-weight: 500; }
+  .entry.running .name { color: var(--running); }
+  .entry.passed .name { color: var(--passed); }
+  .entry.failed .name { color: var(--failed); }
+  .entry .count, .entry .when { color: var(--muted); font-size: 12px; }
+  .entry .when { margin-top: 3px; padding-left: 20px; display: flex; align-items: center;
+    gap: 6px; }
+  .footer { display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+    border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .live { width: 7px; height: 7px; border-radius: 50%; background: var(--passed-edge); }
+  .live.down { background: var(--failed-edge); }
+
+  /* Main: navbar, header, stats, issue table. */
+  main { flex: 1; min-width: 0; overflow-y: auto; }
+  .navbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
+    gap: 16px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--border);
+    background: var(--bg); }
+  .navbar .tab { display: inline-flex; align-items: center; gap: 6px; height: 52px;
+    padding: 0 4px; font-size: 14px; color: var(--text); }
+  .navbar .spacer { flex: 1; }
+  .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; }
+  .segmented button { padding: 5px 12px; border: 0; border-left: 1px solid var(--border);
+    background: var(--bg); font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .segmented button:first-child { border-left: 0; }
+  .segmented button.on { background: var(--hover); color: var(--text); font-weight: 500; }
+  .content { max-width: 1280px; padding: 22px 24px 40px; }
+  .heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .subtitle { margin: 4px 0 18px; color: var(--muted); }
+  .subtitle a { color: var(--muted); }
+  .status-badge { display: inline-flex; overflow: hidden; border-radius: 4px;
+    font-size: 11px; line-height: 18px; }
+  .status-badge span { padding: 0 6px; color: #fff; }
+  .status-badge .label { background: #555; }
+  .status-badge .passed { background: var(--passed-edge); }
+  .status-badge .failed { background: var(--failed-edge); }
+  .status-badge .running { background: #d3c12f; color: #3f3a06; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+    margin-bottom: 18px; }
+  .stat { padding: 10px 6px 6px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--bg); font: inherit; text-align: left; cursor: pointer; }
+  .stat:hover { border-color: #d4d4d8; }
+  .stat.on { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+  .stat .label { display: block; padding: 0 8px 8px; color: var(--text); }
+  .stat .value { display: block; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: var(--radius); font-size: 16px; font-weight: 500; }
+  .table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: minmax(220px, 1.1fr) minmax(0, 2fr) 120px 130px;
+    gap: 16px; align-items: center; padding: 12px 16px 12px 12px;
+    border-top: 1px solid var(--border); border-left: 4px solid transparent; }
+  .row.head { border-top: 0; padding-top: 10px; padding-bottom: 10px; background: var(--panel);
+    color: var(--muted); font-size: 12px; }
+  .row.running { border-left-color: var(--running-edge); }
+  .row.passed { border-left-color: var(--passed-edge); }
+  .row.failed { border-left-color: var(--failed-edge); }
+  .row.idle { border-left-color: var(--border); }
+  .row .issue { min-width: 0; }
+  .row .title { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+  .row .title a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .number { color: var(--muted); font-weight: 400; }
+  .row .meta { margin-top: 2px; padding-left: 20px; color: var(--muted); font-size: 12px; }
+  .row .meta .why { color: var(--failed); }
+  .row .updated { color: var(--muted); font-size: 13px; text-align: right; }
+  .icon.passed { color: var(--passed-edge); }
+  .icon.failed { color: var(--failed-edge); }
+  .icon.running { color: #d3c12f; animation: pulse 1.2s ease-in-out infinite; }
+  .icon.idle { color: var(--idle); }
+  .badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--border);
+    border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--idle-bg);
+    color: var(--muted); white-space: nowrap; }
+  .badge.running { color: var(--running); background: var(--running-bg); border-color: #f3e68a; }
+  .badge.failed { color: var(--failed); background: var(--failed-bg); border-color: #f5c6c6; }
+  .badge.passed { color: var(--passed); background: var(--passed-bg); border-color: #c3ebcd; }
+  .trace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .run { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 2px;
+    border: 1px dashed var(--border); border-radius: var(--radius); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px;
+    border: 1px solid var(--border); border-radius: 6px; font-size: 12px; white-space: nowrap;
+    background: var(--idle-bg); color: var(--muted); }
+  .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--idle); }
+  .chip.passed { background: var(--passed-bg); color: var(--passed); border-color: #c3ebcd; }
+  .chip.passed::before { background: var(--passed-edge); }
+  .chip.failed { background: var(--failed-bg); color: var(--failed); border-color: #f5c6c6; }
+  .chip.failed::before { background: var(--failed-edge); }
+  .chip.running { background: var(--running-bg); color: var(--running); border-color: #f3e68a; }
+  .chip.running::before { background: #d3c12f; animation: pulse 1.2s ease-in-out infinite; }
   .chip .parts { display: inline-flex; gap: 2px; }
   .chip .part { width: 6px; height: 6px; border-radius: 2px; background: var(--idle); }
-  .chip .part.passed { background: var(--passed); }
-  .chip .part.failed { background: var(--failed); }
-  .chip .part.running { background: var(--running); }
-  .arrow { color: #d1d5db; }
-  @keyframes pulse { 50% { opacity: 0.3; } }
+  .chip .part.passed { background: var(--passed-edge); }
+  .chip .part.failed { background: var(--failed-edge); }
+  .chip .part.running { background: #d3c12f; }
+  .arrow { color: #d4d4d8; }
+  .empty { padding: 28px 16px; color: var(--muted); text-align: center; }
+  aside .empty { padding: 20px 16px; text-align: left; }
+  .banner { margin: 16px 24px 0; padding: 10px 14px; border: 1px solid #f5c6c6;
+    border-radius: var(--radius); background: var(--failed-bg); color: var(--failed); }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  @media (max-width: 900px) {
+    .layout { flex-direction: column; height: auto; }
+    aside { width: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: 1fr; gap: 8px; }
+    .row.head { display: none; }
+    .row .updated { text-align: left; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="brand"><span>&#9679;</span> Wonka dashboard</div>
-  <div class="spacer"></div>
-  <span class="refreshed" id="refreshed"></span>
-  <label class="toggle"><input type="checkbox" id="all"> Show merged and closed</label>
-</header>
 <div class="layout">
-  <nav>
-    <h2>Repositories</h2>
+  <aside>
+    <div class="brand"><span class="logo">W</span> Wonka <span class="pill">local</span></div>
+    <label class="search">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/>
+        <path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Search repositories" autocomplete="off">
+      <span class="key">/</span>
+    </label>
+    <div class="tabs" id="sidebar-tabs">
+      <button class="tab on" data-tab="all" id="tab-all">Repositories</button>
+      <button class="tab" data-tab="running" id="tab-running">Running</button>
+    </div>
     <div id="sidebar"></div>
-  </nav>
+    <div class="footer"><span class="live" id="live"></span><span id="refreshed">Connecting…</span></div>
+  </aside>
   <main>
+    <div class="navbar">
+      <span class="tab on">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+        Issues</span>
+      <span class="spacer"></span>
+      <div class="segmented" id="scope">
+        <button class="on" data-all="0">Open</button>
+        <button data-all="1">All</button>
+      </div>
+    </div>
     <div id="banner"></div>
-    <div id="body"></div>
+    <div class="content" id="body"></div>
   </main>
 </div>
 <script>
@@ -196,7 +231,21 @@ const POLL_MS = 5000;
 const STATE_WORDS = {
   passed: "passed", failed: "failed", running: "running", not_reached: "not reached",
 };
-const page = { all: false, selected: decodeURIComponent(location.hash.slice(1)) };
+const STATS = [
+  ["all", "Issues", () => true],
+  ["running", "Running", (card) => rowState(card) === "running"],
+  ["failed", "Failed", (card) => rowState(card) === "failed"],
+  ["pull_requests", "Open pull requests", (card) => card.status === "pr_open"],
+];
+const page = {
+  all: false,
+  tab: "all",
+  query: "",
+  stat: "all",
+  selected: decodeURIComponent(location.hash.slice(1)),
+  sidebar: null,
+  view: null,
+};
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -217,6 +266,31 @@ function link(url, attrs, ...children) {
     ...children);
 }
 
+// A state icon: a check, a cross, a pulsing dot, or a hollow circle.
+function icon(state) {
+  const paths = {
+    passed: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    failed: '<path d="M6 6l12 12M18 6 6 18"/>',
+    running: '<circle cx="12" cy="12" r="5" fill="currentColor"/>',
+    idle: '<circle cx="12" cy="12" r="6"/>',
+  };
+  const node = el("span", { class: `icon ${state}` });
+  node.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.6" stroke-linecap="round" ' +
+    `stroke-linejoin="round">${paths[state] || paths.idle}</svg>`;
+  node.style.display = "inline-flex";
+  return node;
+}
+
+function clock() {
+  const node = el("span", { class: "icon idle" });
+  node.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+    '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  node.style.display = "inline-flex";
+  return node;
+}
+
 function ago(time) {
   if (!time) return "";
   const seconds = (Date.now() - Date.parse(time)) / 1000;
@@ -230,6 +304,10 @@ function ago(time) {
   return "just now";
 }
 
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 async function getJson(route) {
   const separator = route.includes("?") ? "&" : "?";
   const response = await fetch(`${route}${page.all ? separator + "all=1" : ""}`);
@@ -237,6 +315,15 @@ async function getJson(route) {
     throw new Error(`${route} answered ${response.status}`);
   }
   return { status: response.status, data: await response.json() };
+}
+
+// How an issue's row is marked: running, failed, passed, or idle.
+function rowState(card) {
+  if (card.error) return "failed";
+  if (card.active) return "running";
+  if (card.status === "failed" || card.status === "closed") return "failed";
+  if (card.status === "merged" || card.pull_request_url) return "passed";
+  return "idle";
 }
 
 function chip(label, state, url, title) {
@@ -285,34 +372,36 @@ function trace(card) {
   return row;
 }
 
-function issueCard(card) {
+function issueRow(card) {
+  const state = rowState(card);
   if (card.error) {
-    return el("div", { class: "card error" },
-      el("div", { class: "top" },
-        link(card.url, { class: "number", text: `#${card.number}` }),
-        el("span", { class: "badge failed", text: "error" })),
-      el("div", { class: "meta", text: card.error }));
+    return el("div", { class: "row failed" },
+      el("div", { class: "issue" },
+        el("div", { class: "title" }, icon("failed"),
+          link(card.url, { text: `Issue #${card.number}` })),
+        el("div", { class: "meta why", text: card.error })),
+      el("div"),
+      el("div", {}, el("span", { class: "badge failed", text: "error" })),
+      el("div", { class: "updated" }));
   }
-  const badge = card.active ? "running" :
-    card.status === "failed" || card.status === "closed" ? "failed" :
-    card.status === "merged" || card.pull_request_url ? "passed" : "";
-  const top = el("div", { class: "top" },
-    link(card.url, { class: "title", text: card.title || `Issue ${card.number}` }),
-    link(card.url, { class: "number", text: `#${card.number}` }),
-    el("span", { class: "spacer" }),
-    card.pull_request_url ? link(card.pull_request_url,
-      { class: "badge", text: "pull request" }) : null,
-    el("span", { class: `badge ${badge}`, text: card.status }));
   const meta = el("div", { class: "meta" });
-  const parts = [];
-  if (card.current_step) parts.push(`step: ${card.current_step}`);
-  if (card.updated_at) parts.push(`updated ${ago(card.updated_at)}`);
-  meta.append(parts.join(" · "));
+  meta.append(card.current_step ? `step: ${card.current_step}` : "no step yet");
+  if (card.pull_request_url) {
+    meta.append(" · ", link(card.pull_request_url, { text: "pull request" }));
+  }
   if (card.step_error) {
     meta.append(" · ", el("span", { class: "why", text: card.step_error }));
   }
-  return el("div", { class: `card${card.active ? " active" : ""}` }, top, meta,
-    trace(card));
+  return el("div", { class: `row ${state}` },
+    el("div", { class: "issue" },
+      el("div", { class: "title" }, icon(state),
+        link(card.url, { text: card.title || `Issue ${card.number}`,
+          title: card.title || "" }),
+        el("span", { class: "number", text: `#${card.number}` })),
+      meta),
+    trace(card),
+    el("div", {}, el("span", { class: `badge ${state}`, text: card.status })),
+    el("div", { class: "updated", text: ago(card.updated_at) }));
 }
 
 function showError(message) {
@@ -320,75 +409,143 @@ function showError(message) {
   banner.replaceChildren(message ? el("div", { class: "banner", text: message }) : "");
 }
 
-function renderSidebar(sidebar) {
-  const list = document.getElementById("sidebar");
-  if (!sidebar.entries.length) {
-    list.replaceChildren(el("div", { class: "empty",
-      text: "No repository has issues in the store yet." }));
-    return null;
-  }
-  if (!sidebar.entries.some((entry) => entry.id === page.selected)) {
-    page.selected = sidebar.entries[0].id;
-  }
-  list.replaceChildren(...sidebar.entries.map((entry) => el("a", {
-    class: `entry ${entry.state}${entry.id === page.selected ? " selected" : ""}`,
-    href: `#${encodeURIComponent(entry.id)}`,
-    title: entry.state,
-    onclick: (event) => {
-      event.preventDefault();
-      page.selected = entry.id;
-      history.replaceState(null, "", `#${encodeURIComponent(entry.id)}`);
-      refresh();
-    },
-  },
-    el("div", { class: "name", text: entry.label }),
-    el("div", { class: "meta" },
-      el("span", { text: `${entry.issues} issue${entry.issues === 1 ? "" : "s"}` }),
-      el("span", { text: ago(entry.updated_at) })))));
-  return sidebar.entries.find((entry) => entry.id === page.selected);
+function select(id) {
+  page.selected = id;
+  page.stat = "all";
+  history.replaceState(null, "", `#${encodeURIComponent(id)}`);
+  refresh();
 }
 
-function renderView(entry, view) {
+function renderSidebar() {
+  const list = document.getElementById("sidebar");
+  const entries = page.sidebar ? page.sidebar.entries : [];
+  const running = entries.filter((entry) => entry.state === "running");
+  document.getElementById("tab-all").textContent = `Repositories (${entries.length})`;
+  document.getElementById("tab-running").textContent = `Running (${running.length})`;
+  const query = page.query.toLowerCase();
+  const shown = (page.tab === "running" ? running : entries)
+    .filter((entry) => entry.label.toLowerCase().includes(query));
+  if (!shown.length) {
+    list.replaceChildren(el("div", { class: "empty", text: !entries.length ?
+      "No repository has issues in the store yet." :
+      page.tab === "running" && !query ? "Nothing is running now." :
+      "No repository matches." }));
+    return;
+  }
+  list.replaceChildren(...shown.map((entry) => el("a", {
+    class: `entry ${entry.state}${entry.id === page.selected ? " selected" : ""}`,
+    href: `#${encodeURIComponent(entry.id)}`,
+    title: `${entry.label}: ${entry.state}`,
+    onclick: (event) => {
+      event.preventDefault();
+      select(entry.id);
+    },
+  },
+    el("div", { class: "line" }, icon(entry.state),
+      el("span", { class: "name", text: entry.label }),
+      el("span", { class: "count", text: `# ${entry.issues}` })),
+    el("div", { class: "when" }, clock(),
+      el("span", { text: entry.updated_at ? `Updated ${ago(entry.updated_at)}` : "" })))));
+}
+
+function renderView() {
   const body = document.getElementById("body");
-  const cards = view.issues || [];
-  body.replaceChildren(el("h2", { text: entry.label }),
-    ...(cards.length ? cards.map(issueCard) :
-      [el("div", { class: "empty", text: page.all ? "No issues." :
-        "No open issues. Show merged and closed ones with the toggle." })]));
+  const entries = page.sidebar ? page.sidebar.entries : [];
+  const entry = entries.find((item) => item.id === page.selected);
+  if (!entry || !page.view) {
+    body.replaceChildren(el("div", { class: "empty",
+      text: entries.length ? "Choose a repository." :
+        "Wonka has not taken an issue yet. Its issues appear here as it works." }));
+    return;
+  }
+  const cards = page.view.issues || [];
+  const withUrl = cards.find((card) => /^https?:\/\//.test(card.url));
+  const home = withUrl ? withUrl.url.replace(/\/issues\/\d+$/, "") : null;
+  const subtitle = el("p", { class: "subtitle" },
+    `${plural(entry.issues, "issue")}${page.all ? "" : " open"}`,
+    entry.updated_at ? ` · updated ${ago(entry.updated_at)}` : "",
+    home ? " · " : "", home ? link(home, { text: "open on GitHub ↗" }) : null);
+  const heading = el("div", { class: "heading" },
+    el("h1", { text: entry.label.replace("/", " / ") }),
+    el("span", { class: "status-badge", title: `Repository ${entry.state}` },
+      el("span", { class: "label", text: "wonka" }),
+      el("span", { class: entry.state, text: entry.state })));
+  const filter = STATS.find(([key]) => key === page.stat)[2];
+  const stats = el("div", { class: "stats" }, ...STATS.map(([key, label, test]) =>
+    el("button", {
+      class: `stat${key === page.stat ? " on" : ""}`,
+      onclick: () => { page.stat = key; renderView(); },
+    },
+      el("span", { class: "label", text: label }),
+      el("span", { class: "value", text: String(cards.filter(test).length) }))));
+  const shown = cards.filter(filter);
+  const table = el("div", { class: "table" },
+    el("div", { class: "row head" },
+      el("div", { text: "Issue" }), el("div", { text: "Steps" }),
+      el("div", { text: "Status" }), el("div", { class: "updated", text: "Last update" })),
+    ...(shown.length ? shown.map(issueRow) : [el("div", { class: "empty",
+      text: cards.length ? "No issue matches this filter." : page.all ? "No issues." :
+        "No open issues. Choose All to show merged and closed ones." })]));
+  body.replaceChildren(heading, subtitle, stats, table);
 }
 
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
+  const live = document.getElementById("live");
   try {
-    const sidebar = (await getJson("/api/sidebar")).data;
-    showError(sidebar.error);
-    const entry = renderSidebar(sidebar);
-    if (!entry) {
-      document.getElementById("body").replaceChildren();
-    } else {
-      const view = await getJson(entry.route);
-      if (view.status === 404) {
-        document.getElementById("body").replaceChildren();
-      } else {
-        showError(view.data.error);
-        renderView(entry, view.data);
-      }
+    page.sidebar = (await getJson("/api/sidebar")).data;
+    const entries = page.sidebar.entries;
+    if (entries.length && !entries.some((entry) => entry.id === page.selected)) {
+      page.selected = entries[0].id;
     }
+    const entry = entries.find((item) => item.id === page.selected);
+    const view = entry ? await getJson(entry.route) : null;
+    page.view = view && view.status !== 404 ? view.data : null;
+    showError(page.sidebar.error || (page.view && page.view.error));
+    renderSidebar();
+    renderView();
+    live.className = "live";
     document.getElementById("refreshed").textContent =
-      `Updated ${new Date().toLocaleTimeString()}`;
+      `Live · updated ${new Date().toLocaleTimeString()}`;
   } catch (error) {
+    live.className = "live down";
+    document.getElementById("refreshed").textContent = "Not answering";
     showError(`The dashboard is not answering: ${error.message}`);
   } finally {
     refreshing = false;
   }
 }
 
-document.getElementById("all").addEventListener("change", (event) => {
-  page.all = event.target.checked;
-  refresh();
+document.getElementById("search").addEventListener("input", (event) => {
+  page.query = event.target.value;
+  renderSidebar();
 });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "/" && document.activeElement.tagName !== "INPUT") {
+    event.preventDefault();
+    document.getElementById("search").focus();
+  }
+});
+for (const tab of document.querySelectorAll("#sidebar-tabs .tab")) {
+  tab.addEventListener("click", () => {
+    page.tab = tab.dataset.tab;
+    for (const other of document.querySelectorAll("#sidebar-tabs .tab")) {
+      other.classList.toggle("on", other === tab);
+    }
+    renderSidebar();
+  });
+}
+for (const button of document.querySelectorAll("#scope button")) {
+  button.addEventListener("click", () => {
+    page.all = button.dataset.all === "1";
+    for (const other of document.querySelectorAll("#scope button")) {
+      other.classList.toggle("on", other === button);
+    }
+    refresh();
+  });
+}
 refresh();
 setInterval(refresh, POLL_MS);
 </script>

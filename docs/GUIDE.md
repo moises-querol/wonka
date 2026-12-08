@@ -1352,12 +1352,15 @@ wonka dashboard --port 9000
   through an SSH tunnel such as `ssh -L 8642:127.0.0.1:8642 <host>`.
 - The sidebar lists each repository: yellow while an issue is being worked on,
   red when one failed, green otherwise, with its issue count and last update.
-- Each issue's card shows its status, step, and links to the issue and its
+  Search it with `/`; its Running tab keeps only the yellow ones.
+- A repository's view counts its issues, the running and failed ones, and its
+  open pull requests; choose a count to list only those issues.
+- Each issue's row shows its status, step, and links to the issue and its
   pull request, then its trace: planning, each run with its rounds (each
   round's two marks are its tests and its review), refactor, and pull request.
-- The page refreshes itself every 5 seconds; "Show merged and closed" adds
-  finished issues.
-- An issue whose log cannot be read shows as an error card. If a newer Wonka
+- The page refreshes itself every 5 seconds; All, at the top right, adds
+  merged and closed issues.
+- An issue whose log cannot be read shows as an error row. If a newer Wonka
   upgrades the database meanwhile, the page asks you to restart the dashboard.
 
 **`clean`** looks up the pull request of each issue not yet finished, and
