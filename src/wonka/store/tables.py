@@ -57,7 +57,7 @@ issues = sa.Table(
     sa.Column("number", sa.Integer, nullable=False),
     sa.Column("parent_id", sa.Integer, sa.ForeignKey("issues.id", ondelete="CASCADE")),
     sa.Column("log", sa.Text),
-    # The plan as JSON sections; `plan_document.py` describes it.
+    # The plan as JSON sections; `wonka/plan/document.py` describes it.
     sa.Column("plan", sa.Text),
     sa.Column("created_at", sa.Text, nullable=False),
     sa.Column("updated_at", sa.Text, nullable=False),

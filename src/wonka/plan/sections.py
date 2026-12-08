@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict
 
+from wonka.plan.document import PlanDocument, PlanSection, parse_plan
+
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"
 # The plan's heading for an issue that needs several pull requests: it lists
@@ -27,9 +29,13 @@ ALREADY_DONE = "## Already done"
 AMENDED = "## Amended criteria"
 # The plan's heading for the kind and size of the change it plans.
 CATEGORY = "## Category"
+_SPLIT_TITLE = SPLIT.removeprefix("## ")
+_AMENDED_TITLE = AMENDED.removeprefix("## ")
+_CRITERIA_TITLE = "Acceptance criteria"
 # The Conventional Commit types and the sizes a category line may name.
 CATEGORIES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
 SIZES = ("S", "M", "L", "XL")
+# A heading line within a section: a split's `###` piece, or a step's.
 _HEADING = re.compile(r"(?P<level>#{1,6})\s+(?P<title>.*?)\s*#*\s*")
 # A heading's title that numbers a step, as in `### 1. Add the parser`.
 _NUMBERED = re.compile(r"\d+[.)]\s+(?P<text>.*)")
@@ -53,31 +59,49 @@ def refusal(plan: str) -> str | None:
     return reason.strip() or "The planning agent gave no reason."
 
 
-def _section(lines: list[str], title: str) -> range | None:
-    """Return the lines of the first section headed `title`, heading included.
+def _document(plan: str) -> PlanDocument:
+    """Return the plan's document, its lines broken where `str.splitlines` breaks them.
 
-    The heading matches at any level and whatever its case; its section ends
-    at the next heading of its level or higher, so it keeps its subheadings.
+    Each line is given `parse_plan` with a line break, so a heading on the
+    last line or after a carriage return still starts a section.
     """
-    for start, line in enumerate(lines):
-        heading = _HEADING.fullmatch(line)
-        if heading and heading["title"].lower() == title.lower():
-            level = len(heading["level"])
-            end = start + 1
-            while end < len(lines):
-                following = _HEADING.fullmatch(lines[end])
-                if following and len(following["level"]) <= level:
-                    break
-                end += 1
-            return range(start, end)
+    return parse_plan("".join(f"{line}\n" for line in plan.splitlines()))
+
+
+def _find(document: PlanDocument, title: str) -> int | None:
+    """Return the index of the document's first section headed `title`, or None.
+
+    The title matches whatever its case, its surrounding whitespace, and any
+    closing `#`s.
+    """
+    for index, section in enumerate(document.sections):
+        if section.title.strip().rstrip("#").strip().lower() == title.lower():
+            return index
     return None
 
 
+def _lines(document: PlanDocument, title: str) -> list[str] | None:
+    """Return the lines of the document's section headed `title`, or None."""
+    index = _find(document, title)
+    return None if index is None else document.sections[index].body.splitlines()
+
+
+def _with_section(
+    document: PlanDocument, index: int, section: PlanSection
+) -> PlanDocument:
+    """Return the document with its section at `index` replaced."""
+    sections = list(document.sections)
+    sections[index] = section
+    return PlanDocument(document.preamble, tuple(sections))
+
+
 def plan_section(plan: str, title: str) -> list[str] | None:
-    """Return the lines under the plan's heading `title`, or None without one."""
-    lines = plan.splitlines()
-    section = _section(lines, title)
-    return None if section is None else lines[section.start + 1 : section.stop]
+    """Return the lines under the plan's `## <title>` heading, or None without one.
+
+    The section runs to the plan's next `##` heading, so it keeps its
+    subheadings.
+    """
+    return _lines(_document(plan), title)
 
 
 def split(plan: str) -> str | None:
@@ -86,8 +110,9 @@ def split(plan: str) -> str | None:
     A plan whose issue fits one pull request has no `## Split` section. A
     plan's `## Too large` section, written before `## Split`, counts as one.
     """
-    for title in (SPLIT.removeprefix("## "), _TOO_LARGE):
-        lines = plan_section(plan, title)
+    document = _document(plan)
+    for title in (_SPLIT_TITLE, _TOO_LARGE):
+        lines = _lines(document, title)
         if lines is not None:
             return "\n".join(lines).strip()
     return None
@@ -160,7 +185,11 @@ def pieces(plan: str) -> list[Piece]:
 
     A plan without the section, or one written as `## Too large`, has none.
     """
-    lines = plan_section(plan, SPLIT.removeprefix("## ")) or []
+    return _pieces(plan_section(plan, _SPLIT_TITLE) or [])
+
+
+def _pieces(lines: list[str]) -> list[Piece]:
+    """Return the pieces of a split's lines, one per `###` subsection."""
     titles = _piece_headings(lines)
     if not titles:
         return []
@@ -187,14 +216,20 @@ def with_filed_piece(plan: str, title: str, issue: str) -> str:
     Its heading becomes `### <title> (<owner>/<repo>#<number>)`, which is how
     the plan records that the piece was filed, so it is never filed twice.
     """
-    lines = plan.splitlines()
-    section = _section(lines, SPLIT.removeprefix("## "))
-    if section is None:
+    document = _document(plan)
+    index = _find(document, _SPLIT_TITLE)
+    if index is None:
         raise ValueError("The plan has no split to name an issue in.")
-    for number, heading in _piece_headings(lines[section.start : section.stop]).items():
+    section = document.sections[index]
+    lines = section.body.splitlines()
+    for number, heading in _piece_headings(lines).items():
         if heading == title:
-            lines[section.start + number] = f"### {title} ({issue})"
-            return "\n".join(lines) + ("\n" if plan.endswith("\n") else "")
+            lines[number] = f"### {title} ({issue})"
+            body = "".join(f"{line}\n" for line in lines)
+            text = _with_section(
+                document, index, PlanSection(section.title, body)
+            ).render()
+            return text if plan.endswith("\n") else text.removesuffix("\n")
     raise ValueError(f"The plan's split has no unfiled piece {title!r}.")
 
 
@@ -209,9 +244,10 @@ def split_problems(plan: str, allowed: Sequence[str]) -> list[str]:
     Each piece must name one of the `allowed` repositories and list its
     acceptance criteria. A plan without the section has no problems.
     """
-    if plan_section(plan, SPLIT.removeprefix("## ")) is None:
+    lines = plan_section(plan, _SPLIT_TITLE)
+    if lines is None:
         return []
-    found = pieces(plan)
+    found = _pieces(lines)
     if not found:
         return ["it has no `### <title>` piece"]
     problems: list[str] = []
@@ -247,8 +283,9 @@ def person_only(plan: str) -> str | None:
     `## For a person`, such as adding dependencies, which Wonka's agents cannot
     do. A plan with an empty `## Steps` is malformed instead.
     """
-    lines = plan_section(plan, FOR_A_PERSON.removeprefix("## ")) or []
-    if plan_section(plan, "Steps") is not None or not _items(lines):
+    document = _document(plan)
+    lines = _lines(document, FOR_A_PERSON.removeprefix("## ")) or []
+    if _lines(document, "Steps") is not None or not _items(lines):
         return None
     return "\n".join(lines).strip()
 
@@ -259,8 +296,9 @@ def already_done(plan: str) -> str | None:
     Such a plan has no `## Steps` section and gives the evidence under
     `## Already done`. A plan with steps is carried out instead.
     """
-    lines = plan_section(plan, ALREADY_DONE.removeprefix("## "))
-    if lines is None or plan_section(plan, "Steps") is not None:
+    document = _document(plan)
+    lines = _lines(document, ALREADY_DONE.removeprefix("## "))
+    if lines is None or _lines(document, "Steps") is not None:
         return None
     return "\n".join(lines).strip() or None
 
@@ -270,12 +308,12 @@ def acceptance_criteria(plan: str) -> list[str]:
 
     A plan without the section yields no criteria.
     """
-    return _items(plan_section(plan, "Acceptance criteria") or [])
+    return _items(plan_section(plan, _CRITERIA_TITLE) or [])
 
 
 def amended(plan: str) -> bool:
     """Whether a person's comment changed the plan's acceptance criteria."""
-    return plan_section(plan, AMENDED.removeprefix("## ")) is not None
+    return plan_section(plan, _AMENDED_TITLE) is not None
 
 
 def with_amended_criteria(
@@ -285,21 +323,30 @@ def with_amended_criteria(
 
     The record joins any earlier one, so it stays after the plan is amended again.
     """
-    lines = plan.splitlines()
-    section = _section(lines, "Acceptance criteria")
-    if section is None:
+    document = _document(plan)
+    index = _find(document, _CRITERIA_TITLE)
+    if index is None:
         raise ValueError("The plan has no acceptance criteria to amend.")
-    lines[section.start + 1 : section.stop] = [
-        "",
-        *(f"- {criterion}" for criterion in criteria),
-        "",
-    ]
-    entries = [f"- {line}" for line in record]
-    earlier = _section(lines, AMENDED.removeprefix("## "))
+    listed = "".join(f"- {criterion}\n" for criterion in criteria)
+    section = PlanSection(document.sections[index].title, f"\n{listed}\n")
+    document = _with_section(document, index, section)
+    entries = "".join(f"- {line}\n" for line in record)
+    earlier = _find(document, _AMENDED_TITLE)
     if earlier is None:
-        return "\n".join([*lines, "", AMENDED, "", *entries]).strip() + "\n"
-    lines[earlier.stop : earlier.stop] = entries
-    return "\n".join(lines).strip() + "\n"
+        *sections, last = document.sections
+        document = PlanDocument(
+            document.preamble,
+            (
+                *sections,
+                PlanSection(last.title, f"{last.body}\n"),
+                PlanSection(_AMENDED_TITLE, f"\n{entries}"),
+            ),
+        )
+    else:
+        section = document.sections[earlier]
+        section = PlanSection(section.title, section.body + entries)
+        document = _with_section(document, earlier, section)
+    return document.render().strip() + "\n"
 
 
 def steps(plan: str) -> list[str]:
@@ -402,13 +449,14 @@ def split_for_a_person(text: str) -> tuple[str, str | None]:
 
     The section, heading included, runs to the next heading.
     """
-    lines = text.splitlines()
-    section = _section(lines, FOR_A_PERSON.removeprefix("## "))
-    if section is None:
+    document = _document(text)
+    index = _find(document, FOR_A_PERSON.removeprefix("## "))
+    if index is None:
         return text.strip(), None
-    rest = "\n".join(lines[: section.start] + lines[section.stop :])
-    found = "\n".join(lines[section.start : section.stop])
-    return rest.strip(), found.strip()
+    sections = document.sections
+    rest = PlanDocument(document.preamble, sections[:index] + sections[index + 1 :])
+    found = PlanDocument("", (sections[index],))
+    return rest.render().strip(), found.render().strip()
 
 
 def for_a_person(text: str) -> str | None:

@@ -1,6 +1,7 @@
-"""A plan's Markdown as the JSON document the store keeps in `issues.plan`.
+"""A plan's Markdown split at its `## ` headings, and the JSON the store keeps.
 
-The document splits the plan at its `## ` headings:
+`parse_plan` is the one place that decides where a plan's sections start; the
+store keeps its result in `issues.plan` as
 
     {"version": 1, "preamble": "<text before the first heading>",
      "sections": [{"title": "Summary", "body": "<text up to the next one>"}]}
@@ -8,18 +9,42 @@ The document splits the plan at its `## ` headings:
 A heading is a whole line that starts with `## ` outside a fenced code block
 and ends with a line break; its title is the rest of the line, a carriage
 return included. Everything else, `###` headings and fences among it, stays
-in a body, so `decode_plan(encode_plan(text)) == text` for every string.
+in a body, so `parse_plan(text).render() == text` and
+`decode_plan(encode_plan(text)) == text` for every string.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 
 VERSION = 1
 _HEADING = "## "
 # A line that opens or closes a fenced code block, after up to three spaces.
 _FENCE = re.compile(r" {0,3}(?P<fence>`{3,}|~{3,})")
+
+
+@dataclass(frozen=True)
+class PlanSection:
+    """One `## <title>` line of a plan and the text up to the next one."""
+
+    title: str
+    body: str
+
+
+@dataclass(frozen=True)
+class PlanDocument:
+    """A plan as the text before its first section, and its sections in order."""
+
+    preamble: str
+    sections: tuple[PlanSection, ...]
+
+    def render(self) -> str:
+        """Return the plan's Markdown, byte for byte as it was parsed."""
+        return self.preamble + "".join(
+            f"{_HEADING}{section.title}\n{section.body}" for section in self.sections
+        )
 
 
 def _lines(text: str) -> list[str]:
@@ -28,8 +53,8 @@ def _lines(text: str) -> list[str]:
     return [part + "\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
 
-def encode_plan(markdown: str) -> str:
-    """Return the JSON document of a plan's Markdown."""
+def parse_plan(markdown: str) -> PlanDocument:
+    """Return the plan's Markdown split at its `## ` headings."""
     preamble: list[str] = []
     sections: list[tuple[str, list[str]]] = []
     body = preamble
@@ -51,12 +76,22 @@ def encode_plan(markdown: str) -> str:
             sections.append((line[len(_HEADING) : -1], body))
             continue
         body.append(line)
+    return PlanDocument(
+        preamble="".join(preamble),
+        sections=tuple(PlanSection(title, "".join(lines)) for title, lines in sections),
+    )
+
+
+def encode_plan(markdown: str) -> str:
+    """Return the JSON document of a plan's Markdown."""
+    document = parse_plan(markdown)
     return json.dumps(
         {
             "version": VERSION,
-            "preamble": "".join(preamble),
+            "preamble": document.preamble,
             "sections": [
-                {"title": title, "body": "".join(lines)} for title, lines in sections
+                {"title": section.title, "body": section.body}
+                for section in document.sections
             ],
         }
     )
@@ -89,7 +124,8 @@ def decode_plan(text: str) -> str:
         raise ValueError(f"The plan has unknown version {document['version']!r}.")
     if not isinstance(document["sections"], list):
         raise ValueError(f"The plan's sections are {document['sections']!r}, no list.")
-    markdown = [_text(document["preamble"], "preamble")]
+    preamble = _text(document["preamble"], "preamble")
+    sections: list[PlanSection] = []
     for index, section in enumerate(document["sections"]):
         if not isinstance(section, dict) or set(section) != {"title", "body"}:
             raise ValueError(f"The plan's section {index} is {section!r}.")
@@ -98,10 +134,7 @@ def decode_plan(text: str) -> str:
             raise ValueError(
                 f"The plan's section {index} title {title!r} has a line break."
             )
-        markdown += [
-            _HEADING,
-            title,
-            "\n",
-            _text(section["body"], f"section {index} body"),
-        ]
-    return "".join(markdown)
+        sections.append(
+            PlanSection(title, _text(section["body"], f"section {index} body"))
+        )
+    return PlanDocument(preamble, tuple(sections)).render()
