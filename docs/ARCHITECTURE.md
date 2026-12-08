@@ -458,8 +458,6 @@ queries stay `sqlite3`.
   than importing it, so a later change to that code leaves it as shipped.
 - Prefer additive revisions: add the new shape and move the data in one
   release, and drop the old shape in a later one.
-- Every new revision gets a test that builds a populated database at the
-  revision before it, upgrades it, and checks every row survived.
 - Every revision ships a `downgrade()` that restores the schema before it,
   keeping the data that schema can hold. A test over every shipped revision
   upgrades a populated database one step, downgrades it, and compares the

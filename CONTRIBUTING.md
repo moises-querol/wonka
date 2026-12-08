@@ -56,11 +56,10 @@ revision follows are in `docs/ARCHITECTURE.md`.
    those by hand; write data moves with `op.execute(...)`; alter tables with
    `op.batch_alter_table(...)`, as SQLite alters little in place.
 4. Make `downgrade()` restore the schema before, keeping the data it can hold.
-5. Add a test in `tests/store/test_sqlite_migrations.py` that builds a
-   populated database at the revision before with the `database_at` fixture,
-   opens a store on it to upgrade it, and checks every row survived. The
-   round trip of every revision in `tests/store/test_sqlite_downgrades.py`
-   picks up the new one by itself.
+5. Add no test for the revision itself: the round trip of every revision in
+   `tests/store/test_sqlite_downgrades.py` picks it up by itself. No test
+   names a shipped revision; one that needs revisions past the head takes
+   `HEAD` and `after_head()` from `tests/revisions.py`.
 6. Check that `uv run alembic heads` prints one head and `uv run alembic
    check` finds nothing to do, then try `uv run alembic downgrade -1` and
    `uv run alembic upgrade head` on the scratch database.

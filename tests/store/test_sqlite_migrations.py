@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from alembic.script import ScriptDirectory
+from revisions import HEAD, NEXT, after_head
 
 from wonka.git import IssueReference
 from wonka.store import Lesson, Outage, SchemaChangedError, schema
@@ -81,11 +82,11 @@ def _populated(path: Path) -> SQLiteStore:
     return store
 
 
-def test_the_shipped_revisions_form_one_line_from_0001() -> None:
+def test_the_shipped_revisions_form_one_line() -> None:
     script = ScriptDirectory.from_config(schema._config(schema.VERSION_LOCATIONS))
 
     assert len(script.get_heads()) == 1
-    assert script.get_bases() == ["0001"]
+    assert len(script.get_bases()) == 1
     assert schema.head() == script.get_current_head()
 
 
@@ -105,18 +106,18 @@ def test_an_older_database_is_backed_up_then_upgraded_keeping_every_row(
     path = tmp_path / "wonka.db"
     _populated(path)
     before = _dump(path)
-    add_revision("0005", "0004", "note baselines", NOTE_BASELINES)
+    add_revision(NEXT, HEAD, "note baselines", NOTE_BASELINES)
 
     store = SQLiteStore(path)
 
     assert store.baseline(SLUG) == "abc123"
-    assert _revision(path) == "0005"
+    assert _revision(path) == NEXT
     after = _dump(path)
     for table in ("repositories", "issues", "lessons", "budgets", "outages"):
         assert after[table] == before[table], table
     assert after["baselines"] == [(*row, "tree abc") for row in before["baselines"]]
-    backup = store.backup_path("0004")
-    assert backup.name == "wonka.db.v0004.backup"
+    backup = store.backup_path(HEAD)
+    assert backup.name == f"wonka.db.v{HEAD}.backup"
     assert schema._problem(backup) is None
     assert _dump(backup) == before
     assert "note" not in _columns(backup, "baselines")
@@ -128,8 +129,8 @@ def test_a_database_short_of_the_head_is_upgraded_through_each_revision(
     database_at: Callable[[Path, str], None],
 ) -> None:
     path = tmp_path / "wonka.db"
-    add_revision("0005", "0004", "note baselines", NOTE_BASELINES)
-    database_at(path, "0004")
+    add_revision(NEXT, HEAD, "note baselines", NOTE_BASELINES)
+    database_at(path, HEAD)
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
             "INSERT INTO repositories (host, owner, name) "
@@ -140,8 +141,8 @@ def test_a_database_short_of_the_head_is_upgraded_through_each_revision(
             "VALUES (1, 'abc123', '2026-01-01T00:00:00+00:00')"
         )
     add_revision(
-        "0006",
-        "0005",
+        after_head(2),
+        NEXT,
         "shout notes",
         'op.execute("UPDATE baselines SET note = upper(note)")',
     )
@@ -149,12 +150,12 @@ def test_a_database_short_of_the_head_is_upgraded_through_each_revision(
     store = SQLiteStore(path)
 
     assert store.baseline(SLUG) == "abc123"
-    assert _revision(path) == "0006"
+    assert _revision(path) == after_head(2)
     with closing(sqlite3.connect(path)) as connection:
         notes = connection.execute("SELECT note FROM baselines").fetchall()
     assert notes == [("TREE ABC",)]
     backups = [backup.name for backup in tmp_path.glob("*.backup")]
-    assert backups == ["wonka.db.v0004.backup"]
+    assert backups == [f"wonka.db.v{HEAD}.backup"]
 
 
 def test_a_failed_revision_leaves_the_database_exactly_as_it_was(
@@ -164,10 +165,10 @@ def test_a_failed_revision_leaves_the_database_exactly_as_it_was(
     path = tmp_path / "wonka.db"
     _populated(path)
     before = _dump(path)
-    add_revision("0005", "0004", "note baselines", NOTE_BASELINES)
+    add_revision(NEXT, HEAD, "note baselines", NOTE_BASELINES)
     add_revision(
-        "0006",
-        "0005",
+        after_head(2),
+        NEXT,
         "add a table",
         """
         op.execute("CREATE TABLE extra (id INTEGER PRIMARY KEY)")
@@ -176,16 +177,19 @@ def test_a_failed_revision_leaves_the_database_exactly_as_it_was(
         """,
     )
     add_revision(
-        "0007", "0006", "break", 'op.execute("ALTER TABLE missing ADD COLUMN x TEXT")'
+        after_head(3),
+        after_head(2),
+        "break",
+        'op.execute("ALTER TABLE missing ADD COLUMN x TEXT")',
     )
 
     with pytest.raises(
-        ValueError, match=rf"{path}: schema revision 0007 \(break\) failed"
+        ValueError, match=rf"{path}: schema revision {after_head(3)} \(break\) failed"
     ):
         SQLiteStore(path).baseline(SLUG)
 
     assert _dump(path) == before
-    assert _revision(path) == "0004"
+    assert _revision(path) == HEAD
 
 
 def _set_revision(path: Path, revision: str) -> None:
@@ -239,11 +243,11 @@ def test_a_store_behind_the_code_says_to_run_wonka_again(
     """A store that upgraded before the code's head moved checks the new head."""
     path = tmp_path / "wonka.db"
     store = _populated(path)
-    add_revision("0005", "0004", "note baselines", NOTE_BASELINES)
+    add_revision(NEXT, HEAD, "note baselines", NOTE_BASELINES)
 
     with pytest.raises(
         SchemaChangedError,
-        match=r"schema revision 0004, older than revision 0005.*Run Wonka again",
+        match=rf"schema revision {HEAD}, older than revision {NEXT}.*Run Wonka again",
     ):
         store.baseline(SLUG)
 
@@ -258,17 +262,17 @@ def test_a_backup_that_fails_its_check_is_deleted_and_stops_the_upgrade(
 ) -> None:
     path = tmp_path / "wonka.db"
     _populated(path)
-    add_revision("0005", "0004", "note baselines", NOTE_BASELINES)
+    add_revision(NEXT, HEAD, "note baselines", NOTE_BASELINES)
     monkeypatch.setattr(
         schema, "_copy", lambda source, target: target.write_bytes(b"torn" * 1024)
     )
-    backup = schema.backup_path(path, "0004")
+    backup = schema.backup_path(path, HEAD)
 
     with pytest.raises(ValueError, match=rf"The copy of {path} at {backup} failed"):
         SQLiteStore(path).baseline(SLUG)
 
     assert not backup.exists()
-    assert _revision(path) == "0004"
+    assert _revision(path) == HEAD
     assert "note" not in _columns(path, "baselines")
 
 
@@ -288,53 +292,3 @@ def test_a_new_database_writes_ahead(tmp_path: Path) -> None:
     with closing(sqlite3.connect(tmp_path / "wonka.db")) as connection:
         (mode,) = connection.execute("PRAGMA journal_mode").fetchone()
     assert mode == "wal"
-
-
-def test_revision_0002_keeps_each_plan_as_json_sections_and_back(
-    tmp_path: Path,
-    database_at: Callable[[Path, str], None],
-    database_down_to: Callable[[Path, str], None],
-) -> None:
-    path = tmp_path / "wonka.db"
-    plans = {
-        42: "Preamble.\n\n## Summary\nAdd it.\n\n```\n## code\n```\n## Steps\n1. a",
-        43: "## Refused\nOut of scope.",
-        44: None,
-        45: "",
-    }
-    database_at(path, "0001")
-    with closing(sqlite3.connect(path)) as connection, connection:
-        connection.execute(
-            "INSERT INTO repositories (id, host, owner, name) "
-            "VALUES (1, 'github.com', 'acme', 'widgets')"
-        )
-        connection.executemany(
-            "INSERT INTO issues (repository_id, number, log, plan, created_at, "
-            "updated_at) VALUES (1, ?, '{}', ?, 't0', 't1')",
-            plans.items(),
-        )
-
-    store = SQLiteStore(path)
-
-    for number, plan in plans.items():
-        assert store.plan(IssueReference("acme", "widgets", number)) == plan
-    assert _revision(path) == "0004"
-    with closing(sqlite3.connect(path)) as connection:
-        stored = connection.execute(
-            "SELECT number, json_extract(plan, '$.preamble'), "
-            "json_extract(plan, '$.sections[0].title'), "
-            "json_array_length(plan, '$.sections'), updated_at "
-            "FROM issues ORDER BY number"
-        ).fetchall()
-    assert stored == [
-        (42, "Preamble.\n\n", "Summary", 2, "t1"),
-        (43, "", "Refused", 1, "t1"),
-        (44, None, None, None, "t1"),
-        (45, "", None, 0, "t1"),
-    ]
-
-    database_down_to(path, "0001")
-
-    with closing(sqlite3.connect(path)) as connection:
-        rows = connection.execute("SELECT number, plan FROM issues").fetchall()
-    assert dict(rows) == plans

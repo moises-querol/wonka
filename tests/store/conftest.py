@@ -37,11 +37,7 @@ def _move(path: Path, revision: str, *, up: bool) -> None:
 
 @pytest.fixture
 def database_at() -> Callable[[Path, str], None]:
-    """Upgrade the database at a path to a revision, short of the head.
-
-    A test of a revision builds a populated database at the revision before
-    it with this, then lets a store upgrade it.
-    """
+    """Upgrade the database at a path to a revision, such as `head`."""
     return lambda path, revision: _move(path, revision, up=True)
 
 

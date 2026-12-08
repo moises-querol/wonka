@@ -78,3 +78,16 @@ def add_revision(
     yield add
     monkeypatch.undo()
     _clear_revisions()
+
+
+# The shipped head, and the ids of test revisions after it, so a test of
+# upgrades and downgrades keeps working when a shipped revision is added.
+HEAD = schema.head()
+
+
+def after_head(steps: int) -> str:
+    """The id of the test revision `steps` after the shipped head."""
+    return f"{int(HEAD) + steps:04d}"
+
+
+NEXT = after_head(1)
