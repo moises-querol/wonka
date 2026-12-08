@@ -28,6 +28,7 @@ from wonka.agent import StepLimitError, TimeLimitError
 from wonka.apply import command as apply_command
 from wonka.clean import command as clean_command
 from wonka.config import ROLES
+from wonka.dashboard import command as dashboard_command
 from wonka.db import command as db_command
 from wonka.doctor import command as doctor_command
 from wonka.estimate import command as estimate_command
@@ -49,7 +50,17 @@ _OUT_OF_CREDIT = (
     "to another model in the config file."
 )
 # The commands that need no model: they inspect, clean, set up, or edit.
-_LOCAL = ("status", "log", "lessons", "clean", "doctor", "setup", "sandbox", "db")
+_LOCAL = (
+    "status",
+    "dashboard",
+    "log",
+    "lessons",
+    "clean",
+    "doctor",
+    "setup",
+    "sandbox",
+    "db",
+)
 COMMANDS = {
     "setup": "Guide the first run: write the config file and keys",
     "doctor": "Check the setup and repository access",
@@ -59,6 +70,7 @@ COMMANDS = {
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
+    "dashboard": "Serve a read-only web page of the issues on this machine",
     "log": "Print an issue's log as JSON",
     "lessons": "Print the lessons Wonka learned on a repository",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
@@ -235,6 +247,18 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="print a JSON list with exact totals per issue, for scripts",
     )
     status.set_defaults(handler=status_command.run)
+    dashboard = commands.add_parser(
+        "dashboard", parents=[debug], help=COMMANDS["dashboard"]
+    )
+    dashboard.add_argument(
+        "--port",
+        type=int,
+        default=dashboard_command.DEFAULT_PORT,
+        metavar="N",
+        help=f"port to serve on at {dashboard_command.HOST} "
+        f"(default: {dashboard_command.DEFAULT_PORT})",
+    )
+    dashboard.set_defaults(handler=dashboard_command.run)
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")
     log.set_defaults(handler=stored.print_log)

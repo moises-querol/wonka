@@ -28,9 +28,9 @@ from wonka.workspace.log import (
 )
 
 # The statuses of an issue no call is working on.
-_RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
+RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
-_CLEAN_OUTCOMES = {"published", UPDATED}
+CLEAN_OUTCOMES = {"published", UPDATED}
 logger = logging.getLogger(__name__)
 
 
@@ -190,7 +190,7 @@ class IssueLog:
         """Make a new status the last step, unless a step's failure explains it."""
         if "error" not in self.data.get("last_step", {}):
             entry: LastStep = {"step": status, "started_at": _now()}
-            if status in _RESTING_STATUSES:
+            if status in RESTING_STATUSES:
                 entry["finished_at"] = entry["started_at"]
             self.data["last_step"] = entry
 
@@ -292,7 +292,7 @@ class IssueLog:
         run["outcome"] = outcome
         logger.debug("run %d: finished, outcome %s", run["run"], outcome)
         step = self.data.get("last_step")
-        if step is not None and outcome not in _CLEAN_OUTCOMES:
+        if step is not None and outcome not in CLEAN_OUTCOMES:
             reason = run.get("error") or run.get("failure") or outcome
             step.setdefault("error", log_tail(reason))
             step.setdefault("finished_at", _now())
