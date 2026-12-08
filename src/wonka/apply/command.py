@@ -502,6 +502,8 @@ def _apply_run(
     reference = IssueReference.parse(log.data["issue"]["url"], github_host())
     account = github_account()
     github = GitHub(account)
+    # Most calls find nothing to do: checking is not progress on the issue.
+    log.touch = False
     if _finished(github, workspace, log, reference):
         return 0
     repository, toolchains, conflicted, loaded = _prepare_repository(
@@ -595,6 +597,7 @@ def _apply_run(
             plan,
         )
         return 0
+    log.touch = True
     # The run works on the branch updated with the base, as `branch_update`
     # says, and sets up the toolchains the updated files name. An update that
     # conflicts is aborted and left to `resolve_conflicts`.

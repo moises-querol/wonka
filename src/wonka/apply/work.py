@@ -48,7 +48,8 @@ def settle_daily_spend(workspace: IssueWorkspace, log: Log) -> None:
         return
     record_daily_tokens(workspace.store, log["repository"], spent - counted)
     log["budget_counted"] = spent
-    workspace.write_log(log)
+    # Counting the spend is not progress; the run that spent it was.
+    workspace.write_log(log, touch=False)
 
 
 def latest_report(log: Log) -> str:

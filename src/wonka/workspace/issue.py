@@ -31,6 +31,8 @@ from wonka.workspace.log import (
 RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
 CLEAN_OUTCOMES = {"published", UPDATED}
+# Changes that are progress on the issue even in a call that finds no work.
+_PROGRESS = ("status", "draft_state")
 logger = logging.getLogger(__name__)
 
 
@@ -155,11 +157,17 @@ class IssueLog:
     The top level is the current state of the issue; `runs` is the history of
     `apply` calls and their rounds. Every change is saved at once, so the
     log always shows how far the work has got.
+
+    `touch` says whether saves move `updated_at`, the last progress on the
+    issue. A call that may find nothing to do turns it off until it starts a
+    run, so checking an issue is not progress; a change of `status` or of
+    the pull request's draft state turns it back on.
     """
 
     def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
         self.workspace = workspace
         self.data = data
+        self.touch = True
 
     @classmethod
     def load(cls, workspace: IssueWorkspace) -> IssueLog:
@@ -184,7 +192,7 @@ class IssueLog:
         return f"#{number}" if own == self.code_slug else f"{own}#{number}"
 
     def save(self) -> None:
-        self.workspace.write_log(self.data)
+        self.workspace.write_log(self.data, touch=self.touch)
 
     def _reach_status(self, status: str) -> None:
         """Make a new status the last step, unless a step's failure explains it."""
@@ -239,6 +247,12 @@ class IssueLog:
         if "status" in fields:
             logger.info("status: %s", fields["status"])
             self._reach_status(fields["status"])
+        given, current = (
+            cast(dict[str, object], fields),
+            cast(dict[str, object], self.data),
+        )
+        if any(key in given and given[key] != current.get(key) for key in _PROGRESS):
+            self.touch = True
         # Every field of LogFields is a field of Log with the same type.
         self.data.update(cast(Log, fields))
         self.save()

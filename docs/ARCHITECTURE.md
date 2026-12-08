@@ -382,9 +382,11 @@ the root of the workspace, through the standard library's `sqlite3`:
     returns Markdown, which reads back byte for byte.
   - Revision `0002` converts existing plans, and its downgrade converts
     them back to Markdown.
-- An issue records `created_at` at its first log or plan, `updated_at` at
-  every save, and `finished_at` at the first merged or closed status, until a
-  later status is neither.
+- An issue records `created_at` at its first log or plan, and `finished_at`
+  at the first save of a merged or closed status, until a later status is
+  neither.
+- Its `updated_at` is the log's `updated_at` when a log is saved, and the
+  time of a plan's save.
 - A sub-issue Wonka filed for a split names its parent; deleting a parent
   deletes its sub-issues.
 - `forget` clears an issue's log and plan and those of its sub-issues, and
