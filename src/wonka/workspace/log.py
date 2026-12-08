@@ -309,6 +309,20 @@ class HandledCommand(TypedDict):
     outcome: Literal["done", "refused"]
 
 
+class Waiting(TypedDict):
+    """Why the issue waits for a person, as the last `work` run left it.
+
+    `situation` names it as `wonka/work/status.py` does; `phase` and
+    `next_step` are the words its status comment shows, and `since` is when
+    `work` first left the issue in this situation.
+    """
+
+    situation: str
+    phase: str
+    next_step: str
+    since: str
+
+
 class ReactedComment(TypedDict):
     """A comment mentioning Wonka that it reacted to, so it reacts once."""
 
@@ -350,6 +364,8 @@ class LogFields(TypedDict, total=False):
     retry_after_run: int
     cancelled: bool
     notice: str
+    # Set while the issue waits for a person, None once it goes on.
+    waiting: Waiting | None
     commands: list[HandledCommand]
     reacted_mentions: list[ReactedComment]
     merged: MergedProfile
