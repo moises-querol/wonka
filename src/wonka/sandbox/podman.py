@@ -198,9 +198,8 @@ def _mount_source(repository: Path, source: Path) -> str:
     return str(source)
 
 
-def _podman() -> list[str]:
-    """Return podman with the OCI runtime `[sandbox] runtime` names, if any."""
-    runtime = sandbox_runtime()
+def _podman(runtime: str | None) -> list[str]:
+    """Return podman with an OCI runtime, or with podman's own when None."""
     return ["podman", f"--runtime={runtime}"] if runtime else ["podman"]
 
 
@@ -210,13 +209,7 @@ def check_runtime(runtime: str) -> str:
     Raises ValueError, with podman's reason, when podman cannot use it.
     """
     result = _podman_control(
-        [
-            "podman",
-            f"--runtime={runtime}",
-            "info",
-            "--format",
-            "{{json .Host.OCIRuntime}}",
-        ],
+        [*_podman(runtime), "info", "--format", "{{json .Host.OCIRuntime}}"],
         _PROBE_TIMEOUT_SECONDS,
     )
     if result.returncode:
@@ -258,7 +251,7 @@ def _sandbox_command(
     `overlay`, what the container writes to the clone is lost when it exits.
     """
     arguments = [
-        *_podman(),
+        *_podman(sandbox_runtime()),
         "run",
         "--rm",
         "--init",
