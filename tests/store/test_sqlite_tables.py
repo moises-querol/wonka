@@ -85,10 +85,10 @@ def test_the_lessons_of_a_source_issue_are_found_by_index(
     assert not any(detail.startswith("SCAN lessons") for detail in details), details
 
 
-def test_no_index_covers_a_column_computed_from_the_log(
+def test_no_index_covers_a_column_computed_as_it_is_read(
     tmp_path: Path, database_at: Callable[[Path, str], None]
 ) -> None:
-    """Each would parse the whole log on every save."""
+    """Each would parse the whole log on every save; stored ones parse it once."""
     path = tmp_path / "wonka.db"
     database_at(path, "head")
 
@@ -101,7 +101,14 @@ def test_no_index_covers_a_column_computed_from_the_log(
             ).fetchall()
             for row in connection.execute(f"PRAGMA index_info({index})")
         }
-    assert indexed.isdisjoint({"title", "status", "branch", "pull_request"})
+        # `hidden` is 2 for a column computed as it is read, 3 for a stored one.
+        kept = {
+            str(row[1]): int(row[6])
+            for row in connection.execute("PRAGMA table_xinfo(issues)")
+        }
+    assert {name for name, hidden in kept.items() if hidden == 2} == {"branch"}
+    assert {"status", "updated_at", "waiting"} <= indexed
+    assert "branch" not in indexed
 
 
 def test_the_waiting_column_follows_the_log_as_it_changes(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ rebinds its own DNS name to 127.0.0.1 gets a 400, not the store's issues.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from importlib.resources import files
 from typing import Annotated
 
@@ -18,7 +19,8 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, Response
 
-from wonka.dashboard import api, inbox, issue
+from wonka.dashboard import api, inbox, issue, lists, overview
+from wonka.dashboard.groups import STALE_AFTER
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import Store
 
@@ -26,6 +28,11 @@ from wonka.store import Store
 _LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 # The query parameter that also shows finished issues, as `?all=1`.
 _ALL = Query(alias="all", description="Also show merged and closed issues.")
+# How long an active issue goes unsaved before the overview calls it stale.
+_STALE_SECONDS = int(STALE_AFTER.total_seconds())
+_STALE_AFTER = Query(
+    ge=1, description="Seconds without a save that make an active issue stale."
+)
 # The files the page loads beside itself, by name, and their media types.
 _ASSETS = {
     "page.css": "text/css",
@@ -33,6 +40,7 @@ _ASSETS = {
     "issue.js": "text/javascript",
     "list.js": "text/javascript",
     "inbox.js": "text/javascript",
+    "overview.js": "text/javascript",
 }
 
 
@@ -73,18 +81,35 @@ def create_app(store: Callable[[], Store], host: GitHubHost = GITHUB_COM) -> Fas
         """The issues of every repository that wait for a person, oldest first."""
         return inbox.inbox(store(), host)
 
-    @app.get(
-        "/api/repositories/{owner}/{repository}", response_model=api.RepositoryView
-    )
+    @app.get("/api/overview", response_model=overview.Overview)
+    def overview_view(
+        stale_after: Annotated[int, _STALE_AFTER] = _STALE_SECONDS,
+    ) -> overview.Overview:
+        """Counts across every repository, per repository, and the oldest
+        failed and stale issues."""
+        return overview.overview(store(), host, timedelta(seconds=stale_after))
+
+    @app.get("/api/issues", response_model=lists.IssueList)
+    def issue_list(params: Annotated[lists.ListParams, Query()]) -> lists.IssueList:
+        """A page of the issues of every repository, or of `repository`."""
+        return _listed(params)
+
+    @app.get("/api/repositories/{owner}/{repository}", response_model=lists.IssueList)
     def repository_view(
-        owner: str, repository: str, show_all: Annotated[bool, _ALL] = False
-    ) -> api.RepositoryView:
-        """The repository's issue cards and their step traces."""
+        owner: str, repository: str, params: Annotated[lists.ListParams, Query()]
+    ) -> lists.IssueList:
+        """A page of the repository's issues, as `/api/issues` lists them."""
         slug = f"{owner}/{repository}"
-        view = api.repository(store(), slug, host, show_all)
-        if view is None:
+        listed = _listed(params.model_copy(update={"repository": slug}))
+        if listed.error is None and listed.counts.issues == 0:
             raise HTTPException(status_code=404, detail=f"No issues of {slug}.")
-        return view
+        return listed
+
+    def _listed(params: lists.ListParams) -> lists.IssueList:
+        try:
+            return lists.issue_list(store(), params, host)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.get(
         "/api/issues/{owner}/{repository}/{number}", response_model=issue.IssuePage

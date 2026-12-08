@@ -1,66 +1,126 @@
 "use strict";
-// The page reads only the JSON API; every view the sidebar opens has a route.
+// The page reads only the JSON API; every view has a fragment and a route.
+// `#` is the overview, `#issues?status=failed` a list across repositories,
+// `#acme/widgets` one repository's list, and `#acme/widgets/issues/7` an issue.
+// A list's `status`, `q` and `sort` ride in its fragment's query.
 const POLL_MS = 5000;
 const STATS = [
-  ["all", "Issues", () => true],
-  ["running", "Running", (card) => rowState(card) === "running"],
-  ["failed", "Failed", (card) => rowState(card) === "failed"],
-  ["pull_requests", "Open pull requests", (card) => card.status === "pr_open"],
+  ["issues", "Issues"],
+  ["running", "Running"],
+  ["failed", "Failed"],
+  ["waiting", "Waiting"],
+  ["pull_requests", "Open pull requests"],
+  ["stale", "Stale"],
 ];
-// The fragment names a repository, as `#acme/widgets`, or one of its issues,
-// as `#acme/widgets/issues/7`.
+const SORTS = [
+  ["-updated", "Recently updated"],
+  ["updated", "Least recently updated"],
+  ["-created", "Newest"],
+  ["created", "Oldest"],
+  ["title", "Title"],
+  ["repository", "Repository"],
+  ["-number", "Number"],
+];
 const ISSUE_FRAGMENT = /^(.+)\/issues\/(\d+)$/;
+// `?stale_after=<seconds>` on the page's own address sets the stale rule.
+const STALE_AFTER = new URLSearchParams(location.search).get("stale_after");
 const page = {
   all: false,
   tab: "all",
   query: "",
-  stat: "all",
+  view: "overview",
   selected: "",
   issue: null,
   sidebar: null,
-  view: null,
+  data: null,
+  // The list's filters, its cursors (the first page's is null), and the
+  // `as_of` of its last full answer, which a poll asks for changes since.
+  list: { status: "", q: "", sort: "-updated", cursors: [null], asOf: null },
 };
 
 function readFragment() {
-  const fragment = decodeURIComponent(location.hash.slice(1));
-  const match = ISSUE_FRAGMENT.exec(fragment);
-  page.selected = match ? match[1] : fragment;
+  const raw = location.hash.slice(1);
+  const at = raw.indexOf("?");
+  const path = decodeURIComponent(at < 0 ? raw : raw.slice(0, at));
+  const params = new URLSearchParams(at < 0 ? "" : raw.slice(at + 1));
+  const match = ISSUE_FRAGMENT.exec(path);
   page.issue = match ? Number(match[2]) : null;
+  page.view = match ? "issue" : path === "" ? "overview" : "list";
+  page.selected = match ? match[1] : path === "issues" ? "" : path;
+  if (path === "issues") page.selected = params.get("repository") || "";
+  page.list = {
+    status: params.get("status") || "",
+    q: params.get("q") || "",
+    sort: params.get("sort") || "-updated",
+    cursors: [null],
+    asOf: null,
+  };
+}
+
+// The fragment of a list: one repository's, or every repository's.
+function listFragment(repository, status, q, sort) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (q) params.set("q", q);
+  if (sort && sort !== "-updated") params.set("sort", sort);
+  const query = params.toString();
+  const path = repository ? encodeURIComponent(repository) : "issues";
+  return `#${path}${query ? "?" + query : ""}`;
 }
 
 function issueFragment(slug, number) {
   return `#${encodeURIComponent(slug)}/issues/${number}`;
 }
 
-// Open an issue's page as a new history entry, so back returns to the list.
-function openIssue(number) {
-  location.hash = issueFragment(page.selected, number);
+function withStale(route) {
+  if (!STALE_AFTER) return route;
+  const separator = route.includes("?") ? "&" : "?";
+  return `${route}${separator}stale_after=${encodeURIComponent(STALE_AFTER)}`;
 }
 
 async function getJson(route) {
-  const separator = route.includes("?") ? "&" : "?";
-  const response = await fetch(`${route}${page.all ? separator + "all=1" : ""}`);
+  const response = await fetch(route);
   if (!response.ok && response.status !== 404) {
-    throw new Error(`${route} answered ${response.status}`);
+    const answer = await response.json().catch(() => ({}));
+    const detail = typeof answer.detail === "string" ? `: ${answer.detail}` : "";
+    throw new Error(`${route} answered ${response.status}${detail}`);
   }
   return { status: response.status, data: await response.json() };
+}
+
+// The status a list asks for: its own, or open or all issues by the scope.
+function listStatus() {
+  return page.list.status || (page.all ? "all" : "open");
+}
+
+function listRoute(extra) {
+  const params = new URLSearchParams({ status: listStatus(), sort: page.list.sort });
+  if (page.list.q) params.set("q", page.list.q);
+  if (STALE_AFTER) params.set("stale_after", STALE_AFTER);
+  for (const [key, value] of Object.entries(extra || {})) {
+    if (value === null || value === undefined) params.delete(key);
+    else params.set(key, value);
+  }
+  const base = page.selected ? `/api/repositories/${page.selected}` : "/api/issues";
+  return `${base}?${params}`;
 }
 
 // A row opens its issue's page, unless the click was on one of its links.
 function rowClick(card) {
   return (event) => {
-    if (!event.target.closest("a")) openIssue(card.number);
+    if (!event.target.closest("a")) location.hash = issueFragment(card.slug, card.number);
   };
 }
 
 function issueRow(card) {
   const state = rowState(card);
-  const here = issueFragment(page.selected, card.number);
+  const here = issueFragment(card.slug, card.number);
+  const where = page.selected ? null : el("span", { class: "number", text: card.slug });
   if (card.error) {
     return el("div", { class: "row failed open", onclick: rowClick(card) },
       el("div", { class: "issue" },
         el("div", { class: "title" }, icon("failed"),
-          el("a", { href: here, text: `Issue #${card.number}` }),
+          el("a", { href: here, text: `Issue #${card.number}` }), where,
           link(card.url, { class: "out", text: "↗", title: "Open on GitHub" })),
         el("div", { class: "meta why", text: card.error })),
       el("div"),
@@ -80,7 +140,7 @@ function issueRow(card) {
       el("div", { class: "title" }, icon(state),
         el("a", { href: here, text: card.title || `Issue ${card.number}`,
           title: card.title || "" }),
-        el("span", { class: "number", text: `#${card.number}` }),
+        el("span", { class: "number", text: `#${card.number}` }), where,
         link(card.url, { class: "out", text: "↗", title: "Open on GitHub" })),
       meta),
     trace(card),
@@ -93,19 +153,10 @@ function showError(message) {
   banner.replaceChildren(message ? el("div", { class: "banner", text: message }) : "");
 }
 
-function select(id) {
-  page.stat = "all";
-  if (page.issue !== null) {
-    location.hash = `#${encodeURIComponent(id)}`;
-    return;
-  }
-  page.selected = id;
-  history.replaceState(null, "", `#${encodeURIComponent(id)}`);
-  refresh();
-}
-
 function renderSidebar() {
   const list = document.getElementById("sidebar");
+  document.getElementById("nav-overview").classList.toggle("selected",
+    page.view === "overview" || (page.view === "list" && !page.selected));
   const entries = page.sidebar ? page.sidebar.entries : [];
   const running = entries.filter((entry) => entry.state === "running");
   document.getElementById("tab-all").textContent = `Repositories (${entries.length})`;
@@ -124,10 +175,6 @@ function renderSidebar() {
     class: `entry ${entry.state}${entry.id === page.selected ? " selected" : ""}`,
     href: `#${encodeURIComponent(entry.id)}`,
     title: `${entry.label}: ${entry.state}`,
-    onclick: (event) => {
-      event.preventDefault();
-      select(entry.id);
-    },
   },
     el("div", { class: "line" }, icon(entry.state),
       el("span", { class: "name", text: entry.label }),
@@ -136,45 +183,120 @@ function renderSidebar() {
       el("span", { text: entry.updated_at ? `Updated ${ago(entry.updated_at)}` : "" })))));
 }
 
-function renderView() {
+// Change the list's filters in place, keeping one history entry per view.
+function setList(changes) {
+  Object.assign(page.list, changes, { cursors: [null], asOf: null });
+  history.replaceState(null, "",
+    listFragment(page.selected, page.list.status, page.list.q, page.list.sort));
+  refresh();
+}
+
+function statKey(key) {
+  return key === "issues" ? "" : key;
+}
+
+function listToolbar() {
+  const search = el("input", { type: "search", placeholder: "Filter by title",
+    value: page.list.q, autocomplete: "off", "aria-label": "Filter by title" });
+  let timer = null;
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => setList({ q: search.value.trim() }), 300);
+  });
+  const sort = el("select", { class: "sort", "aria-label": "Sort" },
+    ...SORTS.map(([value, label]) => {
+      const option = el("option", { value, text: label });
+      option.selected = value === page.list.sort;
+      return option;
+    }));
+  sort.addEventListener("change", () => setList({ sort: sort.value }));
+  return el("div", { class: "toolbar" },
+    el("label", { class: "search filter" }, search), sort);
+}
+
+function pager(data) {
+  const at = page.list.cursors.length - 1;
+  const turn = (change) => () => {
+    change();
+    page.list.asOf = null;
+    refresh();
+  };
+  const newer = el("button", { class: "page-button", text: "← Previous",
+    onclick: turn(() => page.list.cursors.pop()) });
+  newer.disabled = at === 0;
+  const older = el("button", { class: "page-button", text: "Next →",
+    onclick: turn(() => page.list.cursors.push(data.cursor)) });
+  older.disabled = !data.cursor;
+  return el("div", { class: "pager" }, newer,
+    el("span", { class: "muted", text: `Page ${at + 1}` }), older);
+}
+
+function renderList() {
   const body = document.getElementById("body");
-  const entries = page.sidebar ? page.sidebar.entries : [];
-  const entry = entries.find((item) => item.id === page.selected);
-  if (!entry || !page.view) {
+  const data = page.data;
+  if (!data) {
     body.replaceChildren(el("div", { class: "empty",
-      text: entries.length ? "Choose a repository." :
-        "Wonka has not taken an issue yet. Its issues appear here as it works." }));
+      text: `No issues of ${page.selected} are in the store.` }));
     return;
   }
-  const cards = page.view.issues || [];
-  const withUrl = cards.find((card) => /^https?:\/\//.test(card.url));
-  const home = withUrl ? withUrl.url.replace(/\/issues\/\d+$/, "") : null;
-  const subtitle = el("p", { class: "subtitle" },
-    `${plural(entry.issues, "issue")}${page.all ? "" : " open"}`,
-    entry.updated_at ? ` · updated ${ago(entry.updated_at)}` : "",
-    home ? " · " : "", home ? link(home, { text: "open on GitHub ↗" }) : null);
-  const heading = el("div", { class: "heading" },
-    el("h1", { text: entry.label.replace("/", " / ") }),
-    el("span", { class: "status-badge", title: `Repository ${entry.state}` },
+  const entry = (page.sidebar ? page.sidebar.entries : [])
+    .find((item) => item.id === page.selected);
+  const title = page.selected ? page.selected.replace("/", " / ") : "All repositories";
+  const heading = el("div", { class: "heading" }, el("h1", { text: title }));
+  if (entry) {
+    heading.append(el("span", { class: "status-badge", title: `Repository ${entry.state}` },
       el("span", { class: "label", text: "wonka" }),
       el("span", { class: entry.state, text: entry.state })));
-  const filter = STATS.find(([key]) => key === page.stat)[2];
-  const stats = el("div", { class: "stats" }, ...STATS.map(([key, label, test]) =>
+  }
+  const cards = data.issues || [];
+  const withUrl = cards.find((card) => /^https?:\/\//.test(card.url));
+  const home = page.selected && withUrl ? withUrl.url.replace(/\/issues\/\d+$/, "") : null;
+  const subtitle = el("p", { class: "subtitle" },
+    page.selected ? null : el("a", { href: "#", text: "← Overview" }),
+    page.selected ? "" : " · ",
+    plural(data.counts.issues, "issue"),
+    entry && entry.updated_at ? ` · updated ${ago(entry.updated_at)}` : "",
+    home ? " · " : "", home ? link(home, { text: "open on GitHub ↗" }) : null);
+  const current = page.list.status;
+  const known = STATS.some(([key]) => statKey(key) === current);
+  const stats = el("div", { class: "stats" }, ...STATS.map(([key, label]) =>
     el("button", {
-      class: `stat${key === page.stat ? " on" : ""}`,
-      onclick: () => { page.stat = key; renderView(); },
+      class: `stat${statKey(key) === current ? " on" : ""}`,
+      onclick: () => setList({ status: statKey(key) }),
     },
-      el("span", { class: "label", text: label }),
-      el("span", { class: "value", text: String(cards.filter(test).length) }))));
-  const shown = cards.filter(filter);
-  const table = el("div", { class: "table" },
+      el("span", { class: "label", text: key === "issues" && !page.all ? "Open issues" : label }),
+      el("span", { class: "value",
+        text: String(key === "issues" && !page.all ? data.counts.open : data.counts[key]) }))));
+  const filter = known ? null : el("p", { class: "notice" },
+    `Showing status ${current}. `, el("a", { href: "#", text: "Clear the filter",
+      onclick: (event) => { event.preventDefault(); setList({ status: "" }); } }));
+  const rows = el("div", { class: "table" },
     el("div", { class: "row head" },
       el("div", { text: "Issue" }), el("div", { text: "Steps" }),
       el("div", { text: "Status" }), el("div", { class: "updated", text: "Last update" })),
-    ...(shown.length ? shown.map(issueRow) : [el("div", { class: "empty",
-      text: cards.length ? "No issue matches this filter." : page.all ? "No issues." :
+    ...(cards.length ? cards.map(issueRow) : [el("div", { class: "empty",
+      text: page.list.q || current ? "No issue matches this filter." :
+        page.all ? "No issues." :
         "No open issues. Choose All to show merged and closed ones." })]));
-  body.replaceChildren(heading, subtitle, stats, table);
+  body.replaceChildren(...[heading, subtitle, stats, filter, listToolbar(), rows,
+    data.cursor || page.list.cursors.length > 1 ? pager(data) : null].filter(Boolean));
+}
+
+// A list's poll asks only for issues saved since its last answer, in any
+// status, and reads its page again only when one was or a count moved, as
+// one does when an issue goes stale.
+async function refreshList() {
+  if (page.data && page.list.asOf) {
+    const changed = (await getJson(listRoute({
+      status: "all", sort: null, q: null, limit: 1, since: page.list.asOf,
+    }))).data;
+    const moved = JSON.stringify(changed.counts) !== JSON.stringify(page.data.counts);
+    if (!changed.error && !changed.issues.length && !moved) return;
+  }
+  const cursor = page.list.cursors[page.list.cursors.length - 1];
+  const answer = await getJson(listRoute({ cursor }));
+  page.data = answer.status === 404 ? null : answer.data;
+  page.list.asOf = page.data ? page.data.as_of : null;
 }
 
 let refreshing = false;
@@ -187,35 +309,32 @@ async function refresh() {
   refreshing = true;
   again = false;
   const live = document.getElementById("live");
+  const body = document.getElementById("body");
   try {
-    page.sidebar = (await getJson("/api/sidebar")).data;
+    page.sidebar = (await getJson(`/api/sidebar${page.all ? "?all=1" : ""}`)).data;
     await refreshInbox();
-    const entries = page.sidebar.entries;
-    if (page.issue !== null) {
-      const shown = page.issue;
-      const route = `/api/issues/${page.selected}/${page.issue}`;
-      const answer = await fetch(route);
-      if (!answer.ok && answer.status !== 404) {
-        throw new Error(`${route} answered ${answer.status}`);
-      }
-      const data = await answer.json();
+    const view = page.view;
+    const shown = location.hash;
+    if (view === "issue") {
+      const answer = await getJson(`/api/issues/${page.selected}/${page.issue}`);
       // The fragment may have changed while the request was out.
-      if (page.issue !== shown) return;
-      page.view = answer.status === 404 ? null : data;
-      showError(page.sidebar.error || (page.view && page.view.error));
+      if (location.hash !== shown) return;
+      page.data = answer.status === 404 ? null : answer.data;
       renderSidebar();
-      renderIssue(document.getElementById("body"), page.selected, page.issue, page.view);
+      renderIssue(body, page.selected, page.issue, page.data);
+    } else if (view === "overview") {
+      const data = (await getJson(withStale("/api/overview"))).data;
+      if (location.hash !== shown) return;
+      page.data = data;
+      renderSidebar();
+      renderOverview(body, data);
     } else {
-      if (entries.length && !entries.some((entry) => entry.id === page.selected)) {
-        page.selected = entries[0].id;
-      }
-      const entry = entries.find((item) => item.id === page.selected);
-      const view = entry ? await getJson(entry.route) : null;
-      page.view = view && view.status !== 404 ? view.data : null;
-      showError(page.sidebar.error || (page.view && page.view.error));
+      await refreshList();
+      if (location.hash !== shown) return;
       renderSidebar();
-      renderView();
+      renderList();
     }
+    showError(page.sidebar.error || (page.data && page.data.error));
     live.className = "live";
     document.getElementById("refreshed").textContent =
       `Live · updated ${new Date().toLocaleTimeString()}`;
@@ -234,7 +353,8 @@ document.getElementById("search").addEventListener("input", (event) => {
   renderSidebar();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "/" && document.activeElement.tagName !== "INPUT") {
+  const typing = ["INPUT", "SELECT"].includes(document.activeElement.tagName);
+  if (event.key === "/" && !typing) {
     event.preventDefault();
     document.getElementById("search").focus();
   }
@@ -254,12 +374,14 @@ for (const button of document.querySelectorAll("#scope button")) {
     for (const other of document.querySelectorAll("#scope button")) {
       other.classList.toggle("on", other === button);
     }
+    page.list.cursors = [null];
+    page.list.asOf = null;
     refresh();
   });
 }
 window.addEventListener("hashchange", () => {
   readFragment();
-  page.view = null;
+  page.data = null;
   document.querySelector("main").scrollTop = 0;
   refresh();
 });

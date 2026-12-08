@@ -49,6 +49,7 @@ workspace never upgrades `wonka.db` past what the installed Wonka reads.
 
 ```bash
 make test       # uv run pytest -n auto
+make test-slow  # the timing tests marked slow, which make test leaves out
 make lint       # what CI runs: Ruff check and format check, then pyright, changing nothing
 make docs       # build the documentation site into site/, failing on broken links
 make docs-serve # preview the documentation site locally

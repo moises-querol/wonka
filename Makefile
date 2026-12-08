@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install reinstall update test lint docs docs-serve
+.PHONY: help install reinstall update test test-slow lint docs docs-serve
 
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -21,6 +21,9 @@ update: ## Pull the latest code and replace the installed wonka command with it
 
 test: ## Run the test suite
 	uv run pytest -n auto
+
+test-slow: ## Run the timing tests the suite leaves out
+	uv run pytest -m slow
 
 lint: ## Check the code with Ruff and its types with pyright, without changing it
 	uv run ruff check src/ tests/

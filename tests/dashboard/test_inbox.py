@@ -143,11 +143,30 @@ def test_a_schema_change_is_the_inbox_s_error(
 ) -> None:
     save(store, 1, waiting=waiting("2026-12-01T10:00:00+00:00"))
 
-    def changed(slug: str | None = None) -> list[tuple[str, int]]:
+    def changed(*_: object, **__: object) -> None:
         raise SchemaChangedError("wonka.db has schema revision 9.")
 
-    monkeypatch.setattr(store, "issues", changed)
+    monkeypatch.setattr(store, "summaries", changed)
 
     assert inbox(store) == Inbox(
         entries=[], error="wonka.db has schema revision 9. Restart the dashboard."
     )
+
+
+def test_only_the_logs_of_waiting_issues_are_read(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save(store, 1, waiting=waiting("2026-12-01T10:00:00+00:00"))
+    save(store, 2)
+    save(store, 3, "acme/gadgets", waiting=waiting("2026-12-02T10:00:00+00:00"))
+    read: list[tuple[str, int]] = []
+    log = store.log
+
+    def spy(issue: IssueReference) -> dict[str, object] | None:
+        read.append((issue.slug, issue.number))
+        return log(issue)
+
+    monkeypatch.setattr(store, "log", spy)
+
+    assert [entry.number for entry in inbox(store).entries] == [1, 3]
+    assert sorted(read) == [("acme/gadgets", 3), ("acme/widgets", 1)]
