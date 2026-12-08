@@ -100,6 +100,7 @@ src/wonka/          # the package
     runs.py         #   a log's runs split out into `runs` rows and joined back
     history_rows.py #   the SQL of `history` and the rows it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
+    pull_requests.py #  the SQL of `pull_requests`: each pull request's state
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
     branch.py       #   the database a branch's checkout uses: the live one or its copy
@@ -466,10 +467,21 @@ the root of the workspace, through the standard library's `sqlite3`:
 - No index covers a generated column computed as it is read: it would parse
   the whole log on every save. The unique (host, owner, name) index serves
   lookups by host and owner.
-- `Store.summaries` answers a page of issues from the columns of `issues`
-  and `runs` alone: no log is read.
-  - A `SummaryFilter` matches statuses, finished, waiting, pull request, a
-    title part, and times of the last save or first finish.
+- `pull_requests` keeps, per issue, the pull request `number` its state is
+  of, its `checks`, `review`, and `mergeable` with the time each changed, and
+  `learned_at`, the last change. It is keyed by `issues.id` with `ON DELETE
+  CASCADE`, and `forget` clears it.
+  - A row of another number than the log's pull request reads as none, so
+    a new pull request starts from nothing.
+  - `Store.learn_pull_request` reads and writes a row in one transaction,
+    and only for an issue whose log records that pull request.
+  - `pull_requests_by_learned` indexes `learned_at`.
+- `Store.summaries` answers a page of issues from the columns of `issues`,
+  `runs`, and `pull_requests` alone: no log is read.
+  - A `SummaryFilter` matches statuses, finished, waiting, pull request, its
+    checks, review, and mergeability, a title part, and times of the last
+    save or first finish; `updated_since` also matches a pull request state
+    learned since.
   - Orders: updated, created, number, title, status, or repository, either
     way, ties broken by row id.
   - Pages are keyset: the cursor holds the last row's sort key, so a page
@@ -1095,6 +1107,20 @@ and neither does a commit without checks. No model runs and no CI log is read:
 the text lists each failing check with its run, and the pull request GitHub
 associates with the commit.
 
+**Pull request state.** Before routing, `serve/conditions.py` reads what a
+`check_run`, `check_suite`, `status`, `pull_request_review`, or `pull_request`
+delivery says of a pull request on a branch under the prefix, and
+`Store.learn_pull_request` keeps it for the issue whose log records that pull
+request, or none.
+- Checks are passing, failing, or pending; review approved, changes
+  requested, or none; mergeability clean, conflict, or unknown.
+- A delivery tells of one check, so a passing one never clears a failing
+  one; a check that starts again, or a new head, does.
+- `wonka clean` replaces the state with what GitHub answers for each open
+  pull request: its checks on the head commit, each reviewer's latest
+  verdict, and its mergeability.
+- The dashboard reads the state from the store and never calls GitHub.
+
 The queue holds each issue once, so a burst of comments starts one action, and
 an issue that arrives while its action runs gets exactly one more. No issue
 runs twice at once. Each action is one issue of `work`, and any failure is
@@ -1528,7 +1554,10 @@ container, never on the host. What bounds that code:
 ### Webhook deliveries
 
 A signed payload is still untrusted. It only chooses which issues get an
-action, and which comment to read back from GitHub to recognise a cancel. The
+action, which comment to read back from GitHub to recognise a cancel, and the
+checks, review, and mergeability recorded for a pull request of an issue in
+the store; of those, only enum values parsed from known fields are kept,
+dated when `serve` learned them, never the payload's text. The
 action reads everything else from GitHub, so a delivery cannot put text in
 front of a model. A stored delivery read back after a restart is just as
 untrusted. `GET /healthz` needs no signature, so its empty answer

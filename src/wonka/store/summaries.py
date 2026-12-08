@@ -1,8 +1,9 @@
 """The SQL of issue summaries: pages of issues and counts by repository.
 
-Both read only the columns of `issues` and `runs`, never a log: `title`,
-`status`, `pull_request`, and `waiting` are stored as each log is saved, and
-`issues_summarized` covers them all, so only the shown rows are read whole.
+Both read only the columns of `issues`, `runs`, and `pull_requests`, never a
+log: `title`, `status`, `pull_request`, and `waiting` are stored as each log
+is saved, and `issues_summarized` covers them all, so only the shown rows are
+read whole; each issue's pull request row is found by its key.
 A page is read by keyset: its cursor holds the sort key of its last row, so
 the next page starts after it however many rows came before.
 """
@@ -16,6 +17,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
+from wonka.store import pull_requests
 from wonka.store.store import (
     IssueSummary,
     RepositoryCounts,
@@ -39,14 +41,17 @@ _KEYS: dict[SummarySort, tuple[str, ...]] = {
 # condition the query repeats so the planner can use it.
 _FROM = (
     "FROM issues CROSS JOIN repositories ON repositories.id = issues.repository_id "
-    "WHERE repositories.host = ? "
+    f"{pull_requests.JOIN} WHERE repositories.host = ? "
     "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
 )
 _COLUMNS = (
     f"issues.id, {_SLUG}, issues.number, issues.title, issues.status, "
     "issues.pull_request, issues.waiting, issues.created_at, issues.updated_at, "
-    "issues.finished_at"
+    "issues.finished_at, "
+    + ", ".join(f"pull_requests.{column}" for column in pull_requests.COLUMNS)
 )
+# Where a page row's sort key starts, after `_COLUMNS`.
+_KEY_AT = 10 + len(pull_requests.COLUMNS)
 # The latest run of each issue of a page, and how many runs it has.
 _LAST_RUNS = (
     "SELECT runs.issue_id, runs.run, runs.trigger, runs.started_at, "
@@ -99,8 +104,20 @@ def _where(
     if where.title:
         clauses.append("issues.title LIKE ? ESCAPE '\\'")
         values.append(_escaped(where.title))
+    for column, wanted in (
+        ("checks", where.checks),
+        ("review", where.review),
+        ("mergeable", where.mergeable),
+    ):
+        if wanted:
+            clauses.append(
+                f"pull_requests.{column} IN ({', '.join('?' * len(wanted))})"
+            )
+            values.extend(sorted(wanted))
+    if where.updated_since is not None:
+        clauses.append("issues.updated_at >= ? OR pull_requests.learned_at >= ?")
+        values.extend([_utc(where.updated_since)] * 2)
     for clause, moment in (
-        ("issues.updated_at >= ?", where.updated_since),
         ("issues.updated_at < ?", where.updated_before),
         ("issues.finished_at >= ?", where.finished_since),
     ):
@@ -175,13 +192,14 @@ def page(
             finished_at=row[9],
             runs=runs.get(int(row[0]), (0, None))[0],
             last_run=runs.get(int(row[0]), (0, None))[1],
+            condition=pull_requests.condition(row[10:_KEY_AT]),
         )
         for row in shown
     ]
     following = None
     if len(rows) > limit:
         last = shown[-1]
-        following = encode_cursor(sort, descending, [*last[10:], last[0]])
+        following = encode_cursor(sort, descending, [*last[_KEY_AT:], last[0]])
     return SummaryPage(summaries=summaries, cursor=following)
 
 

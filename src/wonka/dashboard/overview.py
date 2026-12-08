@@ -14,7 +14,12 @@ from wonka.dashboard.api import RepositoryState, repository_state, restart
 from wonka.dashboard.groups import STALE_AFTER, Counts, filters
 from wonka.dashboard.lists import scope_counts
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
-from wonka.store import IssueSummary, SchemaChangedError, Store
+from wonka.store import (
+    IssueSummary,
+    PullRequestCondition,
+    SchemaChangedError,
+    Store,
+)
 
 # How many of the oldest failed and stale issues the overview names.
 OLDEST = 5
@@ -29,6 +34,7 @@ class SummaryRow(BaseModel):
     title: str | None
     status: str | None
     pull_request: int | None
+    pull_request_condition: PullRequestCondition | None = None
     updated_at: str
 
 
@@ -107,5 +113,6 @@ def _row(summary: IssueSummary, host: GitHubHost) -> SummaryRow:
         title=summary.title,
         status=summary.status,
         pull_request=summary.pull_request,
+        pull_request_condition=summary.condition,
         updated_at=summary.updated_at,
     )

@@ -434,6 +434,7 @@ def issue_page(
             return None
         log, log_error = _stored_log(store, issue)
         plan, plan_error = _stored_plan(store, issue)
+        condition = store.pull_request_condition(issue)
     except SchemaChangedError as error:
         message = restart(error)
         return IssuePage(
@@ -445,6 +446,7 @@ def issue_page(
         page.card = IssueCard(slug=slug, number=number, url=issue.url, error=log_error)
     if plan_error is not None:
         page.plan_error = plan_error
+    page.card.pull_request_condition = condition
     return page
 
 

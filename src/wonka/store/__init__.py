@@ -17,15 +17,19 @@ from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import branch
 from wonka.store.sqlite import DATABASE, SQLiteStore
 from wonka.store.store import (
+    Checks,
     HistoryRow,
     IssueHeldError,
     IssueSummary,
     Lesson,
     LessonOrigin,
+    Mergeable,
     Outage,
     OutageReason,
     Outcome,
+    PullRequestCondition,
     RepositoryCounts,
+    Review,
     RunSummary,
     SchemaChangedError,
     Store,
@@ -35,15 +39,19 @@ from wonka.store.store import (
 )
 
 __all__ = [
+    "Checks",
     "HistoryRow",
     "IssueHeldError",
     "IssueSummary",
     "Lesson",
     "LessonOrigin",
+    "Mergeable",
     "Outage",
     "OutageReason",
     "Outcome",
+    "PullRequestCondition",
     "RepositoryCounts",
+    "Review",
     "RunSummary",
     "SchemaChangedError",
     "Store",

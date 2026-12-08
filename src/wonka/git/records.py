@@ -213,7 +213,8 @@ class PullRequest:
     """An open pull request; `head_commit` is the commit its checks ran on.
 
     `node_id` is its GraphQL id, which changing its draft state needs, and
-    `branch` the name of its head branch.
+    `branch` the name of its head branch. `mergeable` says whether it merges
+    without conflict, None while GitHub has not worked it out.
     """
 
     number: int
@@ -223,6 +224,7 @@ class PullRequest:
     node_id: str = ""
     title: str = ""
     branch: str = ""
+    mergeable: bool | None = None
 
 
 @dataclass(frozen=True)

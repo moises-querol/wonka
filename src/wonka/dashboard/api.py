@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from wonka.dashboard.groups import STALE_AFTER, Counts, counts_of, filters
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
-from wonka.store import SchemaChangedError, Store
+from wonka.store import PullRequestCondition, SchemaChangedError, Store
 from wonka.workspace.issue import CLEAN_OUTCOMES, RESTING_STATUSES
 from wonka.workspace.log import UNREADABLE, unread_version
 
@@ -70,6 +70,8 @@ class IssueCard(BaseModel):
 
     `active` says a call is working on the issue now. A card whose log is
     missing or unreadable holds only its slug, number, URL, and `error`.
+    `pull_request_condition` is what serve and clean last learned of its
+    pull request, from the store, not GitHub.
     """
 
     slug: str
@@ -82,6 +84,7 @@ class IssueCard(BaseModel):
     step_error: str | None = None
     active: bool = False
     pull_request_url: str | None = None
+    pull_request_condition: PullRequestCondition | None = None
     trace: Trace | None = None
     error: str | None = None
 

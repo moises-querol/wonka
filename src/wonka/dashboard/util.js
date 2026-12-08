@@ -74,6 +74,43 @@ function rowState(card) {
   return "idle";
 }
 
+// A pull request's checks, review, and mergeability, as serve and clean last
+// learned them, each with how long ago it changed. Values are enum words.
+const CONDITION_PARTS = [
+  ["checks", { passing: "passed", failing: "failed", pending: "running" }],
+  ["review", { approved: "passed", changes_requested: "failed", none: "idle" }],
+  ["mergeable", { clean: "passed", conflict: "failed", unknown: "idle" }],
+];
+const CONDITION_WORDS = {
+  checks: { passing: "checks passing", failing: "checks failing", pending: "checks pending" },
+  review: { approved: "approved", changes_requested: "changes requested", none: "no review" },
+  mergeable: { clean: "no conflict", conflict: "conflict", unknown: "mergeability unknown" },
+};
+
+// "3 hours ago" as "3h", for a badge.
+function shortAgo(time) {
+  const words = ago(time);
+  const match = /^(\d+) (\w)/.exec(words);
+  return match ? `${match[1]}${match[2]}` : words;
+}
+
+function conditionBadges(condition) {
+  if (!condition) return null;
+  const node = el("div", { class: "condition" });
+  for (const [key, states] of CONDITION_PARTS) {
+    const value = condition[key];
+    if (!value) continue;
+    const since = condition[`${key}_at`];
+    const words = CONDITION_WORDS[key][value] || value;
+    node.append(el("span", {
+      class: `badge ${states[value] || ""}`,
+      title: `${words} since ${since}, as last learned from GitHub`,
+      text: `${words} · ${shortAgo(since)}`,
+    }));
+  }
+  return node.childNodes.length ? node : null;
+}
+
 function chip(label, state, url, title) {
   return link(url, {
     class: `chip ${state}`,

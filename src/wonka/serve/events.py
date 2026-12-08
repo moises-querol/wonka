@@ -2,8 +2,9 @@
 
 A delivery's payload is untrusted: only the event's name, the repository,
 issue or pull request numbers, comment ids, branches, and commits are read
-from it. Cancellation is verified against the current comment on GitHub;
-the step reads everything else from GitHub, as `work` does.
+from it, and the states `conditions` parses. Cancellation is verified
+against the current comment on GitHub; the step reads everything else from
+GitHub, as `work` does.
 """
 
 from __future__ import annotations
@@ -110,7 +111,7 @@ class Router:
         if event in ("pull_request_review", "pull_request_review_comment"):
             if action == "deleted":
                 return []
-            return self._branch(slug, payload["pull_request"]["head"]["ref"])
+            return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
         if event == "check_suite":
             return self._checks(slug, action, payload["check_suite"])
         if event == "status":
@@ -166,7 +167,7 @@ class Router:
         number = int(issue["number"])
         if "pull_request" in issue:
             pull_request = self.github.read_pull_request(slug, number)
-            return self._branch(slug, pull_request.branch)
+            return self.branch_issues(slug, pull_request.branch)
         labels = {label.get("name") for label in issue.get("labels") or []}
         reference = self._issue(slug, number)
         if self.label in labels or plans.filed_piece(reference):
@@ -192,7 +193,7 @@ class Router:
         """The issues of these branches, each counted once."""
         found: list[IssueReference] = []
         for branch in branches:
-            for reference in self._branch(slug, branch):
+            for reference in self.branch_issues(slug, branch):
                 if reference not in found:
                     found.append(reference)
         return found
@@ -200,7 +201,7 @@ class Router:
     def _issue(self, slug: str, number: object) -> IssueReference:
         return IssueReference.from_slug(slug, int(str(number)), self.github.host)
 
-    def _branch(self, slug: str, branch: str) -> list[IssueReference]:
+    def branch_issues(self, slug: str, branch: str) -> list[IssueReference]:
         """The issue a branch under Wonka's prefix belongs to, if it is one.
 
         A branch named after an issue of another repository counts only when

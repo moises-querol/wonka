@@ -1,0 +1,69 @@
+{
+  "action": "created",
+  "check_run": {
+    "id": 128620228,
+    "node_id": "MDg6Q2hlY2tSdW4xMjg2MjAyMjg=",
+    "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "external_id": "",
+    "html_url": "https://github.com/acme/widgets/runs/128620228",
+    "status": "queued",
+    "conclusion": null,
+    "started_at": "2026-12-08T17:30:17Z",
+    "completed_at": null,
+    "output": {
+      "title": "Tests",
+      "summary": "<b>untrusted</b>",
+      "text": null
+    },
+    "name": "tests",
+    "check_suite": {
+      "id": 118578147,
+      "head_branch": "wonka/42-x",
+      "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+      "status": "queued",
+      "conclusion": null
+    },
+    "app": {
+      "id": 15368,
+      "slug": "github-actions",
+      "name": "GitHub Actions"
+    },
+    "pull_requests": [
+      {
+        "url": "https://api.github.com/repos/acme/widgets/pulls/7",
+        "id": 1934,
+        "number": 7,
+        "head": {
+          "ref": "wonka/42-x",
+          "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "repo": {
+            "id": 1296269,
+            "name": "widgets"
+          }
+        },
+        "base": {
+          "ref": "main",
+          "sha": "f95f852bd8fca8fcc58a9a2d6c842781e32a215e",
+          "repo": {
+            "id": 1296269,
+            "name": "widgets"
+          }
+        }
+      }
+    ]
+  },
+  "repository": {
+    "id": 1296269,
+    "node_id": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+    "name": "widgets",
+    "full_name": "acme/widgets",
+    "private": false,
+    "default_branch": "main",
+    "html_url": "https://github.com/acme/widgets"
+  },
+  "sender": {
+    "login": "octocat",
+    "id": 1,
+    "type": "User"
+  }
+}

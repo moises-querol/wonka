@@ -125,6 +125,38 @@ runs = sa.Table(
     sa.UniqueConstraint("issue_id", "run"),
 )
 
+# What Wonka last learned of an issue's pull request `number`: its checks,
+# review, and mergeability, each with when it was learned, and `learned_at`,
+# the last of those. A row of another number than the issue's pull request is
+# stale and reads as none.
+pull_requests = sa.Table(
+    "pull_requests",
+    metadata,
+    sa.Column(
+        "issue_id",
+        sa.Integer,
+        sa.ForeignKey("issues.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("number", sa.Integer, nullable=False),
+    sa.Column("checks", sa.Text),
+    sa.Column("checks_at", sa.Text),
+    sa.Column("review", sa.Text),
+    sa.Column("review_at", sa.Text),
+    sa.Column("mergeable", sa.Text),
+    sa.Column("mergeable_at", sa.Text),
+    sa.Column("learned_at", sa.Text, nullable=False),
+    sa.CheckConstraint("checks IN ('passing', 'failing', 'pending')", name="checks"),
+    sa.CheckConstraint(
+        "review IN ('approved', 'changes_requested', 'none')", name="review"
+    ),
+    sa.CheckConstraint(
+        "mergeable IN ('clean', 'conflict', 'unknown')", name="mergeable"
+    ),
+    # Finds the pull requests learned of since a poll's last answer.
+    sa.Index("pull_requests_by_learned", "learned_at"),
+)
+
 # `lesson` is the rule alone; its source is in the other columns. A source
 # issue has no ON DELETE action, so a delete that would orphan it fails.
 lessons = sa.Table(

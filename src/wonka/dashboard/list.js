@@ -21,6 +21,17 @@ const SORTS = [
   ["repository", "Repository"],
   ["-number", "Number"],
 ];
+// The pull request filters a list offers, each a `part=value` query pair.
+const PULL_REQUEST_FILTERS = [
+  ["", "Any pull request"],
+  ["checks=failing", "Checks failing"],
+  ["checks=pending", "Checks pending"],
+  ["checks=passing", "Checks passing"],
+  ["review=changes_requested", "Changes requested"],
+  ["review=approved", "Approved"],
+  ["mergeable=conflict", "Conflict"],
+  ["mergeable=clean", "No conflict"],
+];
 const ISSUE_FRAGMENT = /^(.+)\/issues\/(\d+)$/;
 // `?stale_after=<seconds>` on the page's own address sets the stale rule.
 const STALE_AFTER = new URLSearchParams(location.search).get("stale_after");
@@ -35,7 +46,7 @@ const page = {
   data: null,
   // The list's filters, its cursors (the first page's is null), and the
   // `as_of` of its last full answer, which a poll asks for changes since.
-  list: { status: "", q: "", sort: "-updated", cursors: [null], asOf: null },
+  list: { status: "", q: "", sort: "-updated", pr: "", cursors: [null], asOf: null },
 };
 
 function readFragment() {
@@ -52,17 +63,28 @@ function readFragment() {
     status: params.get("status") || "",
     q: params.get("q") || "",
     sort: params.get("sort") || "-updated",
+    pr: prFilter(params),
     cursors: [null],
     asOf: null,
   };
 }
 
+// The pull request filter a fragment's query names, if it names a known one.
+function prFilter(params) {
+  const found = PULL_REQUEST_FILTERS.find(([value]) => {
+    const [key, wanted] = value.split("=");
+    return value && params.get(key) === wanted;
+  });
+  return found ? found[0] : "";
+}
+
 // The fragment of a list: one repository's, or every repository's.
-function listFragment(repository, status, q, sort) {
+function listFragment(repository, status, q, sort, pr) {
   const params = new URLSearchParams();
   if (status) params.set("status", status);
   if (q) params.set("q", q);
   if (sort && sort !== "-updated") params.set("sort", sort);
+  if (pr) params.set(...pr.split("="));
   const query = params.toString();
   const path = repository ? encodeURIComponent(repository) : "issues";
   return `#${path}${query ? "?" + query : ""}`;
@@ -96,6 +118,7 @@ function listStatus() {
 function listRoute(extra) {
   const params = new URLSearchParams({ status: listStatus(), sort: page.list.sort });
   if (page.list.q) params.set("q", page.list.q);
+  if (page.list.pr) params.set(...page.list.pr.split("="));
   if (STALE_AFTER) params.set("stale_after", STALE_AFTER);
   for (const [key, value] of Object.entries(extra || {})) {
     if (value === null || value === undefined) params.delete(key);
@@ -142,7 +165,7 @@ function issueRow(card) {
           title: card.title || "" }),
         el("span", { class: "number", text: `#${card.number}` }), where,
         link(card.url, { class: "out", text: "↗", title: "Open on GitHub" })),
-      meta),
+      meta, conditionBadges(card.pull_request_condition)),
     trace(card),
     el("div", {}, el("span", { class: `badge ${state}`, text: card.status })),
     el("div", { class: "updated", text: ago(card.updated_at) }));
@@ -187,7 +210,8 @@ function renderSidebar() {
 function setList(changes) {
   Object.assign(page.list, changes, { cursors: [null], asOf: null });
   history.replaceState(null, "",
-    listFragment(page.selected, page.list.status, page.list.q, page.list.sort));
+    listFragment(page.selected, page.list.status, page.list.q, page.list.sort,
+      page.list.pr));
   refresh();
 }
 
@@ -210,8 +234,15 @@ function listToolbar() {
       return option;
     }));
   sort.addEventListener("change", () => setList({ sort: sort.value }));
+  const pr = el("select", { class: "sort", "aria-label": "Pull request" },
+    ...PULL_REQUEST_FILTERS.map(([value, label]) => {
+      const option = el("option", { value, text: label });
+      option.selected = value === page.list.pr;
+      return option;
+    }));
+  pr.addEventListener("change", () => setList({ pr: pr.value }));
   return el("div", { class: "toolbar" },
-    el("label", { class: "search filter" }, search), sort);
+    el("label", { class: "search filter" }, search), pr, sort);
 }
 
 function pager(data) {
@@ -275,20 +306,21 @@ function renderList() {
       el("div", { text: "Issue" }), el("div", { text: "Steps" }),
       el("div", { text: "Status" }), el("div", { class: "updated", text: "Last update" })),
     ...(cards.length ? cards.map(issueRow) : [el("div", { class: "empty",
-      text: page.list.q || current ? "No issue matches this filter." :
+      text: page.list.q || page.list.pr || current ? "No issue matches this filter." :
         page.all ? "No issues." :
         "No open issues. Choose All to show merged and closed ones." })]));
   body.replaceChildren(...[heading, subtitle, stats, filter, listToolbar(), rows,
     data.cursor || page.list.cursors.length > 1 ? pager(data) : null].filter(Boolean));
 }
 
-// A list's poll asks only for issues saved since its last answer, in any
-// status, and reads its page again only when one was or a count moved, as
-// one does when an issue goes stale.
+// A list's poll asks only for issues saved, or whose pull request was learned
+// of, since its last answer, in any status, and reads its page again only
+// when one was or a count moved, as one does when an issue goes stale.
 async function refreshList() {
   if (page.data && page.list.asOf) {
     const changed = (await getJson(listRoute({
-      status: "all", sort: null, q: null, limit: 1, since: page.list.asOf,
+      status: "all", sort: null, q: null, checks: null, review: null, mergeable: null,
+      limit: 1, since: page.list.asOf,
     }))).data;
     const moved = JSON.stringify(changed.counts) !== JSON.stringify(page.data.counts);
     if (!changed.error && !changed.issues.length && !moved) return;

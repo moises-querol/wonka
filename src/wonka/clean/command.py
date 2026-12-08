@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import datetime, timedelta
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 from wonka import sandbox
 from wonka.clean import retention as policy
@@ -18,7 +19,7 @@ from wonka.clean.retention import (
     learned,
 )
 from wonka.config import RetentionSettings
-from wonka.git import AppError, GitError, GitHub
+from wonka.git import AppError, Check, Comment, GitError, GitHub, PullRequest
 from wonka.profiles import read_merged_profile
 from wonka.settings import (
     configured_images,
@@ -28,7 +29,7 @@ from wonka.settings import (
     workspace_root,
     workspace_store,
 )
-from wonka.store import IssueHeldError, Store
+from wonka.store import Checks, IssueHeldError, Mergeable, Review, Store
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import FINISHED, Log
 
@@ -66,6 +67,7 @@ def _record_ending(
         )
         return False
     if state not in FINISHED:
+        _learn_condition(workspace, log["repository"], number, github)
         return False
     if state == "merged":
         profile = read_merged_profile(github, log["repository"], number, workspace.root)
@@ -77,6 +79,62 @@ def _record_ending(
     log["status"] = state
     workspace.write_log(log, touch=False)
     return True
+
+
+def _learn_condition(
+    workspace: IssueWorkspace, slug: str, number: int, github: GitHub
+) -> None:
+    """Learn an open pull request's checks, review, and mergeability anew.
+
+    What GitHub answers is the whole of it, so it replaces what serve learned
+    from deliveries. A lookup that fails is printed, and the clean goes on.
+    """
+    try:
+        pull_request = github.read_pull_request(slug, number)
+        checks = github.checks(slug, pull_request.head_commit)
+        reviews = github.reviews(slug, number)
+    except (AppError, GitError) as error:
+        print(
+            f"{workspace.root}: could not read the pull request's condition: {error}",
+            file=sys.stderr,
+        )
+        return
+    at = datetime.now(UTC).isoformat(timespec="seconds")
+    workspace.store.learn_pull_request(
+        workspace.issue,
+        number,
+        lambda condition: condition.learned(
+            at, _checks(checks), _review(reviews), _mergeable(pull_request)
+        ),
+    )
+
+
+def _checks(checks: Sequence[Check]) -> Checks | None:
+    """Failing when one failed, else pending while one runs; None with none."""
+    if any(check.failed for check in checks):
+        return "failing"
+    if any(check.pending for check in checks):
+        return "pending"
+    return "passing" if checks else None
+
+
+def _review(reviews: Sequence[Comment]) -> Review:
+    """The verdict of each reviewer's latest approval, change request, or
+    dismissal; a change request outweighs an approval."""
+    latest = {
+        review.author: review.state
+        for review in reviews
+        if review.state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+    }
+    if "CHANGES_REQUESTED" in latest.values():
+        return "changes_requested"
+    return "approved" if "APPROVED" in latest.values() else "none"
+
+
+def _mergeable(pull_request: PullRequest) -> Mergeable:
+    if pull_request.mergeable is None:
+        return "unknown"
+    return "clean" if pull_request.mergeable else "conflict"
 
 
 def run(args: argparse.Namespace) -> int:

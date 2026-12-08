@@ -16,6 +16,7 @@ import os
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing, suppress
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -366,6 +367,19 @@ def backup_path(path: Path, revision: str) -> Path:
 def backups(path: Path) -> list[Path]:
     """Every copy changes made of the database at `path`, by name."""
     return sorted(path.parent.glob(f"{path.name}.v*.backup"))
+
+
+def forget_backups(path: Path, before: datetime | None) -> list[str]:
+    """Delete the copies of the database at `path` written before `before`,
+    or every one when it is None; return their paths."""
+    deleted = []
+    for backup in backups(path):
+        written = datetime.fromtimestamp(backup.stat().st_mtime, UTC)
+        if before is not None and written >= before:
+            continue
+        _discard(backup)
+        deleted.append(str(backup))
+    return deleted
 
 
 def _copy(path: Path, target: Path) -> None:
