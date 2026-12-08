@@ -8,14 +8,16 @@ does not exist yet is never opened, so the dashboard creates no database.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from wonka.dashboard.groups import STALE_AFTER, Counts, counts_of, filters
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.store import SchemaChangedError, Store
 from wonka.workspace.issue import CLEAN_OUTCOMES, RESTING_STATUSES
-from wonka.workspace.log import FINISHED, UNREADABLE, unread_version
+from wonka.workspace.log import UNREADABLE, unread_version
 
 # How a step of an issue's trace ended, or that it is going on now.
 StepState = Literal["passed", "failed", "running", "not_reached"]
@@ -64,12 +66,13 @@ class Trace(BaseModel):
 
 
 class IssueCard(BaseModel):
-    """One issue of a repository's view.
+    """One issue of a list, of its repository `slug`.
 
     `active` says a call is working on the issue now. A card whose log is
-    missing or unreadable holds only its number, URL, and `error`.
+    missing or unreadable holds only its slug, number, URL, and `error`.
     """
 
+    slug: str
     number: int
     url: str
     title: str | None = None
@@ -106,60 +109,48 @@ class Sidebar(BaseModel):
     error: str | None = None
 
 
-class RepositoryView(BaseModel):
-    """A repository's issue cards, or the error that stops the whole page."""
-
-    kind: Literal["repository"] = "repository"
-    slug: str
-    issues: list[IssueCard]
-    error: str | None = None
-
-
 def sidebar(
-    store: Store, host: GitHubHost = GITHUB_COM, show_all: bool = False
+    store: Store,
+    host: GitHubHost = GITHUB_COM,
+    show_all: bool = False,
+    now: datetime | None = None,
 ) -> Sidebar:
-    """One entry per repository with issues in the store.
+    """One entry per repository with issues in the store, read from counts.
 
     The state and count cover the issues the view shows: finished ones only
     with `show_all`. The last update covers every issue of the repository.
+    No log is read.
     """
+    if not store.exists():
+        return Sidebar(entries=[])
+    groups = filters(now or datetime.now(UTC), STALE_AFTER)
     try:
-        cards = _cards(store, host)
+        rows = store.count_summaries(
+            {name: groups[name] for name in ("open", "running", "failed")}
+        )
     except SchemaChangedError as error:
         return Sidebar(entries=[], error=restart(error))
-    entries = []
-    for slug, issues in cards.items():
-        shown = [card for card in issues if show_all or not _finished(card)]
-        times = [card.updated_at for card in issues if card.updated_at]
-        entries.append(
+    return Sidebar(
+        entries=[
             SidebarEntry(
                 kind="repository",
-                id=slug,
-                label=slug,
-                route=REPOSITORY_ROUTE.format(slug=slug),
-                state=_repository_state(shown),
-                issues=len(shown),
-                updated_at=max(times, default=None),
+                id=row.slug,
+                label=row.slug,
+                route=REPOSITORY_ROUTE.format(slug=row.slug),
+                state=repository_state(counts_of(row)),
+                issues=row.issues if show_all else row.counts["open"],
+                updated_at=row.updated_at,
             )
-        )
-    return Sidebar(entries=entries)
+            for row in rows
+        ]
+    )
 
 
-def repository(
-    store: Store, slug: str, host: GitHubHost = GITHUB_COM, show_all: bool = False
-) -> RepositoryView | None:
-    """The cards of the repository's issues, or None if it has none stored.
-
-    Finished issues are left out unless `show_all` asks for them.
-    """
-    try:
-        cards = _cards(store, host, only=slug)
-    except SchemaChangedError as error:
-        return RepositoryView(slug=slug, issues=[], error=restart(error))
-    if slug not in cards:
-        return None
-    issues = [card for card in cards[slug] if show_all or not _finished(card)]
-    return RepositoryView(slug=slug, issues=issues)
+def repository_state(counts: Counts) -> RepositoryState:
+    """Running while any issue is, else failed while any failed."""
+    if counts.running:
+        return "running"
+    return "failed" if counts.failed else "passed"
 
 
 def restart(error: SchemaChangedError) -> str:
@@ -167,34 +158,8 @@ def restart(error: SchemaChangedError) -> str:
     return f"{error} Restart the dashboard."
 
 
-def _cards(
-    store: Store, host: GitHubHost, only: str | None = None
-) -> dict[str, list[IssueCard]]:
-    """Every stored issue's card, by repository, or only those of the `only`
-    repository; nothing if no store exists."""
-    if not store.exists():
-        return {}
-    cards: dict[str, list[IssueCard]] = {}
-    for slug, number in store.issues(only):
-        issue = IssueReference.from_slug(slug, number, host)
-        cards.setdefault(slug, []).append(_card(store, issue))
-    return cards
-
-
-def _finished(card: IssueCard) -> bool:
-    return card.status in FINISHED
-
-
-def _repository_state(cards: list[IssueCard]) -> RepositoryState:
-    if any(card.active for card in cards):
-        return "running"
-    if any(card.error or card.status == "failed" for card in cards):
-        return "failed"
-    return "passed"
-
-
-def _card(store: Store, issue: IssueReference) -> IssueCard:
-    """The issue's card; `SchemaChangedError` stops the whole page."""
+def read_card(store: Store, issue: IssueReference) -> IssueCard:
+    """The issue's card from its log; `SchemaChangedError` stops the page."""
     try:
         log = store.log(issue)
     except UNREADABLE as error:
@@ -219,7 +184,7 @@ def card_of(issue: IssueReference, log: Mapping[str, Any] | None) -> IssueCard:
 
 
 def _error_card(issue: IssueReference, error: str) -> IssueCard:
-    return IssueCard(number=issue.number, url=issue.url, error=error)
+    return IssueCard(slug=issue.slug, number=issue.number, url=issue.url, error=error)
 
 
 def _read_card(issue: IssueReference, log: Mapping[str, Any]) -> IssueCard:
@@ -233,6 +198,7 @@ def _read_card(issue: IssueReference, log: Mapping[str, Any]) -> IssueCard:
     last_step = log.get("last_step") or {}
     active = status not in RESTING_STATUSES
     return IssueCard(
+        slug=issue.slug,
         number=issue.number,
         url=details.get("url") or issue.url,
         title=details.get("title"),

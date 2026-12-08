@@ -7,8 +7,11 @@ import pytest
 from helpers import PULL_REQUEST_URL
 
 from wonka.dashboard import api
+from wonka.dashboard.groups import ALL
+from wonka.dashboard.lists import ListParams, issue_list
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.store import SchemaChangedError, Store, open_store
+from wonka.store import sqlite as sqlite_store
 from wonka.workspace.log import LOG_VERSION
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/{number}"
@@ -103,21 +106,35 @@ def _run(
     return run
 
 
-def card(store: Store, number: int, show_all: bool = False) -> api.IssueCard:
-    view = api.repository(store, "acme/widgets", show_all=show_all)
-    assert view is not None
-    return next(card for card in view.issues if card.number == number)
+def listed(store: Store, status: str = "open", **params: Any) -> list[api.IssueCard]:
+    """The cards of acme/widgets that a list of `status` shows, by number."""
+    query = ListParams(
+        status=status, repository="acme/widgets", sort="number", **params
+    )
+    return issue_list(store, query).issues
+
+
+def card(store: Store, number: int) -> api.IssueCard:
+    return next(card for card in listed(store, ALL) if card.number == number)
 
 
 def test_sidebar_lists_each_repository_with_its_state_count_and_last_update(
-    store: Store,
+    store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    save(store, 1, "acme/gadgets", status="implementing")
-    save(store, 2, "acme/gadgets", updated_at="2026-12-03T10:00:00+00:00")
-    save(store, 3, "acme/tools", status="failed")
-    save(store, 4, "acme/tools")
-    save(store, 5, "acme/widgets", status="pr_open")
-    save(store, 6, "acme/widgets", status="merged")
+    for day, (number, slug, status) in enumerate(
+        [
+            (1, "acme/gadgets", "implementing"),
+            (3, "acme/tools", "failed"),
+            (4, "acme/tools", "planned"),
+            (5, "acme/widgets", "pr_open"),
+            (6, "acme/widgets", "merged"),
+            (2, "acme/gadgets", "planned"),
+        ],
+        start=1,
+    ):
+        saved = f"2026-12-0{day}T10:00:00+00:00"
+        monkeypatch.setattr(sqlite_store, "_now", lambda saved=saved: saved)
+        save(store, number, slug, status=status)
 
     sidebar = api.sidebar(store)
 
@@ -126,9 +143,9 @@ def test_sidebar_lists_each_repository_with_its_state_count_and_last_update(
         (entry.kind, entry.id, entry.state, entry.issues, entry.updated_at)
         for entry in sidebar.entries
     ] == [
-        ("repository", "acme/gadgets", "running", 2, "2026-12-03T10:00:00+00:00"),
-        ("repository", "acme/tools", "failed", 2, "2026-12-01T10:00:00+00:00"),
-        ("repository", "acme/widgets", "passed", 1, "2026-12-01T10:00:00+00:00"),
+        ("repository", "acme/gadgets", "running", 2, "2026-12-06T10:00:00+00:00"),
+        ("repository", "acme/tools", "failed", 2, "2026-12-03T10:00:00+00:00"),
+        ("repository", "acme/widgets", "passed", 1, "2026-12-05T10:00:00+00:00"),
     ]
     assert sidebar.entries[0].route == "/api/repositories/acme/gadgets"
     assert sidebar.entries[0].label == "acme/gadgets"
@@ -161,6 +178,7 @@ def test_card_shows_the_issue_its_step_and_links(store: Store) -> None:
     shown = card(store, 7)
 
     assert shown.model_dump(exclude={"trace"}) == {
+        "slug": "acme/widgets",
         "number": 7,
         "url": ISSUE_URL.format(number=7),
         "title": "Issue 7",
@@ -192,23 +210,18 @@ def test_card_marks_an_issue_a_call_works_on_and_why_a_step_stopped(
     )
 
 
-def test_finished_issues_appear_only_with_all(store: Store) -> None:
+def test_finished_issues_appear_only_in_a_list_of_all(store: Store) -> None:
     save(store, 1, status="merged")
     save(store, 2)
 
-    hidden = api.repository(store, "acme/widgets")
-    shown = api.repository(store, "acme/widgets", show_all=True)
-
-    assert hidden is not None
-    assert shown is not None
-    assert [issue.number for issue in hidden.issues] == [2]
-    assert [issue.number for issue in shown.issues] == [1, 2]
+    assert [issue.number for issue in listed(store)] == [2]
+    assert [issue.number for issue in listed(store, ALL)] == [1, 2]
 
 
-def test_unknown_repository_is_none(store: Store) -> None:
+def test_unknown_repository_lists_nothing(store: Store) -> None:
     save(store, 1)
 
-    assert api.repository(store, "acme/missing") is None
+    assert issue_list(store, ListParams(repository="acme/missing")).issues == []
 
 
 def test_trace_of_a_published_issue(store: Store) -> None:
@@ -347,7 +360,7 @@ def test_pull_request_step(store: Store, status: str, state: str) -> None:
         fields["pull_request"] = {"number": 7, "url": PULL_REQUEST_URL}
     save(store, 1, **fields)
 
-    trace = card(store, 1, show_all=True).trace
+    trace = card(store, 1).trace
 
     assert trace is not None
     assert trace.pull_request.state == state
@@ -372,16 +385,13 @@ def test_bad_log_is_an_error_card_that_spares_the_others(
     store.save_log(IssueReference.from_slug("acme/widgets", 1, GITHUB_COM), log)
     save(store, 2)
 
-    view = api.repository(store, "acme/widgets")
+    broken, fine = listed(store)
 
-    assert view is not None
-    broken, fine = view.issues
     assert broken.number == 1
     assert broken.error
     assert broken.url == ISSUE_URL.format(number=1)
     assert broken.trace is None
     assert fine.error is None
-    assert api.sidebar(store).entries[0].state == "failed"
 
 
 def test_missing_log_is_an_error_card(store: Store) -> None:
@@ -394,7 +404,7 @@ def test_no_database_is_an_empty_sidebar_and_stays_absent(tmp_path: Path) -> Non
     store = open_store(tmp_path / "workspace")
 
     assert api.sidebar(store) == api.Sidebar(entries=[])
-    assert api.repository(store, "acme/widgets") is None
+    assert issue_list(store, ListParams()).issues == []
     assert not store.exists()
     assert not (tmp_path / "workspace").exists()
 
@@ -404,16 +414,16 @@ def test_schema_change_is_a_page_wide_error(
 ) -> None:
     save(store, 1)
 
-    def changed(slug: str | None = None) -> list[tuple[str, int]]:
+    def changed(*_: object, **__: object) -> None:
         raise SchemaChangedError("wonka.db has schema revision 9.")
 
-    monkeypatch.setattr(store, "issues", changed)
+    monkeypatch.setattr(store, "summaries", changed)
+    monkeypatch.setattr(store, "count_summaries", changed)
 
     sidebar = api.sidebar(store)
-    view = api.repository(store, "acme/widgets")
+    view = issue_list(store, ListParams(repository="acme/widgets"))
 
     assert sidebar.entries == []
     assert sidebar.error == "wonka.db has schema revision 9. Restart the dashboard."
-    assert view is not None
     assert view.error == sidebar.error
     assert view.issues == []

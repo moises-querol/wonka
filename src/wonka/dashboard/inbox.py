@@ -2,9 +2,11 @@
 
 An issue waits while its log records `waiting`, which `work` sets in a
 situation that asks for a person and clears once the issue goes on. Merged
-and closed issues never wait, whatever the page's scope. Like the rest of the
-API it only reads the store, and an issue whose log is missing or unreadable
-is left out, so it stops none of the others.
+and closed issues never wait, whatever the page's scope. The store's
+summaries find the waiting issues, so only their logs are read, for what
+each entry shows. Like the rest of the API it only reads the store, and an
+issue whose log is missing or unreadable is left out, so it stops none of
+the others.
 """
 
 from __future__ import annotations
@@ -16,9 +18,13 @@ from typing import Any
 from pydantic import BaseModel
 
 from wonka.dashboard.api import restart
+from wonka.dashboard.groups import WAITING
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.store import SchemaChangedError, Store
 from wonka.workspace.log import FINISHED, UNREADABLE, unread_version
+
+# How many waiting issues the inbox reads at a time.
+PAGE = 200
 
 
 class InboxEntry(BaseModel):
@@ -52,14 +58,19 @@ def inbox(store: Store, host: GitHubHost = GITHUB_COM) -> Inbox:
         return Inbox(entries=[])
     entries: list[tuple[datetime, InboxEntry]] = []
     try:
-        for slug, number in store.issues():
-            issue = IssueReference.from_slug(slug, number, host)
-            try:
-                entry = _entry(issue, store.log(issue))
-                if entry is not None:
-                    entries.append((_moment(entry.since), entry))
-            except UNREADABLE:
-                continue
+        cursor: str | None = None
+        while True:
+            page = store.summaries(WAITING, "number", cursor=cursor, limit=PAGE)
+            for summary in page.summaries:
+                issue = IssueReference.from_slug(summary.slug, summary.number, host)
+                try:
+                    entry = _entry(issue, store.log(issue))
+                    if entry is not None:
+                        entries.append((_moment(entry.since), entry))
+                except UNREADABLE:
+                    continue
+            if (cursor := page.cursor) is None:
+                break
     except SchemaChangedError as error:
         return Inbox(entries=[], error=restart(error))
     entries.sort(key=lambda item: item[0])
