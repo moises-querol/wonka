@@ -91,6 +91,14 @@ guidelines and conventions, including any required documentation updates.
 When the issue is ambiguous or underspecified, record your assumptions as open
 questions instead of inventing scope.
 
+A change to persisted data, such as a database schema, an ORM model, a stored
+file or serialization format, or a cache or queue payload, also needs a
+migration step, even when the issue names only the model. Read the
+repository's existing migrations first, and plan the new one with the same
+tool, in the same folder, named the same way. When it has none, do not add
+migration tooling: say under Risks and open questions how existing data is
+handled.
+
 The agents that implement the plan may not change anything under
 `.github/workflows`, edit `.env`, install dependencies or change a lock file
 outside the commands the guidelines name, run `git` or `gh`, reach the
@@ -113,6 +121,9 @@ The choices the issue leaves open that this plan settles, such as a name, a
 default value, a version, or whether to keep or remove an old path, one per
 line with a short reason. The implementer takes them as given and does not
 revisit them. Omit the section when the issue leaves nothing to decide.
+A change to persisted data settles how existing data is backfilled, whether
+the migration can be reversed, and how the version already deployed keeps
+working with it.
 
 ## Steps
 An ordered list of implementation steps. For each step name the file to change
@@ -140,11 +151,15 @@ outcomes every change must meet anyway, such as the tests, lint, or CI
 passing: the rounds and CI check them, and the review cannot run commands to
 judge them. When the issue lists acceptance criteria of its own, include each
 of them but those, reworded only to make it verifiable or merged with a
-related one. Write it as a list, without subheadings.
+related one. For a change to persisted data, include one item saying the
+migration exists and matches the model change. Write it as a list, without
+subheadings.
 
 ## For a person
 What only a person can do for this issue, each item saying what to do.
-Omit the section when the issue needs nothing from a person. When everything
+Release steps a pull request cannot carry belong here too, such as backing up
+and then running the migration on production data. Omit the section when the
+issue needs nothing from a person. When everything
 the issue asks for belongs here, such as adding dependencies, leave out
 `## Steps`, `## Tests`, and `## Acceptance criteria`: the plan is not carried
 out, and a person is shown this section instead.
@@ -168,7 +183,10 @@ carried out, and Wonka closes the issue, showing this section.
 When the issue needs more than one pull request, the pieces to file instead,
 one per pull request. A plan with this section has no other sections and no
 `## Category`: it is never carried out, so it records no profile. An issue
-that fits one pull request gets no such section. Each piece is a subsection
+that fits one pull request gets no such section, unless a change to persisted
+data would break the running version when shipped at once: then split it into
+stages, such as expand, migrate, and contract, each piece naming the one
+before it under `After`. Each piece is a subsection
 with these fields, each starting its own line:
 
 ```markdown

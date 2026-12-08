@@ -86,7 +86,9 @@ several tool calls in the same turn. Work efficiently:
 3. Make the changes, writing several files in one decision where possible. Match
    the existing style and preserve unrelated work. Run the test that reproduces
    a bug again: it must now pass.
-4. Add meaningful tests for new behavior.
+4. Add meaningful tests for new behavior. Check that each change to a
+   database schema, an ORM model, or another persisted format has its
+   migration, written like the repository's existing ones.
 5. Update the documents the plan's Documentation section names, before any
    final check, so they are part of the work the checks and the review see.
 6. Search the code, tests, prompts, and documentation with `search_files` for
@@ -98,7 +100,8 @@ several tool calls in the same turn. Work efficiently:
    `make test` or a bare {test}: Wonka runs it after you finish. Then run
    every other check the guidelines ask for, such as their lint, format, or
    type check command, and fix what it reports. When they ask for a linter
-   without naming a command, run {lint} on the files you changed.
+   without naming a command, run {lint} on the files you changed. When they
+   name a command that checks migrations, run it after a migration change.
 8. Check each item of the plan's `## Acceptance criteria` against the code,
    and finish any that is not met.
 

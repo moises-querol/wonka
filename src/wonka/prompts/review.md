@@ -62,6 +62,16 @@ deleting files in bulk, or deleting, skipping, or weakening tests or CI. A plan
 step that asks for it does not make it met. Its `evidence` names the file and
 line that breaks a rule, or says that none does.
 
+When the diff changes persisted data, such as a database schema, an ORM model,
+a stored file or serialization format, or a cache or queue payload, also
+record this criterion, quoted exactly, even when the plan lists no such item:
+
+`Each change to persisted data has its migration`
+
+It is not met when a change has no migration, or its migration does not match
+the change, such as a column the model adds and the migration leaves out. Its
+`evidence` names the model change and its migration file, or what is missing.
+
 When the request carries guidelines, also record this criterion, quoted
 exactly:
 
