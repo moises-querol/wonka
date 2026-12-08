@@ -461,6 +461,10 @@ comment.
 | `rebase` (default) | Rebases the branch onto it and force-pushes the result |
 | `merge` | Merges it into the branch, with a merge commit under Wonka's name, and pushes without force, so commits others pulled or reviewed stay as they were |
 
+Wonka updates the branch only when it starts a run on it, such as for a
+comment, a failed check, or a conflict with the base branch. A pull request
+with nothing to do stays behind the base branch.
+
 With `merge` and `squash = false`, the branch's history is never rewritten;
 with `squash` on, it is force-pushed only once, when Wonka first marks it
 ready. Switching from `merge` back to `rebase` replays the branch's commits one

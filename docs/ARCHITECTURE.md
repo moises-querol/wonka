@@ -263,7 +263,12 @@ everything measured against it uses the same branch without callers naming it.
 
 **Updating a branch.** A branch catches up with its base by rebase or merge. An
 update that conflicts is aborted, leaving the branch as it was, and the run
-then [resolves it](#resolving-conflicts).
+then [resolves it](#resolving-conflicts). Whether a branch conflicts is found
+without changing it, by merging in memory with `git merge-tree --write-tree`,
+which needs git 2.38 or later. A rebase can stop on a commit when that merge
+does not conflict: the update that starts the run finds it, and the run
+resolves it. A false alarm costs a `conflicts` run whose update applies
+without the rebase agent.
 
 **The GitHub API.** Almost everything goes through `gh api`. Draft changes and
 review threads use GraphQL, since REST can neither change a draft nor show
@@ -604,8 +609,11 @@ remote branch is the source of truth: the clone's branch is reset to it,
 dropping commits only the clone held, which the log names, and uncommitted
 changes. It is never rebased or merged onto its own remote, so whatever a person
 pushed, amended, or force-pushed there is what the run goes on from.
-It updates the branch with its base and detects the toolchains, but installs
-nothing yet: most calls find nothing to do.
+It checks whether the branch conflicts with its base and detects the
+toolchains, but neither changes the branch nor installs anything yet: most
+calls find nothing to do, and their clone stays at the remote branch. A call
+that starts a run first updates the branch with its base, as `branch_update`
+says, then detects the toolchains of the updated files.
 
 ### Choose what to do
 

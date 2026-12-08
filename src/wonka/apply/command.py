@@ -155,10 +155,10 @@ def _skips_baseline(
 def _prepare_branch(
     repository: Repository, reference: IssueReference, log: IssueLog
 ) -> bool:
-    """Switch to the issue's up-to-date branch and update it with the base one.
+    """Switch to the issue's branch at its remote, and say whether it conflicts.
 
-    The update rebases or merges, as `[github]` `branch_update` says. Returns
-    whether it applied; one that conflicts is left for the run to resolve. A
+    The conflict is found without changing the branch, so a call with nothing
+    to do leaves it where its remote is; a run updates it with the base. A
     branch that already exists for the issue under Wonka's prefix is reused,
     even when the issue was renamed since, unless `/wonka plan` asked for a
     fresh start: then what the clone holds is dropped, and the work starts on
@@ -180,7 +180,7 @@ def _prepare_branch(
     repository.switch_to_branch(branch)
     log.data.pop("fresh_branch", None)
     log.set(branch=branch)
-    return repository.update_onto_base(branch_update())
+    return repository.conflicts_with_base()
 
 
 def _unused_branch(repository: Repository, name: str) -> str:
@@ -204,7 +204,8 @@ def _prepare_repository(
     returns the toolchains its files name, resolved before any model call,
     whether the branch conflicts with the base branch, and what was read of
     the repository's file. Their dependencies are installed only once a run
-    starts, since most calls find nothing to do.
+    starts, since most calls find nothing to do; the run resolves them again
+    once it updates the branch.
     """
     slug = log.code_slug
     with log.step("clone"):
@@ -223,7 +224,7 @@ def _prepare_repository(
             repository.base = base
     with log.step("branch"):
         discard_unfinished(repository, log)
-        conflicted = not _prepare_branch(repository, reference, log)
+        conflicted = _prepare_branch(repository, reference, log)
     toolchains = resolve_toolchain(repository.path, slug)
     return repository, toolchains, conflicted, loaded
 
@@ -594,6 +595,13 @@ def _apply_run(
             plan,
         )
         return 0
+    # The run works on the branch updated with the base, as `branch_update`
+    # says, and sets up the toolchains the updated files name. An update that
+    # conflicts is aborted and left to `resolve_conflicts`.
+    if not conflicted and not repository.update_onto_base(branch_update()):
+        conflicted = not waiting
+    toolchains = resolve_toolchain(repository.path, slug)
+    record(log.data, loaded, toolchains)
     with log.step("install"):
         install_dependencies(repository.path, toolchains, command_timeout())
         repository.check_protected(committed=False)
