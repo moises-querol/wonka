@@ -703,8 +703,9 @@ log and the clone carry the state between them.
    the audit log as a guide to where to look, not as evidence. An unmet
    criterion starts the next round.
 
-Besides the plan's criteria, the review always judges the security rules, and
-the repository's guidelines and review lessons when it has them. A criterion
+Besides the plan's criteria, the review always judges the security rules,
+the repository's guidelines and review lessons when it has them, and, when the
+diff changes persisted data, that each change has its migration. A criterion
 with no verdict counts as unmet, so a review cannot pass by saying nothing.
 
 **Stalling.** A round that fails without changing any file ends the rounds,

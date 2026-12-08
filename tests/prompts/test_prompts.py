@@ -203,6 +203,26 @@ def test_prompts_have_a_bug_reproduced_by_a_failing_test_before_the_fix() -> Non
     assert "must now pass" in implement
 
 
+def test_prompts_have_a_change_to_persisted_data_carry_its_migration() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+    implement = " ".join(PACKAGED["implement.md"].split())
+    review = " ".join(PACKAGED["review.md"].split())
+
+    assert "also needs a migration step" in plan
+    assert "with the same tool, in the same folder" in plan
+    assert "backfilled, whether the migration can be reversed" in plan
+    assert "the migration exists and matches the model change" in plan
+    assert "running the migration on production data" in plan
+    assert "expand, migrate, and contract" in plan
+    assert "under `After`" in plan
+    assert "has its migration, written like the repository's existing ones" in (
+        implement
+    )
+    assert "a command that checks migrations, run it" in implement
+    assert "`Each change to persisted data has its migration`" in review
+    assert "even when the plan lists no such item" in review
+
+
 def test_prompts_have_the_implementer_follow_the_plans_brief() -> None:
     plan = " ".join(PACKAGED["plan.md"].split())
     implement = " ".join(PACKAGED["implement.md"].split())
