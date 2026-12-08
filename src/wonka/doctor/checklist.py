@@ -29,15 +29,20 @@ class Result:
 
 
 class Checklist:
-    """Collect every result instead of stopping at the first failed check."""
+    """Collect every result instead of stopping at the first failed check.
 
-    def __init__(self) -> None:
+    Each result is printed as it comes, unless `echo` is False.
+    """
+
+    def __init__(self, *, echo: bool = True) -> None:
         self.results: list[Result] = []
+        self.echo = echo
 
     def add(self, state: State, name: str, detail: str) -> None:
         result = Result(state, name, redact(detail))
         self.results.append(result)
-        print(f"[{result.state.value}] {result.name}: {result.detail}")
+        if self.echo:
+            print(f"[{result.state.value}] {result.name}: {result.detail}")
         logger.debug("%s: %s", result.name, result.detail)
 
     def run(self, name: str, check: Callable[[], str], permission: str) -> None:

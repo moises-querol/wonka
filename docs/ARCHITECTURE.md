@@ -127,6 +127,8 @@ src/wonka/          # the package
     groups.py       #   the groups of issues counted and listed, as store filters
     lists.py        #   paged lists of issue cards and their counts
     overview.py     #   the overview: counts, oldest failed and stale issues
+    usage.py        #   tokens per day by model or repository, today's budget spend
+    health.py       #   deliveries, outages, held issues, and local doctor checks
     app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
     page.html       #   the page's markup; page.css its styles
@@ -135,6 +137,8 @@ src/wonka/          # the package
     overview.js     #   the overview the page opens on
     issue.js        #   the issue page's header, tabs, and folds
     inbox.js        #   the navbar's inbox icon, its count, and its panel
+    chart.js        #   inline-SVG bar charts any view can reuse
+    operations.js   #   the operations view: its Usage and Health tabs
   estimate/         # the `estimate` command:
     command.py      #   its three phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -1125,19 +1129,24 @@ one number for each issue.
 on `127.0.0.1` only, with no authentication or TLS.
 - It refuses any request whose `Host` is not `127.0.0.1` or `localhost`,
   so a web page that rebinds its DNS name to this machine cannot read it.
-- Like `status`, it reads only the store and builds no GitHub client or model.
+- It builds no GitHub client or model. Beside the store it reads only what
+  the operations view needs: `[budget]`, the files of the deliveries `serve`
+  has not finished, and the local doctor checks.
 - It checks `exists()` first, so it never creates the database, and answers
   an empty sidebar until one exists.
 - The store runs in WAL mode, so its reads never wait for `work` or `serve`.
 - Routes are plain `def` functions, which FastAPI runs in its thread pool, so
   the synchronous store needs no async code.
-- `api.py`, `issue.py`, `inbox.py`, `lists.py`, and `overview.py` build
-  every answer; `app.py` only maps routes to them.
+- `api.py`, `issue.py`, `inbox.py`, `lists.py`, `overview.py`, `usage.py`,
+  and `health.py` build every answer; `app.py` only maps routes to them.
 - Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
   scripts only), `GET /api/sidebar` (`?all=1` counts finished issues),
   `GET /api/overview`, `GET /api/issues`,
   `GET /api/repositories/<owner>/<repository>`,
-  `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`.
+  `GET /api/issues/<owner>/<repository>/<number>`, `GET /api/inbox`,
+  `GET /api/usage` (`days` 7, 30 or 90, `by` model or repository, `kind`),
+  `GET /api/usage/budget`, `GET /api/health`, and one route per health part:
+  `GET /api/health/deliveries`, `/outages`, `/held`, and `/checks`.
   Unknown paths answer 404 and other methods 405, as JSON.
 - The sidebar, the overview, and the lists' counts read no log: they come
   from `Store.count_summaries`. A list reads the logs of its shown rows
@@ -1164,8 +1173,8 @@ on `127.0.0.1` only, with no authentication or TLS.
 - `/openapi.json` is served, but no Swagger or ReDoc page, which would load
   scripts from a CDN; the page itself loads nothing from outside.
 - The sidebar is a list of entries with a `kind`; repositories are one kind.
-  Another panel is one more kind and route. The overview is the page's own
-  link above them.
+  Another panel is one more kind and route. The overview and operations are
+  the page's own links above them.
 - Each step of an issue's trace is passed, failed, running, or not reached.
   A run with no `finished_at` is running while the issue's status is outside
   the resting ones, and failed otherwise, since its call died. A planning or
@@ -1174,6 +1183,26 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The inbox lists each issue whose log records `waiting` and whose status is
   not finished, oldest `since` first, linked to its pull request or else its
   issue. The page fetches it on every poll.
+- Usage reads `Store.runs_since()`: the `runs` rows started in the range,
+  with their bodies, never a whole log. A run's tokens count on the UTC day
+  it started, by the model label `model_usages()` finds or by its issue's
+  repository, summed with `tokens()`; planning, kept in `issues.log`, is not
+  counted.
+- Today's spend is `Store.daily_spend()`, the `budgets` rows of the UTC day,
+  which count the repository an issue changes.
+- Each health part is read on its own, so one that fails answers its error
+  and leaves the others shown; `/api/health` is `ok` when all four are.
+  - Deliveries: the files `serve` keeps under `serve_deliveries/pending/`,
+    read without changing any; failing once the oldest waits over 10 minutes.
+  - Outages: `Store.outages()`; failing while one is recorded.
+  - Held: the issues in a working status and those `Store.held_issues()`
+    lists, with `Store.last_step()`; failing when a working issue has no
+    live holder, as when its process died.
+  - Checks: `offline_checks()` in `doctor/command.py`, the local checks
+    without the GitHub identity, image pulls and probes, or model requests,
+    kept for a minute; failing when one fails.
+- `barChart()` in `chart.js` draws a stacked bar chart as inline SVG from
+  labels and series; its text goes in as text, never markup.
 - A bad log becomes an error card for that issue alone, and leaves the issue
   out of the inbox. A `SchemaChangedError`
   becomes a page-wide error asking for a restart, since the process reads one

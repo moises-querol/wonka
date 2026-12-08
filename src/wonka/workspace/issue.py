@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +31,10 @@ from wonka.workspace.log import (
 RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 # The outcomes of a run that ended as it should, with nothing to explain.
 CLEAN_OUTCOMES = {"published", UPDATED}
+# The kinds of tokens `tokens` counts, in the order a reader lists them.
+TOKEN_KINDS = ("input", "cache_read", "cache_creation", "output")
+# The label of tokens an entry records with no model of its own or above it.
+UNKNOWN_MODEL = "unknown"
 logger = logging.getLogger(__name__)
 
 
@@ -68,6 +72,25 @@ def tokens(value: object) -> Counter[str]:
         cache_creation=cache_creation,
         output=_number(value, "output_tokens"),
     )
+
+
+def model_usages(
+    value: object, model: str = UNKNOWN_MODEL
+) -> Iterator[tuple[str, object]]:
+    """Each `usage` in a log or run with the model label of its entry or the
+    nearest one around it."""
+    if isinstance(value, list):
+        for item in value:
+            yield from model_usages(item, model)
+    elif isinstance(value, dict):
+        entry = cast(Mapping[str, object], value)
+        label = entry.get("model")
+        model = label if isinstance(label, str) and label else model
+        if "usage" in entry:
+            yield model, entry["usage"]
+        for key, item in entry.items():
+            if key != "usage":
+                yield from model_usages(item, model)
 
 
 @contextmanager

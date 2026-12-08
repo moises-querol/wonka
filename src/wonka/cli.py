@@ -275,7 +275,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help=f"port to serve on at {dashboard_command.HOST} "
         f"(default: {dashboard_command.DEFAULT_PORT})",
     )
-    dashboard.set_defaults(handler=dashboard_command.run)
+    dashboard.set_defaults(handler=dashboard_command.run, dotenv=dotenv)
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")
     log.set_defaults(handler=stored.print_log)

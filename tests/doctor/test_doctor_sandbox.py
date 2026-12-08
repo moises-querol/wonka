@@ -13,6 +13,7 @@ from helpers import (
 
 from wonka import cli, environment
 from wonka.doctor import command as doctor
+from wonka.doctor.checklist import Checklist
 
 
 def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
@@ -425,3 +426,37 @@ def test_doctor_in_a_container_without_container_host_fails_naming_it(
     ]
     assert not check_lines(output, "python sandbox")
     assert not check_lines(output, doctor.LEFTOVER_CONTAINERS)
+
+
+def test_offline_checks_pull_nothing_ask_github_nothing_and_print_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[list[str]] = []
+
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "[]", "")
+
+    def no_identity() -> None:
+        raise AssertionError("offline checks asked GitHub who is signed in")
+
+    monkeypatch.setattr(environment.subprocess, "run", run)
+    monkeypatch.setattr(doctor.settings, "github_account", no_identity)
+    checklist = Checklist(echo=False)
+
+    doctor.offline_checks(checklist, "")
+
+    names = [result.name for result in checklist.results]
+    assert names[:5] == [
+        ".env",
+        "config file",
+        "git installation",
+        "gh installation",
+        "uv installation",
+    ]
+    assert {"workspace", "sandbox", "leftover sandbox containers"} <= set(names)
+    assert "GitHub identity" not in names
+    assert not any("sandbox image" in name for name in names)
+    assert [arguments[1:3] for arguments in calls] == [["ps", "-a"]]
+    assert not checklist.failed
+    assert capsys.readouterr().out == ""

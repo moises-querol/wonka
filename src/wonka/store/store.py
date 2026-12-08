@@ -213,6 +213,16 @@ class IssueSummary:
 
 
 @dataclass(frozen=True)
+class RunUsage:
+    """One run as usage counts it: its UTC start day as `YYYY-MM-DD`, the
+    repository of its issue, and its body, where its usage is."""
+
+    day: str
+    slug: str
+    body: dict[str, object]
+
+
+@dataclass(frozen=True)
 class SummaryPage:
     """One page of summaries, and the cursor of the next, None after the last."""
 
@@ -351,6 +361,14 @@ class Store(ABC):
     def held(self, issue: IssueReference) -> bool:
         """Whether a process holds the issue right now, as `hold` would refuse."""
 
+    @abstractmethod
+    def held_issues(self) -> list[IssueReference]:
+        """Every issue a process holds right now, by repository and number."""
+
+    @abstractmethod
+    def last_step(self, issue: IssueReference) -> dict[str, object] | None:
+        """The `last_step` of the issue's log, read without its runs."""
+
     # Repositories.
 
     @abstractmethod
@@ -437,6 +455,16 @@ class Store(ABC):
     @abstractmethod
     def daily_tokens(self, slug: str, day: date) -> int:
         """The tokens issues changing the repository spent on a UTC day."""
+
+    @abstractmethod
+    def daily_spend(self, day: date) -> dict[str, int]:
+        """The tokens each repository's issues spent on a UTC day, by slug;
+        a repository that spent none is left out."""
+
+    @abstractmethod
+    def runs_since(self, day: date) -> list[RunUsage]:
+        """The runs started on the UTC day `day` or later, in start order,
+        each with its body but without the rest of its issue's log."""
 
     @abstractmethod
     def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:

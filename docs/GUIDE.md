@@ -1425,6 +1425,22 @@ wonka dashboard --port 9000
   has waited. Each links to its pull request, or to the issue when there is
   none, which is where you answer. An issue leaves the inbox once Wonka goes
   on with it, and a merged or closed one never shows.
+- The sidebar's Operations opens the operations view, at `#operations`. It
+  turns red when a part of its Health tab fails. Its two tabs:
+  - **Usage:** tokens per day as a bar chart, by model or by repository,
+    over 7, 30, or 90 days, for every kind of token or one: input, cache
+    reads, cache writes, or output. A run counts on the day it started, in
+    UTC. A table gives each model's or repository's total, share, and
+    smallest, largest, and average day. Below, each repository's tokens
+    today against `[budget] max_tokens_per_repository_per_day`, red once
+    over. The address keeps the choices, such as
+    `#operations?days=7&by=repository&kind=output`.
+  - **Health**, at `#operations/health`: webhook deliveries `serve` has not
+    finished and how long the oldest has waited, failing past 10 minutes;
+    models that are out; issues being worked on, with their step and for how
+    long, failing when no process holds one, as when its process died; and
+    the `wonka doctor` checks that need no network, run again at most once a
+    minute.
 - The page and the inbox refresh themselves every 5 seconds; a list reads its
   page again only when an issue changed. All, at the top right, adds merged
   and closed issues to the lists.

@@ -23,6 +23,11 @@
         <rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/>
         <rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
       Overview</a>
+    <a class="nav-item" id="nav-operations" href="#operations">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      Operations<span class="alert-dot" aria-hidden="true"></span></a>
     <div class="tabs" id="sidebar-tabs">
       <button class="tab on" data-tab="all" id="tab-all">Repositories</button>
       <button class="tab" data-tab="running" id="tab-running">Running</button>
@@ -32,11 +37,20 @@
   </aside>
   <main>
     <div class="navbar">
-      <span class="tab on">
+      <span class="tab on" id="nav-issues">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/>
           <circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
         Issues</span>
+      <a class="tab" id="nav-usage" href="#operations" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        Usage</a>
+      <a class="tab" id="nav-health" href="#operations/health" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>
+        Health</a>
       <span class="spacer"></span>
       <div class="segmented" id="scope">
         <button class="on" data-all="0">Open</button>
@@ -62,6 +76,8 @@
 <script src="/assets/issue.js"></script>
 <script src="/assets/inbox.js"></script>
 <script src="/assets/overview.js"></script>
+<script src="/assets/chart.js"></script>
+<script src="/assets/operations.js"></script>
 <script src="/assets/list.js"></script>
 </body>
 </html>

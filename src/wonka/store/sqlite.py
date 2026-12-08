@@ -1,15 +1,14 @@
 """The store kept in one SQLite database in the workspace.
 
-It, `history_rows`, `pull_requests`, `runs`, `summaries`, `schema`, and the
-revisions in
-`migrations/` are the only modules that import `sqlite3` or hold SQL. The
-schema stays portable to Postgres: a log and a plan are JSON text, the plan
-as `wonka.plan.document` encodes it, a log's runs are rows of `runs`, times
-are ISO 8601 UTC text, ids are plain integer keys, and conflicts use `ON
-CONFLICT`, never `INSERT OR`. Every value is bound with the type its column
-declares, so nothing relies on SQLite's type affinity. Holding an issue keeps
-a `flock` on a file beside the database, which the kernel releases when the
-holder dies.
+It, `history_rows`, `operations`, `pull_requests`, `runs`, `summaries`,
+`schema`, and the revisions in `migrations/` are the only modules that
+import `sqlite3` or hold SQL. The schema stays portable to Postgres: a log
+and a plan are JSON text, the plan as `wonka.plan.document` encodes it, a
+log's runs are rows of `runs`, times are ISO 8601 UTC text, ids are plain
+integer keys, and conflicts use `ON CONFLICT`, never `INSERT OR`. Every
+value is bound with the type its column declares, so nothing relies on
+SQLite's type affinity. Holding an issue keeps a `flock` on a file beside
+the database, which the kernel releases when the holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name
@@ -25,6 +24,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -32,17 +32,24 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
-from wonka.store import history_rows, pull_requests, runs, schema, summaries
-from wonka.store.flock import holding, is_held, schema_shared
+from wonka.store import (
+    history_rows,
+    operations,
+    pull_requests,
+    runs,
+    schema,
+    summaries,
+)
+from wonka.store.flock import held_locks, holding, is_held, schema_shared
 from wonka.store.store import (
     EVERY_ISSUE,
     HistoryRow,
     Lesson,
     LessonOrigin,
     Outage,
-    OutageReason,
     PullRequestCondition,
     RepositoryCounts,
+    RunUsage,
     Store,
     SummaryFilter,
     SummaryPage,
@@ -65,6 +72,7 @@ _BY_REPOSITORY = {
 }
 _ISSUE = f"FROM {_BY_REPOSITORY['issues']} WHERE {_REPOSITORY} AND issues.number = ?"
 _ISSUE_ID = f"SELECT issues.id {_ISSUE}"
+_LAST_STEP = f"SELECT json_extract(issues.log, '$.last_step') {_ISSUE}"
 _READ_ISSUE: dict[IssueText, str] = {
     column: f"SELECT issues.{column} {_ISSUE}" for column in ("log", "plan")
 }
@@ -480,6 +488,17 @@ class SQLiteStore(Store):
     def held(self, issue: IssueReference) -> bool:
         return is_held(self._lock_file(issue))
 
+    def held_issues(self) -> list[IssueReference]:
+        return [IssueReference(*key, self.host) for key in held_locks(self._locks)]
+
+    def last_step(self, issue: IssueReference) -> dict[str, object] | None:
+        with self._reading() as connection:
+            row = connection.execute(
+                _LAST_STEP, (*self._names(issue.slug), issue.number)
+            ).fetchone()
+        step = None if row is None or row[0] is None else json.loads(row[0])
+        return step if isinstance(step, dict) else None
+
     def _lesson(self, row: Sequence[object]) -> Lesson:
         _, text, origin, owner, name, number, url = row
         source = (
@@ -695,12 +714,15 @@ class SQLiteStore(Store):
 
     def daily_tokens(self, slug: str, day: date) -> int:
         with self._reading() as connection:
-            row = connection.execute(
-                f"SELECT budgets.tokens FROM {_BY_REPOSITORY['budgets']} "  # noqa: S608
-                f"WHERE {_REPOSITORY} AND budgets.day = ?",
-                (*self._names(slug), day.isoformat()),
-            ).fetchone()
-        return 0 if row is None else int(row[0])
+            return operations.day_tokens(connection, self._names(slug), day)
+
+    def daily_spend(self, day: date) -> dict[str, int]:
+        with self._reading() as connection:
+            return operations.spend(connection, self.host.hostname, day)
+
+    def runs_since(self, day: date) -> list[RunUsage]:
+        with self._reading() as connection:
+            return operations.runs_since(connection, self.host.hostname, day)
 
     def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
         if tokens < 0:
@@ -711,10 +733,7 @@ class SQLiteStore(Store):
         with self._writing() as connection:
             repository = self._repository(connection, slug)
             connection.execute(
-                "INSERT INTO budgets (repository_id, day, tokens) VALUES (?, ?, ?) "
-                "ON CONFLICT (repository_id, day) "
-                "DO UPDATE SET tokens = budgets.tokens + excluded.tokens",
-                (repository, day.isoformat(), tokens),
+                operations.ADD_TOKENS, (repository, day.isoformat(), tokens)
             )
 
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
@@ -737,22 +756,12 @@ class SQLiteStore(Store):
 
     def outages(self) -> list[Outage]:
         with self._reading() as connection:
-            rows = connection.execute(
-                "SELECT model, since, reason, detail FROM outages ORDER BY since, model"
-            ).fetchall()
-        return [
-            Outage(model, since, cast(OutageReason, reason), detail)
-            for model, since, reason, detail in rows
-        ]
+            return operations.outages(connection)
 
     def record_outage(self, outage: Outage) -> None:
         detail = None if outage.detail is None else redact(outage.detail)
         with self._writing() as connection:
-            connection.execute(
-                "INSERT INTO outages (model, reason, detail, since) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT (model) DO NOTHING",
-                (outage.model, outage.reason, detail, outage.since),
-            )
+            operations.record_outage(connection, replace(outage, detail=detail))
 
     def end_outage(self, model: str) -> None:
         with self._writing() as connection:

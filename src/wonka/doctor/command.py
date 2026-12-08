@@ -267,8 +267,9 @@ def _podman_problem() -> str | None:
     return None
 
 
-def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
-    """Check that podman can start a sandbox, then pull and probe each image.
+def _podman(checklist: Checklist, loaded: Config | None) -> bool:
+    """Check that podman can start a sandbox, with no image pulled; whether
+    it can.
 
     Every repository's code runs in Podman, whose rootless network needs passt.
     With CONTAINER_HOST set, podman runs them through that socket instead.
@@ -279,11 +280,11 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
             "sandbox",
             "the config file is invalid, so its [toolchains] images cannot be checked",
         )
-        return
+        return False
     problem = _podman_problem()
     if problem is not None:
         checklist.add(State.FAIL, "sandbox", problem)
-        return
+        return False
     socket = os.getenv(CONTAINER_HOST)
     checklist.add(
         State.PASS,
@@ -292,6 +293,13 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         if socket
         else "every repository's code runs in podman",
     )
+    return True
+
+
+def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
+    """Check that podman can start a sandbox, then pull and probe each image."""
+    if not _podman(checklist, loaded) or loaded is None:
+        return
     try:
         images = _checked_images(loaded)
     except ToolchainError as error:
@@ -508,6 +516,21 @@ def local_checks(
     _sandbox(checklist, loaded)
     _leftover_containers(checklist, loaded)
     return account, _models(checklist)
+
+
+def offline_checks(checklist: Checklist, dotenv: str) -> None:
+    """Run the local checks that need no network: no GitHub identity, no image
+    pull or probe, and no model request. The dashboard shows these."""
+    _environment(checklist, dotenv)
+    loaded = _configuration(checklist)
+    for executable in ("git", "gh", "uv"):
+        _version(checklist, executable)
+    _workspace(checklist, loaded)
+    _retention(checklist, loaded)
+    _prompts(checklist, loaded)
+    _podman(checklist, loaded)
+    _leftover_containers(checklist, loaded)
+    _models(checklist)
 
 
 def run(args: argparse.Namespace) -> int:
