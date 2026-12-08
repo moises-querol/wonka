@@ -94,7 +94,6 @@ src/wonka/          # the package
     __init__.py     #   `open_store`, the one place that names an implementation
     store.py        #   the `Store` interface: its operations, no SQL or transactions
     sqlite.py       #   its SQLite implementation of the operations
-    plan_document.py #   a plan's Markdown as the JSON document `issues.plan` keeps
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
     batch.py        #   Alembic's SQLite batch copies, made to skip generated columns
@@ -112,7 +111,10 @@ src/wonka/          # the package
   retry.py          # how long to wait before retrying a third party
   bot.py            # the name Wonka gives to what it does automatically
   spinner.py        # a spinner that shows a model request is still running
-  plan/ apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  plan/             # the `plan` command, and reading a plan:
+    document.py     #   a plan's Markdown split at its `##` headings, and its JSON
+    sections.py     #   the sections Wonka reads: refusal, split, criteria, steps
+  apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
   dashboard/        # the `dashboard` command, a read-only web page of the store:
     api.py          #   the store's issues as Pydantic response models, with no HTTP
     app.py          #   the FastAPI app: the page and its JSON routes
@@ -349,7 +351,9 @@ the root of the workspace, through the standard library's `sqlite3`:
   `{"version": 1, "preamble": "...", "sections": [{"title": "...", "body": "..."}]}`.
   - A section starts at a whole line beginning `## ` outside a code fence;
     `###` headings and fences stay in its body.
-  - `store/plan_document.py` encodes and decodes it; the store takes and
+  - `plan/document.py` is the one place that splits a plan so;
+    `plan/sections.py` reads a plan's sections through it too.
+  - It encodes and decodes the JSON; the store takes and
     returns Markdown, which reads back byte for byte.
   - Revision `0002` converts existing plans, and its downgrade converts
     them back to Markdown.

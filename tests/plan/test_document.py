@@ -7,7 +7,13 @@ import random
 
 import pytest
 
-from wonka.store.plan_document import decode_plan, encode_plan
+from wonka.plan.document import (
+    PlanDocument,
+    PlanSection,
+    decode_plan,
+    encode_plan,
+    parse_plan,
+)
 
 PLAN = (
     "I have enough context. Here is the plan.\n\n"
@@ -38,6 +44,38 @@ def test_a_plan_is_split_at_its_second_level_headings() -> None:
     assert document["sections"][0]["body"] == "\nAdd Google sign-in.\n\n"
     assert "### 1. Add the client" in document["sections"][1]["body"]
     assert "## not a heading" in document["sections"][1]["body"]
+
+
+def test_a_plan_parses_into_its_preamble_and_sections() -> None:
+    document = parse_plan(PLAN)
+
+    assert document.preamble == "I have enough context. Here is the plan.\n\n"
+    assert document.sections[0] == PlanSection("Summary", "\nAdd Google sign-in.\n\n")
+    assert [section.title for section in document.sections] == [
+        "Summary",
+        "Steps",
+        "Acceptance criteria",
+    ]
+    assert document.render() == PLAN
+
+
+def test_the_json_document_holds_the_parsed_sections() -> None:
+    document = parse_plan(PLAN)
+
+    assert json.loads(encode_plan(PLAN)) == {
+        "version": 1,
+        "preamble": document.preamble,
+        "sections": [
+            {"title": section.title, "body": section.body}
+            for section in document.sections
+        ],
+    }
+
+
+def test_a_document_renders_its_sections_after_its_preamble() -> None:
+    document = PlanDocument("Intro\n", (PlanSection("A", "x\n"), PlanSection("B", "")))
+
+    assert document.render() == "Intro\n## A\nx\n## B\n"
 
 
 def test_a_refused_plan_is_one_section() -> None:
@@ -88,6 +126,7 @@ def test_only_whole_heading_lines_outside_fences_start_a_section(
 )
 def test_every_plan_reads_back_unchanged(markdown: str) -> None:
     assert decode_plan(encode_plan(markdown)) == markdown
+    assert parse_plan(markdown).render() == markdown
 
 
 def test_random_plans_read_back_unchanged() -> None:

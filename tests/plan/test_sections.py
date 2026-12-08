@@ -14,6 +14,7 @@ from wonka.plan.sections import (
     person_only,
     pieces,
     plan_repository,
+    plan_section,
     refusal,
     split,
     split_for_a_person,
@@ -359,10 +360,10 @@ def test_for_a_person_keeps_its_subheadings_and_the_rest_keeps_the_next_section(
     )
 
 
-def test_a_subheaded_section_ends_at_the_next_heading_of_its_level() -> None:
+def test_only_a_second_level_heading_names_a_section() -> None:
     plan = "### Steps\n1. Add it.\n\n### Tests\n1. Cover it.\n2. Again.\n"
 
-    assert steps(plan) == ["Add it."]
+    assert steps(plan) == []
 
 
 @pytest.mark.parametrize(
@@ -444,3 +445,56 @@ def test_only_a_plan_with_code_to_change_is_carried_out(
     plan: str, expected: bool
 ) -> None:
     assert carried_out(plan) is expected
+
+
+def test_a_heading_in_a_code_fence_starts_no_section() -> None:
+    plan = (
+        "## Summary\nDocument the template:\n\n```markdown\n## Steps\n- Not a step.\n"
+        "```\n\n## Steps\n- The step.\n"
+    )
+
+    assert steps(plan) == ["The step."]
+
+
+def test_a_section_runs_to_the_next_second_level_heading() -> None:
+    plan = (
+        "## Steps\n- Run it.\n\n```sh\n# a comment\n```\n# Notes\n- Check it.\n"
+        "## Acceptance criteria\n- It runs.\n"
+    )
+
+    assert steps(plan) == ["Run it.", "Check it."]
+
+
+def test_a_second_level_heading_needs_a_space_after_its_hashes() -> None:
+    assert plan_section("##\tSteps\n- Hidden.\n", "Steps") is None
+    assert plan_section("##   Steps  ##\n- Read.\n", "steps") == ["- Read."]
+
+
+def test_a_heading_of_another_level_names_no_section() -> None:
+    plan = "# Steps\n- First.\n## Detail\n- Second.\n"
+
+    assert plan_section(plan, "Steps") is None
+    assert plan_section(plan, "Detail") == ["- Second."]
+
+
+@pytest.mark.parametrize(
+    "plan",
+    ["## Steps\r\n1. Add it.\r\n", "## Steps\r1. Add it.", "## Steps\x0c1. Add it."],
+)
+def test_sections_split_lines_at_every_line_break(plan: str) -> None:
+    assert steps(plan) == ["Add it."]
+
+
+def test_a_heading_on_the_last_line_heads_an_empty_section() -> None:
+    assert split("## Summary\nAdd it.\n\n## Split") == ""
+
+
+def test_a_piece_after_a_fenced_heading_is_still_filed() -> None:
+    plan = (
+        "## Split\n### First\nRepository: acme/widgets\n```\n## Not a section\n```\n"
+        "### Second\nRepository: acme/widgets\n"
+    )
+
+    assert with_filed_piece(plan, "Second", "acme/widgets#2") == plan.replace(
+        "### Second", "### Second (acme/widgets#2)"
+    )
