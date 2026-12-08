@@ -127,7 +127,8 @@ def run(args: argparse.Namespace) -> int:
                 due = expiry(workspace, log, settings, now, purge=args.purge)
                 if not learned(workspace, log):
                     continue
-                removed = expire(workspace, due)
+                github = github or GitHub(github_account())
+                removed = expire(workspace, log, due, github)
         except IssueHeldError as error:
             print(f"{workspace.root} is in use: {error}")
             continue

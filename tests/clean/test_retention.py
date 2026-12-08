@@ -6,6 +6,7 @@ import os
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 import pytest
 from fake_github import FakeGitHub
@@ -14,7 +15,7 @@ from helpers import StoredPlan, configure, issue_at, printed, read_log, write_lo
 from wonka import cli, settings
 from wonka.clean import retention
 from wonka.config import RetentionSettings
-from wonka.git import IssueReference
+from wonka.git import GitHub, IssueReference
 from wonka.store import Lesson, schema
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.log import LOG_VERSION
@@ -325,11 +326,12 @@ def _finished_issue(tmp_path: Path, status: str = "closed") -> Path:
 
 def test_finishing_deletes_the_clone_and_keeps_the_records_by_default(
     tmp_path: Path,
+    github: FakeGitHub,
 ) -> None:
     caches = _caches(tmp_path)
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
 
     assert not folder.exists()
     assert not any(cache.exists() for cache in caches)
@@ -338,11 +340,12 @@ def test_finishing_deletes_the_clone_and_keeps_the_records_by_default(
 
 def test_finishing_with_zero_retention_forgets_the_records_too(
     tmp_path: Path,
+    github: FakeGitHub,
 ) -> None:
     configure(ZERO)
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
 
     assert not folder.exists()
     assert read_log(folder) is None
@@ -351,28 +354,30 @@ def test_finishing_with_zero_retention_forgets_the_records_too(
 
 @pytest.mark.parametrize("status", ["pr_open", "implementing", "failed"])
 def test_finishing_never_touches_an_unfinished_issue(
-    tmp_path: Path, status: str
+    tmp_path: Path, github: FakeGitHub, status: str
 ) -> None:
     configure(ZERO)
     folder = _finished_issue(tmp_path, status)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
 
     assert (folder / "repo").exists()
     assert read_log(folder)["status"] == status
 
 
-def test_finishing_keeps_the_clone_while_clone_days_last(tmp_path: Path) -> None:
+def test_finishing_keeps_the_clone_while_clone_days_last(
+    tmp_path: Path, github: FakeGitHub
+) -> None:
     configure("[retention]\nclone_days = 1\n")
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
 
     assert (folder / "repo").exists()
 
 
 def test_a_merge_is_learned_from_before_its_clone_goes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = _finished_issue(tmp_path, "merged")
     seen: list[bool] = []
@@ -383,16 +388,17 @@ def test_a_merge_is_learned_from_before_its_clone_goes(
 
     monkeypatch.setattr(retention, "learn_merged", learn)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
     assert (folder / "repo").exists()
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
     assert seen == [True, True]
     assert not folder.exists()
 
 
 def test_a_failed_deletion_while_finishing_is_logged_and_left_to_clean(
     tmp_path: Path,
+    github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -403,7 +409,7 @@ def test_a_failed_deletion_while_finishing_is_logged_and_left_to_clean(
         raise PermissionError(f"Permission denied: {path}")
 
     monkeypatch.setattr(shutil, "rmtree", refuse)
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), cast(GitHub, github))
 
     assert folder.exists()
     assert read_log(folder)["status"] == "closed"

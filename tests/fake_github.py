@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 from helpers import ISSUE_URL, PULL_REQUEST_URL
 
@@ -20,9 +20,11 @@ from wonka.git import (
     NotFoundError,
     PullRequest,
     PullRequestFile,
+    PullRequestTimes,
     ReviewThread,
     UserAccount,
 )
+from wonka.git.github import PullRequestState
 
 PASSED = Check(1, "tests", "completed", "success", actions=True)
 
@@ -147,6 +149,10 @@ class FakeGitHub:
         self.pull_request_states: dict[int, str] = {}
         self.state_errors: dict[int, Exception] = {}
         self.state_lookups: list[tuple[str, int]] = []
+        # When each pull request opened and ended, beyond its state.
+        self.pull_request_opened_at = "2026-01-01T00:00:00Z"
+        self.pull_request_ended_at = "2026-01-02T00:00:00Z"
+        self.milestone_titles: list[str] = []
         self.current_login = "octocat"
         self.diagnostic_issue = Issue(
             IssueReference.parse(ISSUE_URL),
@@ -479,6 +485,18 @@ class FakeGitHub:
         if number in self.state_errors:
             raise self.state_errors[number]
         return self.pull_request_states.get(number, "open")
+
+    def pull_request_times(self, slug: str, number: int) -> PullRequestTimes:
+        if number in self.state_errors:
+            raise self.state_errors[number]
+        state = self.pull_request_states.get(number, "open")
+        ended = None if state == "open" else self.pull_request_ended_at
+        return PullRequestTimes(
+            cast(PullRequestState, state), self.pull_request_opened_at, ended
+        )
+
+    def milestones(self, slug: str) -> tuple[str, ...]:
+        return tuple(self.milestone_titles)
 
     def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
         self.file_lookups.append((slug, number))

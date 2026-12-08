@@ -24,6 +24,7 @@ from wonka.git.records import (
     LabelledIssue,
     PullRequest,
     PullRequestFile,
+    PullRequestTimes,
     ReviewThread,
 )
 
@@ -121,6 +122,7 @@ class GitHub(Merging):
             (),
             labels,
             payload.get("state", "open") == "open",
+            str(payload.get("created_at") or ""),
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
@@ -278,6 +280,17 @@ class GitHub(Merging):
             for payload in payloads
             if "pull_request" not in payload
         )
+
+    def milestones(self, slug: str) -> tuple[str, ...]:
+        """Return the titles of the repository's milestones, open or closed."""
+        payloads = parse.pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/milestones?state=all&per_page=100",
+            )
+        )
+        return tuple(str(payload["title"]) for payload in payloads)
 
     def open_blocking_issues(
         self, reference: IssueReference
@@ -497,6 +510,19 @@ class GitHub(Merging):
         if payload.get("merged_at") is not None:
             return "merged"
         return cast(PullRequestState, payload["state"])
+
+    def pull_request_times(self, slug: str, number: int) -> PullRequestTimes:
+        """Return how a pull request stands, and when it opened and ended."""
+        payload = self._pull_request_payload(slug, number)
+        if payload.get("merged_at") is not None:
+            return PullRequestTimes(
+                "merged", str(payload["created_at"]), str(payload["merged_at"])
+            )
+        state = cast(PullRequestState, payload["state"])
+        ended = payload.get("closed_at") if state == "closed" else None
+        return PullRequestTimes(
+            state, str(payload["created_at"]), None if ended is None else str(ended)
+        )
 
     def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
         """Read every file the pull request changed, with its line counts."""

@@ -16,21 +16,25 @@ from pathlib import Path
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store.sqlite import SQLiteStore
 from wonka.store.store import (
+    HistoryRow,
     IssueHeldError,
     Lesson,
     LessonOrigin,
     Outage,
     OutageReason,
+    Outcome,
     SchemaChangedError,
     Store,
 )
 
 __all__ = [
+    "HistoryRow",
     "IssueHeldError",
     "Lesson",
     "LessonOrigin",
     "Outage",
     "OutageReason",
+    "Outcome",
     "SchemaChangedError",
     "Store",
     "open_store",

@@ -30,6 +30,7 @@ from wonka.clean import command as clean_command
 from wonka.config import ROLES
 from wonka.db import command as db_command
 from wonka.doctor import command as doctor_command
+from wonka.estimate import command as estimate_command
 from wonka.git import AppError, GitError
 from wonka.models import builtin_providers, is_out_of_credit
 from wonka.plan import command as plan_command
@@ -56,6 +57,7 @@ COMMANDS = {
     "apply": "Carry out an issue's plan, or follow up on its pull request",
     "work": "Take the next action on every open issue labelled for Wonka",
     "serve": "Act on GitHub webhook deliveries as they arrive",
+    "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
     "log": "Print an issue's log as JSON",
     "lessons": "Print the lessons Wonka learned on a repository",
@@ -196,6 +198,21 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     work.set_defaults(handler=work_command.run)
     serve = commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
     serve.set_defaults(handler=serve_command.run)
+    estimate = commands.add_parser(
+        "estimate", parents=[debug], help=COMMANDS["estimate"]
+    )
+    estimate.add_argument("repository", help="<owner>/<repository> to estimate")
+    estimate.add_argument(
+        "--milestone", metavar="NAME", help="estimate only this milestone's issues"
+    )
+    estimate.add_argument(
+        "--workers",
+        type=_positive_integer,
+        default=None,
+        metavar="N",
+        help="issues Wonka works on at once; [serve] workers by default",
+    )
+    estimate.set_defaults(handler=estimate_command.run)
     doctor = commands.add_parser("doctor", parents=[debug], help=COMMANDS["doctor"])
     doctor.add_argument(
         "url", nargs="?", help="GitHub issue or repository URL to diagnose"
@@ -297,11 +314,12 @@ def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
     """Stop unless the keys of the models the command will use are set.
 
     Local inspection needs no model, and `clean` only the lessons role when it
-    learns, which reports its own failure. `plan` uses the plan role only;
+    learns, which reports its own failure. `plan` uses the plan role only, and
+    so does `estimate`, to size an issue without a plan;
     `apply`, `work`, and `serve` use them all. Doctor reports configuration
     failures as checklist lines instead of stopping here.
     """
-    roles = ["plan"] if command == "plan" else list(ROLES)
+    roles = ["plan"] if command in ("plan", "estimate") else list(ROLES)
     for settings in model_settings(roles).values():
         api_key = settings.provider.api_key_env
         if api_key and not os.getenv(api_key):

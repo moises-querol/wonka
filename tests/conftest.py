@@ -30,6 +30,7 @@ from wonka.clean import command as clean_command
 from wonka.clean import retention
 from wonka.doctor import command as doctor_command
 from wonka.doctor import repository as doctor_repository
+from wonka.estimate import command as estimate_command
 from wonka.git import (
     Comment,
     Issue,
@@ -276,6 +277,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     monkeypatch.setattr(apply_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
+    monkeypatch.setattr(estimate_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(doctor_command, "GitHub", lambda account: fake)
     monkeypatch.setattr(doctor_repository, "GitHub", lambda account: fake)
     return fake

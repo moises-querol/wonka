@@ -759,5 +759,8 @@ def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue, github_host())
     with workspace_store().hold(reference):
         code = apply_held(reference)
-        finish(IssueWorkspace.for_issue(workspace_root(), reference))
+        finish(
+            IssueWorkspace.for_issue(workspace_root(), reference),
+            GitHub(github_account()),
+        )
         return code

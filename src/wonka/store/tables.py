@@ -144,3 +144,37 @@ outages = sa.Table(
         name="reason",
     ),
 )
+
+# One row per finished issue and model: derived data an estimate reads, which
+# the logs and GitHub can rebuild. It names its issue by number, not by an
+# `issues` row, so it outlives the issue's log and plan. `toolchains` is a
+# comma-separated, sorted list; the issue-wide columns repeat on each model's
+# row.
+history = sa.Table(
+    "history",
+    metadata,
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), primary_key=True
+    ),
+    sa.Column("number", sa.Integer, primary_key=True),
+    sa.Column("model", sa.Text, primary_key=True),
+    sa.Column("tokens", sa.Integer, nullable=False),
+    sa.Column("outcome", sa.Text, nullable=False),
+    sa.Column("planned_size", sa.Text),
+    sa.Column("measured_size", sa.Text),
+    sa.Column("toolchains", sa.Text, nullable=False),
+    sa.Column("runs", sa.Integer, nullable=False),
+    sa.Column("working_seconds", sa.Integer, nullable=False),
+    sa.Column("review_rounds", sa.Integer, nullable=False),
+    sa.Column("pull_request", sa.Integer),
+    sa.Column("issue_opened_at", sa.Text),
+    sa.Column("started_at", sa.Text),
+    sa.Column("pull_request_opened_at", sa.Text),
+    sa.Column("ended_at", sa.Text),
+    sa.Column("recorded_at", sa.Text, nullable=False),
+    sa.CheckConstraint("outcome IN ('merged', 'closed')", name="outcome"),
+    sa.CheckConstraint(
+        "tokens >= 0 AND runs >= 0 AND working_seconds >= 0 AND review_rounds >= 0",
+        name="counts",
+    ),
+)
