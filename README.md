@@ -78,8 +78,9 @@ base branch, not on one of your issues.
 - **Shows what each issue cost**, in tokens by model, and **estimates a
   milestone** before it starts: its tokens and finish date, from the
   project's own history.
-- **Shows every issue at a glance** on a local web page that updates itself:
-  each repository, each issue's step, and how its runs and rounds went.
+- **Shows every issue at a glance** on a local web page, `wonka dashboard`,
+  that updates itself: each repository, each issue's step, and how its runs
+  and rounds went.
 - **Keeps a budget**: an optional daily token limit for each repository.
 - **Keeps little**: it deletes an issue's clone when the issue finishes and
   its records 30 days later, and `[retention]` can keep nothing but the
@@ -166,6 +167,9 @@ wonka apply https://github.com/<owner>/<repository>/issues/<number>
 This takes a few minutes and prints its progress, then the URL of
 the draft pull request. After you review it, run the same `apply` command
 again to have Wonka address your comments.
+
+While it runs, `wonka dashboard` shows its steps at
+`http://127.0.0.1:8642/`.
 
 ### Commands
 
