@@ -188,6 +188,7 @@ def test_card_shows_the_issue_its_step_and_links(store: Store) -> None:
         "step_error": None,
         "active": False,
         "pull_request_url": PULL_REQUEST_URL,
+        "pull_request_condition": None,
         "error": None,
     }
 

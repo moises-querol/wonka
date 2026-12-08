@@ -79,10 +79,11 @@ base branch, not on one of your issues.
   milestone** before it starts: its tokens and finish date, from the
   project's own history.
 - **Shows every issue at a glance** on a local web page, `wonka dashboard`,
-  that updates itself: each repository, each issue's step, and how its runs
-  and rounds went, with a page per issue for its plan, tests, reviews, and
-  tool calls, and an inbox of the issues across every repository that wait
-  for a person.
+  that updates itself: each repository, each issue's step, how its runs and
+  rounds went, and whether its pull request's checks pass, a review asks for
+  changes, or it conflicts, with a page per issue for its plan, tests,
+  reviews, and tool calls, and an inbox of the issues across every repository
+  that wait for a person.
 - **Keeps a budget**: an optional daily token limit for each repository.
 - **Keeps little**: it deletes an issue's clone when the issue finishes and
   its records 30 days later, and `[retention]` can keep nothing but the
@@ -185,10 +186,10 @@ While it runs, `wonka dashboard` shows its steps at
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka estimate [--milestone <name>] [--workers N] <owner>/<repository>` | Estimates the tokens and finish date of every open issue labelled `wonka`, or of one milestone's, with `N` worked at once |
 | `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |
-| `wonka dashboard [--port N]` | Serves a read-only page that opens on an overview of every repository, then pages of their issues and steps, a page per issue, and an inbox of the issues waiting for a person at `http://127.0.0.1:8642/`, or port `N`, until Ctrl+C |
+| `wonka dashboard [--port N]` | Serves a read-only page that opens on an overview of every repository, then pages of their issues, steps, and pull request checks, reviews, and conflicts, a page per issue, and an inbox of the issues waiting for a person at `http://127.0.0.1:8642/`, or port `N`, until Ctrl+C |
 | `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
 | `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
-| `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
+| `wonka clean [--purge]` | Records each open pull request's checks, review, and mergeability for the dashboard, deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
 | `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
 

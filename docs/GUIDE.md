@@ -943,6 +943,7 @@ To set it up:
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
+| Check runs, pull requests, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability for the dashboard |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 | Statuses (`success`, `failure`, `error`), for the base branch | No issue: Wonka reads the branch's own latest commit |
@@ -950,6 +951,17 @@ To set it up:
 How deliveries are handled:
 
 - Every other delivery does nothing.
+- Before it is routed, a delivery about a pull request of an issue in the
+  database records that pull request's state, which the dashboard shows:
+  - Checks: passing, failing, or pending, from check runs, check suites,
+    and statuses. A passing check never clears a failing one; only a check
+    that starts again, or a new push to the branch, does.
+  - Review: approved or changes requested from a submitted review; no
+    review once it is dismissed. A comment-only review changes nothing.
+  - Mergeability: clean or conflict from a pull request delivery, and unknown
+    after a push until GitHub works it out.
+  - Each part keeps when it last changed. Only these values are kept, never
+    the delivery's text.
 - An action on a sub-issue Wonka filed, other than for a comment, is followed
   by one on its parent, so the parent's status comment keeps up.
 - A delivery is answered at once, before Wonka asks GitHub anything, and is
@@ -1355,7 +1367,9 @@ wonka dashboard --port 9000
   through an SSH tunnel such as `ssh -L 8642:127.0.0.1:8642 <host>`.
 - The page opens on the overview of every repository: how many issues run,
   failed, wait for a person, have an open pull request, merged today and
-  this week (from midnight and Monday, UTC), and went stale. Below are the
+  this week (from midnight and Monday, UTC), and went stale; and how many
+  open ones have failing checks, changes requested, a conflict, or are ready
+  to merge, with checks passing, approved, and no conflict. Below are the
   oldest failed and stale issues and a table of repositories with the same
   counts; choose a column heading to sort it. Each count opens the list of
   the issues it counts.
@@ -1368,11 +1382,18 @@ wonka dashboard --port 9000
 - A list, one repository's or every repository's, shows 50 issues a page,
   with Previous and Next to turn pages. Its counts filter it; the box above
   it filters by title, and the menu beside it sorts by update, creation,
-  title, repository, or number. Its address keeps the filters, such as
-  `#acme/widgets?status=failed` or `#issues?status=stale`.
+  title, repository, or number. The Pull request menu keeps the issues whose
+  pull request has checks failing, pending, or passing, changes requested,
+  an approval, a conflict, or none. Its address keeps the filters, such as
+  `#acme/widgets?status=failed`, `#issues?status=stale`, or
+  `#issues?checks=failing`.
 - Each issue's row shows its status, step, and links to the issue and its
   pull request, then its trace: planning, each run with its rounds (each
   round's two marks are its tests and its review), refactor, and pull request.
+- Under the links, a row shows its pull request's checks, review, and
+  mergeability, each with how long ago it changed, as `serve` and `clean`
+  last recorded them; the dashboard asks GitHub nothing. The issue page shows
+  them under its header.
 - Choose an issue's row to open its page, at `#<owner>/<repository>/issues/<n>`;
   the browser's back button returns to the list.
 - The issue page's header shows its status, step and error, links, branch,
@@ -1411,7 +1432,9 @@ wonka dashboard --port 9000
   upgrades the database meanwhile, the page asks you to restart the dashboard.
 
 **`clean`** looks up the pull request of each issue not yet finished, and
-deletes what [Data Wonka keeps](#data-wonka-keeps) says is due. It leaves open
+deletes what [Data Wonka keeps](#data-wonka-keeps) says is due. For a pull
+request still open, it also reads its checks, reviews, and mergeability from
+GitHub, which replace what `serve` recorded for the dashboard. It leaves open
 pull requests, issues without one, folders in use, and GitHub branches alone.
 It also clears the leftover sandbox containers and pulls the toolchain images
 again, as [Safety](#safety) describes, and refreshes the database's query

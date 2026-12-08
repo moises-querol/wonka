@@ -458,6 +458,7 @@ function issueHeader(slug, number, data) {
       // Actions on the issue go here.
       el("div", { class: "actions", id: "issue-actions" })),
     subtitle,
+    card ? conditionBadges(card.pull_request_condition) : null,
     card && card.trace ? trace(card) : null,
   ];
 }

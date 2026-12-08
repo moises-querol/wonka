@@ -10,6 +10,10 @@ const OVERVIEW_STATS = [
   ["merged_today", "Merged today", "passed"],
   ["merged_week", "Merged this week", "passed"],
   ["stale", "Stale", "failed"],
+  ["checks_failing", "Checks failing", "failed"],
+  ["changes_requested", "Changes requested", "failed"],
+  ["conflicts", "Conflicts", "failed"],
+  ["ready", "Ready to merge", "passed"],
 ];
 const overviewSort = { key: "slug", down: false };
 
@@ -29,6 +33,7 @@ function summaryRow(row) {
     el("a", { class: "title", href: issueFragment(row.slug, row.number),
       text: row.title || `Issue ${row.number}`, title: row.title || "" }),
     el("span", { class: "where", text: `${row.slug} #${row.number}` }),
+    conditionBadges(row.pull_request_condition) || el("span"),
     el("span", { class: "since", title: row.updated_at, text: ago(row.updated_at) }));
 }
 

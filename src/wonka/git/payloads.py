@@ -62,6 +62,7 @@ def labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
 
 
 def pull_request(payload: JsonObject) -> PullRequest:
+    mergeable = payload.get("mergeable")
     return PullRequest(
         number=int(payload["number"]),
         url=str(payload["html_url"]),
@@ -70,6 +71,7 @@ def pull_request(payload: JsonObject) -> PullRequest:
         node_id=str(payload.get("node_id") or ""),
         title=str(payload.get("title") or ""),
         branch=str((payload.get("head") or {}).get("ref") or ""),
+        mergeable=mergeable if isinstance(mergeable, bool) else None,
     )
 
 
