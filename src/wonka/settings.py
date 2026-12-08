@@ -1,9 +1,10 @@
 """Settings shared by the commands, read from the config file.
 
 Only the config file's path, the model override `WONKA_MODEL`, and secrets
-come from the environment. Within `repository_scope`, a target repository's
-`.wonka.yaml`, once `use_repository` gives it, replaces the settings it owns
-and lowers the ones the operator limits.
+come from the environment; `--profile` sets the profile of every role.
+Within `repository_scope`, a target repository's `.wonka.yaml`, once
+`use_repository` gives it, replaces the settings it owns and lowers the ones
+the operator limits.
 """
 
 from __future__ import annotations
@@ -26,13 +27,14 @@ from wonka.config import (
     AutoMerge,
     Config,
     DraftMode,
+    Profile,
     RepositoryFile,
     RepositorySettings,
     ResolveThreads,
     RetentionSettings,
     ToolchainImage,
 )
-from wonka.config_file import load_config
+from wonka.config_file import ConfigError, load_config
 from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
 from wonka.models import ModelSettings
 from wonka.store import Store, open_store
@@ -75,13 +77,38 @@ def config() -> Config:
     return load_config(config_path(), required=bool(os.getenv("WONKA_CONFIG")))
 
 
+_profile: ContextVar[str | None] = ContextVar("profile", default=None)
+
+
+def set_profile(name: str | None) -> Token[str | None]:
+    """Have every role run the profile `name` while set, as `--profile` asks."""
+    return _profile.set(name)
+
+
+def reset_profile(token: Token[str | None]) -> None:
+    """Go back to the profiles of `[roles]`, as before `set_profile`."""
+    _profile.reset(token)
+
+
+def _chosen_profile(config: Config, name: str) -> Profile:
+    """Return the profile `--profile` names; only a profile's name is taken."""
+    profile = config.profiles.get(name)
+    if profile is None:
+        raise ConfigError(f"--profile {name}: no profile of that name in profiles/.")
+    return profile
+
+
 def _role_settings(config: Config, role: str) -> ModelSettings:
     """Resolve the profile a role runs and its step limit.
 
-    A role not listed in `[roles]` runs `WONKA_MODEL`, else `default` in
-    `[roles]`, else DEFAULT_MODEL.
+    The profile of `--profile` replaces every role's. Otherwise a role not
+    listed in `[roles]` runs `WONKA_MODEL`, else `default` in `[roles]`, else
+    DEFAULT_MODEL.
     """
-    profile = config.roles.get(role)
+    chosen = _profile.get()
+    profile = (
+        config.roles.get(role) if chosen is None else _chosen_profile(config, chosen)
+    )
     if profile is None:
         main_model = os.getenv("WONKA_MODEL")
         if main_model:

@@ -420,3 +420,102 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "not-a-url"])
     assert "Not a GitHub issue URL" in capsys.readouterr().err
+
+
+def test_a_chosen_profile_replaces_every_role_and_keeps_step_limits(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
+    monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3:8b")
+    token = settings.set_profile("cheap")
+    try:
+        found = settings.model_settings()
+    finally:
+        settings.reset_profile(token)
+
+    assert {role: found[role].profile for role in ROLES} == dict.fromkeys(
+        ROLES, "cheap"
+    )
+    assert found["review"].max_agent_steps == 60
+    assert found["implement"].max_agent_steps == 120
+    assert found["plan"].max_agent_steps == 40
+    assert settings.model_settings()["plan"].profile == "coder-high"
+
+
+def test_a_chosen_profile_takes_only_profile_names(config_file: Path) -> None:
+    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
+    for name in ("missing", "anthropic:claude-opus-5-5", "claude-opus-5-5"):
+        token = settings.set_profile(name)
+        try:
+            with pytest.raises(ConfigError, match=f"--profile {name}: no profile"):
+                resolve()
+        finally:
+            settings.reset_profile(token)
+
+
+def test_the_profile_option_runs_every_role_of_the_call(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    seen: list[dict[str, str]] = []
+
+    def handler(args: object) -> int:
+        seen.append({role: s.profile for role, s in settings.model_settings().items()})
+        return 0
+
+    monkeypatch.setattr(cli.apply_command, "run", handler)
+    monkeypatch.setattr(cli.plan_command, "run", handler)
+    monkeypatch.setattr(cli.work_command, "run", handler)
+
+    for arguments in (
+        ["plan", "--profile", "cheap", ISSUE_URL],
+        ["apply", "--profile", "cheap", "plan.md"],
+        ["work", "--profile", "cheap", "a/b"],
+    ):
+        assert cli.main(arguments) == 0
+
+    assert seen == [dict.fromkeys(ROLES, "cheap")] * 3
+    assert settings.model_settings()["reply"].profile == "openai:gpt-5.6-Terra"
+
+
+def test_the_profile_option_checks_only_its_provider_key(
+    config_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["apply", "--profile", "cheap", "plan.md"])
+    assert "ANTHROPIC_API_KEY is required" in capsys.readouterr().err
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(cli.apply_command, "run", lambda args: 0)
+    assert cli.main(["apply", "--profile", "cheap", "plan.md"]) == 0
+
+
+def test_an_unknown_profile_option_stops_before_the_command_runs(
+    config_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
+    write_profiles(ROLES_PROFILES)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    ran: list[str] = []
+    monkeypatch.setattr(cli.plan_command, "run", lambda args: ran.append("plan"))
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["plan", "--profile", "glm-hihg", ISSUE_URL])
+    assert "--profile glm-hihg: no profile" in capsys.readouterr().err
+    assert ran == []

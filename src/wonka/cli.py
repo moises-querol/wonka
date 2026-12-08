@@ -37,7 +37,13 @@ from wonka.models import builtin_providers, is_out_of_credit
 from wonka.plan import command as plan_command
 from wonka.sandbox import command as sandbox_command
 from wonka.serve import command as serve_command
-from wonka.settings import config, load_home_env, model_settings
+from wonka.settings import (
+    config,
+    load_home_env,
+    model_settings,
+    reset_profile,
+    set_profile,
+)
 from wonka.setup import command as setup_command
 from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
@@ -164,6 +170,15 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="also show every detail: git and gh commands, tool calls",
     )
+    profile = argparse.ArgumentParser(add_help=False)
+    profile.add_argument(
+        "--profile",
+        metavar="NAME",
+        help=(
+            "run every role of this call with this profile of profiles/*.toml, "
+            "whatever [roles] and WONKA_MODEL say"
+        ),
+    )
     # Each command keeps argparse's own help; only `wonka --help` is custom.
     commands = parser.add_subparsers(
         dest="command",
@@ -171,7 +186,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         required=True,
         parser_class=argparse.ArgumentParser,
     )
-    plan = commands.add_parser("plan", parents=[debug], help=COMMANDS["plan"])
+    plan = commands.add_parser("plan", parents=[debug, profile], help=COMMANDS["plan"])
     plan.add_argument("issue", help="URL of the GitHub issue to plan")
     plan.add_argument(
         "--edit",
@@ -179,10 +194,12 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="open the stored plan in $EDITOR instead, and save it on exit",
     )
     plan.set_defaults(handler=plan_command.run)
-    apply = commands.add_parser("apply", parents=[debug], help=COMMANDS["apply"])
+    apply = commands.add_parser(
+        "apply", parents=[debug, profile], help=COMMANDS["apply"]
+    )
     apply.add_argument("issue", help="URL of the GitHub issue whose plan to apply")
     apply.set_defaults(handler=apply_command.run)
-    work = commands.add_parser("work", parents=[debug], help=COMMANDS["work"])
+    work = commands.add_parser("work", parents=[debug, profile], help=COMMANDS["work"])
     work.add_argument(
         "--workers",
         type=_positive_integer,
@@ -350,6 +367,23 @@ def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
             _fail(parser, f"{api_key} is required. Add it to .env or export it.")
 
 
+def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, dotenv: str) -> int:
+    """Run the command with the roles' profile of `--profile`, if given.
+
+    The key check resolves every role it needs, so an unknown profile stops
+    the command there, before anything is cloned.
+    """
+    token = set_profile(getattr(args, "profile", None))
+    try:
+        if args.command not in _LOCAL and not getattr(args, "edit", False):
+            _offer_setup(dotenv)
+            config()
+            _require_keys(parser, args.command)
+        return args.handler(args)
+    finally:
+        reset_profile(token)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the Wonka CLI."""
     dotenv = find_dotenv(usecwd=True)
@@ -359,11 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse(parser, sys.argv[1:] if argv is None else argv)
         _configure_logging(args.debug)
-        if args.command not in _LOCAL and not getattr(args, "edit", False):
-            _offer_setup(dotenv)
-            config()
-            _require_keys(parser, args.command)
-        return args.handler(args)
+        return _run(parser, args, dotenv)
     except ModelNotFoundError as error:
         _fail(
             parser,

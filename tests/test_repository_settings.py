@@ -122,6 +122,19 @@ def test_roles_pick_among_the_operators_profiles() -> None:
     assert models["review"].profile == "cheap"
 
 
+def test_the_profile_option_outranks_the_roles_of_the_file() -> None:
+    write_profiles(PROFILES)
+    configure('[roles]\nimplement = "cheap"\n')
+    token = settings.set_profile("cheap")
+    try:
+        with repository(roles={"implement": "opus-high"}):
+            models = settings.model_settings()
+    finally:
+        settings.reset_profile(token)
+
+    assert models["implement"].profile == "cheap"
+
+
 def test_a_profile_removed_since_validation_keeps_the_operators_role() -> None:
     write_profiles(PROFILES)
     configure('[roles]\nimplement = "cheap"\n')
