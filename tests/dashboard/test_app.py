@@ -35,14 +35,36 @@ def client(store: Store) -> TestClient:
     return TestClient(create_app(lambda: store), base_url=BASE_URL)
 
 
-def test_page_is_one_html_file_with_no_external_request(client: TestClient) -> None:
-    response = client.get("/")
+ASSETS = {
+    "page.css": "text/css",
+    "util.js": "text/javascript",
+    "issue.js": "text/javascript",
+    "list.js": "text/javascript",
+}
 
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    assert "/api/sidebar" in response.text
-    assert "https://" not in response.text
-    assert "http://" not in response.text
+
+def test_page_and_its_assets_make_no_external_request(client: TestClient) -> None:
+    page = client.get("/")
+
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    for name, media_type in ASSETS.items():
+        assert f'"/assets/{name}"' in page.text, name
+        asset = client.get(f"/assets/{name}")
+        assert asset.status_code == 200, name
+        assert asset.headers["content-type"].startswith(media_type), name
+        for text in (page.text, asset.text):
+            assert "https://" not in text, name
+            assert "http://" not in text, name
+    assert "/api/sidebar" in client.get("/assets/list.js").text
+
+
+@pytest.mark.parametrize("name", ["page.html", "app.py", "..%2Fapp.py", "missing.js"])
+def test_only_the_named_assets_are_served(client: TestClient, name: str) -> None:
+    response = client.get(f"/assets/{name}")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/json"
 
 
 def test_sidebar_route(client: TestClient) -> None:
@@ -69,8 +91,26 @@ def test_repository_route_and_its_all_toggle(client: TestClient) -> None:
     assert [card["number"] for card in shown.json()["issues"]] == [1, 2]
 
 
+def test_issue_route(client: TestClient) -> None:
+    response = client.get("/api/issues/acme/widgets/1")
+
+    assert response.status_code == 200
+    page = response.json()
+    assert (page["kind"], page["slug"], page["number"]) == ("issue", "acme/widgets", 1)
+    assert page["card"]["title"] == "Issue 1"
+    assert page["plan_error"] == "No plan is stored for this issue."
+    assert page["raw_log"]["status"] == "implementing"
+
+
 def test_unknown_repository_and_path_are_json_404(client: TestClient) -> None:
-    for path in ("/api/repositories/acme/missing", "/api/nothing", "/docs", "/redoc"):
+    for path in (
+        "/api/repositories/acme/missing",
+        "/api/issues/acme/widgets/3",
+        "/api/issues/acme/missing/1",
+        "/api/nothing",
+        "/docs",
+        "/redoc",
+    ):
         response = client.get(path)
         assert response.status_code == 404, path
         assert response.headers["content-type"] == "application/json", path
@@ -78,7 +118,13 @@ def test_unknown_repository_and_path_are_json_404(client: TestClient) -> None:
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
 def test_other_methods_are_json_405(client: TestClient, method: str) -> None:
-    for path in ("/", "/api/sidebar", "/api/repositories/acme/widgets"):
+    for path in (
+        "/",
+        "/assets/list.js",
+        "/api/sidebar",
+        "/api/repositories/acme/widgets",
+        "/api/issues/acme/widgets/1",
+    ):
         response = client.request(method, path)
         assert response.status_code == 405, path
         assert response.json() == {"detail": "Method Not Allowed"}
@@ -90,8 +136,9 @@ def test_openapi_schema_names_the_routes(client: TestClient) -> None:
     assert set(schema["paths"]) == {
         "/api/sidebar",
         "/api/repositories/{owner}/{repository}",
+        "/api/issues/{owner}/{repository}/{number}",
     }
-    assert {"Sidebar", "RepositoryView", "IssueCard"} <= set(
+    assert {"Sidebar", "RepositoryView", "IssueCard", "IssuePage", "Run"} <= set(
         schema["components"]["schemas"]
     )
 

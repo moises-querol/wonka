@@ -120,9 +120,13 @@ src/wonka/          # the package
   apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
   dashboard/        # the `dashboard` command, a read-only web page of the store:
     api.py          #   the store's issues as Pydantic response models, with no HTTP
-    app.py          #   the FastAPI app: the page and its JSON routes
+    issue.py        #   one issue's page: typed views of its log and plan
+    app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
-    page.html       #   the one page, inline CSS and a small script, polling the API
+    page.html       #   the page's markup; page.css its styles
+    util.js         #   helpers the page's scripts share
+    list.js         #   the repository list, the URL fragment, and polling
+    issue.js        #   the issue page's header, tabs, and folds
   estimate/         # the `estimate` command:
     command.py      #   its three phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -1058,10 +1062,19 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The store runs in WAL mode, so its reads never wait for `work` or `serve`.
 - Routes are plain `def` functions, which FastAPI runs in its thread pool, so
   the synchronous store needs no async code.
-- `api.py` builds every answer; `app.py` only maps routes to it.
-- Routes: `GET /` (the page), `GET /api/sidebar`, and
-  `GET /api/repositories/<owner>/<repository>`; `?all=1` adds finished
+- `api.py` and `issue.py` build every answer; `app.py` only maps routes to
+  them.
+- Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
+  scripts only), `GET /api/sidebar`,
+  `GET /api/repositories/<owner>/<repository>`, and
+  `GET /api/issues/<owner>/<repository>/<number>`; `?all=1` adds finished
   issues. Unknown paths answer 404 and other methods 405, as JSON.
+- The issue route answers typed views of `Store.log()` and `Store.plan()`,
+  the raw log beside them, and what it could not read; 404 when the store
+  does not hold the issue.
+- `HIDDEN_FIELDS` in `issue.py` names the log fields the issue page leaves
+  out, such as comment ids. A test walks every key of `Log` and the types it
+  holds and fails on any other field that does not reach the page's data.
 - `/openapi.json` is served, but no Swagger or ReDoc page, which would load
   scripts from a CDN; the page itself loads nothing from outside.
 - The sidebar is a list of entries with a `kind`; repositories are one kind.

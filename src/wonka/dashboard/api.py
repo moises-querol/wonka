@@ -126,7 +126,7 @@ def sidebar(
     try:
         cards = _cards(store, host)
     except SchemaChangedError as error:
-        return Sidebar(entries=[], error=_restart(error))
+        return Sidebar(entries=[], error=restart(error))
     entries = []
     for slug, issues in cards.items():
         shown = [card for card in issues if show_all or not _finished(card)]
@@ -155,14 +155,15 @@ def repository(
     try:
         cards = _cards(store, host, only=slug)
     except SchemaChangedError as error:
-        return RepositoryView(slug=slug, issues=[], error=_restart(error))
+        return RepositoryView(slug=slug, issues=[], error=restart(error))
     if slug not in cards:
         return None
     issues = [card for card in cards[slug] if show_all or not _finished(card)]
     return RepositoryView(slug=slug, issues=issues)
 
 
-def _restart(error: SchemaChangedError) -> str:
+def restart(error: SchemaChangedError) -> str:
+    """What a page says when the store's schema changed under it."""
     return f"{error} Restart the dashboard."
 
 
@@ -193,26 +194,32 @@ def _repository_state(cards: list[IssueCard]) -> RepositoryState:
 
 
 def _card(store: Store, issue: IssueReference) -> IssueCard:
-    """The issue's card, or an error card when its log cannot be read.
-
-    It catches what a bad log raises, as `wonka status` does, so one issue
-    never stops the others; `SchemaChangedError` stops the whole page.
-    """
+    """The issue's card; `SchemaChangedError` stops the whole page."""
     try:
         log = store.log(issue)
-        if log is None:
-            return IssueCard(
-                number=issue.number, url=issue.url, error="The log is missing."
-            )
+    except UNREADABLE as error:
+        return _error_card(issue, f"The log is unreadable: {error}")
+    return card_of(issue, log)
+
+
+def card_of(issue: IssueReference, log: Mapping[str, Any] | None) -> IssueCard:
+    """The card of the issue's log, or an error card when it cannot be read.
+
+    It catches what a bad log raises, as `wonka status` does, so one issue
+    never stops the others.
+    """
+    if log is None:
+        return _error_card(issue, "The log is missing.")
+    try:
         if (problem := unread_version(log)) is not None:
             raise ValueError(f"The log {problem}.")
         return _read_card(issue, log)
     except UNREADABLE as error:
-        return IssueCard(
-            number=issue.number,
-            url=issue.url,
-            error=f"The log is unreadable: {error}",
-        )
+        return _error_card(issue, f"The log is unreadable: {error}")
+
+
+def _error_card(issue: IssueReference, error: str) -> IssueCard:
+    return IssueCard(number=issue.number, url=issue.url, error=error)
 
 
 def _read_card(issue: IssueReference, log: Mapping[str, Any]) -> IssueCard:

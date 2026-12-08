@@ -1361,6 +1361,29 @@ wonka dashboard --port 9000
 - Each issue's row shows its status, step, and links to the issue and its
   pull request, then its trace: planning, each run with its rounds (each
   round's two marks are its tests and its review), refactor, and pull request.
+- Choose an issue's row to open its page, at `#<owner>/<repository>/issues/<n>`;
+  the browser's back button returns to the list.
+- The issue page's header shows its status, step and error, links, branch,
+  tokens, and time worked. Its tabs:
+  - **Timeline:** planning, setup steps, then each run with its model calls,
+    planned change, rounds, refactor and rebase steps, then the pull request
+    and merge queue. A round opens to its input, report, tests (exit code and
+    output tail), review criteria with their evidence, tool calls, and model
+    requests with their tokens, seconds, retries, and the limit that stopped
+    it.
+  - **Plan:** the plan by section, or why the planning agent refused.
+  - **Outcome:** acceptance criteria and the reviewed tree, planned against
+    merged size and modules, lessons learned, and the issues it filed.
+  - **Conversation:** `/wonka` commands handled, review comments addressed,
+    status labels, the notice, and cancellation.
+  - **Settings:** the settings the issue ran with and where each came from,
+    its toolchains, and its branch and base.
+  - **Earlier attempt:** the work a fresh start superseded, shown the same
+    way, when there is one.
+  - **Raw log:** the whole log as folding JSON.
+- Log and plan text shows as plain text, and long parts stay folded until
+  opened. A missing plan or unreadable log is named at the top; the rest of
+  the page still shows.
 - The page refreshes itself every 5 seconds; All, at the top right, adds
   merged and closed issues.
 - An issue whose log cannot be read shows as an error row. If a newer Wonka
