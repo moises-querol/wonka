@@ -2,7 +2,7 @@
 
 It, `history_rows`, `runs`, `schema`, and the revisions in `migrations/` are
 the only modules that import `sqlite3` or hold SQL. The schema stays portable
-to Postgres: a log and a plan are JSON text, the plan as `plan_document`
+to Postgres: a log and a plan are JSON text, the plan as `wonka.plan.document`
 encodes it, a log's runs are rows of `runs`, times are ISO 8601 UTC text, ids
 are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT OR`.
 Every value is bound with the type its column declares, so nothing relies on
@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Literal, cast
 
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
+from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
 from wonka.store import history_rows, runs, schema
 from wonka.store.flock import holding, is_held, schema_shared
-from wonka.store.plan_document import decode_plan, encode_plan
 from wonka.store.store import (
     HistoryRow,
     Lesson,
