@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.store import SchemaChangedError, Store
 from wonka.workspace.issue import CLEAN_OUTCOMES, RESTING_STATUSES
-from wonka.workspace.log import FINISHED, unread_version
+from wonka.workspace.log import FINISHED, UNREADABLE, unread_version
 
 # How a step of an issue's trace ended, or that it is going on now.
 StepState = Literal["passed", "failed", "running", "not_reached"]
@@ -174,9 +174,7 @@ def _cards(
     if not store.exists():
         return {}
     cards: dict[str, list[IssueCard]] = {}
-    for slug, number in store.issues():
-        if only is not None and slug != only:
-            continue
+    for slug, number in store.issues(only):
         issue = IssueReference.from_slug(slug, number, host)
         cards.setdefault(slug, []).append(_card(store, issue))
     return cards
@@ -209,7 +207,7 @@ def _card(store: Store, issue: IssueReference) -> IssueCard:
         if (problem := unread_version(log)) is not None:
             raise ValueError(f"The log {problem}.")
         return _read_card(issue, log)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except UNREADABLE as error:
         return IssueCard(
             number=issue.number,
             url=issue.url,

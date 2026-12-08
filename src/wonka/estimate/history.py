@@ -48,7 +48,7 @@ def model_tokens(log: Log) -> dict[str, int]:
     return {model: count for model, count in sorted(spent.items()) if count}
 
 
-def _seconds(start: object, finish: object) -> int:
+def span_seconds(start: object, finish: object) -> int:
     """The seconds between two ISO 8601 times, or 0 when either is missing."""
     if not isinstance(start, str) or not isinstance(finish, str):
         return 0
@@ -64,7 +64,8 @@ def working_time(log: Log) -> tuple[int, str | None]:
     ]
     starts = [entry["started_at"] for entry in entries if entry.get("started_at")]
     seconds = sum(
-        _seconds(entry.get("started_at"), entry.get("finished_at")) for entry in entries
+        span_seconds(entry.get("started_at"), entry.get("finished_at"))
+        for entry in entries
     )
     first = min(cast(list[str], starts), key=datetime.fromisoformat, default=None)
     return seconds, first
@@ -144,8 +145,8 @@ def gather(github: GitHub, store: Store, slug: str) -> int:
     owner = slug.split("/", 1)[0]
     known = {row.number for row in store.history(owner) if row.slug == slug}
     added = 0
-    for issue_slug, number in store.issues():
-        if issue_slug != slug or number in known:
+    for _, number in store.issues(slug):
+        if number in known:
             continue
         reference = IssueReference.from_slug(slug, number, github.host)
         log = cast(Log | None, store.log(reference))

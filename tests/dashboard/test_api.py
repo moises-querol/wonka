@@ -400,7 +400,7 @@ def test_schema_change_is_a_page_wide_error(
 ) -> None:
     save(store, 1)
 
-    def changed() -> list[tuple[str, int]]:
+    def changed(slug: str | None = None) -> list[tuple[str, int]]:
         raise SchemaChangedError("wonka.db has schema revision 9.")
 
     monkeypatch.setattr(store, "issues", changed)

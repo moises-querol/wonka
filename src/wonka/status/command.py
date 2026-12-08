@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from wonka.settings import github_host, workspace_root
 from wonka.status.summary import TOKEN_NAMES, summary
 from wonka.workspace.issue import IssueWorkspace, tokens
-from wonka.workspace.log import FINISHED, Log
+from wonka.workspace.log import FINISHED, UNREADABLE, Log
 
 HEADER = (
     "ISSUE",
@@ -22,8 +22,6 @@ HEADER = (
     "CACHE WRITE",
     "OUTPUT",
 )
-# What reading, checking, or summing up a log raises when it cannot be read.
-_UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
 def _ago(updated_at: object, now: datetime) -> str:
@@ -80,7 +78,7 @@ def _row(workspace: IssueWorkspace, now: datetime) -> tuple[str | None, list[str
     issue = _issue(workspace)
     try:
         checked = _checked_log(workspace)
-    except _UNREADABLE:
+    except UNREADABLE:
         return None, [issue, "log unreadable", *[""] * (len(HEADER) - 2)]
     if checked is None:
         return None, [issue, "log missing", *[""] * (len(HEADER) - 2)]
@@ -108,7 +106,7 @@ def _record(workspace: IssueWorkspace) -> tuple[str | None, dict[str, object]]:
             "updated_at": checked.log.get("updated_at"),
             **summary(checked.log),
         }
-    except _UNREADABLE as error:
+    except UNREADABLE as error:
         return None, {"issue": issue, "error": f"log unreadable: {error}"}
     return checked.status, record
 

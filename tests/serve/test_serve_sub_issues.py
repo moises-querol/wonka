@@ -16,7 +16,7 @@ from wonka.plan.sections import with_filed_piece
 from wonka.serve.events import Router
 from wonka.settings import workspace_store
 from wonka.store import Store
-from wonka.work.command import issues_in_review
+from wonka.work.in_review import issues_in_review
 
 PARSER = IssueReference("acme", "widgets", 100)
 COMMAND = IssueReference("acme", "widgets", 101)

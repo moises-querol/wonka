@@ -9,10 +9,8 @@ import os
 import queue
 import sys
 import threading
-from dataclasses import dataclass
 from functools import partial
 from itertools import groupby, takewhile
-from typing import Literal
 
 from langchain_core.exceptions import ModelTimeoutError
 
@@ -35,7 +33,6 @@ from wonka.plan.sections import already_done, person_only, pieces, refusal, spli
 from wonka.sandbox import podman
 from wonka.settings import (
     auto_merge,
-    code_repositories,
     draft_mode,
     github_account,
     github_repositories,
@@ -43,7 +40,6 @@ from wonka.settings import (
     max_open_pull_requests,
     max_tokens_per_repository_per_day,
     organisation,
-    prefix,
     reset_yolo,
     set_yolo,
     trust,
@@ -52,13 +48,11 @@ from wonka.settings import (
 )
 from wonka.targets import (
     WorkspacePlans,
-    branch_issue,
-    candidate_repositories,
-    changes,
     new_issue_log,
 )
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
+from wonka.work.in_review import InReview, Place
 from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
 from wonka.work.sub_issues import (
@@ -418,83 +412,6 @@ def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference
     return blockers
 
 
-def _issues_in_review(github: GitHub, slug: str) -> set[IssueReference]:
-    """Return the issues whose branch in the repository `slug` has an open
-    pull request."""
-    return {
-        issue
-        for pull_request in github.pull_requests(slug)
-        if (issue := branch_issue(prefix(), pull_request.branch, slug, github.host))
-    }
-
-
-@dataclass(frozen=True)
-class _Place:
-    """An issue's room under the pull-request limit: a place, or a reason to wait."""
-
-    reference: IssueReference
-    outcome: Literal["go", "wait", "reserved"]
-    slug: str = ""
-    open_pull_requests: int = 0
-
-
-class _InReview:
-    """The issues with an open pull request, per repository they change.
-
-    Each repository's pull requests are listed once, the first time an issue
-    that changes it is taken. An issue without an open pull request reserves a
-    place under the limit before it starts and gives it back when it ends, so
-    issues taken at once share the limit instead of each seeing it as reached.
-    """
-
-    def __init__(self, github: GitHub, limit: int | None) -> None:
-        self.github = github
-        self.limit = limit
-        self.lock = threading.Lock()
-        self.found: dict[str, set[IssueReference]] = {}
-        self.reserved: dict[str, int] = {}
-
-    def take_place(self, reference: IssueReference) -> _Place:
-        """Take a place under the limit, or say the issue has to wait for one."""
-        slug = self.slug_of(reference)
-        found = self._in_review(slug)
-        with self.lock:
-            if reference in found:
-                return _Place(reference, "go", slug)
-            reserved = self.reserved.get(slug, 0)
-            if self.limit is not None and len(found) + reserved >= self.limit:
-                return _Place(reference, "wait", slug, len(found))
-            self.reserved[slug] = reserved + 1
-            return _Place(reference, "reserved", slug)
-
-    def finish(self, place: _Place, has_open_pr: bool) -> None:
-        """Give back a reserved place, recording the pull request it opened."""
-        with self.lock:
-            if place.outcome == "reserved":
-                self.reserved[place.slug] -= 1
-            if has_open_pr:
-                self.found.setdefault(place.slug, set()).add(place.reference)
-
-    def slug_of(self, reference: IssueReference) -> str:
-        """The repository `reference` changes, as its log or its labels say."""
-        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
-        if log:
-            return log["repository"]
-        if code_repositories():
-            return candidate_repositories(self.github.issue_details(reference))[0]
-        return reference.slug
-
-    def _in_review(self, slug: str) -> set[IssueReference]:
-        """The issues with an open pull request in `slug`, listed once."""
-        with self.lock:
-            found = self.found.get(slug)
-        if found is not None:
-            return found
-        found = _issues_in_review(self.github, slug)
-        with self.lock:
-            return self.found.setdefault(slug, found)
-
-
 def _has_open_pull_request(reference: IssueReference) -> bool:
     """Whether the issue's last call left it with an open pull request."""
     log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
@@ -505,7 +422,7 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
 
 
-def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
+def _take(github: GitHub, issue: LabelledIssue, in_review: InReview) -> bool:
     """Take one issue's next step unless it waits; return whether it failed.
 
     `in_review` holds the issues whose pull request is open and the places
@@ -535,7 +452,7 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
         # An issue that lost its label only acts on its commands, so it must
         # not hold a place another issue could use meanwhile.
         if _lost_label(github, reference):
-            place = _Place(reference, "go", reference.slug)
+            place = Place(reference, "go", reference.slug)
             return _work_with_place(github, reference, place, in_review)
         place = in_review.take_place(reference)
         if place.outcome == "wait":
@@ -554,8 +471,8 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
 def _work_with_place(
     github: GitHub,
     reference: IssueReference,
-    place: _Place,
-    in_review: _InReview,
+    place: Place,
+    in_review: InReview,
 ) -> bool:
     """Work on the issue, giving its reserved place back once it has ended."""
     try:
@@ -580,33 +497,8 @@ def step(github: GitHub, reference: IssueReference) -> bool:
         return _take(
             github,
             LabelledIssue(reference, total_blocked_by=1),
-            _InReview(github, max_open_pull_requests()),
+            InReview(github, max_open_pull_requests()),
         )
-
-
-def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
-    """Return the labelled issues with an open pull request in the repository
-    `slug`, ordered by repository and number.
-
-    The issues may be in other repositories, when their changes go to `slug`.
-    """
-    in_review = {
-        issue for issue in _issues_in_review(github, slug) if changes(issue, slug)
-    }
-    labelled = {
-        issue.reference
-        for issue_slug in sorted({issue.slug for issue in in_review})
-        for issue in github.labelled_issues(issue_slug, label())
-    }
-    plans = WorkspacePlans()
-    return sorted(
-        (
-            reference
-            for reference in in_review
-            if reference in labelled or plans.filed_piece(reference) is not None
-        ),
-        key=lambda reference: (reference.slug, reference.number),
-    )
 
 
 def _labelled_issues(
@@ -659,7 +551,7 @@ def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
         return None
 
 
-def _take_reported(github: GitHub, issue: LabelledIssue, in_review: _InReview) -> bool:
+def _take_reported(github: GitHub, issue: LabelledIssue, in_review: InReview) -> bool:
     """Take one issue's step, counting its own failure as one on stderr."""
     _set_current_issue(issue.reference)
     try:
@@ -702,7 +594,7 @@ class _Tally:
 def _take_each_issue(
     github: GitHub,
     issues: list[LabelledIssue],
-    in_review: _InReview,
+    in_review: InReview,
     workers: int,
 ) -> int:
     """Take each issue's next step on `workers` threads; return how many failed.
@@ -773,7 +665,7 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     github = GitHub(github_account())
     # Issues with an open pull request go on at the limit, as they bring it down.
     limit = None if yolo else max_open_pull_requests()
-    in_review = _InReview(github, limit)
+    in_review = InReview(github, limit)
     listed, failures = _labelled_issues(github, args.repository)
     if not any(issues for _, issues in listed) and not failures:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""

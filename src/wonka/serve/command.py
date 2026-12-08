@@ -31,7 +31,8 @@ from wonka.settings import (
     workspace_root,
 )
 from wonka.store import SchemaChangedError
-from wonka.work.command import commands_step, issues_in_review, step
+from wonka.work.command import commands_step, step
+from wonka.work.in_review import issues_in_review
 
 PATH = "/webhook"
 HEALTH_PATH = "/healthz"

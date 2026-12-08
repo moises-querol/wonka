@@ -130,6 +130,7 @@ src/wonka/          # the package
     output.py       #   the estimate as a table
   work/             # the `work` command:
     command.py      #   picking each labelled issue and taking its next step
+    in_review.py    #   the open pull requests, and the places left under the limit
     output.py       #   the issue in front of each line when several run at once
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit

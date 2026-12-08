@@ -12,7 +12,7 @@ from wonka import cli
 from wonka.git import GITHUB_COM, IssueReference, LabelledIssue, PullRequest
 from wonka.serve.events import Router
 from wonka.targets import branch_issue, branch_naming
-from wonka.work.command import issues_in_review
+from wonka.work.in_review import issues_in_review
 
 GADGETS = {"full_name": "acme/gadgets", "default_branch": "main"}
 WIDGETS = {"full_name": "acme/widgets", "default_branch": "main"}

@@ -29,6 +29,7 @@ from wonka.targets import (
     new_issue_log,
 )
 from wonka.work import command as work_command
+from wonka.work import in_review
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import new_log
 
@@ -429,7 +430,7 @@ def test_issues_in_review_follow_their_branches_into_the_tracker(
         ],
     }
 
-    assert work_command.issues_in_review(github, "acme/widgets") == [TRACKER_ISSUE]  # type: ignore[arg-type]
+    assert in_review.issues_in_review(github, "acme/widgets") == [TRACKER_ISSUE]  # type: ignore[arg-type]
 
 
 def test_a_review_on_a_tracker_issue_s_branch_routes_to_the_tracker_issue(
