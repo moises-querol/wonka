@@ -116,6 +116,7 @@ def test_status_adds_up_the_tokens_of_every_model_request(
         "planning": [{"usage": {"model-a": usage}}],
         "runs": [
             {
+                "run": 1,
                 "rounds": [
                     {
                         "usage": {"model-a": usage, "model-b": usage},
@@ -159,7 +160,9 @@ def test_status_takes_cache_reads_and_writes_out_of_the_input(
     log = {
         "version": LOG_VERSION,
         "status": "pr_open",
-        "runs": [{"rounds": [{"usage": {"model-a": cached, "model-b": uncached}}]}],
+        "runs": [
+            {"run": 1, "rounds": [{"usage": {"model-a": cached, "model-b": uncached}}]}
+        ],
     }
     folder = _folder(tmp_path, 4)
     write_log(folder, log)

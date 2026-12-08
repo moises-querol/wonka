@@ -1,13 +1,13 @@
 """The store kept in one SQLite database in the workspace.
 
-It, `schema`, and the revisions in `migrations/` are the only modules that
-import `sqlite3` or hold SQL. The schema stays portable to Postgres: a log
-and a plan are JSON text, the plan as `wonka.plan.document` encodes it, times are
-ISO 8601 UTC text, ids are plain integer keys, and conflicts use
-`ON CONFLICT`, never `INSERT OR`. Every value is bound with the
-type its column declares, so nothing relies on SQLite's type affinity.
-Holding an issue keeps a `flock` on a file beside the database, which the
-kernel releases when the holder dies.
+It, `history_rows`, `runs`, `schema`, and the revisions in `migrations/` are
+the only modules that import `sqlite3` or hold SQL. The schema stays portable
+to Postgres: a log and a plan are JSON text, the plan as `wonka.plan.document`
+encodes it, a log's runs are rows of `runs`, times are ISO 8601 UTC text, ids
+are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT OR`.
+Every value is bound with the type its column declares, so nothing relies on
+SQLite's type affinity. Holding an issue keeps a `flock` on a file beside the
+database, which the kernel releases when the holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name
@@ -25,12 +25,12 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
-from wonka.store import schema
+from wonka.store import history_rows, runs, schema
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.store import (
     HistoryRow,
@@ -38,7 +38,6 @@ from wonka.store.store import (
     LessonOrigin,
     Outage,
     OutageReason,
-    Outcome,
     Store,
 )
 from wonka.workspace.log import FINISHED, LessonKind
@@ -94,40 +93,6 @@ _INSERT_LESSON = (
 )
 # The status of the lessons a read or an append is about.
 LessonStatus = Literal["active", "archived"]
-# The columns of a history row after its repository, in `HistoryRow`'s order.
-_HISTORY_COLUMNS = (
-    "number",
-    "model",
-    "tokens",
-    "outcome",
-    "planned_size",
-    "measured_size",
-    "toolchains",
-    "runs",
-    "working_seconds",
-    "review_rounds",
-    "pull_request",
-    "issue_opened_at",
-    "started_at",
-    "pull_request_opened_at",
-    "ended_at",
-)
-_ADD_HISTORY = (
-    f"INSERT INTO history (repository_id, {', '.join(_HISTORY_COLUMNS)}, "  # noqa: S608
-    f"recorded_at) VALUES ({', '.join('?' * (len(_HISTORY_COLUMNS) + 2))}) "
-    "ON CONFLICT (repository_id, number, model) DO UPDATE SET "
-    + ", ".join(
-        f"{column} = excluded.{column}"
-        for column in (*_HISTORY_COLUMNS[2:], "recorded_at")
-    )
-)
-_HISTORY = (
-    "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
-    f"{', '.join(f'history.{column}' for column in _HISTORY_COLUMNS)} "
-    "FROM history JOIN repositories ON repositories.id = history.repository_id "
-    "WHERE repositories.host = ? AND repositories.owner = ? "
-    "ORDER BY repositories.name, history.number, history.model"
-)
 # How many issues this process holds per locks folder, so a store never
 # upgrades the schema under a hold of its own process, which would wait on it.
 _holds: Counter[Path] = Counter()
@@ -148,21 +113,6 @@ def _split(slug: str) -> tuple[str, str]:
     if not owner or not name or "/" in name:
         raise ValueError(f"Not a repository: {slug}. Expected <owner>/<repository>.")
     return owner, name
-
-
-def _history_row(row: Sequence[object]) -> HistoryRow:
-    """A history row as `_HISTORY` reads it: its slug, then `_HISTORY_COLUMNS`."""
-    values = dict(zip(_HISTORY_COLUMNS, row[1:], strict=True))
-    toolchains = str(values.pop("toolchains"))
-    return HistoryRow(
-        slug=str(row[0]),
-        number=int(cast(int, values.pop("number"))),
-        model=str(values.pop("model")),
-        tokens=int(cast(int, values.pop("tokens"))),
-        outcome=cast(Outcome, values.pop("outcome")),
-        toolchains=tuple(toolchains.split(",")) if toolchains else (),
-        **cast(dict[str, Any], values),
-    )
 
 
 class SQLiteStore(Store):
@@ -339,20 +289,31 @@ class SQLiteStore(Store):
         return [(slug, int(number)) for slug, number in rows]
 
     def log(self, issue: IssueReference) -> dict[str, object] | None:
-        text = self._issue_value(issue, "log")
-        if text is None:
-            return None
-        log = json.loads(text)
-        if not isinstance(log, dict):
-            raise ValueError(f"The log of {issue.slug}#{issue.number} is no object.")
+        """The log with its runs, which `runs` keeps, back in it."""
+        with self._reading() as connection:
+            row = connection.execute(
+                f"SELECT issues.id, issues.log {_ISSUE}",
+                (*self._names(issue.slug), issue.number),
+            ).fetchone()
+            if row is None or row[1] is None:
+                return None
+            log = json.loads(row[1])
+            if not isinstance(log, dict):
+                raise ValueError(
+                    f"The log of {issue.slug}#{issue.number} is no object."
+                )
+            runs.join(log, runs.read(connection, int(row[0])))
         return log
 
     def save_log(self, issue: IssueReference, log: Mapping[str, object]) -> None:
-        """Save the log, and when the issue finished: at the first save of a
-        merged or closed status, until a later save has neither."""
+        """Save the log, its runs in `runs`, and when the issue finished: at
+        the first save of a merged or closed status, until a later save has
+        neither."""
         finished = log.get("status") in FINISHED
+        fields, rows = runs.split(f"{issue.slug}#{issue.number}", log)
         with self._writing() as connection:
-            self._save(connection, issue, "log", json.dumps(log))
+            self._save(connection, issue, "log", json.dumps(fields))
+            runs.save(connection, self._issue_row(connection, issue), rows)
             connection.execute(
                 "UPDATE issues SET finished_at = CASE WHEN ? "  # noqa: S608
                 "THEN COALESCE(finished_at, updated_at) ELSE NULL END "
@@ -408,6 +369,7 @@ class SQLiteStore(Store):
             connection.executemany(
                 "UPDATE issues SET log = NULL, plan = NULL WHERE id = ?", tree
             )
+            connection.executemany("DELETE FROM runs WHERE issue_id = ?", tree)
             connection.executemany(
                 "DELETE FROM issues WHERE id = ? "
                 "AND NOT EXISTS (SELECT 1 FROM lessons "
@@ -700,14 +662,14 @@ class SQLiteStore(Store):
         with self._writing() as connection:
             for row in rows:
                 connection.execute(
-                    _ADD_HISTORY,
+                    history_rows.ADD,
                     (
                         self._repository(connection, row.slug),
                         *(
                             ",".join(row.toolchains)
                             if column == "toolchains"
                             else getattr(row, column)
-                            for column in _HISTORY_COLUMNS
+                            for column in history_rows.COLUMNS
                         ),
                         recorded,
                     ),
@@ -715,8 +677,10 @@ class SQLiteStore(Store):
 
     def history(self, owner: str) -> list[HistoryRow]:
         with self._reading() as connection:
-            rows = connection.execute(_HISTORY, (self.host.hostname, owner)).fetchall()
-        return [_history_row(row) for row in rows]
+            rows = connection.execute(
+                history_rows.READ, (self.host.hostname, owner)
+            ).fetchall()
+        return [history_rows.read_row(row) for row in rows]
 
     def outages(self) -> list[Outage]:
         with self._reading() as connection:

@@ -94,6 +94,8 @@ src/wonka/          # the package
     __init__.py     #   `open_store`, the one place that names an implementation
     store.py        #   the `Store` interface: its operations, no SQL or transactions
     sqlite.py       #   its SQLite implementation of the operations
+    runs.py         #   a log's runs split out into `runs` rows and joined back
+    history_rows.py #   the SQL of `history` and the rows it reads back
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
     batch.py        #   Alembic's SQLite batch copies, made to skip generated columns
@@ -340,8 +342,25 @@ the root of the workspace, through the standard library's `sqlite3`:
 
 - WAL mode, so readers never wait for a writer.
 - Tables: `repositories` (host, owner, name), `issues` (log, plan,
-  timestamps, parent), `lessons`, `baselines`, `budgets`, `outages`,
+  timestamps, parent), `runs`, `lessons`, `baselines`, `budgets`, `outages`,
   `history`, and Alembic's `alembic_version`.
+- `issues.log` holds the log without its runs; each run is a row of `runs`.
+  - Columns: `issue_id`, `run` (unique with `issue_id`), `trigger`,
+    `started_at`, `finished_at`, `outcome`, and `body`, the rest of the run
+    as JSON.
+  - A column key whose value is null stays in `body`, so a run reads back
+    with exactly the keys it was saved with.
+  - `Store.log` joins the runs back in run order, always with a `runs` list;
+    callers see one log.
+  - `save_log` writes only the runs that changed or are new, and deletes the
+    runs the saved log no longer lists. A log whose `runs` is not a list, or
+    whose run lacks an integer `run` or repeats one, is refused.
+  - Deleting an issue deletes its runs; `forget` also deletes the runs of
+    the rows it keeps as markers.
+  - Revision `0004` moves every run of every stored log into `runs`, after
+    checking every log first; a log that cannot move fails the upgrade with
+    its issue and run named. Its downgrade puts the runs back at the end of
+    each log.
 - `history` holds one row per finished issue and model, keyed by repository,
   issue number, and model label, with no link to `issues`, so `forget` leaves
   it. It is derived data: `estimate` rebuilds a missing row from the log and
@@ -383,6 +402,8 @@ the root of the workspace, through the standard library's `sqlite3`:
   credentials are redacted.
 - `CHECK` constraints keep known values in the enumerated columns, a source
   issue on learned lessons alone, and budgets from going negative.
+- The unique (`issue_id`, `run`) index of `runs` serves reading an issue's
+  runs in order.
 - Indexes beyond the keys and unique constraints: `issues_by_finished` and
   `issues_by_parent` (partial, on non-null values), `lessons_of_repository`
   (repository, kind, status, position), and `lessons_by_source` (partial),

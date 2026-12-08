@@ -62,7 +62,9 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
 
 def test_writing_a_log_untouched_keeps_its_time(tmp_path: Path) -> None:
     workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
-    log = cast(Log, {"version": LOG_VERSION, "updated_at": "2020-01-01T00:00:00"})
+    log = cast(
+        Log, {"version": LOG_VERSION, "updated_at": "2020-01-01T00:00:00", "runs": []}
+    )
 
     workspace.write_log(log, touch=False)
 

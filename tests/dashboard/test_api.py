@@ -358,7 +358,11 @@ def test_pull_request_step(store: Store, status: str, state: str) -> None:
     [
         {"version": LOG_VERSION + 1, "status": "planned"},
         {"version": LOG_VERSION, "status": 3},
-        {"version": LOG_VERSION, "status": "planned", "runs": "many"},
+        {
+            "version": LOG_VERSION,
+            "status": "planned",
+            "runs": [{"run": 1, "rounds": 3}],
+        },
         {"version": LOG_VERSION, "status": "planned", "pull_request": {"url": 7}},
     ],
 )
