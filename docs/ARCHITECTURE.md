@@ -30,9 +30,9 @@ guide](GUIDE.md).
 Wonka turns a GitHub issue into a reviewed pull request. Two commands do the
 work on one issue, `plan` and `apply`, and two more drive them for many: `work`
 takes the next action on every labelled issue once, and `serve` on the issues a
-webhook delivery concerns. `status`, `clean`, `setup`, and `doctor` inspect,
-tidy, configure, and check an installation, and `estimate` forecasts the
-work left from the history of the work done.
+webhook delivery concerns. `status`, `dashboard`, `clean`, `setup`, and
+`doctor` inspect, tidy, configure, and check an installation, and `estimate`
+forecasts the work left from the history of the work done.
 
 ```text
           GitHub (issues, pull requests, checks, comments)
@@ -113,6 +113,11 @@ src/wonka/          # the package
   bot.py            # the name Wonka gives to what it does automatically
   spinner.py        # a spinner that shows a model request is still running
   plan/ apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  dashboard/        # the `dashboard` command, a read-only web page of the store:
+    api.py          #   the store's issues as Pydantic response models, with no HTTP
+    app.py          #   the FastAPI app: the page and its JSON routes
+    command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
+    page.html       #   the one page, inline CSS and a small script, polling the API
   estimate/         # the `estimate` command:
     command.py      #   its three phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -997,6 +1002,33 @@ leaving the leftover ones that the Code under test section describes to
 `clean`. An unreadable log is named on its line and does not stop the others. Its
 token columns come from the same counter the budget checks use, so both report
 one number for each issue.
+
+**`dashboard`** serves one HTML page and a JSON API with FastAPI on uvicorn,
+on `127.0.0.1` only, with no authentication or TLS.
+- It refuses any request whose `Host` is not `127.0.0.1` or `localhost`,
+  so a web page that rebinds its DNS name to this machine cannot read it.
+- Like `status`, it reads only the store and builds no GitHub client or model.
+- It checks `exists()` first, so it never creates the database, and answers
+  an empty sidebar until one exists.
+- The store runs in WAL mode, so its reads never wait for `work` or `serve`.
+- Routes are plain `def` functions, which FastAPI runs in its thread pool, so
+  the synchronous store needs no async code.
+- `api.py` builds every answer; `app.py` only maps routes to it.
+- Routes: `GET /` (the page), `GET /api/sidebar`, and
+  `GET /api/repositories/<owner>/<repository>`; `?all=1` adds finished
+  issues. Unknown paths answer 404 and other methods 405, as JSON.
+- `/openapi.json` is served, but no Swagger or ReDoc page, which would load
+  scripts from a CDN; the page itself loads nothing from outside.
+- The sidebar is a list of entries with a `kind`; repositories are one kind.
+  Another panel is one more kind and route.
+- Each step of an issue's trace is passed, failed, running, or not reached.
+  A run with no `finished_at` is running while the issue's status is outside
+  the resting ones, and failed otherwise, since its call died. A planning or
+  test step that started and has no finish is running. `api.py` documents each
+  step's rule.
+- A bad log becomes an error card for that issue alone. A `SchemaChangedError`
+  becomes a page-wide error asking for a restart, since the process reads one
+  schema.
 
 **`clean`** records an issue as finished only when GitHub says its pull
 request is merged or closed, holding the issue's lock throughout, so a lookup

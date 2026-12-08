@@ -1341,6 +1341,25 @@ wonka db downgrade <rev>    # take it back to an older <rev>, or to base
 request was merged or closed only once `clean` has looked it up, so until then
 it lists the issue with its last status, such as `pr_open`.
 
+**`dashboard`** serves a read-only web page of the same database at
+`http://127.0.0.1:8642/` until Ctrl+C; `--port N` picks another port:
+
+```bash
+wonka dashboard --port 9000
+```
+
+- It listens on `127.0.0.1` only, so open it on the machine Wonka runs on, or
+  through an SSH tunnel such as `ssh -L 8642:127.0.0.1:8642 <host>`.
+- The sidebar lists each repository: yellow while an issue is being worked on,
+  red when one failed, green otherwise, with its issue count and last update.
+- Each issue's card shows its status, step, and links to the issue and its
+  pull request, then its trace: planning, each run with its rounds (each
+  round's two marks are its tests and its review), refactor, and pull request.
+- The page refreshes itself every 5 seconds; "Show merged and closed" adds
+  finished issues.
+- An issue whose log cannot be read shows as an error card. If a newer Wonka
+  upgrades the database meanwhile, the page asks you to restart the dashboard.
+
 **`clean`** looks up the pull request of each issue not yet finished, and
 deletes what [Data Wonka keeps](#data-wonka-keeps) says is due. It leaves open
 pull requests, issues without one, folders in use, and GitHub branches alone.
@@ -1672,7 +1691,7 @@ Each agent has a role, named after its prompt:
   for an unfinished review only when that one leaves some without a verdict
   too.
 - `plan` checks the plan role's key at start, and `apply`, `work`, and `serve`
-  check every role's key; `status` and `clean` check none.
+  check every role's key; `status`, `dashboard`, and `clean` check none.
 - `wonka doctor` lists each role with its profile, model, effort, and step
   limit.
 
