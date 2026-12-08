@@ -1374,8 +1374,9 @@ wonka dashboard --port 9000
   - **Plan:** the plan by section, or why the planning agent refused.
   - **Outcome:** acceptance criteria and the reviewed tree, planned against
     merged size and modules, lessons learned, and the issues it filed.
-  - **Conversation:** `/wonka` commands handled, review comments addressed,
-    status labels, the notice, and cancellation.
+  - **Conversation:** why the issue waits for a person, if it does,
+    `/wonka` commands handled, review comments addressed, status labels, the
+    notice, and cancellation.
   - **Settings:** the settings the issue ran with and where each came from,
     its toolchains, and its branch and base.
   - **Earlier attempt:** the work a fresh start superseded, shown the same
@@ -1384,8 +1385,15 @@ wonka dashboard --port 9000
 - Log and plan text shows as plain text, and long parts stay folded until
   opened. A missing plan or unreadable log is named at the top; the rest of
   the page still shows.
-- The page refreshes itself every 5 seconds; All, at the top right, adds
-  merged and closed issues.
+- The inbox icon at the top right counts the issues of every repository that
+  wait for a person, those labelled `wk-stuck`; with none it shows no count.
+  Choose it to list them, the one waiting longest first, each with its
+  repository, number, title, why it waits, what to do next, and how long it
+  has waited. Each links to its pull request, or to the issue when there is
+  none, which is where you answer. An issue leaves the inbox once Wonka goes
+  on with it, and a merged or closed one never shows.
+- The page and the inbox refresh themselves every 5 seconds; All, at the top
+  right, adds merged and closed issues to the lists.
 - An issue whose log cannot be read shows as an error row. If a newer Wonka
   upgrades the database meanwhile, the page asks you to restart the dashboard.
 

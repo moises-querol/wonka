@@ -67,6 +67,7 @@ def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     assert github.created == []
     assert "### Wonka: The last run did not finish" in github.status()
     assert github.added_labels == [(42, "wk-planned")]
+    assert "waiting" not in read_log(labelled)
 
     assert cli.main(["work", "acme/widgets"]) == 1
 
@@ -83,6 +84,8 @@ def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     assert "### Wonka: Stopped: the work did not finish" in status
     assert "still broken" in status
     assert (42, "wk-stuck") in github.added_labels
+    assert log["waiting"]["situation"] == "attention"
+    assert log["waiting"]["phase"] == "Stopped: the work did not finish"
     # The conversation moved to the draft: the notice is there, with what failed.
     (notice,) = [
         (number, body)

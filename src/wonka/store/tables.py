@@ -66,6 +66,8 @@ issues = sa.Table(
     sa.Column("status", sa.Text, _from_log("$.status")),
     sa.Column("branch", sa.Text, _from_log("$.branch")),
     sa.Column("pull_request", sa.Integer, _from_log("$.pull_request.number")),
+    # The situation of an issue that waits for a person; NULL when none does.
+    sa.Column("waiting", sa.Text, _from_log("$.waiting.situation")),
     sa.UniqueConstraint("repository_id", "number"),
     sa.Index(
         "issues_by_finished",

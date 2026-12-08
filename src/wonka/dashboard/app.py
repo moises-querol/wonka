@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, Response
 
-from wonka.dashboard import api, issue
+from wonka.dashboard import api, inbox, issue
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import Store
 
@@ -32,6 +32,7 @@ _ASSETS = {
     "util.js": "text/javascript",
     "issue.js": "text/javascript",
     "list.js": "text/javascript",
+    "inbox.js": "text/javascript",
 }
 
 
@@ -66,6 +67,11 @@ def create_app(store: Callable[[], Store], host: GitHubHost = GITHUB_COM) -> Fas
     def sidebar(show_all: Annotated[bool, _ALL] = False) -> api.Sidebar:
         """The sidebar's entries: one per repository with stored issues."""
         return api.sidebar(store(), host, show_all)
+
+    @app.get("/api/inbox", response_model=inbox.Inbox)
+    def inbox_view() -> inbox.Inbox:
+        """The issues of every repository that wait for a person, oldest first."""
+        return inbox.inbox(store(), host)
 
     @app.get(
         "/api/repositories/{owner}/{repository}", response_model=api.RepositoryView

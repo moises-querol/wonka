@@ -121,12 +121,14 @@ src/wonka/          # the package
   dashboard/        # the `dashboard` command, a read-only web page of the store:
     api.py          #   the store's issues as Pydantic response models, with no HTTP
     issue.py        #   one issue's page: typed views of its log and plan
+    inbox.py        #   the issues of every repository that wait for a person
     app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
     page.html       #   the page's markup; page.css its styles
     util.js         #   helpers the page's scripts share
     list.js         #   the repository list, the URL fragment, and polling
     issue.js        #   the issue page's header, tabs, and folds
+    inbox.js        #   the navbar's inbox icon, its count, and its panel
   estimate/         # the `estimate` command:
     command.py      #   its three phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -370,8 +372,12 @@ the root of the workspace, through the standard library's `sqlite3`:
   issue number, and model label, with no link to `issues`, so `forget` leaves
   it. It is derived data: `estimate` rebuilds a missing row from the log and
   GitHub while the log is kept.
-- An issue's `title`, `status`, `branch`, and `pull_request` are generated
-  columns read from its log, for queries; the log stays the one source.
+- An issue's `title`, `status`, `branch`, `pull_request`, and `waiting` (the
+  situation of `waiting` in its log) are generated columns read from its log,
+  for queries; the log stays the one source.
+  - Revision `0005` adds `waiting` by copying `issues`: a column SQLite adds
+    in place lands on the last column's line of the table's SQL, which
+    SQLAlchemy then reads as part of that column's expression.
 - `issues.plan` holds the plan as JSON:
   `{"version": 1, "preamble": "...", "sections": [{"title": "...", "body": "..."}]}`.
   - A section starts at a whole line beginning `## ` outside a code fence;
@@ -947,6 +953,13 @@ unless the status comment was just posted on the issue. On a pull request the
 notice repeats what to do, since the status comment is not there. The labels Wonka put on are
 recorded, so only a change costs requests and the issue's labels are never
 read. A failed write is printed and the work goes on.
+- The log's `waiting` field records why an issue waits for a person: its
+  situation, the status comment's phase and next step, and `since`, when
+  `work` first left it in that situation.
+- It is set in exactly the situations that put the `stuck` label on, even
+  when GitHub refuses the label, and set to null by any other situation.
+- `since` stays while the situation stays; another waiting situation starts
+  it again.
 
 **Failures.** A failure concerning one issue, such as a git error, a failing
 baseline, or a model timeout, moves on to the next issue. Model errors such as
@@ -1062,13 +1075,13 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The store runs in WAL mode, so its reads never wait for `work` or `serve`.
 - Routes are plain `def` functions, which FastAPI runs in its thread pool, so
   the synchronous store needs no async code.
-- `api.py` and `issue.py` build every answer; `app.py` only maps routes to
-  them.
+- `api.py`, `issue.py`, and `inbox.py` build every answer; `app.py` only
+  maps routes to them.
 - Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
   scripts only), `GET /api/sidebar`,
-  `GET /api/repositories/<owner>/<repository>`, and
-  `GET /api/issues/<owner>/<repository>/<number>`; `?all=1` adds finished
-  issues. Unknown paths answer 404 and other methods 405, as JSON.
+  `GET /api/repositories/<owner>/<repository>`,
+  `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`;
+  `?all=1` adds finished issues, except to the inbox. Unknown paths answer 404 and other methods 405, as JSON.
 - The issue route answers typed views of `Store.log()` and `Store.plan()`,
   the raw log beside them, and what it could not read; 404 when the store
   does not hold the issue.
@@ -1084,7 +1097,12 @@ on `127.0.0.1` only, with no authentication or TLS.
   the resting ones, and failed otherwise, since its call died. A planning or
   test step that started and has no finish is running. `api.py` documents each
   step's rule.
-- A bad log becomes an error card for that issue alone. A `SchemaChangedError`
+- The inbox lists each issue whose log records `waiting` and whose status is
+  not finished, oldest `since` first, linked to its pull request or else its
+  issue. It reads each log, as the sidebar does; the page fetches it on every
+  poll.
+- A bad log becomes an error card for that issue alone, and leaves the issue
+  out of the inbox. A `SchemaChangedError`
   becomes a page-wide error asking for a restart, since the process reads one
   schema.
 

@@ -326,7 +326,12 @@ function outcomePart(log, runs) {
 }
 
 function conversationPart(log) {
+  const waiting = log.waiting || {};
   return [
+    section("Waiting for a person", facts([
+      ["Why", waiting.phase], ["Next", waiting.next_step],
+      ["Situation", waiting.situation], ["Since", waiting.since],
+    ])),
     section("/wonka commands", table(["Kind", "Command", "Outcome"],
       (log.commands || []).map((item) => [item.kind, item.command, item.outcome]))),
     section("Review comments", table(["Kind", "Updated", "Action"],
