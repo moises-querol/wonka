@@ -133,6 +133,23 @@ Pull request closed without merging: <url>. Reopen it on GitHub to continue the 
 Reopen it on GitHub and run `apply` to continue the same work, or run
 `wonka clean --purge`, delete the branch, and run `plan` to start over.
 
+## Containers fail under gVisor
+
+With `[sandbox]` `runtime = "runsc"`, rootless Podman may fail to start a
+container because gVisor cannot manage its cgroups. Tell Podman to run
+`runsc` without them, in `~/.config/containers/containers.conf`:
+
+```toml
+[engine.runtimes_flags]
+runsc = ["ignore-cgroups"]
+```
+
+Check that a container starts, then run `wonka doctor`:
+
+```bash
+podman run --rm --runtime=runsc alpine echo "Sandbox works"
+```
+
 ## Does Wonka keep my code or my team's data?
 
 Not for long. By default Wonka deletes an issue's clone when the issue
