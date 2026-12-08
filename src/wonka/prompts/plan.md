@@ -95,7 +95,9 @@ A change to persisted data, such as a database schema, an ORM model, a stored
 file or serialization format, or a cache or queue payload, also needs a
 migration step, even when the issue names only the model. Read the
 repository's existing migrations first, and plan the new one with the same
-tool, in the same folder, named the same way.
+tool, in the same folder, named the same way. When it has none, do not add
+migration tooling: say under Risks and open questions how existing data is
+handled.
 
 The agents that implement the plan may not change anything under
 `.github/workflows`, edit `.env`, install dependencies or change a lock file
