@@ -1763,12 +1763,13 @@ its provider:
 | Anything else | OpenAI | `OPENAI_API_KEY` |
 
 `--profile <name>` on `plan`, `apply`, or `work` runs every role of that call
-with one profile of `profiles/*.toml`, the roles `[roles]` lists included and
-whatever `WONKA_MODEL` says, such as to compare models on the same issues:
+with one profile of `profiles/*.toml`, whatever `[roles]`, a repository's
+`.wonka.yaml`, and `WONKA_MODEL` say, such as to compare models on the same
+issues:
 
 ```bash
 wonka plan --profile glm-high https://github.com/acme/widgets/issues/42
-wonka apply --profile glm-high ~/.wonka/workspace/acme/widgets/42/plan.md
+wonka apply --profile glm-high https://github.com/acme/widgets/issues/42
 ```
 
 - It takes only a profile's name, not `<provider>:<model>` or a bare model
