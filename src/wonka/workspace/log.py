@@ -363,7 +363,7 @@ class LogFields(TypedDict, total=False):
 
 
 class Log(LogFields):
-    """An issue's whole log, which the store keeps as one JSON object.
+    """An issue's whole log, as the store saves and returns it.
 
     `repository` is the `<owner>/<repository>` the issue's changes go to.
     `candidates`, when the issue may change several repositories, lists them

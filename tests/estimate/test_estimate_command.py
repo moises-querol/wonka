@@ -152,7 +152,7 @@ def test_an_estimate_gathers_the_history_of_newly_finished_issues(
             "repository": "acme/widgets",
             "status": "pr_open",
             "pull_request": {"number": 15, "url": "https://example/pr"},
-            "runs": [{"model": model, "usage": {"x": {"input_tokens": 7}}}],
+            "runs": [{"run": 1, "model": model, "usage": {"x": {"input_tokens": 7}}}],
         },
     )
     github.pull_request_states[15] = "merged"

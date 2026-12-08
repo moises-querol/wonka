@@ -38,7 +38,7 @@ def test_saving_a_log_replaces_the_previous_one(store: Store) -> None:
     store.save_log(ISSUE, {"status": "new", "branch": "wonka/42"})
     store.save_log(ISSUE, {"status": "planned"})
 
-    assert store.log(ISSUE) == {"status": "planned"}
+    assert store.log(ISSUE) == {"status": "planned", "runs": []}
 
 
 def test_the_plan_is_kept_apart_from_the_log(store: Store) -> None:
@@ -47,7 +47,7 @@ def test_the_plan_is_kept_apart_from_the_log(store: Store) -> None:
     store.save_plan(ISSUE, "# Edited plan\n")
 
     assert store.plan(ISSUE) == "# Edited plan\n"
-    assert store.log(ISSUE) == {"status": "new"}
+    assert store.log(ISSUE) == {"status": "new", "runs": []}
 
 
 def test_issues_are_listed_by_repository_then_number(store: Store) -> None:

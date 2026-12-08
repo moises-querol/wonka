@@ -35,11 +35,13 @@ def test_log_needs_no_model_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1})
+    write_log(
+        tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1, "runs": []}
+    )
 
     assert cli.main(["log", ISSUE_URL]) == 0
 
-    assert json.loads(capsys.readouterr().out) == {"version": 1}
+    assert json.loads(capsys.readouterr().out) == {"version": 1, "runs": []}
 
 
 def test_log_of_an_issue_wonka_never_took_is_refused(

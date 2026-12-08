@@ -77,6 +77,28 @@ issues = sa.Table(
     ),
 )
 
+# Each run of an issue's log, which `issues.log` no longer holds. `body` is
+# the run's JSON without the keys its columns hold, so no fact is kept twice.
+# Its unique index also serves reading an issue's runs in order.
+runs = sa.Table(
+    "runs",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column(
+        "issue_id",
+        sa.Integer,
+        sa.ForeignKey("issues.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    sa.Column("run", sa.Integer, nullable=False),
+    sa.Column("trigger", sa.Text),
+    sa.Column("started_at", sa.Text),
+    sa.Column("finished_at", sa.Text),
+    sa.Column("outcome", sa.Text),
+    sa.Column("body", sa.Text, nullable=False),
+    sa.UniqueConstraint("issue_id", "run"),
+)
+
 # `lesson` is the rule alone; its source is in the other columns. A source
 # issue has no ON DELETE action, so a delete that would orphan it fails.
 lessons = sa.Table(

@@ -47,8 +47,8 @@ def _revision(path: Path) -> str:
 
 def _add_revision(add_revision: AddRevision) -> None:
     add_revision(
+        "0005",
         "0004",
-        "0003",
         "note baselines",
         'op.execute("ALTER TABLE baselines ADD COLUMN note TEXT")',
     )
@@ -96,13 +96,13 @@ def test_an_upgrade_waits_for_an_issue_another_process_holds(
     upgrade.join(_WAIT_SECONDS)
 
     assert upgrade.is_alive()
-    assert _revision(path) == "0003"
+    assert _revision(path) == "0004"
     release.set()
     holder.join(_TIMEOUT_SECONDS)
     upgrade.join(_TIMEOUT_SECONDS)
     assert not upgrade.is_alive()
     assert raised == []
-    assert _revision(path) == "0004"
+    assert _revision(path) == "0005"
 
 
 def test_a_downgrade_waits_for_an_issue_another_process_holds(
@@ -167,7 +167,7 @@ def test_a_new_hold_waits_while_an_upgrade_is_announced(
     upgrade.join(_TIMEOUT_SECONDS)
     hold.join(_TIMEOUT_SECONDS)
     assert (upgrade_raised, hold_raised) == ([], [])
-    assert entered == ["0004"]
+    assert entered == ["0005"]
 
 
 def test_a_hold_waits_for_an_upgrade_under_way(tmp_path: Path) -> None:

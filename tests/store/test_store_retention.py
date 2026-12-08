@@ -93,7 +93,7 @@ def test_forgetting_lessons_keeps_their_source_issue_s_log(store: Store) -> None
 
     store.forget_lessons(SLUG)
 
-    assert store.log(ISSUE) == {"status": "merged"}
+    assert store.log(ISSUE) == {"status": "merged", "runs": []}
     assert store.issues() == [(SLUG, 42)]
 
 
@@ -183,4 +183,4 @@ def test_forgetting_every_backup_keeps_the_database(tmp_path: Path) -> None:
     assert store.forget_backups() == [str(backup) for backup in backups]
 
     assert store.forget_backups() == []
-    assert store.log(ISSUE) == {"status": "new"}
+    assert store.log(ISSUE) == {"status": "new", "runs": []}
