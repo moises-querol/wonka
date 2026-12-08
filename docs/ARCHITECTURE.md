@@ -93,6 +93,7 @@ src/wonka/          # the package
     __init__.py     #   `open_store`, the one place that names an implementation
     store.py        #   the `Store` interface: its operations, no SQL or transactions
     sqlite.py       #   its SQLite implementation of the operations
+    plan_document.py #   a plan's Markdown as the JSON document `issues.plan` keeps
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
     batch.py        #   Alembic's SQLite batch copies, made to skip generated columns
@@ -326,6 +327,14 @@ the root of the workspace, through the standard library's `sqlite3`:
   Alembic's `alembic_version`.
 - An issue's `title`, `status`, `branch`, and `pull_request` are generated
   columns read from its log, for queries; the log stays the one source.
+- `issues.plan` holds the plan as JSON:
+  `{"version": 1, "preamble": "...", "sections": [{"title": "...", "body": "..."}]}`.
+  - A section starts at a whole line beginning `## ` outside a code fence;
+    `###` headings and fences stay in its body.
+  - `store/plan_document.py` encodes and decodes it; the store takes and
+    returns Markdown, which reads back byte for byte.
+  - Revision `0002` converts existing plans, and its downgrade converts
+    them back to Markdown.
 - An issue records `created_at` at its first log or plan, `updated_at` at
   every save, and `finished_at` at the first merged or closed status, until a
   later status is neither.
@@ -368,8 +377,9 @@ the root of the workspace, through the standard library's `sqlite3`:
   IMMEDIATE` transaction, so concurrent `serve` workers and `work` passes never
   lose each other's writes. Callers never open one.
 - The schema stays portable to Postgres, the intended second implementation:
-  a log is JSON text, times are ISO 8601 UTC text, ids are plain integer keys,
-  conflicts use `ON CONFLICT`, and nothing relies on SQLite's type affinity.
+  a log and a plan are JSON text, times are ISO 8601 UTC text, ids are plain
+  integer keys, conflicts use `ON CONFLICT`, and nothing relies on SQLite's
+  type affinity.
 - The store's tests take the implementation from one fixture, so a later one
   runs them unchanged.
 
@@ -400,6 +410,8 @@ queries stay `sqlite3`.
   `alembic.ini` at the root is for developers only.
 - Never edit a revision a release shipped: a database records only the
   revision it reached, so an edited one never runs where it is needed.
+- A revision that moves data keeps a frozen copy of the code it runs rather
+  than importing it, so a later change to that code leaves it as shipped.
 - Prefer additive revisions: add the new shape and move the data in one
   release, and drop the old shape in a later one.
 - Every new revision gets a test that builds a populated database at the

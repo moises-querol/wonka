@@ -85,6 +85,25 @@ def test_generated_columns_read_the_log(
     )
 
 
+def test_the_plan_column_holds_its_sections_as_json(
+    store: SQLiteStore, database: sqlite3.Connection
+) -> None:
+    plan = "Here is the plan.\n## Summary\nAdd sign-in.\n## Steps\n1. Add it.\n"
+    store.save_plan(ISSUE, plan)
+
+    rows = database.execute(
+        "SELECT json_extract(plan, '$.version'), json_extract(plan, '$.preamble'), "
+        "json_extract(section.value, '$.title'), json_extract(section.value, '$.body') "
+        "FROM issues, json_each(issues.plan, '$.sections') AS section "
+        "WHERE number = 42 ORDER BY section.key"
+    ).fetchall()
+    assert rows == [
+        (1, "Here is the plan.\n", "Summary", "Add sign-in.\n"),
+        (1, "Here is the plan.\n", "Steps", "1. Add it.\n"),
+    ]
+    assert store.plan(ISSUE) == plan
+
+
 def test_an_issue_records_when_it_started_changed_and_finished(
     store: SQLiteStore, database: sqlite3.Connection
 ) -> None:

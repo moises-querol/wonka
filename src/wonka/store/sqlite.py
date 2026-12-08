@@ -1,9 +1,10 @@
 """The store kept in one SQLite database in the workspace.
 
 It, `schema`, and the revisions in `migrations/` are the only modules that
-import `sqlite3` or hold SQL. The schema stays portable to Postgres: a log is
-JSON text, times are ISO 8601 UTC text, ids are plain integer keys, and
-conflicts use `ON CONFLICT`, never `INSERT OR`. Every value is bound with the
+import `sqlite3` or hold SQL. The schema stays portable to Postgres: a log
+and a plan are JSON text, the plan as `plan_document` encodes it, times are
+ISO 8601 UTC text, ids are plain integer keys, and conflicts use
+`ON CONFLICT`, never `INSERT OR`. Every value is bound with the
 type its column declares, so nothing relies on SQLite's type affinity.
 Holding an issue keeps a `flock` on a file beside the database, which the
 kernel releases when the holder dies.
@@ -30,6 +31,7 @@ from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.redact import redact
 from wonka.store import schema
 from wonka.store.flock import holding, is_held, schema_shared
+from wonka.store.plan_document import decode_plan, encode_plan
 from wonka.store.store import Lesson, LessonOrigin, Outage, OutageReason, Store
 from wonka.workspace.log import FINISHED, LessonKind
 
@@ -298,11 +300,12 @@ class SQLiteStore(Store):
             )
 
     def plan(self, issue: IssueReference) -> str | None:
-        return self._issue_value(issue, "plan")
+        document = self._issue_value(issue, "plan")
+        return None if document is None else decode_plan(document)
 
     def save_plan(self, issue: IssueReference, plan: str) -> None:
         with self._writing() as connection:
-            self._save(connection, issue, "plan", plan)
+            self._save(connection, issue, "plan", encode_plan(plan))
 
     def set_parent(self, issue: IssueReference, parent: IssueReference) -> None:
         with self._writing() as connection:

@@ -115,7 +115,7 @@ def test_a_downgrade_drops_the_added_column_and_keeps_every_row(
     path = tmp_path / "wonka.db"
     _populated(path)
     earlier, rows = schema_of(path), _rows(path)
-    add_revision("0002", "0001", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
+    add_revision("0003", "0002", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
     SQLiteStore(path).log(ISSUE)
     with closing(sqlite3.connect(path)) as connection:
         summaries = connection.execute(
@@ -123,14 +123,14 @@ def test_a_downgrade_drops_the_added_column_and_keeps_every_row(
         ).fetchall()
     assert summaries == [(42, "FIX IT"), (43, None), (44, None)]
 
-    backup = schema.downgrade(path, tmp_path / "locks", "0001", lambda: False)
+    backup = schema.downgrade(path, tmp_path / "locks", "0002", lambda: False)
 
-    assert _revision(path) == "0001"
+    assert _revision(path) == "0002"
     assert schema_of(path) == earlier
     assert _rows(path) == rows
-    assert backup == schema.backup_path(path, "0002")
+    assert backup == schema.backup_path(path, "0003")
     assert schema._problem(backup) is None
-    assert schema.current(backup) == "0002"
+    assert schema.current(backup) == "0003"
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
@@ -141,9 +141,9 @@ def _dump(path: Path) -> list[str]:
         return list(connection.iterdump())
 
 
-def _at_0002(path: Path, add_revision: Callable[..., None]) -> None:
+def _at_0003(path: Path, add_revision: Callable[..., None]) -> None:
     _populated(path)
-    add_revision("0002", "0001", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
+    add_revision("0003", "0002", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
     SQLiteStore(path).log(ISSUE)
 
 
@@ -152,18 +152,18 @@ def test_a_failed_downgrade_leaves_the_database_exactly_as_it_was(
 ) -> None:
     """The steps that ran before the failing one roll back too."""
     path = tmp_path / "wonka.db"
-    _at_0002(path, add_revision)
+    _at_0003(path, add_revision)
     add_revision(
+        "0004",
         "0003",
-        "0002",
         "break on the way down",
         'op.execute("CREATE TABLE extra (id INTEGER PRIMARY KEY)")',
         'op.execute("ALTER TABLE missing DROP COLUMN x")',
     )
     SQLiteStore(path).log(ISSUE)
     add_revision(
+        "0005",
         "0004",
-        "0003",
         "drop outages on the way down",
         "pass",
         'op.execute("DELETE FROM outages")\nop.execute("DROP TABLE extra")',
@@ -173,26 +173,26 @@ def test_a_failed_downgrade_leaves_the_database_exactly_as_it_was(
 
     with pytest.raises(
         ValueError,
-        match=rf"{path}: the downgrade of schema revision 0003 "
+        match=rf"{path}: the downgrade of schema revision 0004 "
         r"\(break on the way down\) failed, so the database was left as it was",
     ):
-        schema.downgrade(path, tmp_path / "locks", "0001", lambda: False)
+        schema.downgrade(path, tmp_path / "locks", "0002", lambda: False)
 
     assert _dump(path) == before
-    assert _revision(path) == "0004"
+    assert _revision(path) == "0005"
 
 
-@pytest.mark.parametrize("target", ["0001", "head", "0002"])
+@pytest.mark.parametrize("target", ["0002", "head", "0003"])
 def test_a_downgrade_to_a_revision_not_below_the_current_one_is_refused(
     tmp_path: Path, add_revision: Callable[..., None], target: str
 ) -> None:
     path = tmp_path / "wonka.db"
     _populated(path)
-    add_revision("0002", "0001", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
+    add_revision("0003", "0002", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
     before = _dump(path)
 
     with pytest.raises(
-        ValueError, match=rf"{path} has schema revision 0001, so there is nothing"
+        ValueError, match=rf"{path} has schema revision 0002, so there is nothing"
     ):
         schema.downgrade(path, tmp_path / "locks", target, lambda: False)
 
@@ -236,15 +236,15 @@ def test_a_downgrade_whose_backup_fails_its_check_changes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, add_revision: Callable[..., None]
 ) -> None:
     path = tmp_path / "wonka.db"
-    _at_0002(path, add_revision)
+    _at_0003(path, add_revision)
     before = _dump(path)
     monkeypatch.setattr(
         schema, "_copy", lambda source, target: target.write_bytes(b"torn" * 1024)
     )
-    backup = schema.backup_path(path, "0002")
+    backup = schema.backup_path(path, "0003")
 
     with pytest.raises(ValueError, match=r"failed its check.*was not downgraded"):
-        schema.downgrade(path, tmp_path / "locks", "0001", lambda: False)
+        schema.downgrade(path, tmp_path / "locks", "0002", lambda: False)
 
     assert not backup.exists()
     assert _dump(path) == before
@@ -271,19 +271,19 @@ def test_a_store_running_on_a_downgraded_database_stops(
 ) -> None:
     """Its next transaction says how to go on, rather than upgrading again."""
     path = tmp_path / "wonka.db"
-    _at_0002(path, add_revision)
+    _at_0003(path, add_revision)
     running = SQLiteStore(path)
     running.log(ISSUE)
 
-    SQLiteStore(path).downgrade("0001")
+    SQLiteStore(path).downgrade("0002")
 
     with pytest.raises(SchemaChangedError) as raised:
         running.log(ISSUE)
     message = str(raised.value)
-    assert "schema revision 0001, older than revision 0002" in message
+    assert "schema revision 0002, older than revision 0003" in message
     assert "wonka db downgrade" in message
     assert "install the older Wonka" in message
-    assert _revision(path) == "0001"
+    assert _revision(path) == "0002"
 
 
 def test_an_upgrade_stops_at_the_revision_asked_for(
@@ -291,28 +291,29 @@ def test_an_upgrade_stops_at_the_revision_asked_for(
 ) -> None:
     path = tmp_path / "wonka.db"
     _populated(path)
-    add_revision("0002", "0001", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
-    add_revision("0003", "0002", "nothing", "pass", "pass")
+    add_revision("0003", "0002", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
+    add_revision("0004", "0003", "nothing", "pass", "pass")
     store = SQLiteStore(path)
 
-    store.upgrade("0002")
+    store.upgrade("0003")
 
-    assert _revision(path) == "0002"
-    assert schema.backup_path(path, "0001").exists()
-    with pytest.raises(ValueError, match=r"past 0001: only `wonka db downgrade 0001`"):
-        store.upgrade("0001")
-    store.upgrade("0002")
-    assert _revision(path) == "0002"
+    assert _revision(path) == "0003"
+    assert schema.backup_path(path, "0002").exists()
+    with pytest.raises(ValueError, match=r"past 0002: only `wonka db downgrade 0002`"):
+        store.upgrade("0002")
+    store.upgrade("0003")
+    assert _revision(path) == "0003"
 
 
 def test_history_lists_the_revisions_oldest_first(
     add_revision: Callable[..., None],
 ) -> None:
-    add_revision("0002", "0001", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
+    add_revision("0003", "0002", "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
 
     assert schema.history() == [
         schema.Revision("0001", "Create the schema."),
-        schema.Revision("0002", "summarise issues"),
+        schema.Revision("0002", "Keep each plan as JSON sections."),
+        schema.Revision("0003", "summarise issues"),
     ]
 
 
