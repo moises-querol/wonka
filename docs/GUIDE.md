@@ -1197,6 +1197,10 @@ a run, the issue's status comment shows the tokens counted for it.
     for a split, and when it was first saved, last saved, and finished; its
     `title`, `status`, `branch`, and `pull_request` columns are read from the
     log.
+  - `issues.plan`: the plan split at its `## ` headings, as JSON, so
+    `sqlite3 wonka.db "SELECT json_extract(value, '$.title') FROM issues,
+    json_each(plan, '$.sections') WHERE number = 42"` lists a plan's
+    headings.
   - `lessons`: each lesson, its kind, its status (`active`, `archived`, or
     `disabled`), and where it came from: the issue it was learned on, a
     compilation, or a person.
