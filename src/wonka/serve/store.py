@@ -20,6 +20,7 @@ import uuid
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from wonka.serve.events import Payload
@@ -52,6 +53,21 @@ def delivery_id(header: str) -> str:
     if not header:
         return str(uuid.uuid4())
     return "x-" + hashlib.sha256(header.encode("utf-8")).hexdigest()[:32]
+
+
+def pending_times(root: Path) -> list[datetime]:
+    """When each delivery not finished was stored under the workspace `root`,
+    oldest first, read without changing a file, as another process may."""
+    folder = root / FOLDER / "pending"
+    times = []
+    for path in folder.glob("*.json") if folder.is_dir() else ():
+        if not _NAME.fullmatch(path.name):
+            continue
+        try:
+            times.append(datetime.fromtimestamp(path.stat().st_mtime, UTC))
+        except FileNotFoundError:
+            continue  # it finished meanwhile
+    return sorted(times)
 
 
 class DeliveryStore:

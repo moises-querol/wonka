@@ -5,8 +5,11 @@ from typing import Any
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from helpers import configure
 
-from wonka import cli
+from wonka import cli, settings
+from wonka.serve.store import FOLDER
 
 
 @pytest.fixture
@@ -48,3 +51,18 @@ def test_dashboard_rejects_a_port_that_is_no_number(
         cli.main(["dashboard", "--port", "web"])
 
     assert served == []
+
+
+def test_dashboard_reads_the_budget_and_deliveries_of_the_config_file(
+    served: list[dict[str, Any]],
+) -> None:
+    configure("[budget]\nmax_tokens_per_repository_per_day = 5000\n")
+    pending = settings.workspace_root() / FOLDER / "pending"
+    pending.mkdir(parents=True)
+    (pending / f"000000000001-{'a' * 8}.json").write_text("{}")
+
+    assert cli.main(["dashboard"]) == 0
+
+    client = TestClient(served[0]["app"], base_url="http://127.0.0.1:8642")
+    assert client.get("/api/usage/budget").json()["limit"] == 5000
+    assert client.get("/api/health/deliveries").json()["pending"] == 1

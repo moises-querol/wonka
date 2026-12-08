@@ -42,6 +42,8 @@ ASSETS = {
     "list.js": "text/javascript",
     "inbox.js": "text/javascript",
     "overview.js": "text/javascript",
+    "chart.js": "text/javascript",
+    "operations.js": "text/javascript",
 }
 
 
@@ -61,6 +63,8 @@ def test_page_and_its_assets_make_no_external_request(client: TestClient) -> Non
     assert "/api/sidebar" in client.get("/assets/list.js").text
     assert "/api/overview" in client.get("/assets/list.js").text
     assert "/api/inbox" in client.get("/assets/inbox.js").text
+    assert "/api/health" in client.get("/assets/operations.js").text
+    assert "/api/usage" in client.get("/assets/operations.js").text
 
 
 @pytest.mark.parametrize("name", ["page.html", "app.py", "..%2Fapp.py", "missing.js"])
@@ -214,6 +218,10 @@ def test_other_methods_are_json_405(client: TestClient, method: str) -> None:
         "/api/issues",
         "/api/repositories/acme/widgets",
         "/api/issues/acme/widgets/1",
+        "/api/usage",
+        "/api/usage/budget",
+        "/api/health",
+        "/api/health/checks",
     ):
         response = client.request(method, path)
         assert response.status_code == 405, path
@@ -230,6 +238,13 @@ def test_openapi_schema_names_the_routes(client: TestClient) -> None:
         "/api/issues",
         "/api/repositories/{owner}/{repository}",
         "/api/issues/{owner}/{repository}/{number}",
+        "/api/usage",
+        "/api/usage/budget",
+        "/api/health",
+        "/api/health/deliveries",
+        "/api/health/outages",
+        "/api/health/held",
+        "/api/health/checks",
     }
     assert {
         "Sidebar",

@@ -106,6 +106,16 @@ def is_held(path: Path) -> bool:
         os.close(descriptor)
 
 
+def held_locks(locks: Path) -> list[tuple[str, str, int]]:
+    """The owner, repository, and number of each issue lock in `locks` that a
+    process holds; a lock file stays once released, so each is asked."""
+    return [
+        (path.parent.parent.name, path.parent.name, int(path.stem))
+        for path in sorted(locks.glob("*/*/*.lock"))
+        if path.stem.isdigit() and is_held(path)
+    ]
+
+
 @contextmanager
 def _locked(path: Path, *, exclusive: bool) -> Iterator[None]:
     """Hold the `flock` on `path`, waiting for it, shared or exclusive."""

@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, Response
 
-from wonka.dashboard import api, inbox, issue, lists, overview
+from wonka.dashboard import api, health, inbox, issue, lists, overview, usage
 from wonka.dashboard.groups import STALE_AFTER
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import Store
@@ -41,11 +41,22 @@ _ASSETS = {
     "list.js": "text/javascript",
     "inbox.js": "text/javascript",
     "overview.js": "text/javascript",
+    "chart.js": "text/javascript",
+    "operations.js": "text/javascript",
 }
+_DAYS = Query(description="The days the usage covers, up to today: 7, 30 or 90.")
+_BY = Query(description="Split the tokens by model or by repository.")
+_KIND = Query(description="Count one kind of tokens, or `all` of them.")
 
 
-def create_app(store: Callable[[], Store], host: GitHubHost = GITHUB_COM) -> FastAPI:
-    """The app over the store `store()` returns; `host` makes the issue links."""
+def create_app(
+    store: Callable[[], Store],
+    host: GitHubHost = GITHUB_COM,
+    sources: health.Sources = health.Sources(),  # noqa: B008 - frozen, never changed
+) -> FastAPI:
+    """The app over the store `store()` returns; `host` makes the issue links,
+    and `sources` gives the operations view what it reads beside the store."""
+    checks = None if sources.checks is None else health.CheckCache(sources.checks)
     package = files("wonka.dashboard")
     page = package.joinpath("page.html").read_text(encoding="utf-8")
     assets = {
@@ -121,5 +132,69 @@ def create_app(store: Callable[[], Store], host: GitHubHost = GITHUB_COM) -> Fas
         if page is None:
             raise HTTPException(status_code=404, detail=f"No issue {slug}#{number}.")
         return page
+
+    @app.get("/api/usage", response_model=usage.Usage)
+    def usage_view(
+        days: Annotated[int, _DAYS] = usage.RANGES[0],
+        by: Annotated[usage.GroupBy, _BY] = "model",
+        kind: Annotated[usage.Kind, _KIND] = "all",
+    ) -> usage.Usage:
+        """Tokens per day by model or repository, with each one's statistics."""
+        try:
+            return usage.usage(store(), days, by, kind)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/usage/budget", response_model=usage.Budget)
+    def budget_view() -> usage.Budget:
+        """Each repository's tokens today against the daily budget."""
+        return usage.budget(store(), sources.budget())
+
+    def _deliveries() -> health.Deliveries:
+        workspace = sources.workspace
+        return health.answered(
+            health.Deliveries(),
+            lambda: health.deliveries(None if workspace is None else workspace()),
+        )
+
+    def _outages() -> health.Outages:
+        return health.answered(health.Outages(), lambda: health.outages(store()))
+
+    def _held() -> health.Held:
+        return health.answered(health.Held(), lambda: health.held(store(), host))
+
+    def _checks() -> health.Checks:
+        return health.answered(health.Checks(), lambda: health.checks(checks))
+
+    @app.get("/api/health", response_model=health.Health)
+    def health_view() -> health.Health:
+        """Every health part, each read on its own, and whether all are ok."""
+        parts = {
+            "deliveries": _deliveries(),
+            "outages": _outages(),
+            "held": _held(),
+            "checks": _checks(),
+        }
+        return health.Health(ok=all(part.ok for part in parts.values()), **parts)
+
+    @app.get("/api/health/deliveries", response_model=health.Deliveries)
+    def deliveries_view() -> health.Deliveries:
+        """The webhook deliveries `wonka serve` has not finished."""
+        return _deliveries()
+
+    @app.get("/api/health/outages", response_model=health.Outages)
+    def outages_view() -> health.Outages:
+        """The models that are out."""
+        return _outages()
+
+    @app.get("/api/health/held", response_model=health.Held)
+    def held_view() -> health.Held:
+        """The working and held issues, with their step and its age."""
+        return _held()
+
+    @app.get("/api/health/checks", response_model=health.Checks)
+    def checks_view() -> health.Checks:
+        """The local `wonka doctor` checks, kept for a minute."""
+        return _checks()
 
     return app

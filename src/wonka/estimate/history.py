@@ -7,43 +7,24 @@ store can lose it and an estimate rebuilds it, as long as the log is kept.
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
 from wonka.git import AppError, Comment, GitError, GitHub, IssueReference
 from wonka.plan import sections
 from wonka.store import HistoryRow, Outcome, Store
-from wonka.workspace.issue import tokens
+from wonka.workspace.issue import model_usages, tokens
 from wonka.workspace.log import Log
 
 # The review states that ask the author for another round.
 _ROUND_STATES = ("CHANGES_REQUESTED", "COMMENTED")
-# The label of tokens an entry records with no model of its own or above it.
-UNKNOWN_MODEL = "unknown"
-
-
-def _usages(value: object, model: str) -> Iterator[tuple[str, object]]:
-    """Each `usage` in the log with the model label of its entry or the
-    nearest one around it."""
-    if isinstance(value, list):
-        for item in value:
-            yield from _usages(item, model)
-    elif isinstance(value, dict):
-        entry = cast(Mapping[str, object], value)
-        label = entry.get("model")
-        model = label if isinstance(label, str) and label else model
-        if "usage" in entry:
-            yield model, entry["usage"]
-        for key, item in entry.items():
-            if key != "usage":
-                yield from _usages(item, model)
 
 
 def model_tokens(log: Log) -> dict[str, int]:
     """The tokens every model spent on the issue, by the label the log names it."""
     spent: dict[str, int] = {}
-    for model, usage in _usages(log, UNKNOWN_MODEL):
+    for model, usage in model_usages(log):
         spent[model] = spent.get(model, 0) + tokens(usage).total()
     return {model: count for model, count in sorted(spent.items()) if count}
 

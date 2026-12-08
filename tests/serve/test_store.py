@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from wonka import settings
 from wonka.serve import store as store_module
-from wonka.serve.store import FOLDER, Delivery, DeliveryStore, delivery_id
+from wonka.serve.store import (
+    FOLDER,
+    Delivery,
+    DeliveryStore,
+    delivery_id,
+    pending_times,
+)
 
 FIRST = "72d3162e-cc78-11e3-81ab-4c9367dc0958"
 SECOND = "8a1f0c2e-cc78-11e3-81ab-4c9367dc0958"
@@ -122,3 +131,27 @@ def test_a_write_a_crash_cut_short_is_removed(store: DeliveryStore) -> None:
 
     assert restarted.pending() == [Delivery(FIRST, "issues", PAYLOAD)]
     assert pending_names() == [f"000000000001-{FIRST}.json"]
+
+
+def test_pending_times_say_when_each_unfinished_delivery_came(
+    store: DeliveryStore,
+) -> None:
+    root = settings.workspace_root()
+    store.add(FIRST, "issues", PAYLOAD)
+    store.add(SECOND, "issues", PAYLOAD)
+    folder = root / FOLDER / "pending"
+    for at, path in enumerate(sorted(folder.glob("*.json"))):
+        os.utime(path, (1_800_000_000 - at * 60, 1_800_000_000 - at * 60))
+    leftover = folder / ".000000000003-x.json.tmp"
+    leftover.write_text("{")
+    store.complete([])
+
+    assert pending_times(root) == [
+        datetime.fromtimestamp(1_800_000_000 - 60, UTC),
+        datetime.fromtimestamp(1_800_000_000, UTC),
+    ]
+    assert leftover.exists()
+
+
+def test_pending_times_are_empty_before_serve_stored_any(tmp_path: Path) -> None:
+    assert pending_times(tmp_path) == []

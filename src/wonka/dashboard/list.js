@@ -1,7 +1,8 @@
 "use strict";
 // The page reads only the JSON API; every view has a fragment and a route.
 // `#` is the overview, `#issues?status=failed` a list across repositories,
-// `#acme/widgets` one repository's list, and `#acme/widgets/issues/7` an issue.
+// `#acme/widgets` one repository's list, and `#acme/widgets/issues/7` an issue;
+// `#operations` and `#operations/health` are the operations view's tabs.
 // A list's `status`, `q` and `sort` ride in its fragment's query.
 const POLL_MS = 5000;
 const STATS = [
@@ -57,6 +58,11 @@ function readFragment() {
   const match = ISSUE_FRAGMENT.exec(path);
   page.issue = match ? Number(match[2]) : null;
   page.view = match ? "issue" : path === "" ? "overview" : "list";
+  if (readOperations(path, params)) {
+    page.view = "operations";
+    page.selected = "";
+    return;
+  }
   page.selected = match ? match[1] : path === "issues" ? "" : path;
   if (path === "issues") page.selected = params.get("repository") || "";
   page.list = {
@@ -177,6 +183,8 @@ function showError(message) {
 }
 
 function renderSidebar() {
+  renderNavbar();
+  renderOperationsEntry();
   const list = document.getElementById("sidebar");
   document.getElementById("nav-overview").classList.toggle("selected",
     page.view === "overview" || (page.view === "list" && !page.selected));
@@ -344,6 +352,7 @@ async function refresh() {
   const body = document.getElementById("body");
   try {
     page.sidebar = (await getJson(`/api/sidebar${page.all ? "?all=1" : ""}`)).data;
+    refreshHealth();
     await refreshInbox();
     const view = page.view;
     const shown = location.hash;
@@ -360,6 +369,13 @@ async function refresh() {
       page.data = data;
       renderSidebar();
       renderOverview(body, data);
+    } else if (view === "operations") {
+      await refreshOperations();
+      if (location.hash !== shown) return;
+      const { usage, budget } = operations;
+      page.data = { error: (usage && usage.error) || (budget && budget.error) };
+      renderSidebar();
+      renderOperations(body);
     } else {
       await refreshList();
       if (location.hash !== shown) return;

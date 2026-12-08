@@ -270,6 +270,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         metavar="N",
         help=f"port to serve on at {HOST} (default: {DEFAULT_PORT})",
     )
+    dashboard.set_defaults(dotenv=dotenv)
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")
     log.set_defaults(handler=stored.print_log)
