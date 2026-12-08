@@ -11,7 +11,7 @@ import logging
 import re
 
 from wonka import bot
-from wonka.git import GitError, GitHub, IssueReference
+from wonka.git import GitError, GitHub, Issue, IssueReference
 from wonka.workspace.log import LogFields
 
 logger = logging.getLogger(__name__)
@@ -98,12 +98,16 @@ def report_kept_base(
 
 def check_kept_base(
     github: GitHub, log: LogFields, reference: IssueReference, kept: str
-) -> None:
+) -> Issue | None:
     """Read the issue and report an edited `Base:` line as `report_kept_base`
-    does. A read that fails is tried again by the next step."""
+    does. A read that fails is tried again by the next step.
+
+    Returns the issue read, without its comments, or None when the read failed.
+    """
     try:
-        body = github.issue_details(reference).body
+        issue = github.issue_details(reference)
     except GitError as error:
         logger.warning("could not read %s for its Base: line: %s", reference.url, error)
-        return
-    report_kept_base(github, log, reference, body, kept)
+        return None
+    report_kept_base(github, log, reference, issue.body, kept)
+    return issue

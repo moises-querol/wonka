@@ -39,6 +39,7 @@ from wonka.git import (
     Comment,
     GitError,
     GitHub,
+    Issue,
     IssueReference,
     PullRequest,
     Repository,
@@ -139,9 +140,16 @@ def plan_hash(plan: str) -> str:
     return hashlib.sha256(plan.encode("utf-8")).hexdigest()
 
 
-def _skips_baseline(github: GitHub, reference: IssueReference) -> bool:
-    """Whether the issue's marker says the base branch's own checks fail."""
-    return marker_label(status_label_prefix()) in github.issue_details(reference).labels
+def _skips_baseline(
+    github: GitHub, reference: IssueReference, issue: Issue | None
+) -> bool:
+    """Whether the issue's marker says the base branch's own checks fail.
+
+    `issue` is the issue as this call already read it; None reads it now.
+    """
+    if issue is None:
+        issue = github.issue_details(reference)
+    return marker_label(status_label_prefix()) in issue.labels
 
 
 def _prepare_branch(
@@ -511,7 +519,7 @@ def _apply_run(
         else (reference.slug, reference.number)
     )
     report(github, log.data, loaded, target, number)
-    check_kept_base(github, log.data, reference, repository.base_branch())
+    issue = check_kept_base(github, log.data, reference, repository.base_branch())
     log.save()
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
@@ -590,7 +598,7 @@ def _apply_run(
         install_dependencies(repository.path, toolchains, command_timeout())
         repository.check_protected(committed=False)
     baseline = None
-    if not repository.changed_files() and not _skips_baseline(github, reference):
+    if not repository.changed_files() and not _skips_baseline(github, reference, issue):
         baseline = _check_baseline(workspace, repository, toolchains, log)
 
     run = log.begin_run(

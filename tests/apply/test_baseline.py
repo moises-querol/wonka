@@ -202,3 +202,14 @@ def test_an_issue_without_the_marker_runs_the_baseline(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["runs"][0]["baseline"]
+
+
+def test_a_run_reads_the_issue_once_for_its_base_line_and_marker(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert github.detail_reads == [42]
+    assert read_log(plan)["runs"][0]["baseline"]

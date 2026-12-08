@@ -11,6 +11,9 @@ from wonka.models import LoggedSettings, ModelSettings
 LOG_VERSION = 1
 # Statuses `clean` records once an issue's pull request is over.
 FINISHED = ("merged", "closed")
+# What reading a log, or a field of the wrong type in it, raises; a reader
+# that lists many issues catches these so one bad log stops none of the others.
+UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
 # The outcome of a run that only brought unfinished work up to date with the
 # base branch, running no round.
 UPDATED = "updated"

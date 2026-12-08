@@ -117,9 +117,9 @@ class Store(ABC):
     # Issues.
 
     @abstractmethod
-    def issues(self) -> list[tuple[str, int]]:
+    def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
         """The `(slug, number)` of every issue with a stored log or plan, by
-        slug and then number."""
+        slug and then number; only those of the repository `slug` if given."""
 
     @abstractmethod
     def log(self, issue: IssueReference) -> dict[str, object] | None:

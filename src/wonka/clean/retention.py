@@ -158,9 +158,9 @@ def drop_caches(
     if not caches or any(child not in caches for child in folder.iterdir()):
         return []
     slug = f"{folder.parent.name}/{folder.name}"
-    for stored, number in store.issues():
-        reference = IssueReference.from_slug(stored, number, host)
-        if stored == slug and reference != own and store.held(reference):
+    for _, number in store.issues(slug):
+        reference = IssueReference.from_slug(slug, number, host)
+        if reference != own and store.held(reference):
             return []
     for cache in caches:
         shutil.rmtree(cache)

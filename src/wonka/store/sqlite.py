@@ -322,15 +322,19 @@ class SQLiteStore(Store):
             _SAVE_ISSUE[column], (repository, issue.number, value, now, now)
         )
 
-    def issues(self) -> list[tuple[str, int]]:
+    def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
+        where, names = (
+            ("repositories.host = ?", (self.host.hostname,))
+            if slug is None
+            else (_REPOSITORY, self._names(slug))
+        )
         with self._reading() as connection:
             rows = connection.execute(
                 "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
-                f"issues.number FROM {_BY_REPOSITORY['issues']} "
-                "WHERE repositories.host = ? "
+                f"issues.number FROM {_BY_REPOSITORY['issues']} WHERE {where} "
                 "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
                 "ORDER BY 1, issues.number",
-                (self.host.hostname,),
+                names,
             ).fetchall()
         return [(slug, int(number)) for slug, number in rows]
 

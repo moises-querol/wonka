@@ -64,6 +64,16 @@ def test_issues_are_listed_by_repository_then_number(store: Store) -> None:
     ]
 
 
+def test_issues_of_one_repository_leave_out_the_others(store: Store) -> None:
+    store.save_log(ISSUE, {})
+    store.save_plan(OTHER, "plan")
+    store.save_plan(IssueReference("acme", "gadgets", 100), "plan")
+    store.save_log(IssueReference("acme", "widgets-two", 1), {})
+
+    assert store.issues("acme/widgets") == [("acme/widgets", 7), ("acme/widgets", 42)]
+    assert store.issues("acme/missing") == []
+
+
 def test_issues_of_different_hosts_with_the_same_name_are_one(store: Store) -> None:
     """An issue is named by its repository and number, whatever its host."""
     store.save_plan(ISSUE, "plan")

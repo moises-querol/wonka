@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from datetime import datetime
 
+from wonka.estimate.history import span_seconds
 from wonka.workspace.audit import last_review
 from wonka.workspace.issue import tokens
 from wonka.workspace.log import Log
@@ -27,16 +27,6 @@ def _mappings(value: object) -> Iterator[dict[str, object]]:
     elif isinstance(value, list):
         for item in value:
             yield from _mappings(item)
-
-
-def _seconds(entry: Mapping[str, object]) -> int:
-    """How long a timed entry took, or 0 while it has no start or finish."""
-    started_at, finished_at = entry.get("started_at"), entry.get("finished_at")
-    if not isinstance(started_at, str) or not isinstance(finished_at, str):
-        return 0
-    started = datetime.fromisoformat(started_at)
-    finished = datetime.fromisoformat(finished_at)
-    return round((finished - started).total_seconds())
 
 
 def _criteria(log: Log) -> dict[str, int] | None:
@@ -68,7 +58,10 @@ def summary(log: Log) -> dict[str, object]:
     }
     return {
         "tokens": {name: totals[kind] for kind, name in TOKEN_NAMES.items()},
-        "seconds": sum(_seconds(entry) for entry in timed),
+        "seconds": sum(
+            span_seconds(entry.get("started_at"), entry.get("finished_at"))
+            for entry in timed
+        ),
         "runs": len(runs),
         "rounds": sum(len(run["rounds"]) for run in runs),
         "steps": sum(

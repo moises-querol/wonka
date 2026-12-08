@@ -25,6 +25,7 @@ from wonka.git import (
     PullRequest,
 )
 from wonka.work import command as work_command
+from wonka.work import in_review as in_review_module
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -223,7 +224,7 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.issue_labels[43] = set()
-    in_review = work_command._InReview(cast(GitHub, github), 1)
+    in_review = in_review_module.InReview(cast(GitHub, github), 1)
     held: list[int] = []
 
     def work_on(github: object, reference: object) -> int:
@@ -258,11 +259,11 @@ def test_work_reserves_the_pull_request_limit(
     ]
     reserved = threading.Event()
     refused = threading.Event()
-    take_place = work_command._InReview.take_place
+    take_place = in_review_module.InReview.take_place
     work_on = work_command._work_on
 
     def in_order(
-        in_review: work_command._InReview, reference: IssueReference
+        in_review: in_review_module.InReview, reference: IssueReference
     ) -> object:
         """Let `first` reserve the place before the other issue asks for it."""
         if reference.number != first:
@@ -276,7 +277,7 @@ def test_work_reserves_the_pull_request_limit(
         assert refused.wait(10)
         return work_on(github_, reference)
 
-    monkeypatch.setattr(work_command._InReview, "take_place", in_order)
+    monkeypatch.setattr(in_review_module.InReview, "take_place", in_order)
     monkeypatch.setattr(work_command, "_work_on", after_the_refusal)
 
     assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 0
@@ -291,7 +292,7 @@ def test_work_gives_back_a_reserved_place_when_no_pull_request_opens(
     github: FakeGitHub,
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
-    in_review = work_command._InReview(cast(GitHub, github), 1)
+    in_review = in_review_module.InReview(cast(GitHub, github), 1)
 
     place = in_review.take_place(ISSUE)
     assert place.outcome == "reserved"
