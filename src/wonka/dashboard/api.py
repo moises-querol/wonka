@@ -25,6 +25,8 @@ StepState = Literal["passed", "failed", "running", "not_reached"]
 RepositoryState = Literal["running", "failed", "passed"]
 # The routes of the views the sidebar's entries open.
 REPOSITORY_ROUTE = "/api/repositories/{slug}"
+# The groups the sidebar counts: a repository's state, and the navigation's.
+_SIDEBAR_GROUPS = ("open", "running", "failed", "pull_requests", "waiting")
 # The refactor outcomes that kept the work as it should be.
 _KEPT_REFACTORS = ("applied", "nothing")
 
@@ -106,9 +108,14 @@ class SidebarEntry(BaseModel):
 
 
 class Sidebar(BaseModel):
-    """The sidebar's entries, or the error that stops the whole page."""
+    """The sidebar's entries, or the error that stops the whole page.
+
+    `counts` sums every repository's, for the counts of the navigation:
+    `open`, `pull_requests` and `waiting` among them.
+    """
 
     entries: list[SidebarEntry]
+    counts: Counts = Counts()
     error: str | None = None
 
 
@@ -128,12 +135,14 @@ def sidebar(
         return Sidebar(entries=[])
     groups = filters(now or datetime.now(UTC), STALE_AFTER)
     try:
-        rows = store.count_summaries(
-            {name: groups[name] for name in ("open", "running", "failed")}
-        )
+        rows = store.count_summaries({name: groups[name] for name in _SIDEBAR_GROUPS})
     except SchemaChangedError as error:
         return Sidebar(entries=[], error=restart(error))
+    counts = Counts()
+    for row in rows:
+        counts = counts.add(counts_of(row))
     return Sidebar(
+        counts=counts,
         entries=[
             SidebarEntry(
                 kind="repository",
@@ -145,7 +154,7 @@ def sidebar(
                 updated_at=row.updated_at,
             )
             for row in rows
-        ]
+        ],
     )
 
 

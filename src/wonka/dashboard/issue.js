@@ -512,14 +512,14 @@ function renderIssue(body, slug, number, data) {
   if (json === issueView.shown) return;
   issueView.shown = json;
   if (!data) {
-    body.replaceChildren(...issueHeader(slug, number, null), el("div",
+    body.replaceChildren(...issueHeader(slug, number, null).filter(Boolean), el("div",
       { class: "empty", text: `The store holds no issue ${slug}#${number}.` }));
     return;
   }
   const notices = [data.log_error, data.plan_error].filter(Boolean).map((text) =>
     el("div", { class: "notice", text }));
   const show = () => renderIssue(body, slug, number, data);
-  body.replaceChildren(...issueHeader(slug, number, data), ...notices,
+  body.replaceChildren(...issueHeader(slug, number, data).filter(Boolean), ...notices,
     issueTabs(data, show),
     el("div", { class: "issue-body" }, ...issueTab(data).filter(Boolean)));
 }

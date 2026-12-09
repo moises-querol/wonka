@@ -145,6 +145,7 @@ def test_a_page_holds_each_issue_s_columns_and_latest_run(
             created_at=f"{DAY}T09:00:00+00:00",
             updated_at=f"{DAY}T09:00:00+00:00",
             finished_at=None,
+            opened_at="f",
             runs=2,
             last_run=RunSummary(
                 run=2,
@@ -155,6 +156,52 @@ def test_a_page_holds_each_issue_s_columns_and_latest_run(
             ),
         ),
     ]
+
+
+def _pushed(run: int, outcome: str | None, finished: str | None) -> dict[str, object]:
+    return {"run": run, "outcome": outcome, "finished_at": finished, "rounds": []}
+
+
+def test_a_pull_request_opened_when_the_first_run_to_push_finished(
+    store: Store, clock: Clock
+) -> None:
+    pull_request = {"number": 9, "url": "u"}
+    runs = {
+        1: [_pushed(1, "failed", f"{DAY}T08:00:00+00:00")],
+        2: [
+            _pushed(1, "stalled", f"{DAY}T09:00:00+00:00"),
+            _pushed(2, "published", f"{DAY}T11:00:00+00:00"),
+        ],
+        3: [
+            _pushed(1, "error", f"{DAY}T08:00:00+00:00"),
+            _pushed(2, "published", f"{DAY}T10:30:00+00:00"),
+        ],
+        4: [_pushed(1, None, None)],
+    }
+    for number, logged in runs.items():
+        _save(
+            store,
+            clock,
+            "acme/widgets",
+            number,
+            "12:00",
+            "pr_open",
+            pull_request=pull_request,
+            runs=logged,
+        )
+    _save(store, clock, "acme/widgets", 5, "12:00", "new", runs=runs[3])
+
+    opened = {row.number: row.opened_at for row in store.summaries().summaries}
+
+    assert opened == {
+        1: None,
+        2: f"{DAY}T09:00:00+00:00",
+        3: f"{DAY}T10:30:00+00:00",
+        4: None,
+        5: f"{DAY}T10:30:00+00:00",
+    }
+    assert _numbers(store, SummaryFilter(opened_since=_at("10:00"))) == [3]
+    assert _numbers(store, SummaryFilter(opened_since=_at("09:00"))) == [3, 2]
 
 
 def test_an_issue_kept_only_as_a_marker_is_left_out(store: Store) -> None:

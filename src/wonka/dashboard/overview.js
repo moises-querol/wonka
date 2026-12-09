@@ -1,7 +1,7 @@
 "use strict";
-// The overview the page opens on: counts across every repository, the oldest
-// failed and stale issues, and a sortable table of repositories. Each count
-// links to the list of the issues it counts.
+// The Overview section, `#overview`: counts across every repository, the
+// oldest failed and stale issues, and a sortable table of repositories. Each
+// count links to the list of the issues it counts.
 const OVERVIEW_STATS = [
   ["running", "Running", "running"],
   ["failed", "Failed", "failed"],
@@ -104,9 +104,22 @@ function renderOverview(body, data) {
     oldestPanel("Oldest failed", data.oldest_failed, "failed", "No issue failed."),
     oldestPanel(`Stale: no update for ${staleWords(data.stale_after)}`,
       data.oldest_stale, "stale", "No running issue is stale."));
-  body.replaceChildren(
-    el("div", { class: "heading" }, el("h1", { text: "Overview" })),
-    subtitle, stats, oldest,
+  body.replaceChildren(subtitle, stats, oldest,
     el("h2", { class: "section-title", text: "Repositories" }),
     repositoryTable(body, data));
 }
+
+const overviewView = { data: null };
+addSection({
+  id: "overview", label: "Overview", icon: "overview", order: 40,
+  href: "#overview",
+  route: (path) => path === "overview",
+  tabs: () => [{ label: "Overview", icon: "overview", href: "#overview", on: true }],
+  description: () => "Every repository at a glance: what is running, failed, " +
+    "waiting or merged, and the oldest issues that need a look.",
+  refresh: async () => {
+    overviewView.data = (await getJson(withStale("/api/overview"))).data;
+  },
+  render: (body) => renderOverview(body, overviewView.data),
+  error: () => overviewView.data && overviewView.data.error,
+});

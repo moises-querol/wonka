@@ -38,8 +38,10 @@ def client(store: Store) -> TestClient:
 ASSETS = {
     "page.css": "text/css",
     "util.js": "text/javascript",
+    "shell.js": "text/javascript",
     "issue.js": "text/javascript",
     "list.js": "text/javascript",
+    "pulls.js": "text/javascript",
     "inbox.js": "text/javascript",
     "overview.js": "text/javascript",
     "chart.js": "text/javascript",
@@ -60,8 +62,9 @@ def test_page_and_its_assets_make_no_external_request(client: TestClient) -> Non
         for text in (page.text, asset.text):
             assert "https://" not in text, name
             assert "http://" not in text, name
-    assert "/api/sidebar" in client.get("/assets/list.js").text
-    assert "/api/overview" in client.get("/assets/list.js").text
+    assert "/api/sidebar" in client.get("/assets/shell.js").text
+    assert "/api/overview" in client.get("/assets/overview.js").text
+    assert "/api/pull-requests" in client.get("/assets/pulls.js").text
     assert "/api/inbox" in client.get("/assets/inbox.js").text
     assert "/api/health" in client.get("/assets/operations.js").text
     assert "/api/usage" in client.get("/assets/operations.js").text
@@ -213,6 +216,7 @@ def test_other_methods_are_json_405(client: TestClient, method: str) -> None:
         "/",
         "/assets/list.js",
         "/api/sidebar",
+        "/api/pull-requests",
         "/api/inbox",
         "/api/overview",
         "/api/issues",
@@ -233,6 +237,7 @@ def test_openapi_schema_names_the_routes(client: TestClient) -> None:
 
     assert set(schema["paths"]) == {
         "/api/sidebar",
+        "/api/pull-requests",
         "/api/inbox",
         "/api/overview",
         "/api/issues",
@@ -248,6 +253,7 @@ def test_openapi_schema_names_the_routes(client: TestClient) -> None:
     }
     assert {
         "Sidebar",
+        "PullRequestList",
         "Inbox",
         "IssueList",
         "Overview",
@@ -261,7 +267,13 @@ def test_no_database_answers_an_empty_sidebar(tmp_path: Path) -> None:
     store = open_store(tmp_path / "empty")
     client = TestClient(create_app(lambda: store), base_url=BASE_URL)
 
-    assert client.get("/api/sidebar").json() == {"entries": [], "error": None}
+    answer = client.get("/api/sidebar").json()
+
+    assert (answer["entries"], answer["counts"]["issues"], answer["error"]) == (
+        [],
+        0,
+        None,
+    )
     assert not store.exists()
 
 

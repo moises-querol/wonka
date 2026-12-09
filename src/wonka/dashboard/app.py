@@ -19,7 +19,16 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, Response
 
-from wonka.dashboard import api, health, inbox, issue, lists, overview, usage
+from wonka.dashboard import (
+    api,
+    health,
+    inbox,
+    issue,
+    lists,
+    overview,
+    pull_requests,
+    usage,
+)
 from wonka.dashboard.groups import STALE_AFTER
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import Store
@@ -38,7 +47,9 @@ _ASSETS = {
     "page.css": "text/css",
     "util.js": "text/javascript",
     "issue.js": "text/javascript",
+    "shell.js": "text/javascript",
     "list.js": "text/javascript",
+    "pulls.js": "text/javascript",
     "inbox.js": "text/javascript",
     "overview.js": "text/javascript",
     "chart.js": "text/javascript",
@@ -86,6 +97,16 @@ def create_app(
     def sidebar(show_all: Annotated[bool, _ALL] = False) -> api.Sidebar:
         """The sidebar's entries: one per repository with stored issues."""
         return api.sidebar(store(), host, show_all)
+
+    @app.get("/api/pull-requests", response_model=pull_requests.PullRequestList)
+    def pull_request_list(
+        params: Annotated[pull_requests.PullRequestParams, Query()],
+    ) -> pull_requests.PullRequestList:
+        """A page of the pull requests Wonka opened, across repositories."""
+        try:
+            return pull_requests.pull_request_list(store(), params, host)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.get("/api/inbox", response_model=inbox.Inbox)
     def inbox_view() -> inbox.Inbox:

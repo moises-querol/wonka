@@ -3,7 +3,7 @@
 // spend, `#operations/health` what slows Wonka down. Usage and Health are its
 // navbar tabs; `days`, `by` and `kind` ride in the usage fragment's query.
 // The health answer also marks the sidebar's Operations entry red when a part
-// fails, whatever view is shown.
+// fails, whatever section is shown.
 const OPERATIONS_PATHS = { operations: "usage", "operations/health": "health" };
 const USAGE_RANGES = [7, 30, 90];
 const USAGE_KINDS = [
@@ -58,9 +58,10 @@ async function refreshHealth() {
   } finally {
     healthReading = false;
   }
-  renderOperationsEntry();
-  if (page.view === "operations" && operations.tab === "health") {
-    renderOperations(document.getElementById("body"));
+  renderNav();
+  if (page.section && page.section.id === "operations") {
+    renderNavbar();
+    if (operations.tab === "health") renderOperations(document.getElementById("body"));
   }
 }
 
@@ -78,26 +79,8 @@ async function refreshOperations() {
   operations.usageAt = Date.now();
 }
 
-function renderOperationsEntry() {
-  const entry = document.getElementById("nav-operations");
-  entry.classList.toggle("selected", page.view === "operations");
-  const failing = operations.health && !operations.health.ok;
-  entry.classList.toggle("failing", Boolean(failing));
-  entry.title = failing ? "Operations: a health check fails" : "Operations";
-}
-
-// The navbar's tabs: Issues, or the operations view's Usage and Health.
-function renderNavbar() {
-  const inOperations = page.view === "operations";
-  document.getElementById("nav-issues").hidden = inOperations;
-  document.getElementById("scope").hidden = inOperations;
-  for (const [id, tab] of [["nav-usage", "usage"], ["nav-health", "health"]]) {
-    const node = document.getElementById(id);
-    node.hidden = !inOperations;
-    node.classList.toggle("on", inOperations && operations.tab === tab);
-  }
-  const failing = operations.health && !operations.health.ok;
-  document.getElementById("nav-health").classList.toggle("failing", Boolean(failing));
+function healthFailing() {
+  return Boolean(operations.health && !operations.health.ok);
 }
 
 function segmented(choices, current, fragment) {
@@ -258,13 +241,27 @@ function renderHealth(body) {
 }
 
 function renderOperations(body) {
-  const health = operations.tab === "health";
-  body.replaceChildren(
-    el("div", { class: "heading" }, el("h1", { text: "Operations" })),
-    el("p", { class: "subtitle", text: health ?
-      "What slows Wonka down: webhooks piling up, model outages, issues held by a " +
-      "dead step, and failing setup checks." :
-      "Tokens per day by model or repository, and each repository's spend today." }));
-  if (health) renderHealth(body);
+  body.replaceChildren();
+  if (operations.tab === "health") renderHealth(body);
   else renderUsage(body);
 }
+
+addSection({
+  id: "operations", label: "Operations", icon: "operations", order: 50,
+  href: "#operations",
+  failing: healthFailing,
+  route: readOperations,
+  tabs: () => [
+    { label: "Usage", icon: "usage", href: "#operations", on: operations.tab === "usage" },
+    { label: "Health", icon: "health", href: "#operations/health",
+      on: operations.tab === "health", failing: healthFailing() },
+  ],
+  description: () => operations.tab === "health" ?
+    "What slows Wonka down: webhooks piling up, model outages, issues held by a " +
+    "dead step, and failing setup checks." :
+    "Tokens per day by model or repository, and each repository's spend today.",
+  refresh: refreshOperations,
+  render: renderOperations,
+  error: () => (operations.usage && operations.usage.error) ||
+    (operations.budget && operations.budget.error),
+});

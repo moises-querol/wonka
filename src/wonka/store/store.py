@@ -154,7 +154,8 @@ class SummaryFilter:
     pull request was last learned to be in any of them. Times compare with
     when the issue was last saved, or first saved merged or closed;
     `updated_since` matches too an issue whose pull request was learned of
-    since.
+    since. `opened_since` matches an issue whose pull request the first run
+    to push its work opened at or after it.
     """
 
     repository: str | None = None
@@ -170,6 +171,7 @@ class SummaryFilter:
     updated_since: datetime | None = None
     updated_before: datetime | None = None
     finished_since: datetime | None = None
+    opened_since: datetime | None = None
 
 
 # The filter that matches every issue.
@@ -194,8 +196,10 @@ class IssueSummary:
     `title`, `status`, `pull_request` (a number) and `waiting` (the situation
     it waits for a person in) are None until a log records them. Times are
     ISO 8601 UTC: `updated_at` is its last save, `finished_at` its first save
-    merged or closed. `runs` counts its runs; `last_run` is the latest one.
-    `condition` is what was learned of its pull request, None while nothing.
+    merged or closed, `opened_at` when the first run to push its work, and so
+    open its pull request, finished. `runs` counts its runs; `last_run` is
+    the latest one. `condition` is what was learned of its pull request, None
+    while nothing.
     """
 
     slug: str
@@ -207,6 +211,7 @@ class IssueSummary:
     created_at: str
     updated_at: str
     finished_at: str | None
+    opened_at: str | None = None
     runs: int = 0
     last_run: RunSummary | None = None
     condition: PullRequestCondition | None = None

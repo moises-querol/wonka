@@ -44,14 +44,22 @@ _FROM = (
     f"{pull_requests.JOIN} WHERE repositories.host = ? "
     "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
 )
+# When the issue's pull request was opened, read by `runs`' unique index: the
+# first run to finish having pushed its work, with one of the outcomes
+# `wonka.apply` records for that, opened it.
+_OPENED = (
+    "(SELECT MIN(runs.finished_at) FROM runs WHERE runs.issue_id = issues.id "
+    "AND runs.outcome IN ('published', 'stalled', 'updated'))"
+)
 _COLUMNS = (
     f"issues.id, {_SLUG}, issues.number, issues.title, issues.status, "
     "issues.pull_request, issues.waiting, issues.created_at, issues.updated_at, "
-    "issues.finished_at, "
+    f"issues.finished_at, {_OPENED}, "
     + ", ".join(f"pull_requests.{column}" for column in pull_requests.COLUMNS)
 )
-# Where a page row's sort key starts, after `_COLUMNS`.
-_KEY_AT = 10 + len(pull_requests.COLUMNS)
+# Where a page row's pull request condition and its sort key start.
+_CONDITION_AT = 11
+_KEY_AT = _CONDITION_AT + len(pull_requests.COLUMNS)
 # The latest run of each issue of a page, and how many runs it has.
 _LAST_RUNS = (
     "SELECT runs.issue_id, runs.run, runs.trigger, runs.started_at, "
@@ -120,6 +128,7 @@ def _where(
     for clause, moment in (
         ("issues.updated_at < ?", where.updated_before),
         ("issues.finished_at >= ?", where.finished_since),
+        (f"issues.pull_request IS NOT NULL AND {_OPENED} >= ?", where.opened_since),
     ):
         if moment is not None:
             clauses.append(clause)
@@ -190,9 +199,10 @@ def page(
             created_at=str(row[7]),
             updated_at=str(row[8]),
             finished_at=row[9],
+            opened_at=row[10],
             runs=runs.get(int(row[0]), (0, None))[0],
             last_run=runs.get(int(row[0]), (0, None))[1],
-            condition=pull_requests.condition(row[10:_KEY_AT]),
+            condition=pull_requests.condition(row[_CONDITION_AT:_KEY_AT]),
         )
         for row in shown
     ]

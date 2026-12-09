@@ -126,17 +126,20 @@ src/wonka/          # the package
     inbox.py        #   the issues of every repository that wait for a person
     groups.py       #   the groups of issues counted and listed, as store filters
     lists.py        #   paged lists of issue cards and their counts
+    pull_requests.py #  the pull requests list: rows from summaries, no log
     overview.py     #   the overview: counts, oldest failed and stale issues
     usage.py        #   tokens per day by model or repository, today's budget spend
     health.py       #   deliveries, outages, held issues, and local doctor checks
     app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
     page.html       #   the page's markup; page.css its styles
-    util.js         #   helpers the page's scripts share
-    list.js         #   the lists, the sidebar, the URL fragment, and polling
-    overview.js     #   the overview the page opens on
+    util.js         #   helpers the page's scripts share, and the shell's icons
+    shell.js        #   the app shell: section registry, sidebar, navbar, routing, polling
+    pulls.js        #   the Pull requests section the page opens on
+    list.js         #   the Issues section: lists, repositories column, issue pages
+    overview.js     #   the Overview section
     issue.js        #   the issue page's header, tabs, and folds
-    inbox.js        #   the navbar's inbox icon, its count, and its panel
+    inbox.js        #   the inbox: the navbar's icon and panel, and its section
     chart.js        #   inline-SVG bar charts any view can reuse
     operations.js   #   the operations view: its Usage and Health tabs
   estimate/         # the `estimate` command:
@@ -463,6 +466,9 @@ the root of the workspace, through the standard library's `sqlite3`:
   - Pages are keyset: the cursor holds the last row's sort key, so a page
     costs the same however deep, and one of another order is refused.
   - Each row carries its run count and latest run from `runs` columns.
+  - Its `opened_at` is when its pull request opened: the finish of its
+    first run that pushed the work, with outcome `published`, `stalled`, or
+    `updated`, read by `runs`' unique index. `opened_since` filters on it.
   - The queries `CROSS JOIN` `repositories` after `issues`, so SQLite scans
     `issues_summarized` instead of starting from the repositories.
 - `Store.count_summaries` counts, per repository, the issues each named
@@ -1137,11 +1143,12 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The store runs in WAL mode, so its reads never wait for `work` or `serve`.
 - Routes are plain `def` functions, which FastAPI runs in its thread pool, so
   the synchronous store needs no async code.
-- `api.py`, `issue.py`, `inbox.py`, `lists.py`, `overview.py`, `usage.py`,
-  and `health.py` build every answer; `app.py` only maps routes to them.
+- `api.py`, `issue.py`, `inbox.py`, `lists.py`, `pull_requests.py`,
+  `overview.py`, `usage.py`, and `health.py` build every answer; `app.py`
+  only maps routes to them.
 - Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
   scripts only), `GET /api/sidebar` (`?all=1` counts finished issues),
-  `GET /api/overview`, `GET /api/issues`,
+  `GET /api/pull-requests`, `GET /api/overview`, `GET /api/issues`,
   `GET /api/repositories/<owner>/<repository>`,
   `GET /api/issues/<owner>/<repository>/<number>`, `GET /api/inbox`,
   `GET /api/usage` (`days` 7, 30 or 90, `by` model or repository, `kind`),
@@ -1161,6 +1168,15 @@ on `127.0.0.1` only, with no authentication or TLS.
   - Each answer has `as_of`, when it was read. A poll passes it as `since`,
     in any status, and reads the page again only when an issue changed or a
     count moved.
+- `GET /api/pull-requests` lists the issues with a pull request, one row
+  each, from their summaries alone. It takes `view` (`open`, `all`,
+  `opened_today`, or `merged_today`), `repository`, `q`, and the lists'
+  `sort`, `cursor`, `limit`, and `since`.
+  - Open is a pull request whose issue is not finished; opened today
+    compares the summary's `opened_at` with midnight UTC.
+  - Its counts cover the repository and search asked for, every view.
+  - With `since`, `left` holds the rows saved since that the view no longer
+    shows, such as a merged one in `open`, so a poll drops them in place.
 - Stale is a running issue with no save for `stale_after` seconds, 2 hours
   unless asked; merged today and this week count from midnight and Monday,
   UTC.
@@ -1172,9 +1188,14 @@ on `127.0.0.1` only, with no authentication or TLS.
   holds and fails on any other field that does not reach the page's data.
 - `/openapi.json` is served, but no Swagger or ReDoc page, which would load
   scripts from a CDN; the page itself loads nothing from outside.
-- The sidebar is a list of entries with a `kind`; repositories are one kind.
-  Another panel is one more kind and route. The overview and operations are
-  the page's own links above them.
+- The page is an app shell of sections. Each script adds its section with
+  `addSection()` in `shell.js`: its sidebar entry and count, its navbar tabs
+  and actions, its title, the fragments its `route()` takes, and its
+  `refresh()` and `render()`. A new view is one more section and route,
+  with no change to the shell. `#` opens the first, Pull requests.
+- `GET /api/sidebar` answers the repositories, as entries with a `kind`,
+  and `counts` summed across them for the sections' counts. The Issues
+  section shows the repositories in its secondary column.
 - Each step of an issue's trace is passed, failed, running, or not reached.
   A run with no `finished_at` is running while the issue's status is outside
   the resting ones, and failed otherwise, since its call died. A planning or

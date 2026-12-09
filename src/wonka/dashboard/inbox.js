@@ -1,6 +1,7 @@
 "use strict";
-// The inbox: the issues of every repository that wait for a person. The page's
-// poll refreshes it; it reads only `/api/inbox`, which ignores the page's scope.
+// The inbox: the issues of every repository that wait for a person, in the
+// navbar's tray and in the Inbox section, `#inbox`. The page's poll refreshes
+// it; it reads only `/api/inbox`, which ignores the page's scope.
 const inbox = { data: null, open: false };
 
 async function refreshInbox() {
@@ -74,4 +75,22 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && inbox.open) toggleInbox(false);
+});
+
+addSection({
+  id: "inbox", label: "Inbox", icon: "inbox", order: 30,
+  href: "#inbox",
+  count: () => sectionCounts().waiting,
+  route: (path) => path === "inbox",
+  tabs: () => [{ label: "Waiting for a person", icon: "inbox", href: "#inbox", on: true }],
+  description: () => "The issues Wonka cannot go on with until a person answers, " +
+    "oldest first.",
+  refresh: async () => {},
+  render: (body) => {
+    const entries = inbox.data ? inbox.data.entries : [];
+    body.replaceChildren(entries.length ?
+      el("div", { class: "inbox-page" }, ...entries.map(inboxEntry)) :
+      el("div", { class: "empty", text: "No issue waits for a person." }));
+  },
+  error: () => inbox.data && inbox.data.error,
 });

@@ -1365,9 +1365,30 @@ wonka dashboard --port 9000
 
 - It listens on `127.0.0.1` only, so open it on the machine Wonka runs on, or
   through an SSH tunnel such as `ssh -L 8642:127.0.0.1:8642 <host>`.
-- The page opens on the overview of every repository: how many issues run,
-  failed, wait for a person, have an open pull request, merged today and
-  this week (from midnight and Monday, UTC), and went stale; and how many
+- The sidebar leads to the page's sections, each with its count: Pull
+  requests, Issues, Inbox, Overview, and Operations, with Settings and the
+  live indicator at the bottom. Its button beside `local` folds it to its
+  icons. Its search, or `Ctrl K` or `/`, finds repositories, issues, and pull
+  requests by name or title. The navbar shows the section's tabs and, at the
+  right, its actions, such as Open and All and the inbox icon. Each section
+  has its own address, so reloading or going back keeps it.
+- The sun or moon button beside the live indicator switches between the light
+  and night themes. The page starts on the system's theme and remembers the
+  choice in that browser.
+- The page opens on Pull requests, at `#pulls`: every pull request Wonka
+  opened that is still open, across repositories, newest update first, 50 a
+  page. Each row links to the pull request and to its issue's page, with
+  Wonka's status for the issue, when the run that opened it finished, and
+  its last update. The cards above count the open ones and those opened and
+  merged today, from midnight UTC; each one filters the list, and All adds
+  merged and closed ones. The box filters by title and the menus by
+  repository and order. A new pull request appears, and a merged or closed
+  one leaves, within one refresh. Its address keeps the filters, such as
+  `#pulls?view=merged_today&repository=acme/widgets`.
+- The sidebar's Overview, at `#overview`, counts across every repository how
+  many issues run, failed, wait for a person, have an open pull request,
+  merged today and this week (from midnight and Monday, UTC), and went stale;
+  and how many
   open ones have failing checks, changes requested, a conflict, or are ready
   to merge, with checks passing, approved, and no conflict. Below are the
   oldest failed and stale issues and a table of repositories with the same
@@ -1375,10 +1396,10 @@ wonka dashboard --port 9000
   the issues it counts.
 - A stale issue is a running one with no update for 2 hours. Open the page as
   `http://127.0.0.1:8642/?stale_after=3600` to set another limit, in seconds.
-- The sidebar's Overview opens the overview again. Below it, each repository:
-  yellow while an issue is being worked on, red when one failed, green
-  otherwise, with its issue count and last update. Search it with `/`; its
-  Running tab keeps only the yellow ones.
+- The sidebar's Issues, at `#issues`, lists each repository in a column of
+  its own: yellow while an issue is being worked on, red when one failed,
+  green otherwise, with its issue count and last update. Its box filters
+  them by name, and its Running tab keeps only the yellow ones.
 - A list, one repository's or every repository's, shows 50 issues a page,
   with Previous and Next to turn pages. Its counts filter it; the box above
   it filters by title, and the menu beside it sorts by update, creation,
@@ -1424,7 +1445,8 @@ wonka dashboard --port 9000
   repository, number, title, why it waits, what to do next, and how long it
   has waited. Each links to its pull request, or to the issue when there is
   none, which is where you answer. An issue leaves the inbox once Wonka goes
-  on with it, and a merged or closed one never shows.
+  on with it, and a merged or closed one never shows. The sidebar's Inbox,
+  at `#inbox`, lists the same issues on a page of their own.
 - The sidebar's Operations opens the operations view, at `#operations`. It
   turns red when a part of its Health tab fails. Its two tabs:
   - **Usage:** tokens per day as a bar chart, by model or by repository,
@@ -1443,7 +1465,7 @@ wonka dashboard --port 9000
     minute.
 - The page and the inbox refresh themselves every 5 seconds; a list reads its
   page again only when an issue changed. All, at the top right, adds merged
-  and closed issues to the lists.
+  and closed issues or pull requests to the lists.
 - An issue whose log cannot be read shows as an error row. If a newer Wonka
   upgrades the database meanwhile, the page asks you to restart the dashboard.
 
