@@ -7,9 +7,12 @@ import pytest
 from helpers import ISSUE_URL, write_profiles
 
 from wonka import cli, settings
+from wonka.apply import command as apply_command
 from wonka.config import ROLES
 from wonka.config_file import ConfigError
-from wonka.models import ModelSettings, Provider, builtin_providers
+from wonka.plan import command as plan_command
+from wonka.providers import ModelSettings, Provider, builtin_providers
+from wonka.work import command as work_command
 
 PROVIDERS_EXAMPLE = """
 [providers.gateway]
@@ -468,9 +471,9 @@ def test_the_profile_option_runs_every_role_of_the_call(
         seen.append({role: s.profile for role, s in settings.model_settings().items()})
         return 0
 
-    monkeypatch.setattr(cli.apply_command, "run", handler)
-    monkeypatch.setattr(cli.plan_command, "run", handler)
-    monkeypatch.setattr(cli.work_command, "run", handler)
+    monkeypatch.setattr(apply_command, "run", handler)
+    monkeypatch.setattr(plan_command, "run", handler)
+    monkeypatch.setattr(work_command, "run", handler)
 
     for arguments in (
         ["plan", "--profile", "cheap", ISSUE_URL],
@@ -499,7 +502,7 @@ def test_the_profile_option_checks_only_its_provider_key(
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr(cli.apply_command, "run", lambda args: 0)
+    monkeypatch.setattr(apply_command, "run", lambda args: 0)
     assert cli.main(["apply", "--profile", "cheap", "plan.md"]) == 0
 
 
@@ -513,7 +516,7 @@ def test_an_unknown_profile_option_stops_before_the_command_runs(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
     ran: list[str] = []
-    monkeypatch.setattr(cli.plan_command, "run", lambda args: ran.append("plan"))
+    monkeypatch.setattr(plan_command, "run", lambda args: ran.append("plan"))
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "--profile", "glm-hihg", ISSUE_URL])

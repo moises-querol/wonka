@@ -8,13 +8,13 @@ import sys
 from datetime import datetime, timedelta
 
 from wonka import sandbox
-from wonka.apply.learn import learn_merged
 from wonka.clean import retention as policy
 from wonka.clean.retention import (
     drop_caches,
     expire,
     expiry,
     is_finished,
+    learn_merged,
     learned,
 )
 from wonka.config import RetentionSettings

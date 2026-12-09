@@ -11,7 +11,7 @@ from pathlib import Path
 
 from wonka.config import Config
 from wonka.config_file import load_config
-from wonka.models import Provider
+from wonka.providers import Provider
 
 CONFIG_EXAMPLE = "config.example.toml"
 ENV_EXAMPLE = ".env.example"

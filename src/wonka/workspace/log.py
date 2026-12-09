@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
 from wonka.config import SettingSource
-from wonka.models import LoggedSettings, ModelSettings
+from wonka.providers import LoggedSettings, ModelSettings
 
 LOG_VERSION = 1
 # Statuses `clean` records once an issue's pull request is over.

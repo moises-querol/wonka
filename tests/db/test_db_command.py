@@ -11,7 +11,7 @@ import pytest
 from revisions import HEAD, NEXT
 
 from wonka import cli
-from wonka.setup import command as setup_command
+from wonka.setup import prompts as setup_prompts
 from wonka.store import schema
 from wonka.store.sqlite import SQLiteStore
 
@@ -139,7 +139,7 @@ def test_downgrade_without_a_terminal_or_yes_changes_nothing(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(setup_command, "terminal", lambda: False)
+    monkeypatch.setattr(setup_prompts, "terminal", lambda: False)
 
     with pytest.raises(SystemExit) as raised:
         cli.main(["db", "downgrade", HEAD])
@@ -162,13 +162,13 @@ def test_downgrade_on_a_terminal_asks_first(
     revision: str,
 ) -> None:
     questions: list[str] = []
-    monkeypatch.setattr(setup_command, "terminal", lambda: True)
+    monkeypatch.setattr(setup_prompts, "terminal", lambda: True)
 
     def confirm(question: str, default: bool = False) -> bool:
         questions.append(question)
         return answer
 
-    monkeypatch.setattr(setup_command, "confirm", confirm)
+    monkeypatch.setattr(setup_prompts, "confirm", confirm)
 
     assert cli.main(["db", "downgrade", HEAD]) == code
 

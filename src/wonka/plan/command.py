@@ -25,7 +25,8 @@ from wonka.git import (
 from wonka.guidelines import guidelines_section
 from wonka.issue_base import named_base, report_kept_base
 from wonka.lessons import Lessons
-from wonka.models import ModelFactory, ModelSettings
+from wonka.model_errors import explained
+from wonka.models import ModelFactory
 from wonka.plan.editor import edit_text
 from wonka.plan.sections import (
     carried_out,
@@ -34,6 +35,7 @@ from wonka.plan.sections import (
     refusal,
     split_problems,
 )
+from wonka.providers import ModelSettings
 from wonka.repository_settings import Loaded, configure, record, report
 from wonka.settings import (
     agent_timeout,
@@ -438,6 +440,7 @@ def edit_plan(reference: IssueReference) -> int:
     return 0
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue, github_host())
     if args.edit:

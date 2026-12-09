@@ -6,13 +6,9 @@ import argparse
 
 import uvicorn
 
+from wonka.dashboard import HOST
 from wonka.dashboard.app import create_app
 from wonka.settings import github_host, workspace_store
-
-# The address the dashboard listens on: this machine only, never the network.
-HOST = "127.0.0.1"
-# The default port: free to use, and not one a common local server takes.
-DEFAULT_PORT = 8642
 
 
 def run(args: argparse.Namespace) -> int:

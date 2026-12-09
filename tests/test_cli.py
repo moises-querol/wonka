@@ -10,24 +10,23 @@ import openai
 import pytest
 import uvicorn
 from helpers import ISSUE_URL, FakeAgentRuns, printed, steps
+from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
     ModelConnectionError,
     ModelError,
     ModelNotFoundError,
+    ModelPermissionDeniedError,
     ModelRateLimitError,
     ModelTimeoutError,
 )
 
-from wonka import cli, git, models
-from wonka.agent import StepLimitError
+from wonka import cli, git, models, providers
+from wonka.agent import StepLimitError, TimeLimitError
 from wonka.cli import COMMANDS
+from wonka.doctor import command as doctor_command
 from wonka.plan import command as plan_command
-
-
-class FakeAnthropicInvalidRequestError(Exception):
-    """Test double for the exception exposed by langchain-anthropic."""
 
 
 def test_cli_names_the_missing_provider_key(
@@ -113,89 +112,118 @@ def test_local_commands_require_no_provider_key(
     assert cli.main([command]) == 0
 
 
+def _response(status: int) -> httpx2.Response:
+    request = httpx2.Request("POST", "https://api.example.com/v1/messages")
+    return httpx2.Response(status, request=request)
+
+
+def _out_of_quota() -> ModelRateLimitError:
+    error = ModelRateLimitError("rate limited")
+    error.code = "insufficient_quota"  # type: ignore[attr-defined]
+    return error
+
+
+_OUT_OF_CREDIT = (
+    "The model provider account is out of credit. Top up its balance or switch "
+    "to another model in the config file."
+)
+_UNAVAILABLE = "Run the command again; `apply` continues from where it stopped."
+_BAD_KEY = (
+    "The model provider rejected the API key. Check the key of the configured "
+    "model in .env."
+)
+
+
+# One case per `except` branch `main` had before model errors were translated
+# in `wonka.model_errors`, and per condition within one.
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (ModelNotFoundError("not found"), "Set WONKA_MODEL"),
-        (ModelRateLimitError("rate limited"), "billing settings"),
-        (ModelAuthenticationError("bad key"), "rejected the API key"),
-        (ModelTimeoutError("timed out"), "raise timeout_seconds"),
-        (ModelConnectionError("no route"), "unavailable: no route. Run the command"),
-        (ModelAPIError("overloaded"), "unavailable: overloaded. Run the command"),
+        (
+            ModelNotFoundError("not found"),
+            "A model is unavailable: not found. Set WONKA_MODEL or the models of "
+            "the config file to models available to the provider accounts.",
+        ),
+        (
+            ModelRateLimitError("rate limited"),
+            "Model provider rejected the request. Check rate limits, available "
+            "credits, billing settings, and model configuration. Purchase credits "
+            "if needed.",
+        ),
+        (_out_of_quota(), _OUT_OF_CREDIT),
+        (
+            AnthropicInvalidRequestError(
+                "Your credit balance is too low.", response=_response(400), body=None
+            ),
+            "Anthropic credit balance is too low. Purchase credits or upgrade "
+            "your Anthropic plan.",
+        ),
+        (
+            AnthropicInvalidRequestError(
+                "unsupported parameter", response=_response(400), body=None
+            ),
+            "Anthropic rejected the request: unsupported parameter",
+        ),
+        (ModelAuthenticationError("bad key"), _BAD_KEY),
+        (ModelPermissionDeniedError("denied"), _BAD_KEY),
+        (
+            ModelTimeoutError("timed out"),
+            "The model did not answer within its time limit. Run the command "
+            "again, or raise timeout_seconds in the config file if it keeps "
+            "happening.",
+        ),
+        (
+            ModelConnectionError("no route"),
+            f"The model provider is unavailable: no route. {_UNAVAILABLE}",
+        ),
+        (
+            ModelAPIError("overloaded"),
+            f"The model provider is unavailable: overloaded. {_UNAVAILABLE}",
+        ),
         (ModelError("odd"), "The model request failed: odd"),
+        (
+            anthropic.APIStatusError("teapot", response=_response(402), body=None),
+            _OUT_OF_CREDIT,
+        ),
+        (
+            openai.APIStatusError("teapot", response=_response(402), body=None),
+            _OUT_OF_CREDIT,
+        ),
+        (
+            anthropic.APIStatusError("a teapot", response=_response(418), body=None),
+            "The model provider rejected the request: a teapot",
+        ),
+        (
+            openai.APIStatusError("a teapot", response=_response(418), body=None),
+            "The model provider rejected the request: a teapot",
+        ),
+        (
+            TimeLimitError("out of time"),
+            "The agent ran out of time before finishing. Run the command again, "
+            "or raise agent_timeout_seconds in [apply] of the config file to "
+            "allow more.",
+        ),
+        (
+            StepLimitError("out of steps"),
+            "The agent used all of its steps before finishing. Raise its role's "
+            "limit in [max_agent_steps] in the config file to allow more.",
+        ),
     ],
 )
-def test_cli_says_what_to_do_about_a_model_failure(
+def test_cli_says_what_to_do_about_a_model_or_agent_failure(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
-    error: ModelError,
+    error: Exception,
     message: str,
 ) -> None:
     agent_runs.error = error
 
-    with pytest.raises(SystemExit, match="2"):
+    with pytest.raises(SystemExit) as raised:
         cli.main(["plan", planned_issue])
 
-    assert message in " ".join(capsys.readouterr().err.split())
-
-
-@pytest.mark.parametrize(
-    ("problem", "message"),
-    [
-        ("Your credit balance is too low.", "Purchase credits"),
-        ("unsupported parameter", "rejected the request: unsupported parameter"),
-    ],
-)
-def test_cli_reports_anthropic_invalid_requests(
-    planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    problem: str,
-    message: str,
-) -> None:
-    agent_runs.error = FakeAnthropicInvalidRequestError(problem)
-    monkeypatch.setenv("WONKA_MODEL", "claude-sonnet-4-5")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(
-        cli, "AnthropicInvalidRequestError", FakeAnthropicInvalidRequestError
-    )
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    assert message in capsys.readouterr().err
-
-
-def _status_error(sdk: Any, status: int, message: str) -> Exception:
-    request = httpx2.Request("POST", "https://api.example.com/v1/messages")
-    response = httpx2.Response(status, request=request)
-    return sdk.APIStatusError(message, response=response, body=None)
-
-
-@pytest.mark.parametrize("sdk", [anthropic, openai])
-@pytest.mark.parametrize(
-    ("status", "message"),
-    [
-        (402, "out of credit"),
-        (418, "rejected the request: I'm a teapot"),
-    ],
-)
-def test_cli_reports_unclassified_provider_statuses_without_a_traceback(
-    planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    capsys: pytest.CaptureFixture[str],
-    sdk: Any,
-    status: int,
-    message: str,
-) -> None:
-    agent_runs.error = _status_error(sdk, status, "I'm a teapot")
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    assert message in " ".join(capsys.readouterr().err.split())
+    assert raised.value.code == 2
+    assert capsys.readouterr().err == f"wonka: error: {message}\n"
 
 
 def test_cli_reports_git_failures(
@@ -251,8 +279,8 @@ def test_empty_settings_fall_back_to_defaults(
     assert cli.main(["plan", planned_issue]) == 0
     (settings_used,) = captured
     assert settings_used == (
-        models.ModelSettings(
-            models.builtin_providers()["openai"], "gpt-5.6-Terra", "medium", 120, 40
+        providers.ModelSettings(
+            providers.builtin_providers()["openai"], "gpt-5.6-Terra", "medium", 120, 40
         ),
     )
 
@@ -274,19 +302,6 @@ def test_cli_loads_dotenv_from_current_directory(
 
     assert cli.main(["plan", planned_issue]) == 0
     assert captured[0][0].label == "ollama:from-dotenv"
-
-
-def test_cli_reports_the_step_limit(
-    planned_issue: str,
-    agent_runs: FakeAgentRuns,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    agent_runs.error = StepLimitError("out of steps")
-
-    with pytest.raises(SystemExit, match="2"):
-        cli.main(["plan", planned_issue])
-
-    assert "Raise its role's limit in [max_agent_steps]" in capsys.readouterr().err
 
 
 def test_commands_log_only_their_steps_without_debug(
@@ -326,7 +341,7 @@ def test_doctor_wires_url_models_debug_and_the_discovered_dotenv(
     monkeypatch.setattr(cli, "find_dotenv", lambda usecwd: "discovered.env")
     monkeypatch.setattr(cli, "load_dotenv", lambda path: None)
     monkeypatch.setattr(
-        cli.doctor_command,
+        doctor_command,
         "run",
         lambda args: captured.append(args) or 0,
     )
@@ -351,9 +366,9 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
     def unexpected(*args: object, **kwargs: object) -> None:
         raise AssertionError("doctor did work before validating its URL")
 
-    monkeypatch.setattr(cli.doctor_command, "_version", unexpected)
-    monkeypatch.setattr(cli.doctor_command, "model_probes", unexpected)
-    monkeypatch.setattr(cli.doctor_command, "check_repository", unexpected)
+    monkeypatch.setattr(doctor_command, "_version", unexpected)
+    monkeypatch.setattr(doctor_command, "model_probes", unexpected)
+    monkeypatch.setattr(doctor_command, "check_repository", unexpected)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["doctor", url, "--models"])

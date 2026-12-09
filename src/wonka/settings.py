@@ -36,7 +36,7 @@ from wonka.config import (
 )
 from wonka.config_file import ConfigError, load_config
 from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
-from wonka.models import ModelSettings
+from wonka.providers import ModelSettings
 from wonka.store import Store, open_store
 
 DEFAULT_MODEL = "gpt-5.6-Terra"

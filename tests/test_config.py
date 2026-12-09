@@ -8,6 +8,7 @@ import pytest
 from helpers import ISSUE_URL, write_profiles
 
 from wonka import cli, settings
+from wonka.apply import command as apply_command
 from wonka.config import (
     AppCredentials,
     ApplySettings,
@@ -22,6 +23,8 @@ from wonka.config import (
 )
 from wonka.config_file import ConfigError, load_config
 from wonka.git import Trust
+from wonka.plan import command as plan_command
+from wonka.work import command as work_command
 
 
 def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
@@ -387,7 +390,7 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
     def no_github(account: object) -> None:
         raise AssertionError("GitHub was called")
 
-    monkeypatch.setattr(cli.plan_command, "GitHub", no_github)
+    monkeypatch.setattr(plan_command, "GitHub", no_github)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
@@ -531,9 +534,9 @@ def test_every_command_rejects_an_invalid_limit_before_any_work(
     def unexpected(args: object) -> None:
         raise AssertionError(f"{command} did repository or model work")
 
-    monkeypatch.setattr(cli.plan_command, "run", unexpected)
-    monkeypatch.setattr(cli.apply_command, "run", unexpected)
-    monkeypatch.setattr(cli.work_command, "run", unexpected)
+    monkeypatch.setattr(plan_command, "run", unexpected)
+    monkeypatch.setattr(apply_command, "run", unexpected)
+    monkeypatch.setattr(work_command, "run", unexpected)
     arguments = {
         "plan": ["plan", ISSUE_URL],
         "apply": ["apply", "plan.md"],

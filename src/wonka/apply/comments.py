@@ -15,7 +15,8 @@ from wonka.agent import complete
 from wonka.apply.coderabbit import expand_scenario_links
 from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command, mentions
 from wonka.git import Comment, GitHub, PullRequest, Trust
-from wonka.models import ModelFactory, ModelSettings
+from wonka.models import ModelFactory
+from wonka.providers import ModelSettings
 from wonka.workspace.issue import IssueLog, record_times
 from wonka.workspace.log import AddressedComment, ModelCall, new_model_call
 

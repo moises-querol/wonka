@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import getpass
 import re
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -158,3 +159,17 @@ class Lines:
             if not wrong:
                 return list(dict.fromkeys(chosen))
             print(f"Not valid here: {', '.join(wrong)}.")
+
+
+def terminal() -> bool:
+    """Whether setup may ask questions: its standard input is a terminal."""
+    return sys.stdin.isatty()
+
+
+def prompts() -> Prompts:
+    """Arrow-key menus on a terminal, plain lines when either end is piped."""
+    return Menus() if terminal() and sys.stdout.isatty() else Lines()
+
+
+def confirm(question: str, default: bool = False) -> bool:
+    return prompts().confirm(question, default)

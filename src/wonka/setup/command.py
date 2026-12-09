@@ -7,15 +7,14 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import get_args
 
 from wonka import completion, settings
-from wonka.config import AppCredentials, Config, DraftMode
+from wonka.config import DRAFT_MODES, AppCredentials, Config
 from wonka.config_file import load_config
 from wonka.doctor import command as doctor
 from wonka.doctor.checklist import Checklist
 from wonka.git import GITHUB_COM, GitError, GitHubHost, process
-from wonka.models import builtin_providers
+from wonka.providers import builtin_providers
 from wonka.setup.files import (
     Answers,
     SetupError,
@@ -25,7 +24,7 @@ from wonka.setup.files import (
     write_config,
     write_env,
 )
-from wonka.setup.prompts import InputEndedError, Lines, Menus, Option, Prompts
+from wonka.setup.prompts import InputEndedError, Option, Prompts, prompts
 
 # One sensible model per built-in provider; a test keeps the two in step.
 SUGGESTED_MODELS = {
@@ -40,7 +39,6 @@ SUGGESTED_MODELS = {
     "openrouter": "anthropic/claude-opus-5.5",
     "ollama": "qwen3",
 }
-DRAFT_MODES: tuple[str, ...] = get_args(DraftMode)
 DRAFT_DESCRIPTIONS = {
     "until-green": "a draft until every check passes, then ready for review",
     "always": "every pull request stays a draft",
@@ -101,20 +99,6 @@ def create_label(slug: str, label: str, host: GitHubHost) -> str:
             return f"Label {label} already exists on {slug}."
         return f"Could not create {label} on {slug}: {error}"
     return f"Created label {label} on {slug}."
-
-
-def terminal() -> bool:
-    """Whether setup may ask questions: its standard input is a terminal."""
-    return sys.stdin.isatty()
-
-
-def prompts() -> Prompts:
-    """Arrow-key menus on a terminal, plain lines when either end is piped."""
-    return Menus() if terminal() and sys.stdout.isatty() else Lines()
-
-
-def confirm(question: str, default: bool = False) -> bool:
-    return prompts().confirm(question, default)
 
 
 def _step(number: int) -> None:

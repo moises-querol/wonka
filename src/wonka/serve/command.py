@@ -16,6 +16,7 @@ from typing import cast
 
 from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
+from wonka.model_errors import explained
 from wonka.serve.base import base_delivery, marker_label
 from wonka.serve.events import Router, signed
 from wonka.serve.store import Delivery, DeliveryStore, delivery_id
@@ -429,6 +430,7 @@ class Server(ThreadingHTTPServer):
         self.receiver = receiver
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     secret = os.getenv("WONKA_WEBHOOK_SECRET")
     if not secret:

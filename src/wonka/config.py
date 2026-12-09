@@ -8,10 +8,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod
-from wonka.models import Provider, builtin_providers
+from wonka.providers import Provider, builtin_providers
 
 ROLES = (
     "plan",
@@ -39,6 +39,7 @@ BUILTIN_STEPS = {
     "rebase": 40,
 }
 DraftMode = Literal["until-green", "always", "never"]
+DRAFT_MODES: tuple[str, ...] = get_args(DraftMode)
 # The largest measured size of pull request Wonka squash-merges, `never`, or
 # `yolo` for any size.
 AutoMerge = Literal["never", "S", "M", "yolo"]

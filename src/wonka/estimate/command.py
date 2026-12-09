@@ -15,6 +15,7 @@ from wonka.estimate import history, output, sizing
 from wonka.estimate.figures import History
 from wonka.estimate.forecast import forecast
 from wonka.git import GitHub, LabelledIssue, RepositoryReference
+from wonka.model_errors import explained
 from wonka.models import ModelFactory
 from wonka.settings import (
     github_account,
@@ -39,6 +40,7 @@ def _in_milestone(
     return [issue for issue in issues if issue.milestone == milestone]
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     """Print the estimate of the open issues labelled for Wonka in a repository.
 

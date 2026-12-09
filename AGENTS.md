@@ -13,7 +13,11 @@ change, and never run the whole `make test`:
 # Code style
 - Python: PEP 8 with type hints.
 - Place all imports at the top of their module; do not import inside functions
-  or other runtime scopes.
+  or other runtime scopes. Two exceptions keep the model SDKs out of
+  commands that call no model: `wonka.cli` imports a command's module when the
+  command runs, and `wonka.clean.retention.learn_merged` imports the learning
+  step when it runs. "Model SDKs" in `docs/ARCHITECTURE.md` says which modules
+  may import an SDK.
 - Format with Ruff, and run `make lint` before you finish; CI fails on any
   file `ruff format --check src/ tests/` would change. Where `make` cannot
   run, run `ruff check src/ tests/` and `ruff format --check src/ tests/`.
