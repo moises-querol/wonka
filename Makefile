@@ -10,6 +10,10 @@ install: ## Install missing dependencies and the wonka command, then run wonka s
 
 reinstall: ## Replace the installed wonka command with the checkout's current code
 	uv tool install --force --reinstall .
+	@# Rewrite the login shell's installed Tab completion if it is stale.
+	@case "$$(basename "$${SHELL:-}")" in bash | zsh | fish) \
+		"$$(uv tool dir --bin)/wonka" completion "$$(basename "$$SHELL")" --refresh ;; \
+	esac
 
 update: ## Pull the latest code and replace the installed wonka command with it
 	git pull --ff-only

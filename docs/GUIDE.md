@@ -179,8 +179,11 @@ prove them.
 
 `wonka completion <shell>` prints a script that lets Tab complete the
 commands, `db` actions, flags, and fixed flag values such as
-`setup --provider`, for `bash`, `zsh`, or `fish`. The script holds them all,
-so Tab never starts Wonka.
+`setup --provider` or `setup --draft=always`, for `bash`, `zsh`, or `fish`.
+The script holds them all, so Tab never starts Wonka. A flag already on the
+line is not offered again, and only a flag that takes a local path, such as
+`db --workspace`, completes file names: issue URLs and repositories complete
+nothing.
 
 `wonka setup` on a terminal offers to install it for the shell `$SHELL`
 names. `wonka completion <shell> --install` writes the script where the
@@ -196,7 +199,9 @@ starts Wonka, and it edits no startup file:
 `XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the bash and fish folders. The
 installed script is a copy, so an upgrade that adds commands or flags leaves
 it stale until `wonka setup` or `wonka completion <shell> --install` rewrites
-it; `wonka doctor` warns when it is. Without bash-completion, add
+it; `wonka doctor` warns when it is. `wonka completion <shell> --refresh`
+rewrites only an installed script that is stale, and installs none. Without
+bash-completion, add
 `eval "$(wonka completion bash)"` to `~/.bashrc` instead.
 
 ## Plan an issue

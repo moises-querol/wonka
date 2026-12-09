@@ -329,11 +329,17 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     setup.set_defaults(dotenv=dotenv, parser=parser)
     scripted = commands.add_parser("completion", help=COMMANDS["completion"])
     scripted.add_argument("shell", choices=completion.SHELLS)
-    scripted.add_argument(
+    written = scripted.add_mutually_exclusive_group()
+    written.add_argument(
         "--install",
         action="store_true",
         help="write the script where the shell loads it from, instead of "
         "printing it: bash-completion's or fish's folder, or ~/.zfunc for zsh",
+    )
+    written.add_argument(
+        "--refresh",
+        action="store_true",
+        help="rewrite the installed script if it is stale; install none",
     )
     scripted.set_defaults(
         handler=lambda args: completion.run(parser, args), debug=False

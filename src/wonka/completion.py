@@ -27,6 +27,10 @@ class Flag:
     summary: str
     takes_value: bool
     choices: tuple[str, ...]
+    # Its value is a local path, the only value that completes to files.
+    path: bool
+    # argparse accepts it more than once, so it stays on offer once typed.
+    repeatable: bool
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,14 @@ class Node:
     @property
     def key(self) -> str:
         return " ".join(self.path)
+
+
+_REPEATABLE = (
+    argparse._AppendAction,
+    argparse._AppendConstAction,
+    argparse._CountAction,
+    argparse._ExtendAction,
+)
 
 
 def _summary(action: argparse.Action) -> str:
@@ -73,6 +85,8 @@ def walk(parser: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> Node:
                     summary=_summary(action),
                     takes_value=action.nargs != 0,
                     choices=tuple(str(choice) for choice in action.choices or ()),
+                    path=action.metavar == "PATH",
+                    repeatable=isinstance(action, _REPEATABLE),
                 )
             )
         elif action.choices:
@@ -90,8 +104,17 @@ def _pattern(*parts: str) -> str:
     return '"' + ":".join(parts) + '"'
 
 
-def _walk_cases(root: Node, descend: str, skip: str) -> list[str]:
-    """The `case` arms, shared by bash and zsh, that find the node typed."""
+def _arm(patterns: list[str], body: str, indent: int) -> list[str]:
+    """One `case` arm for bash and zsh, or none without patterns."""
+    return [f"{' ' * indent}{'|'.join(patterns)}) {body} ;;"] if patterns else []
+
+
+def _walk_arms(root: Node) -> list[str]:
+    """The arms, shared by bash and zsh, that find the node a word leads to.
+
+    A flag given its value in the next word makes the walk skip that word;
+    `--flag=value` is one word and skips nothing.
+    """
     nodes = list(_nodes(root))
     children = [
         _pattern(node.key, child.path[-1]) for node in nodes for child in node.children
@@ -103,66 +126,134 @@ def _walk_cases(root: Node, descend: str, skip: str) -> list[str]:
         if flag.takes_value
         for name in flag.names
     ]
-    arms = []
-    if children:
-        arms.append(f"            {'|'.join(children)}) {descend} ;;")
-    if valued:
-        arms.append(f"            {'|'.join(valued)}) {skip} ;;")
-    return arms
+    return [
+        *_arm(children, 'node="${node:+$node }$word"; used=" "', 12),
+        *_arm(valued, "skip=1", 12),
+    ]
+
+
+def _used_arms(root: Node) -> list[str]:
+    """The arms that record a flag typed once, under all of its names."""
+    return [
+        line
+        for node in _nodes(root)
+        for flag in node.flags
+        if not flag.repeatable
+        for line in _arm(
+            [_pattern(node.key, name) for name in flag.names],
+            f'used+="{" ".join(flag.names)} "',
+            12,
+        )
+    ]
+
+
+def _value_arms(root: Node, choices: str, path: str, free: str) -> list[str]:
+    """The arms that complete a flag's value: its choices, a path, or nothing.
+
+    `choices` is a template with `{values}` in it.
+    """
+    nodes = list(_nodes(root))
+    arms = [
+        line
+        for node in nodes
+        for flag in node.flags
+        if flag.choices
+        for line in _arm(
+            [_pattern(node.key, name) for name in flag.names],
+            choices.format(values=" ".join(flag.choices)),
+            8,
+        )
+    ]
+    paths = [
+        _pattern(node.key, name)
+        for node in nodes
+        for flag in node.flags
+        if flag.path
+        for name in flag.names
+    ]
+    others = [
+        _pattern(node.key, name)
+        for node in nodes
+        for flag in node.flags
+        if flag.takes_value and not flag.choices and not flag.path
+        for name in flag.names
+    ]
+    return [*arms, *_arm(paths, path, 8), *_arm(others, free, 8)]
 
 
 def _bash(root: Node) -> str:
-    value_arms = []
-    free = []
-    for node in _nodes(root):
-        for flag in node.flags:
-            for name in flag.names:
-                if flag.choices:
-                    value_arms.append(
-                        f"        {_pattern(node.key, name)}) "
-                        f'COMPREPLY=($(compgen -W "{" ".join(flag.choices)}" '
-                        '-- "$cur")); return 0 ;;'
-                    )
-                elif flag.takes_value:
-                    free.append(_pattern(node.key, name))
-    if free:
-        value_arms.append(f"        {'|'.join(free)}) return 0 ;;")
     node_arms = [
         f'        "{node.key}") '
         f'commands="{" ".join(word for word, _ in node.words)}"; '
         f'flags="{" ".join(name for flag in node.flags for name in flag.names)}" ;;'
         for node in _nodes(root)
     ]
-    walk_arms = _walk_cases(root, 'node="${node:+$node }$word"', "skip=1")
     return "\n".join(
         [
             "# bash completion for wonka; load it with",
             '#   eval "$(wonka completion bash)"',
             "_wonka() {",
-            '    local cur="${COMP_WORDS[COMP_CWORD]}"',
-            '    local prev="${COMP_WORDS[COMP_CWORD-1]}"',
-            '    local node="" word commands="" flags="" i skip=0',
-            "    for ((i = 1; i < COMP_CWORD; i++)); do",
+            "    # bash splits words at the = and : of COMP_WORDBREAKS: rejoin them.",
+            "    local -a typed=()",
+            "    local i word last cword=0",
+            "    for ((i = 1; i < ${#COMP_WORDS[@]}; i++)); do",
             '        word="${COMP_WORDS[i]}"',
+            "        last=$((${#typed[@]} - 1))",
+            "        if ((last >= 0)) &&",
+            "            [[ $word == [=:]* || ${typed[last]} == *[=:] ]]; then",
+            '            typed[last]+="$word"',
+            "        else",
+            '            typed+=("$word")',
+            "        fi",
+            "        ((i == COMP_CWORD)) && cword=$((${#typed[@]} - 1))",
+            "    done",
+            '    local cur="${typed[cword]}" prev="" node="" used=" " skip=0 inline=0',
+            '    ((cword > 0)) && prev="${typed[cword - 1]}"',
+            "    for ((i = 0; i < cword; i++)); do",
+            '        word="${typed[i]}"',
             "        if ((skip)); then skip=0; continue; fi",
-            "        [[ $word == -- ]] && return 0",
+            "        if [[ $word == -- ]]; then",
+            "            compopt -o default 2> /dev/null",
+            "            COMPREPLY=()",
+            "            return 0",
+            "        fi",
+            '        case "$node:${word%%=*}" in',
+            *_used_arms(root),
+            "        esac",
             '        case "$node:$word" in',
-            *walk_arms,
+            *_walk_arms(root),
             "        esac",
             "    done",
-            '    case "$node:$prev" in',
-            *value_arms,
+            '    local flag="$prev"',
+            "    if [[ $cur == -*=* ]]; then",
+            '        flag="${cur%%=*}"',
+            '        cur="${cur#*=}"',
+            "        inline=1",
+            "    fi",
+            '    case "$node:$flag" in',
+            *_value_arms(
+                root,
+                choices='COMPREPLY=($(compgen -W "{values}" -- "$cur")); return 0',
+                path="compopt -o filenames 2> /dev/null; "
+                'COMPREPLY=($(compgen -f -- "$cur")); return 0',
+                free="return 0",
+            ),
             "    esac",
+            "    ((inline)) && return 0",
+            '    local commands="" flags="" candidates="" name',
             '    case "$node" in',
             *node_arms,
             "    esac",
             "    if [[ $cur == -* ]]; then",
-            '        COMPREPLY=($(compgen -W "$flags" -- "$cur"))',
+            "        for name in $flags; do",
+            '            [[ $used == *" $name "* ]] || candidates+=" $name"',
+            "        done",
+            '        COMPREPLY=($(compgen -W "$candidates" -- "$cur"))',
             "    else",
             '        COMPREPLY=($(compgen -W "$commands" -- "$cur"))',
             "    fi",
             "}",
-            "complete -o default -F _wonka wonka",
+            "complete -F _wonka wonka",
             "",
         ]
     )
@@ -179,20 +270,6 @@ def _zsh_item(name: str, summary: str) -> str:
 
 
 def _zsh(root: Node) -> str:
-    value_arms = []
-    free = []
-    for node in _nodes(root):
-        for flag in node.flags:
-            for name in flag.names:
-                if flag.choices:
-                    value_arms.append(
-                        f"        {_pattern(node.key, name)}) "
-                        f"compadd -- {' '.join(flag.choices)}; return ;;"
-                    )
-                elif flag.takes_value:
-                    free.append(_pattern(node.key, name))
-    if free:
-        value_arms.append(f"        {'|'.join(free)}) _files; return ;;")
     node_arms = []
     for node in _nodes(root):
         commands = " ".join(_zsh_item(word, summary) for word, summary in node.words)
@@ -202,7 +279,6 @@ def _zsh(root: Node) -> str:
         node_arms.append(
             f'        "{node.key}") commands=({commands}); flags=({flags}) ;;'
         )
-    walk_arms = _walk_cases(root, 'node="${node:+$node }$word"', "skip=1")
     return "\n".join(
         [
             "#compdef wonka",
@@ -210,29 +286,49 @@ def _zsh(root: Node) -> str:
             "# as `wonka completion zsh --install` does, or load it with",
             "#   source <(wonka completion zsh)",
             "_wonka() {",
-            '    local node="" word cur="${words[CURRENT]}" prev="${words[CURRENT-1]}"',
-            "    local -i i skip=0",
-            "    local -a commands flags",
+            '    local node="" word used=" " cur="${words[CURRENT]}"',
+            '    local prev="${words[CURRENT-1]}" flag item',
+            "    local -i i skip=0 inline=0",
+            "    local -a commands flags offered",
             "    for ((i = 2; i < CURRENT; i++)); do",
             '        word="${words[i]}"',
             "        if ((skip)); then skip=0; continue; fi",
             "        [[ $word == -- ]] && { _files; return; }",
+            '        case "$node:${word%%=*}" in',
+            *_used_arms(root),
+            "        esac",
             '        case "$node:$word" in',
-            *walk_arms,
+            *_walk_arms(root),
             "        esac",
             "    done",
-            '    case "$node:$prev" in',
-            *value_arms,
+            '    flag="$prev"',
+            "    if [[ $cur == -*=* ]]; then",
+            '        flag="${cur%%=*}"',
+            '        cur="${cur#*=}"',
+            "        compset -P '*='",
+            "        inline=1",
+            "    fi",
+            '    case "$node:$flag" in',
+            *_value_arms(
+                root,
+                choices="compadd -- {values}; return",
+                path="_files; return",
+                free="return 1",
+            ),
             "    esac",
+            "    ((inline)) && return 1",
             '    case "$node" in',
             *node_arms,
             "    esac",
             "    if [[ $cur == -* ]]; then",
-            "        _describe -t options option flags",
+            "        for item in $flags; do",
+            '            [[ $used == *" ${item%%:*} "* ]] || offered+=("$item")',
+            "        done",
+            "        _describe -t options option offered",
             "    elif ((${#commands})); then",
             "        _describe -t commands command commands",
             "    else",
-            "        _files",
+            "        return 1",
             "    fi",
             "}",
             "if [[ $zsh_eval_context[-1] == loadautofunc ]]; then",
@@ -247,6 +343,17 @@ def _zsh(root: Node) -> str:
 
 def _fish_quote(text: str) -> str:
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _fish_names(flag: Flag) -> str:
+    return " ".join(
+        f"-l {name[2:]}"
+        if name.startswith("--")
+        else f"-s {name[1:]}"
+        if len(name) == 2
+        else f"-o {name[1:]}"
+        for name in flag.names
+    )
 
 
 def _fish(root: Node) -> str:
@@ -298,34 +405,60 @@ def _fish(root: Node) -> str:
         "    set -l node (__wonka_node)",
         '    test "$node" = "$argv[1]"',
         "end",
+        "# Whether the option named by argv[2..] is not given yet. argv[1] is 1",
+        "# when it takes a value: given just before the cursor, it still is not,",
+        "# as its value is the word being completed.",
+        "function __wonka_unused",
+        "    set -l takes $argv[1]",
+        "    set -e argv[1]",
+        "    set -l tokens (commandline -opc)",
+        "    set -e tokens[1]",
+        "    if test $takes = 1; and set -q tokens[1]",
+        "        and contains -- $tokens[-1] $argv",
+        "        set -e tokens[-1]",
+        "    end",
+        "    for token in $tokens",
+        "        set -l name (string replace -r '=.*' '' -- $token)",
+        "        contains -- $name $argv; and return 1",
+        "    end",
+        "    return 0",
+        "end",
+        "# The local paths that complete the word under the cursor, after any",
+        "# `--flag=`, which fish puts back itself.",
+        "function __wonka_paths",
+        "    set -l word (commandline -ct)",
+        "    __fish_complete_path (string replace -r -- '^-[^=]*=' '' $word)",
+        "end",
         "complete -c wonka -e",
     ]
     for node in nodes:
-        at = f"-n {_fish_quote(f'__wonka_at {_fish_quote(node.key)}')}"
-        # Subcommands and fixed values are the only words taken: no files.
-        only = " -f" if node.words else ""
+        at = f"__wonka_at {_fish_quote(node.key)}"
+        # Positionals are URLs, repositories and the like: never local files.
+        lines.append(f"complete -c wonka -n {_fish_quote(at)} -f")
         for word, summary in node.words:
             described = f" -d {_fish_quote(summary)}" if summary else ""
             lines.append(
-                f"complete -c wonka {at}{only} -a {_fish_quote(word)}{described}"
+                f"complete -c wonka -n {_fish_quote(at)} -f "
+                f"-a {_fish_quote(word)}{described}"
             )
         for flag in node.flags:
-            names = " ".join(
-                f"-l {name[2:]}"
-                if name.startswith("--")
-                else f"-s {name[1:]}"
-                if len(name) == 2
-                else f"-o {name[1:]}"
-                for name in flag.names
-            )
+            names = _fish_names(flag)
+            takes = int(flag.takes_value)
+            once = f"; and __wonka_unused {takes} {' '.join(flag.names)}"
+            when = at if flag.repeatable else at + once
             if flag.choices:
                 value = f" -x -a {_fish_quote(' '.join(flag.choices))}"
+            elif flag.path:
+                # The node's -f turns files off, so list them by hand.
+                value = " -x -a '(__wonka_paths)'"
             elif flag.takes_value:
-                value = " -r"
+                value = " -x"
             else:
                 value = ""
             described = f" -d {_fish_quote(flag.summary)}" if flag.summary else ""
-            lines.append(f"complete -c wonka {at} {names}{value}{described}")
+            lines.append(
+                f"complete -c wonka -n {_fish_quote(when)} {names}{value}{described}"
+            )
     return "\n".join([*lines, ""])
 
 
@@ -395,9 +528,14 @@ def install(parser: argparse.ArgumentParser, shell: str) -> str:
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    """Print the completion script of `args.shell`, or install it."""
-    if args.install:
+    """Print the completion script of `args.shell`, install it, or refresh it.
+
+    A refresh rewrites only an installed script that is stale, so it installs
+    nothing for someone who declined setup's offer, and prints nothing when
+    there is nothing to do.
+    """
+    if args.install or (args.refresh and is_current(parser, args.shell) is False):
         print(install(parser, args.shell))
-    else:
+    elif not args.refresh:
         print(script(parser, args.shell), end="")
     return 0
