@@ -1,11 +1,12 @@
 """The database a Wonka run from a branch's checkout uses: the live one or a copy.
 
-A Wonka run from a git checkout on a branch other than `main` never upgrades
-the live database, which the Wonka installed from `main` would then refuse.
-When the live database is behind the branch's head revision, the branch works
-on a checked copy beside it, named after the branch, and keeps using that
-copy on later runs. A detached HEAD counts as a branch. `--live-db` turns
-this off, as does running from `main` or from an installed package.
+In dev mode (`WONKA_DEV=1`), a Wonka run from a git checkout on a branch
+other than `main` never upgrades the live database, which the Wonka
+installed from `main` would then refuse. When the live database is behind the
+branch's head revision, the branch works on a checked copy beside it, named
+after the branch, and keeps using that copy on later runs. A detached HEAD
+counts as a branch. Without dev mode, from `main`, or from an installed
+package, every store uses the live database.
 """
 
 from __future__ import annotations
@@ -19,18 +20,36 @@ import wonka
 from wonka.store import schema
 
 MAIN = "main"
+# The environment variable that turns dev mode on.
+DEV = "WONKA_DEV"
+_ON = frozenset({"1", "true"})
+_OFF = frozenset({"", "0", "false"})
 # The `wonka` package that runs: `<checkout>/src/wonka` in a checkout.
 PACKAGE = Path(wonka.__file__).resolve().parent
 
-_live = False
+_dev = False
 _announced: set[Path] = set()
 _guard = threading.Lock()
 
 
-def use_live(live: bool) -> None:
-    """Make every store of this process use the live database, as `--live-db`."""
-    global _live
-    _live = live
+def dev_mode(value: str | None) -> bool:
+    """Whether `value`, that of `WONKA_DEV`, turns dev mode on.
+
+    Unset, empty, `0`, and `false` leave it off; any value but those and
+    `1` and `true` is refused, case aside.
+    """
+    word = (value or "").strip().lower()
+    if word in _ON:
+        return True
+    if word in _OFF:
+        return False
+    raise ValueError(f"{DEV}={value!r} is neither 1, true, 0, false, nor empty.")
+
+
+def use_branch_copies(dev: bool) -> None:
+    """Let the stores of this process use a branch's copy, as dev mode does."""
+    global _dev
+    _dev = dev
 
 
 def checkout() -> Path | None:
@@ -79,11 +98,11 @@ def database(live: Path) -> Path:
 
     It is the branch's copy when Wonka runs from a branch's checkout and the
     copy exists, or the live database is behind the branch's head, which this
-    call copies then. Otherwise it is the live one: from `main`, an installed
-    package, with `--live-db`, or when the live database is at the head, or
-    newer, which the store refuses as it does today.
+    call copies then. Otherwise it is the live one: without dev mode, from
+    `main` or an installed package, or when the live database is at the head,
+    or newer, which the store refuses as it does today.
     """
-    if _live:
+    if not _dev:
         return live
     root = checkout()
     if root is None:
@@ -111,7 +130,7 @@ def _announce(copy: Path, name: str, live: Path) -> None:
             return
         _announced.add(copy)
     print(
-        f"wonka: branch {name} uses its own database, {copy}; "
-        f"--live-db uses {live} and upgrades it.",
+        f"wonka: branch {name} uses its own database, {copy}, not {live}; "
+        f"unset {DEV} to use {live}.",
         file=sys.stderr,
     )

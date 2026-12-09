@@ -1266,8 +1266,8 @@ Running the estimate again as issues merge moves rows towards `project`.
                 # lessons, test baseline, and daily token count
   wonka.db.v<N>.backup  # the database as it was before an upgrade or a
                         # downgrade changed its schema from revision N
-  wonka.db.branch-<branch>  # a copy that Wonka run from a branch's
-                            # checkout uses instead of wonka.db
+  wonka.db.branch-<branch>  # a branch's copy of wonka.db, in dev mode,
+                            # as CONTRIBUTING.md describes
   locks/        # one file per issue a command holds, and the schema's two
   <owner>/<repository>/<number>/
     repo/       # the issue's clone, on its branch
@@ -1313,22 +1313,10 @@ Running the estimate again as issues merge moves rows towards `project`.
 - When a downgrade fails, or you would rather lose the work done since the
   upgrade, stop every Wonka command, delete `wonka.db-wal` and `wonka.db-shm`
   if they are there, and put the copy back as `wonka.db` instead.
-- Wonka run from a git checkout on a branch other than `main`, such as with
-  `uv run wonka` in a pull request's worktree, never upgrades `wonka.db`.
-  When `wonka.db` is behind the branch's schema, Wonka copies it to
-  `wonka.db.branch-<branch>` and upgrades and uses the copy, so the Wonka
-  installed from `main` keeps reading `wonka.db`.
-  - Later commands on that branch use its copy without copying again.
-  - A detached HEAD counts as a branch, named `detached-<commit>`.
-  - Each command that uses a copy prints its path once on stderr.
-  - `--live-db` on any command uses and upgrades `wonka.db` instead.
-  - What a branch writes to its copy stays there; delete the copy when the
-    branch is done with it.
 
 **`wonka db`** shows and changes the schema revision of the configured
-workspace's database, or of `--workspace PATH`. From a branch's checkout it
-acts on the branch's copy, unless `--live-db` is given, and every action
-prints the path of the database it acts on:
+workspace's database, or of `--workspace PATH`, and prints its path; in dev
+mode that is a branch's copy, when it uses one:
 
 ```bash
 wonka db current            # the database's revision, and this Wonka's head
@@ -1627,8 +1615,9 @@ Settings live in `~/.wonka/config.toml`, or the file `WONKA_CONFIG` names,
 and model profiles in the `profiles` folder beside it;
 `config.example.toml` lists every setting with its default.
 
-- The environment holds only secrets, `WONKA_CONFIG`, and `WONKA_MODEL`; an
-  empty value in `.env` counts as unset.
+- The environment holds only secrets, `WONKA_CONFIG`, `WONKA_MODEL`, and
+  `WONKA_DEV`, which `CONTRIBUTING.md` describes; an empty value in `.env`
+  counts as unset.
 - Any problem with the config file stops every command before anything is
   cloned.
 

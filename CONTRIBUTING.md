@@ -20,6 +20,26 @@ and `make update` pulls the latest code first.
 and lint need no install step. Use `uv run wonka` to run the checkout's code
 directly instead of the installed command.
 
+### Dev mode
+
+`WONKA_DEV=1`, in the environment or a worktree's `.env`, turns on dev mode
+for `uv run wonka`. It changes one thing: trying a branch's code on your real
+workspace never upgrades `wonka.db` past what the installed Wonka reads.
+
+- Run from a git checkout on a branch other than `main`, when `wonka.db` is
+  behind the branch's schema, Wonka copies it to `wonka.db.branch-<branch>`,
+  and upgrades and uses the copy.
+- Later commands on that branch use its copy without copying again.
+- A detached HEAD counts as a branch, named `detached-<commit>`.
+- Each command that uses a copy prints its path once on stderr.
+- From `main`, from an installed `wonka`, or with `wonka.db` already at the
+  branch's schema, dev mode changes nothing.
+- `1` and `true` turn it on; unset, empty, `0`, and `false` leave it off;
+  any other value stops every command.
+- What a branch writes to its copy stays there; delete the copy when the
+  branch is done with it.
+- Add any new effect of dev mode to this list.
+
 ## Commands
 
 ```bash
