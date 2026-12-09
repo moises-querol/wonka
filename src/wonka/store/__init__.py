@@ -14,7 +14,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from wonka.git import GITHUB_COM, GitHubHost
-from wonka.store.sqlite import SQLiteStore
+from wonka.store import branch
+from wonka.store.sqlite import DATABASE, SQLiteStore
 from wonka.store.store import (
     HistoryRow,
     IssueHeldError,
@@ -52,14 +53,15 @@ def open_store(workspace: Path, host: GitHubHost = GITHUB_COM) -> Store:
     """The store of the workspace at `workspace`, the same one on every call.
 
     `host` is the GitHub host the store's repositories are on: the configured
-    one, which the settings pass.
+    one, which the settings pass. The database is the workspace's `wonka.db`,
+    or a branch's copy of it, as `branch.database` chooses.
     """
     with _guard:
         if (substitute := _substitutes.get(workspace)) is not None:
             return substitute
         store = _stores.get((workspace, host))
         if store is None:
-            store = SQLiteStore.in_workspace(workspace, host)
+            store = SQLiteStore(branch.database(workspace / DATABASE), host)
             _stores[workspace, host] = store
         return store
 

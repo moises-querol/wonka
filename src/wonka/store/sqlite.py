@@ -129,7 +129,13 @@ class SQLiteStore(Store):
     def __init__(self, path: Path, host: GitHubHost = GITHUB_COM) -> None:
         self.path = path
         self.host = host
+        # Issue holds are the workspace's, whatever the database; schema
+        # locks are the database's, so a branch's copy upgrades without
+        # waiting for the holds on the live one.
         self._locks = path.parent / "locks"
+        self._schema_locks = (
+            self._locks if path.name == DATABASE else self._locks / path.name
+        )
         self._migrated = False
         self._migrating = threading.Lock()
         self._local = threading.local()
@@ -142,13 +148,6 @@ class SQLiteStore(Store):
     def __setstate__(self, state: dict[str, object]) -> None:
         self.__init__(cast(Path, state["path"]), cast(GitHubHost, state["host"]))
 
-    @classmethod
-    def in_workspace(
-        cls, workspace: Path, host: GitHubHost = GITHUB_COM
-    ) -> SQLiteStore:
-        """The store of the workspace at `workspace`: its `wonka.db`."""
-        return cls(workspace / DATABASE, host)
-
     def exists(self) -> bool:
         return self.path.exists()
 
@@ -159,23 +158,25 @@ class SQLiteStore(Store):
     def upgrade(self, revision: str = "head") -> None:
         """Upgrade the schema to `revision`, as `wonka db upgrade` does."""
         with self._migrating:
-            schema.migrate(self.path, self._locks, self._holding_any, revision)
+            schema.migrate(self.path, self._schema_locks, self._holding_any, revision)
 
     def downgrade(self, revision: str) -> Path:
         """Downgrade the schema to `revision`; return the copy made first."""
         with self._migrating:
-            return schema.downgrade(self.path, self._locks, revision, self._holding_any)
+            return schema.downgrade(
+                self.path, self._schema_locks, revision, self._holding_any
+            )
 
     def _ready(self) -> None:
         """Upgrade the schema the first time this store opens the database."""
         with self._migrating:
             if not self._migrated:
-                schema.migrate(self.path, self._locks, self._holding_any)
+                schema.migrate(self.path, self._schema_locks, self._holding_any)
                 self._migrated = True
 
     def _holding_any(self) -> bool:
         with _holds_guard:
-            return _holds[self._locks.resolve()] > 0
+            return _holds[self._schema_locks.resolve()] > 0
 
     def _connection(self) -> sqlite3.Connection:
         """This thread's connection, opened at its first use in this process."""
@@ -396,8 +397,8 @@ class SQLiteStore(Store):
     def _hold(self, issue: IssueReference) -> Iterator[None]:
         # Upgrade first: once this process holds an issue, it cannot.
         self._ready()
-        key = self._locks.resolve()
-        with schema_shared(self._locks), holding(self._lock_file(issue)):
+        key = self._schema_locks.resolve()
+        with schema_shared(self._schema_locks), holding(self._lock_file(issue)):
             with _holds_guard:
                 _holds[key] += 1
             try:

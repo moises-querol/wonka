@@ -48,7 +48,7 @@ from wonka.setup import command as setup_command
 from wonka.spinner import CLEAR_LINE
 from wonka.status import command as status_command
 from wonka.status import stored
-from wonka.store import SchemaChangedError
+from wonka.store import SchemaChangedError, branch
 from wonka.work import command as work_command
 
 _OUT_OF_CREDIT = (
@@ -169,6 +169,14 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "--debug",
         action="store_true",
         help="also show every detail: git and gh commands, tool calls",
+    )
+    debug.add_argument(
+        "--live-db",
+        action="store_true",
+        help=(
+            "from a branch's checkout, use and upgrade the live wonka.db "
+            "instead of the branch's copy"
+        ),
     )
     profile = argparse.ArgumentParser(add_help=False)
     profile.add_argument(
@@ -393,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse(parser, sys.argv[1:] if argv is None else argv)
         _configure_logging(args.debug)
+        branch.use_live(args.live_db)
         return _run(parser, args, dotenv)
     except ModelNotFoundError as error:
         _fail(
