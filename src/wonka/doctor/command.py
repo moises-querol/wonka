@@ -20,7 +20,7 @@ from langchain_core.exceptions import (
 )
 from langchain_core.tools import tool
 
-from wonka import sandbox, settings
+from wonka import completion, sandbox, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
@@ -489,8 +489,30 @@ def model_probes(checklist: Checklist, models: dict[str, ModelSettings]) -> None
             )
 
 
+def _completion(checklist: Checklist, parser: argparse.ArgumentParser) -> None:
+    """Report whether the login shell's installed Tab completion is current.
+
+    An upgrade does not rewrite it, so a stale one misses new commands; none
+    installed is a choice setup offered, and is not reported.
+    """
+    shell = completion.login_shell()
+    current = completion.is_current(parser, shell) if shell else None
+    if shell is None or current is None:
+        return
+    path = completion.installed_path(shell)
+    if current:
+        checklist.add(State.PASS, "tab completion", f"{path} is up to date")
+    else:
+        checklist.add(
+            State.WARN,
+            "tab completion",
+            f"{path} is from another version of Wonka; "
+            f"run `wonka completion {shell} --install`",
+        )
+
+
 def local_checks(
-    checklist: Checklist, dotenv: str
+    checklist: Checklist, dotenv: str, parser: argparse.ArgumentParser
 ) -> tuple[Account | None, dict[str, ModelSettings]]:
     """Run every check that needs no repository and no model request.
 
@@ -507,6 +529,7 @@ def local_checks(
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)
     _leftover_containers(checklist, loaded)
+    _completion(checklist, parser)
     return account, _models(checklist)
 
 
@@ -515,7 +538,7 @@ def run(args: argparse.Namespace) -> int:
     reference = _parse_reference(args.url) if args.url else None
     checklist = Checklist()
     logger.debug("doctor: starting read-only diagnostics")
-    account, models = local_checks(checklist, args.dotenv)
+    account, models = local_checks(checklist, args.dotenv, args.parser)
     if args.models:
         model_probes(checklist, models)
     if reference is not None:

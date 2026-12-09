@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from pathlib import Path
 from typing import get_args
 
-from wonka import settings
+from wonka import completion, settings
 from wonka.config import AppCredentials, Config, DraftMode
 from wonka.config_file import load_config
 from wonka.doctor import command as doctor
@@ -286,6 +287,21 @@ def _review(
     return review
 
 
+def _offer_completion(ask: Prompts, parser: argparse.ArgumentParser) -> None:
+    """Install Tab completion for the login shell, asking only the first time.
+
+    An installed script is rewritten without asking, since an upgrade may
+    have added commands.
+    """
+    shell = completion.login_shell()
+    if shell is None:
+        return
+    if completion.installed_path(shell).is_file() or ask.confirm(
+        f"Install Tab completion for {shell}?", default=True
+    ):
+        print(completion.install(parser, shell))
+
+
 def _given_answers(args: argparse.Namespace) -> Answers:
     """Read every answer from the options, naming each one that is missing.
 
@@ -354,9 +370,13 @@ def run(args: argparse.Namespace) -> int:
             print(f"{env} already sets {variable}.")
         for slug in answers.repositories:
             print(create_label(slug, answers.label, _host(loaded)))
+    if interactive:
+        # Closed input only skips the offer: the files are written already.
+        with contextlib.suppress(InputEndedError):
+            _offer_completion(ask, args.parser)
     print("\nRunning the doctor's local checks.")
     checklist = Checklist()
-    _, models = doctor.local_checks(checklist, args.dotenv)
+    _, models = doctor.local_checks(checklist, args.dotenv, args.parser)
     if (
         interactive
         and not checklist.failed

@@ -165,3 +165,137 @@ def test_fish_offers_no_files_where_only_fixed_values_fit() -> None:
     fish = completion.script(cli._parser(""), "fish")
 
     assert "complete -c wonka -n '__wonka_at \\'completion\\'' -f -a 'bash'" in fish
+
+
+def test_install_writes_bash_and_fish_where_they_load_by_themselves(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+
+    assert cli.main(["completion", "bash", "--install"]) == 0
+    assert cli.main(["completion", "fish", "--install"]) == 0
+    capsys.readouterr()
+
+    bash = tmp_path / ".local/share/bash-completion/completions/wonka"
+    fish = tmp_path / "config/fish/completions/wonka.fish"
+    assert bash.read_text() == _script("bash", capsys)
+    assert fish.read_text() == _script("fish", capsys)
+
+
+def test_install_again_rewrites_only_a_stale_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    installed = tmp_path / "bash-completion/completions/wonka"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("# from an older wonka\n")
+
+    cli.main(["completion", "bash", "--install"])
+    assert capsys.readouterr().out.startswith("Wrote Tab completion for bash")
+    cli.main(["completion", "bash", "--install"])
+
+    assert "is up to date" in capsys.readouterr().out
+    assert "_wonka()" in installed.read_text()
+
+
+def test_install_for_zsh_writes_to_zfunc_and_names_the_missing_fpath_line(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+
+    assert cli.main(["completion", "zsh", "--install"]) == 0
+
+    out = capsys.readouterr().out
+    assert "Add `fpath+=(~/.zfunc)` to ~/.zshrc, before compinit" in out
+    installed = (tmp_path / ".zfunc" / "_wonka").read_text()
+    assert installed.startswith("#compdef wonka\n")
+
+
+def test_install_for_zsh_skips_the_fpath_line_when_zshrc_names_zfunc(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ZDOTDIR", str(tmp_path / "zsh"))
+    (tmp_path / "zsh").mkdir()
+    (tmp_path / "zsh" / ".zshrc").write_text("fpath+=(~/.zfunc)\ncompinit\n")
+
+    assert cli.main(["completion", "zsh", "--install"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith("Wrote Tab completion for zsh")
+    assert "fpath" not in out
+
+
+def _shell_script(
+    shell: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> Path:
+    if not shutil.which(shell):
+        pytest.skip(f"{shell} is not installed")
+    path = tmp_path / f"wonka.{shell}"
+    path.write_text(_script(shell, capsys))
+    return path
+
+
+def test_fish_completes_commands_actions_and_choices(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _shell_script("fish", tmp_path, capsys)
+
+    def complete(line: str) -> list[str]:
+        result = subprocess.run(
+            ["fish", "--no-config", "-c", f"source {script}; complete -C '{line}'"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        return [row.split("\t")[0] for row in result.stdout.splitlines()]
+
+    assert sorted(complete("wonka ")) == sorted(COMMANDS)
+    assert sorted(complete("wonka db ")) == sorted(
+        ["current", "history", "upgrade", "downgrade"]
+    )
+    assert sorted(complete("wonka setup --provider ")) == sorted(builtin_providers())
+    assert complete("wonka estimate --milestone db --w") == ["--workers"]
+
+
+def test_zsh_completes_commands_actions_and_choices(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _shell_script("zsh", tmp_path, capsys)
+    # zsh's completion system needs a terminal; stubs print what it was given.
+    stubs = (
+        "_describe() { local -a items=(${(P)${@[-1]}}); "
+        "print -rl -- ${items%%:*}; }\n"
+        "compadd() { shift; print -rl -- $@; }\n"
+        "_files() { print -- FILES; }\n"
+        "compdef() { :; }\n"
+    )
+
+    def complete(*words: str) -> list[str]:
+        call = f"words=(wonka {' '.join(repr(w) for w in words)}); "
+        call += f"CURRENT={len(words) + 1}; _wonka"
+        result = subprocess.run(
+            ["zsh", "-f", "-c", f"{stubs}source {script}\n{call}"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        return result.stdout.split()
+
+    assert sorted(complete("")) == sorted(COMMANDS)
+    assert complete("db", "up") == ["current", "history", "upgrade", "downgrade"]
+    assert complete("setup", "--draft", "") == list(setup_command.DRAFT_MODES)
+    assert complete("sandbox", "o/r/1", "--", "") == ["FILES"]

@@ -76,6 +76,15 @@ if ! have wonka; then
 fi
 
 echo
+# Tab completion for the login shell, written where it loads by itself; setup
+# below offers the same, but runs only on a terminal.
+case "$(basename "${SHELL:-}")" in
+    bash | zsh | fish)
+        "$(uv tool dir --bin)/wonka" completion "$(basename "$SHELL")" --install ||
+            echo "Tab completion was not installed; run: wonka completion --help"
+        ;;
+esac
+
 # By full path: a new install is on PATH only in a new shell.
 if [ -t 0 ]; then
     "$(uv tool dir --bin)/wonka" setup || echo "Setup reported problems above; fix them and run: wonka setup"

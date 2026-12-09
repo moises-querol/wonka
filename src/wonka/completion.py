@@ -11,8 +11,10 @@ command of its own.
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 SHELLS = ("bash", "zsh", "fish")
 
@@ -204,7 +206,8 @@ def _zsh(root: Node) -> str:
     return "\n".join(
         [
             "#compdef wonka",
-            "# zsh completion for wonka; load it with",
+            "# zsh completion for wonka; save it as _wonka in a folder on $fpath,",
+            "# as `wonka completion zsh --install` does, or load it with",
             "#   source <(wonka completion zsh)",
             "_wonka() {",
             '    local node="" word cur="${words[CURRENT]}" prev="${words[CURRENT-1]}"',
@@ -338,7 +341,63 @@ def script(parser: argparse.ArgumentParser, shell: str) -> str:
     raise ValueError(f"No completion for shell {shell!r}; use one of {SHELLS}")
 
 
+def login_shell() -> str | None:
+    """The shell `$SHELL` names, if Wonka has a script for it."""
+    name = Path(os.environ.get("SHELL", "")).name
+    return name if name in SHELLS else None
+
+
+def installed_path(shell: str) -> Path:
+    """Where `shell` loads wonka's completion from, with no line that runs it.
+
+    bash-completion loads `completions/wonka` the first time Tab follows
+    `wonka`, and fish its `completions` folder. zsh autoloads `_wonka` from a
+    folder on `$fpath`; `~/.zfunc` is the usual one, which `~/.zshrc` must add.
+    """
+    home = Path.home()
+    if shell == "bash":
+        data = os.environ.get("XDG_DATA_HOME") or str(home / ".local" / "share")
+        return Path(data) / "bash-completion" / "completions" / "wonka"
+    if shell == "fish":
+        config = os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
+        return Path(config) / "fish" / "completions" / "wonka.fish"
+    return home / ".zfunc" / "_wonka"
+
+
+def is_current(parser: argparse.ArgumentParser, shell: str) -> bool | None:
+    """Whether the installed script matches this Wonka's; None when none is."""
+    path = installed_path(shell)
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8") == script(parser, shell)
+
+
+def _zsh_fpath_line() -> str:
+    """The line ~/.zshrc lacks to load ~/.zfunc, or "" when it names it."""
+    zshrc = Path(os.environ.get("ZDOTDIR") or Path.home()) / ".zshrc"
+    if zshrc.is_file() and ".zfunc" in zshrc.read_text(encoding="utf-8"):
+        return ""
+    return " Add `fpath+=(~/.zfunc)` to ~/.zshrc, before compinit, to load it."
+
+
+def install(parser: argparse.ArgumentParser, shell: str) -> str:
+    """Write `shell`'s script where it loads from, and say what happened.
+
+    Running it again after an upgrade rewrites a stale script.
+    """
+    path = installed_path(shell)
+    hint = _zsh_fpath_line() if shell == "zsh" else ""
+    if is_current(parser, shell):
+        return f"Tab completion for {shell} in {path} is up to date.{hint}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(script(parser, shell), encoding="utf-8")
+    return f"Wrote Tab completion for {shell} to {path}; new shells load it.{hint}"
+
+
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    """Print the completion script of `args.shell`."""
-    print(script(parser, args.shell), end="")
+    """Print the completion script of `args.shell`, or install it."""
+    if args.install:
+        print(install(parser, args.shell))
+    else:
+        print(script(parser, args.shell), end="")
     return 0
