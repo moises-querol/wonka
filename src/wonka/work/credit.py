@@ -13,7 +13,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from wonka.models import ModelFactory, ModelSettings, is_out_of_credit, spent_model
+from wonka.models import ModelFactory, is_out_of_credit, spent_model
+from wonka.providers import ModelSettings
 from wonka.settings import model_settings, workspace_store
 from wonka.store import Outage
 

@@ -73,7 +73,7 @@ forecasts the work left from the history of the work done.
 
 ```text
 src/wonka/          # the package
-  cli.py            # the command-line interface
+  cli.py            # the command-line interface, which imports a command's module as it runs
   completion.py     # bash, zsh, and fish completion scripts, built from the CLI's parser
   settings.py       # settings shared by the commands, read from the config file
   config.py         # the settings the config file gives: roles, profiles, sections
@@ -81,7 +81,9 @@ src/wonka/          # the package
   repository_config.py    # a target repository's `.wonka.yaml`: its keys and their validation
   repository_schema.py    # the JSON Schema of `.wonka.yaml`, written from those keys
   repository_settings.py  # reading `.wonka.yaml` for a step, applying it, and logging it
-  models.py         # model providers and settings, and the chat models from them
+  providers.py      # model providers and the settings of one model, with no model SDK
+  models.py         # the chat models built from those settings
+  model_errors.py   # the CLI message for a failed model call or agent run
   reasoning_details.py  # the streamed reasoning OpenRouter wants back
   agent.py          # the agent runner, its step and time limits, and single calls
   tool_results.py   # clearing old tool results from an agent's requests
@@ -246,6 +248,24 @@ it instead.
 logged. A request that fails before the answer began is retried, whether refused
 as busy, unable to connect, or timed out: a spent quota will not recover, and a
 retry after the answer began would repeat what was already streamed.
+
+**Model SDKs.** Importing the model SDKs takes seconds, so a command that
+calls no model never imports them:
+
+- Only `models.py`, `agent.py`, `model_errors.py`, and the modules that import
+  them may import a model SDK: `anthropic`, `openai`, `google.genai`, and the
+  LangChain packages.
+- `config.py`, `settings.py`, and the store read model settings from
+  `providers.py`, which imports no SDK.
+- The CLI imports a command's module only when that command runs, so `status`,
+  `log`, `lessons`, `db`, `clean`, `--help`, and completion load no SDK.
+- `clean` imports the learning step only when a merged issue is left to learn
+  from.
+- A command that calls a model wraps its `run` in `model_errors.explained`,
+  which turns a provider's error into `ModelCallError` with the message the
+  CLI prints; the CLI catches only that.
+- A test runs each of those commands in a fresh Python and fails on any SDK
+  module it loads.
 
 ## GitHub and git
 

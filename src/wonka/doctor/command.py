@@ -34,8 +34,10 @@ from wonka.git import (
     RepositoryReference,
     process,
 )
-from wonka.models import ModelFactory, ModelSettings
+from wonka.model_errors import explained
+from wonka.models import ModelFactory
 from wonka.prompts import SECURITY
+from wonka.providers import ModelSettings
 from wonka.toolchain import PYTHON, ToolchainError, fill_version
 
 logger = logging.getLogger(__name__)
@@ -533,6 +535,7 @@ def local_checks(
     return account, _models(checklist)
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     """Run all local checks and, with a URL, all read-only repository checks."""
     reference = _parse_reference(args.url) if args.url else None

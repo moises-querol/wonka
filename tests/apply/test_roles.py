@@ -16,7 +16,8 @@ from helpers import (
 
 from wonka import cli
 from wonka.git import Comment
-from wonka.models import ModelFactory, ModelSettings
+from wonka.models import ModelFactory
+from wonka.providers import ModelSettings
 
 PROFILES = """
 [coder]

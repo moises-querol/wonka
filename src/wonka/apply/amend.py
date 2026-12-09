@@ -11,8 +11,9 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.comments import comments_text
 from wonka.git import Comment, GitHub, PullRequest, Trust
-from wonka.models import ModelFactory, ModelSettings
+from wonka.models import ModelFactory
 from wonka.plan.sections import acceptance_criteria, with_amended_criteria
+from wonka.providers import ModelSettings
 from wonka.workspace.issue import record_times
 from wonka.workspace.log import ModelCall, new_model_call
 

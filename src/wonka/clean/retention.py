@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from wonka.apply.learn import learn_merged
 from wonka.config import RetentionSettings
 from wonka.estimate.history import finished_rows
 from wonka.git import AppError, GitError, GitHub, GitHubHost, IssueReference
@@ -87,6 +86,17 @@ def expiry(
     finished = workspace.store.finished_at(workspace.issue)
     clone = records or _older(finished, settings.clone_days, now)
     return Expiry(clone=clone, records=records)
+
+
+def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
+    """Run `wonka.apply.learn.learn_merged`, importing it only now.
+
+    It imports the model SDKs, which `wonka clean` loads only when a merged
+    issue is left to learn from; see AGENTS.md.
+    """
+    from wonka.apply.learn import learn_merged as learn
+
+    return learn(workspace, log)
 
 
 def learned(workspace: IssueWorkspace, log: Log) -> bool:

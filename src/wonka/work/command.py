@@ -27,6 +27,7 @@ from wonka.git import (
     LabelledIssue,
     RepositoryReference,
 )
+from wonka.model_errors import explained
 from wonka.models import is_out_of_credit
 from wonka.plan.command import plan_held
 from wonka.plan.sections import already_done, person_only, pieces, refusal, split
@@ -634,6 +635,7 @@ def _take_each_issue(
     return tally.failures
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     yolo = args.yolo or auto_merge() == YOLO
     if yolo and draft_mode() != "until-green":

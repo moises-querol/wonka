@@ -3,41 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import logging
 import os
 import sys
 from importlib.metadata import version
+from types import ModuleType
 from typing import NoReturn
 
-import anthropic
-import openai
 from dotenv import find_dotenv, load_dotenv
-from langchain_anthropic.chat_models import AnthropicInvalidRequestError
-from langchain_core.exceptions import (
-    ModelAPIError,
-    ModelAuthenticationError,
-    ModelConnectionError,
-    ModelError,
-    ModelNotFoundError,
-    ModelPermissionDeniedError,
-    ModelRateLimitError,
-    ModelTimeoutError,
-)
 
 from wonka import completion
-from wonka.agent import StepLimitError, TimeLimitError
-from wonka.apply import command as apply_command
-from wonka.clean import command as clean_command
-from wonka.config import ROLES
-from wonka.dashboard import command as dashboard_command
+from wonka.config import DRAFT_MODES, ROLES
+from wonka.dashboard import DEFAULT_PORT, HOST
 from wonka.db import command as db_command
-from wonka.doctor import command as doctor_command
-from wonka.estimate import command as estimate_command
 from wonka.git import AppError, GitError
-from wonka.models import builtin_providers, is_out_of_credit
-from wonka.plan import command as plan_command
-from wonka.sandbox import command as sandbox_command
-from wonka.serve import command as serve_command
+from wonka.providers import ModelCallError, builtin_providers
 from wonka.settings import (
     config,
     load_home_env,
@@ -45,17 +26,11 @@ from wonka.settings import (
     reset_profile,
     set_profile,
 )
-from wonka.setup import command as setup_command
+from wonka.setup import prompts
 from wonka.spinner import CLEAR_LINE
-from wonka.status import command as status_command
 from wonka.status import stored
 from wonka.store import SchemaChangedError, branch
-from wonka.work import command as work_command
 
-_OUT_OF_CREDIT = (
-    "The model provider account is out of credit. Top up its balance or switch "
-    "to another model in the config file."
-)
 # The commands that need no model: they inspect, clean, set up, or edit.
 _LOCAL = (
     "status",
@@ -69,6 +44,22 @@ _LOCAL = (
     "db",
     "completion",
 )
+# The module whose `run` carries out each command. A command's module is
+# imported only when the command runs, so commands that call no model never
+# import a model SDK; see AGENTS.md.
+_MODULES = {
+    "setup": "wonka.setup.command",
+    "doctor": "wonka.doctor.command",
+    "plan": "wonka.plan.command",
+    "apply": "wonka.apply.command",
+    "work": "wonka.work.command",
+    "serve": "wonka.serve.command",
+    "estimate": "wonka.estimate.command",
+    "status": "wonka.status.command",
+    "dashboard": "wonka.dashboard.command",
+    "clean": "wonka.clean.command",
+    "sandbox": "wonka.sandbox.command",
+}
 COMMANDS = {
     "setup": "Guide the first run: write the config file and keys",
     "doctor": "Check the setup and repository access",
@@ -144,20 +135,26 @@ def _positive_integer(value: str) -> int:
     return number
 
 
+def _module(command: str) -> ModuleType:
+    """Import the module of `command`, which runs it with its `run`."""
+    return importlib.import_module(_MODULES[command])
+
+
 def _offer_setup(parser: argparse.ArgumentParser, dotenv: str) -> None:
     """Offer `wonka setup` on a terminal when first-run setup is missing.
 
     The command goes on afterwards with the keys setup wrote. Without a
     terminal it goes on at once and fails with its usual error.
     """
-    if not setup_command.terminal() or not setup_command.needs_setup():
+    if not prompts.terminal():
+        return
+    setup = _module("setup")
+    if not setup.needs_setup():
         return
     print("Wonka is not set up: a config file, model key, or GitHub login is missing.")
-    if not setup_command.confirm("Run `wonka setup` now?"):
+    if not prompts.confirm("Run `wonka setup` now?"):
         return
-    setup_command.run(
-        argparse.Namespace(non_interactive=False, dotenv=dotenv, parser=parser)
-    )
+    setup.run(argparse.Namespace(non_interactive=False, dotenv=dotenv, parser=parser))
 
 
 def _parser(dotenv: str) -> argparse.ArgumentParser:
@@ -198,12 +195,10 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="open the stored plan in $EDITOR instead, and save it on exit",
     )
-    plan.set_defaults(handler=plan_command.run)
     apply = commands.add_parser(
         "apply", parents=[debug, profile], help=COMMANDS["apply"]
     )
     apply.add_argument("issue", help="URL of the GitHub issue whose plan to apply")
-    apply.set_defaults(handler=apply_command.run)
     work = commands.add_parser("work", parents=[debug, profile], help=COMMANDS["work"])
     work.add_argument(
         "--workers",
@@ -229,9 +224,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
             "repositories or org of the config file"
         ),
     )
-    work.set_defaults(handler=work_command.run)
-    serve = commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
-    serve.set_defaults(handler=serve_command.run)
+    commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
     estimate = commands.add_parser(
         "estimate", parents=[debug], help=COMMANDS["estimate"]
     )
@@ -246,7 +239,6 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         metavar="N",
         help="issues Wonka works on at once; [serve] workers by default",
     )
-    estimate.set_defaults(handler=estimate_command.run)
     doctor = commands.add_parser("doctor", parents=[debug], help=COMMANDS["doctor"])
     doctor.add_argument(
         "url", nargs="?", help="GitHub issue or repository URL to diagnose"
@@ -256,7 +248,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="make one live tool-call request per model",
     )
-    doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv, parser=parser)
+    doctor.set_defaults(dotenv=dotenv, parser=parser)
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     status.add_argument(
         "--all",
@@ -268,19 +260,16 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="print a JSON list with exact totals per issue, for scripts",
     )
-    status.set_defaults(handler=status_command.run)
     dashboard = commands.add_parser(
         "dashboard", parents=[debug], help=COMMANDS["dashboard"]
     )
     dashboard.add_argument(
         "--port",
         type=int,
-        default=dashboard_command.DEFAULT_PORT,
+        default=DEFAULT_PORT,
         metavar="N",
-        help=f"port to serve on at {dashboard_command.HOST} "
-        f"(default: {dashboard_command.DEFAULT_PORT})",
+        help=f"port to serve on at {HOST} (default: {DEFAULT_PORT})",
     )
-    dashboard.set_defaults(handler=dashboard_command.run)
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")
     log.set_defaults(handler=stored.print_log)
@@ -293,7 +282,6 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="delete the whole folder of a finished issue, its log included",
     )
-    clean.set_defaults(handler=clean_command.run)
     sandbox = commands.add_parser(
         "sandbox",
         parents=[debug],
@@ -322,7 +310,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="the folder whose toolchain's container to open, such as web; "
         "the root by default",
     )
-    sandbox.set_defaults(handler=sandbox_command.run, arguments=[])
+    sandbox.set_defaults(arguments=[])
     db_command.add_parser(commands, [debug], COMMANDS["db"])
     setup = commands.add_parser("setup", parents=[debug], help=COMMANDS["setup"])
     setup.add_argument(
@@ -335,10 +323,10 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     setup.add_argument("--label", help="label of the issues `wonka work` takes")
     setup.add_argument(
         "--draft",
-        choices=setup_command.DRAFT_MODES,
+        choices=DRAFT_MODES,
         help="when pull requests stay drafts",
     )
-    setup.set_defaults(handler=setup_command.run, dotenv=dotenv, parser=parser)
+    setup.set_defaults(dotenv=dotenv, parser=parser)
     scripted = commands.add_parser("completion", help=COMMANDS["completion"])
     scripted.add_argument("shell", choices=completion.SHELLS)
     scripted.add_argument(
@@ -395,7 +383,8 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, dotenv: str)
             _offer_setup(parser, dotenv)
             config()
             _require_keys(parser, args.command)
-        return args.handler(args)
+        handler = getattr(args, "handler", None) or _module(args.command).run
+        return handler(args)
     finally:
         reset_profile(token)
 
@@ -411,70 +400,8 @@ def main(argv: list[str] | None = None) -> int:
         _configure_logging(args.debug)
         branch.use_branch_copies(branch.dev_mode(os.environ.get(branch.DEV)))
         return _run(parser, args, dotenv)
-    except ModelNotFoundError as error:
-        _fail(
-            parser,
-            f"A model is unavailable: {error}. Set WONKA_MODEL or the models "
-            "of the config file to models available to the provider accounts.",
-        )
-    except ModelRateLimitError as error:
-        if is_out_of_credit(error):
-            _fail(parser, _OUT_OF_CREDIT)
-        _fail(
-            parser,
-            "Model provider rejected the request. Check rate limits, available "
-            "credits, billing settings, and model configuration. Purchase credits "
-            "if needed.",
-        )
-    except AnthropicInvalidRequestError as error:
-        if "credit balance" in str(error):
-            _fail(
-                parser,
-                "Anthropic credit balance is too low. Purchase credits or "
-                "upgrade your Anthropic plan.",
-            )
-        _fail(parser, f"Anthropic rejected the request: {error}")
-    except (ModelAuthenticationError, ModelPermissionDeniedError):
-        _fail(
-            parser,
-            "The model provider rejected the API key. Check the key of the "
-            "configured model in .env.",
-        )
-    except ModelTimeoutError:
-        _fail(
-            parser,
-            "The model did not answer within its time limit. Run the command "
-            "again, or raise timeout_seconds in the config file if it keeps "
-            "happening.",
-        )
-    except (ModelConnectionError, ModelAPIError) as error:
-        _fail(
-            parser,
-            f"The model provider is unavailable: {error}. Run the command "
-            "again; `apply` continues from where it stopped.",
-        )
-    except ModelError as error:
-        _fail(parser, f"The model request failed: {error}")
-    # LangChain leaves a status it does not classify, such as DeepSeek's 402
-    # for a spent balance, as the provider SDK raised it.
-    except (anthropic.APIStatusError, openai.APIStatusError) as error:
-        if is_out_of_credit(error):
-            _fail(parser, _OUT_OF_CREDIT)
-        _fail(parser, f"The model provider rejected the request: {error}")
-    except TimeLimitError:
-        _fail(
-            parser,
-            "The agent ran out of time before finishing. Run the command "
-            "again, or raise agent_timeout_seconds in [apply] of the config "
-            "file to allow more.",
-        )
-    except StepLimitError:
-        _fail(
-            parser,
-            "The agent used all of its steps before finishing. Raise "
-            "its role's limit in [max_agent_steps] in the config file to allow "
-            "more.",
-        )
+    except ModelCallError as error:
+        _fail(parser, str(error))
     except SchemaChangedError as error:
         # A newer Wonka upgraded the database: this process stops, and a
         # service manager starts it again on the new version.

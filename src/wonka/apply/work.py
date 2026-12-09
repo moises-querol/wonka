@@ -15,7 +15,8 @@ from wonka.environment import install_dependencies
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
-from wonka.models import ModelFactory, ModelSettings
+from wonka.models import ModelFactory
+from wonka.providers import ModelSettings
 from wonka.settings import (
     agent_timeout,
     command_timeout,

@@ -12,7 +12,7 @@ import argparse
 from pathlib import Path
 
 from wonka.settings import workspace_root
-from wonka.setup import command as setup_command
+from wonka.setup import prompts
 from wonka.store import branch, schema
 from wonka.store.sqlite import DATABASE, SQLiteStore
 
@@ -94,11 +94,11 @@ def downgrade(args: argparse.Namespace) -> int:
         "next: a newer one upgrades the database again when it opens it."
     )
     if not args.yes:
-        if not setup_command.terminal():
+        if not prompts.terminal():
             raise ValueError(
                 "A downgrade needs confirming: run it on a terminal, or pass --yes."
             )
-        if not setup_command.confirm("Downgrade the database?"):
+        if not prompts.confirm("Downgrade the database?"):
             print("Nothing changed.")
             return 1
     backup = store.downgrade(args.revision)

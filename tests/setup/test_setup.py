@@ -17,7 +17,7 @@ from prompt_toolkit.output import DummyOutput
 from wonka import cli
 from wonka.config_file import load_config
 from wonka.git import GitError, GitHubHost
-from wonka.models import builtin_providers
+from wonka.providers import builtin_providers
 from wonka.setup import command as setup
 from wonka.setup.prompts import Menus, Option
 
@@ -419,7 +419,7 @@ def test_home_dotenv_is_read_after_the_nearer_one(
     (tmp_path / ".env").write_text("WONKA_MODEL=ollama:from-near\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
-    monkeypatch.setattr("wonka.cli.plan_command.run", lambda args: 0)
+    monkeypatch.setattr("wonka.plan.command.run", lambda args: 0)
 
     assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
 
@@ -437,7 +437,7 @@ def test_an_empty_entry_of_the_nearer_dotenv_does_not_hide_the_home_one(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
-    monkeypatch.setattr("wonka.cli.plan_command.run", lambda args: 0)
+    monkeypatch.setattr("wonka.plan.command.run", lambda args: 0)
 
     assert cli.main(["plan", "https://github.com/acme/widgets/issues/42"]) == 0
 
@@ -449,10 +449,10 @@ def test_a_command_offers_setup_on_a_terminal_then_goes_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr("wonka.setup.command.terminal", lambda: True)
+    monkeypatch.setattr("wonka.setup.prompts.terminal", lambda: True)
     planned: list[str] = []
     monkeypatch.setattr(
-        "wonka.cli.plan_command.run", lambda args: planned.append(args.issue) or 0
+        "wonka.plan.command.run", lambda args: planned.append(args.issue) or 0
     )
     scripted(
         monkeypatch,
@@ -470,7 +470,7 @@ def test_a_command_without_a_terminal_fails_with_the_usual_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr("wonka.setup.command.terminal", lambda: False)
+    monkeypatch.setattr("wonka.setup.prompts.terminal", lambda: False)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "https://github.com/acme/widgets/issues/42"])

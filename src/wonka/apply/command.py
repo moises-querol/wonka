@@ -49,7 +49,8 @@ from wonka.git import (
     is_passing,
 )
 from wonka.issue_base import check_kept_base
-from wonka.models import ModelSettings, is_out_of_credit, is_unavailable
+from wonka.model_errors import explained
+from wonka.models import is_out_of_credit, is_unavailable
 from wonka.plan.sections import (
     SPLIT,
     already_done,
@@ -58,6 +59,7 @@ from wonka.plan.sections import (
     split,
 )
 from wonka.profiles import planned_profile, read_merged_profile
+from wonka.providers import ModelSettings
 from wonka.redact import log_tail
 from wonka.repository_settings import Loaded, configure, record, report
 from wonka.serve.base import marker_label
@@ -763,6 +765,7 @@ def _without_steps(plan: str, edit: str) -> bool:
     return False
 
 
+@explained
 def run(args: argparse.Namespace) -> int:
     reference = IssueReference.parse(args.issue, github_host())
     with workspace_store().hold(reference):

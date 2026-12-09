@@ -9,8 +9,8 @@ import pytest
 
 from wonka import cli, completion
 from wonka.cli import COMMANDS
-from wonka.models import builtin_providers
-from wonka.setup import command as setup_command
+from wonka.config import DRAFT_MODES
+from wonka.providers import builtin_providers
 
 
 def _script(shell: str, capsys: pytest.CaptureFixture[str]) -> str:
@@ -99,9 +99,7 @@ def test_bash_completes_actions_flags_and_choices(bash_script: Path) -> None:
     assert _complete(bash_script, "setup", "--provider", "") == list(
         builtin_providers()
     )
-    assert _complete(bash_script, "setup", "--draft", "") == list(
-        setup_command.DRAFT_MODES
-    )
+    assert _complete(bash_script, "setup", "--draft", "") == list(DRAFT_MODES)
     assert _complete(bash_script, "completion", "") == list(completion.SHELLS)
 
 
@@ -297,5 +295,5 @@ def test_zsh_completes_commands_actions_and_choices(
 
     assert sorted(complete("")) == sorted(COMMANDS)
     assert complete("db", "up") == ["current", "history", "upgrade", "downgrade"]
-    assert complete("setup", "--draft", "") == list(setup_command.DRAFT_MODES)
+    assert complete("setup", "--draft", "") == list(DRAFT_MODES)
     assert complete("sandbox", "o/r/1", "--", "") == ["FILES"]

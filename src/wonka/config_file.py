@@ -33,7 +33,7 @@ from wonka.config import (
     ToolchainImage,
 )
 from wonka.git import ASSOCIATIONS, GitHubHost, UpdateMethod, is_slug
-from wonka.models import APIS, EFFORTS, Provider, builtin_providers
+from wonka.providers import APIS, EFFORTS, Provider, builtin_providers
 
 # Endings that keep a variable out of the environment of a clone's code.
 _KEY_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET")

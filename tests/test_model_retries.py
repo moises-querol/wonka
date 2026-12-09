@@ -24,16 +24,16 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from langchain_openai import ChatOpenAI
 
-from wonka import agent, models, retry
-from wonka.models import ModelSettings, Provider
+from wonka import agent, models, providers, retry
+from wonka.providers import ModelSettings, Provider
 
-MOONSHOT = models.builtin_providers()["moonshot"]
-
-
-ANTHROPIC = models.builtin_providers()["anthropic"]
+MOONSHOT = providers.builtin_providers()["moonshot"]
 
 
-GEMINI = models.builtin_providers()["gemini"]
+ANTHROPIC = providers.builtin_providers()["anthropic"]
+
+
+GEMINI = providers.builtin_providers()["gemini"]
 
 
 CLIENTS = [

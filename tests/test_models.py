@@ -18,8 +18,8 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from wonka import agent, models, settings
-from wonka.models import ModelSettings, Provider
+from wonka import agent, models, providers, settings
+from wonka.providers import ModelSettings, Provider
 
 
 def describe(model: BaseChatModel) -> dict[str, Any]:
@@ -237,7 +237,7 @@ def test_openrouter_gets_its_streamed_reasoning_details_back_whole(
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-key")
     model = models.ModelFactory.create(
         ModelSettings(
-            models.builtin_providers()["openrouter"],
+            providers.builtin_providers()["openrouter"],
             "anthropic/claude-sonnet-5.5",
             "xhigh",
             120,
@@ -316,7 +316,7 @@ def test_openrouter_names_its_model_once_and_shows_a_cut_off_answer(
 
     monkeypatch.setattr(ChatOpenAI, "_stream", stream)
     model = models.ModelFactory.create(
-        ModelSettings(models.builtin_providers()["openrouter"], name, "low", 60, 20)
+        ModelSettings(providers.builtin_providers()["openrouter"], name, "low", 60, 20)
     )
 
     with get_usage_metadata_callback() as counted:

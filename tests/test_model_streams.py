@@ -10,9 +10,9 @@ import pytest
 from langchain_core.exceptions import ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 
-from wonka import agent, models
+from wonka import agent, models, providers
 from wonka.agent import TimeLimitError
-from wonka.models import ModelSettings, Provider
+from wonka.providers import ModelSettings, Provider
 
 
 class _StreamServer(ThreadingHTTPServer):
@@ -73,7 +73,7 @@ def _served_model(server: _StreamServer, api: str, timeout: int) -> BaseChatMode
     )
 
 
-@pytest.mark.parametrize("api", models.APIS)
+@pytest.mark.parametrize("api", providers.APIS)
 def test_a_stream_kept_alive_without_an_answer_ends_at_the_time_limit(
     stream_server: _StreamServer, api: str
 ) -> None:
@@ -97,7 +97,7 @@ def test_a_stream_kept_alive_without_an_answer_ends_at_the_time_limit(
     assert time.monotonic() - started < 4
 
 
-@pytest.mark.parametrize("api", models.APIS)
+@pytest.mark.parametrize("api", providers.APIS)
 def test_a_stream_that_goes_silent_is_a_model_timeout(
     stream_server: _StreamServer, api: str
 ) -> None:
