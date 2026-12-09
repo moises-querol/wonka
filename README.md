@@ -122,20 +122,58 @@ wonka setup
 ```
 
 `wonka setup` asks for the GitHub login, your model and its key, how pull
-requests open, and the repositories to create the issue label on, then checks
-the result. Wonka needs Python 3.11 or later, which uv provides when the system
-has none. Update it with `uv tool upgrade wonka-factory`.
+requests open, and the repositories to create the issue label on. It ends by
+running the local checks: one `[PASS]` or `[FAIL]` line each, then how many
+passed, failed, and could not be verified. Wonka needs Python 3.11 or
+later, which uv provides when the system has none. Update it with
+`uv tool upgrade wonka-factory`.
 
 Each release is also published as a container image,
 `ghcr.io/moises-querol/wonka`, with git, `gh`, and uv inside, so the host only
 needs Podman and passt. The user guide's "In a container" section runs it.
 
+### Try it on one issue
+
+Before you run anything for the team, take one issue through by hand. This
+needs no server, label, or webhook, and nothing changes on GitHub until
+`wonka apply`. First check that Wonka can reach the repository:
+
+```bash
+wonka doctor https://github.com/<owner>/<repository>
+```
+
+Every line should say `[PASS]`; a `[FAIL]` line says what to fix. Then plan
+an issue:
+
+```bash
+wonka plan https://github.com/<owner>/<repository>/issues/<number>
+```
+
+Wonka clones the repository and prints the plan, which it keeps in its
+database: a summary, the steps, the tests, and the acceptance criteria the
+code will be checked against. An issue it will not take, such as one too
+vague to plan, prints `The issue was refused:` and the reason instead.
+Change anything you would do differently with
+`wonka plan --edit <issue-url>`, which opens it in your `$EDITOR`, then carry
+it out:
+
+```bash
+wonka apply https://github.com/<owner>/<repository>/issues/<number>
+```
+
+This takes a few minutes and prints its progress, then the URL of the pull
+request it opened. After you review it, run the same `apply` command again to
+have Wonka address your comments.
+
+While it runs, `wonka dashboard` shows its steps at
+`http://127.0.0.1:8642/`.
+
 ### Turn it on for the team
 
 `wonka work` takes the next action on every open issue labelled `wonka`, and
 on the sub-issues it filed for them: it plans and implements new issues, and
-follows up on pull requests. `wonka serve` acts on GitHub webhooks as they arrive. Try it once by
-hand:
+follows up on pull requests. `wonka serve` acts on GitHub webhooks as they
+arrive. Try it once by hand:
 
 ```bash
 wonka work <owner>/<repository>
@@ -146,30 +184,6 @@ the user guide installs them on a server and covers cron instead, webhooks,
 and spending caps. Give Wonka its own GitHub App or machine user, as it also
 explains: GitHub does not let a token's owner approve the pull requests Wonka
 opens with it.
-
-### Check it on one issue
-
-To try Wonka before the whole team uses it, take one issue through by hand:
-
-```bash
-wonka plan https://github.com/<owner>/<repository>/issues/<number>
-```
-
-Wonka clones the repository and prints the plan, which it keeps in its
-database. Change anything you would do differently with
-`wonka plan --edit <issue-url>`, which opens it in your `$EDITOR`, then carry
-it out:
-
-```bash
-wonka apply https://github.com/<owner>/<repository>/issues/<number>
-```
-
-This takes a few minutes and prints its progress, then the URL of
-the draft pull request. After you review it, run the same `apply` command
-again to have Wonka address your comments.
-
-While it runs, `wonka dashboard` shows its steps at
-`http://127.0.0.1:8642/`.
 
 ### Commands
 

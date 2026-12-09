@@ -10,11 +10,9 @@ README lists both. Then:
 
 1. **Configure it.** `wonka setup` asks for your GitHub login and your model,
    and checks the result.
-2. **Check your repository.** `wonka doctor <repository-url>` says what is
-   missing and how to fix it.
-3. **Try one issue** by hand, as the README shows, with `wonka plan` and
-   `wonka apply`.
-4. **Turn it on for everyone** as [Run Wonka for your team](#run-wonka-for-your-team)
+2. **Try one issue** by hand, as the README shows: check the repository,
+   then plan and apply the issue.
+3. **Turn it on for everyone** as [Run Wonka for your team](#run-wonka-for-your-team)
    says.
 
 **Find what you need:**
