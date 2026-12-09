@@ -76,7 +76,7 @@ def test_a_branch_works_on_a_copy_and_leaves_the_live_database(
     assert schema.current(copy) == NEXT
     assert capsys.readouterr().err == (
         f"wonka: branch {BRANCH} uses its own database, {copy}, not {behind}; "
-        f"unset WONKA_DEV to use {behind}.\n"
+        "delete the copy once the branch is done with it.\n"
     )
     assert schema.backups(behind) == []
 
@@ -154,7 +154,7 @@ def test_a_worktree_reads_the_branch_from_its_git_folder(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize("value", [None, "", "0", "false", "False"])
-def test_without_dev_mode_a_branch_upgrades_the_live_database(
+def test_without_dev_mode_a_branch_refuses_to_upgrade_the_live_database(
     behind: Path,
     workspace: Path,
     on_branch: Callable[[str], None],
@@ -168,13 +168,31 @@ def test_without_dev_mode_a_branch_upgrades_the_live_database(
     else:
         monkeypatch.setenv(branch.DEV, value)
 
+    assert cli.main(["db", "upgrade"]) == 1
+
+    assert schema.current(behind) == HEAD
+    assert schema.backups(behind) == []
+    assert list(workspace.glob("*.branch-*")) == []
+    assert capsys.readouterr().err == (
+        f"wonka: error: branch {BRANCH} reads schema revision {NEXT}, but "
+        f"{behind} is at {HEAD}, and upgrading it would stop the Wonka "
+        f"installed from main. Set {branch.DEV}=1 to work on a copy of it.\n"
+    )
+
+
+def test_without_dev_mode_a_branch_creates_a_missing_live_database(
+    live: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    monkeypatch.delenv(branch.DEV)
+
     assert cli.main(["db", "upgrade"]) == 0
 
-    assert schema.current(behind) == NEXT
+    assert schema.current(live) == schema.head()
     assert list(workspace.glob("*.branch-*")) == []
-    assert capsys.readouterr().out.startswith(
-        f"Upgraded {behind} from {HEAD} to {NEXT}."
-    )
 
 
 def test_db_current_reports_the_branchs_copy(

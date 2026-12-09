@@ -478,11 +478,14 @@ queries stay `sqlite3`.
   database, before it holds any issue; a process that holds one refuses to
   upgrade rather than wait on itself.
 - `open_store` and `wonka db` open the database `branch.database` chooses,
-  so in dev mode a Wonka run from an unmerged branch never upgrades the live
-  one past what the Wonka from `main` reads:
+  so a Wonka run from an unmerged branch never upgrades the live one past
+  what the Wonka from `main` reads:
   - The CLI parses `WONKA_DEV` once, before the command runs, and turns
     branch copies on or off for the process; the store never reads the
-    environment. Without dev mode every store uses the live database.
+    environment.
+  - Without dev mode, a branch whose head an existing live database is behind
+    raises `SchemaChangedError` before anything opens it; otherwise the
+    live database is used.
   - The checkout is the folder two levels above the `wonka` package, when it
     holds `.git`; an installed package has none.
   - The branch is read from `HEAD` in its git folder, a worktree's included,
