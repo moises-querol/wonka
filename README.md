@@ -188,7 +188,7 @@ While it runs, `wonka dashboard` shows its steps at
 | `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
 | `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
-| `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes`. Run from a branch's checkout, Wonka works on a copy of a database behind that branch's schema, unless `--live-db` |
+| `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

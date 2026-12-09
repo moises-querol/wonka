@@ -1,4 +1,5 @@
-"""A Wonka run from a branch's checkout works on a copy of a database behind it."""
+"""In dev mode, Wonka run from a branch's checkout works on a copy of a database
+behind it."""
 
 from __future__ import annotations
 
@@ -37,9 +38,12 @@ def live(workspace: Path) -> Path:
 
 @pytest.fixture
 def on_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
-    """Run as if from a checkout whose HEAD is `head`, a ref or a commit."""
+    """Run in dev mode as if from a checkout whose HEAD is `head`, a ref or a
+    commit."""
 
     def check_out(head: str) -> None:
+        monkeypatch.setenv(branch.DEV, "1")
+        monkeypatch.setattr(branch, "_dev", True)
         root = tmp_path / "checkout"
         (root / ".git").mkdir(parents=True, exist_ok=True)
         (root / ".git" / "HEAD").write_text(f"{head}\n", encoding="utf-8")
@@ -71,8 +75,8 @@ def test_a_branch_works_on_a_copy_and_leaves_the_live_database(
     assert schema.current(behind) == HEAD
     assert schema.current(copy) == NEXT
     assert capsys.readouterr().err == (
-        f"wonka: branch {BRANCH} uses its own database, {copy}; "
-        f"--live-db uses {behind} and upgrades it.\n"
+        f"wonka: branch {BRANCH} uses its own database, {copy}, not {behind}; "
+        f"unset WONKA_DEV to use {behind}.\n"
     )
     assert schema.backups(behind) == []
 
@@ -149,15 +153,22 @@ def test_a_worktree_reads_the_branch_from_its_git_folder(tmp_path: Path) -> None
     assert branch.branch(root) == BRANCH
 
 
-def test_live_db_opens_and_upgrades_the_live_database(
+@pytest.mark.parametrize("value", [None, "", "0", "false", "False"])
+def test_without_dev_mode_a_branch_upgrades_the_live_database(
     behind: Path,
     workspace: Path,
     on_branch: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    value: str | None,
 ) -> None:
     on_branch(f"ref: refs/heads/{BRANCH}")
+    if value is None:
+        monkeypatch.delenv(branch.DEV)
+    else:
+        monkeypatch.setenv(branch.DEV, value)
 
-    assert cli.main(["db", "upgrade", "--live-db"]) == 0
+    assert cli.main(["db", "upgrade"]) == 0
 
     assert schema.current(behind) == NEXT
     assert list(workspace.glob("*.branch-*")) == []
@@ -214,3 +225,22 @@ def test_db_downgrade_downgrades_the_branchs_copy(
     assert f"Downgraded {copy} to {HEAD}." in capsys.readouterr().out
     assert schema.current(copy) == HEAD
     assert schema.current(behind) == HEAD
+
+
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", " 1 "])
+def test_dev_mode_takes_1_and_true(value: str) -> None:
+    assert branch.dev_mode(value) is True
+
+
+def test_an_unknown_dev_mode_value_stops_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(branch.DEV, "yes")
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["db", "current"])
+
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err == (
+        "wonka: error: WONKA_DEV='yes' is neither 1, true, 0, false, nor empty.\n"
+    )
