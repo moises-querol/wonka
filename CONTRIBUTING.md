@@ -35,6 +35,8 @@ workspace never upgrades `wonka.db` past what the installed Wonka reads.
 - Each command that uses a copy prints its path once on stderr.
 - From `main`, from an installed `wonka`, or with `wonka.db` already at the
   branch's schema, dev mode changes nothing.
+- Without dev mode, a branch whose schema `wonka.db` is behind stops every
+  command that opens it, and changes nothing, rather than upgrade it.
 - `1` and `true` turn it on; unset, empty, `0`, and `false` leave it off;
   any other value stops every command.
 - What a branch writes to its copy stays there; delete the copy when the

@@ -1,12 +1,12 @@
 """The database a Wonka run from a branch's checkout uses: the live one or a copy.
 
-In dev mode (`WONKA_DEV=1`), a Wonka run from a git checkout on a branch
-other than `main` never upgrades the live database, which the Wonka
-installed from `main` would then refuse. When the live database is behind the
-branch's head revision, the branch works on a checked copy beside it, named
-after the branch, and keeps using that copy on later runs. A detached HEAD
-counts as a branch. Without dev mode, from `main`, or from an installed
-package, every store uses the live database.
+A Wonka run from a git checkout on a branch other than `main` never upgrades
+the live database, which the Wonka installed from `main` would then refuse.
+When the live database is behind the branch's head revision, the branch works
+on a checked copy beside it, named after the branch, in dev mode
+(`WONKA_DEV=1`), and keeps using that copy on later runs; without dev mode it
+stops instead. A detached HEAD counts as a branch. From `main` or from an
+installed package, every store uses the live database.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pathlib import Path
 
 import wonka
 from wonka.store import schema
+from wonka.store.store import SchemaChangedError
 
 MAIN = "main"
 # The environment variable that turns dev mode on.
@@ -96,19 +97,22 @@ def copy_path(live: Path, name: str) -> Path:
 def database(live: Path) -> Path:
     """The database to use in place of the live one at `live`.
 
-    It is the branch's copy when Wonka runs from a branch's checkout and the
-    copy exists, or the live database is behind the branch's head, which this
-    call copies then. Otherwise it is the live one: without dev mode, from
-    `main` or an installed package, or when the live database is at the head,
-    or newer, which the store refuses as it does today.
+    In dev mode it is the branch's copy when Wonka runs from a branch's
+    checkout and the copy exists, or the live database is behind the branch's
+    head, which this call copies then. Without dev mode, a branch whose head
+    the live database is behind raises `SchemaChangedError` rather than
+    upgrade it. Otherwise it is the live one: from `main` or an installed
+    package, when the live database is missing, at the head, or newer, which
+    the store refuses as it does today.
     """
-    if not _dev:
-        return live
     root = checkout()
     if root is None:
         return live
     name = branch(root)
     if name == MAIN:
+        return live
+    if not _dev:
+        _refuse_upgrade(live, name)
         return live
     copy = copy_path(live, name)
     if not copy.exists():
@@ -123,6 +127,18 @@ def database(live: Path) -> Path:
     return copy
 
 
+def _refuse_upgrade(live: Path, name: str) -> None:
+    """Stop branch `name` from upgrading the existing live database at `live`."""
+    revision = schema.current(live)
+    if not live.exists() or revision == schema.head() or schema.newer(revision):
+        return
+    raise SchemaChangedError(
+        f"branch {name} reads schema revision {schema.head()}, but {live} is at "
+        f"{revision}, and upgrading it would stop the Wonka installed from "
+        f"{MAIN}. Set {DEV}=1 to work on a copy of it."
+    )
+
+
 def _announce(copy: Path, name: str, live: Path) -> None:
     """Say once per process which copy the branch uses."""
     with _guard:
@@ -131,6 +147,6 @@ def _announce(copy: Path, name: str, live: Path) -> None:
         _announced.add(copy)
     print(
         f"wonka: branch {name} uses its own database, {copy}, not {live}; "
-        f"unset {DEV} to use {live}.",
+        "delete the copy once the branch is done with it.",
         file=sys.stderr,
     )

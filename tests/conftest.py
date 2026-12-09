@@ -50,9 +50,11 @@ from wonka.workspace import issue as issue_workspace
 
 @pytest.fixture(autouse=True)
 def no_dev_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Use the live database, whatever the developer's environment says."""
+    """Use the live database, whatever the developer's environment or the
+    branch the tests run from says: as an installed package does."""
     monkeypatch.delenv(branch.DEV, raising=False)
     monkeypatch.setattr(branch, "_dev", False)
+    monkeypatch.setattr(branch, "checkout", lambda: None)
     monkeypatch.setattr(branch, "_announced", set())
 
 
