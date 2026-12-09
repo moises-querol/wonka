@@ -173,6 +173,17 @@ nothing but creating the workspace folder when it is missing. Push and pull
 request creation always show `NOT VERIFIED`, since a read-only check cannot
 prove them.
 
+### Uninstall
+
+The installer installs Wonka with uv, so remove it with uv. Then delete
+`~/.wonka`, which holds its settings, keys, and records, if you want them gone
+too, and the completion file that [Shell completion](#shell-completion) names:
+
+```bash
+uv tool uninstall wonka-factory
+rm -rf ~/.wonka
+```
+
 ### Shell completion
 
 `wonka completion <shell>` prints a script that lets Tab complete the
@@ -800,15 +811,14 @@ To install them on a Debian or Ubuntu host:
    Lingering starts the user's systemd instance at boot and keeps it running
    without a login session.
 2. Open a shell as that user, point it at the user's systemd instance, which
-   `sudo` does not do by itself, and install uv and Wonka and set it up:
+   `sudo` does not do by itself, and run the installer. It finds the packages
+   from step 1, which that user cannot install without `sudo`, installs uv
+   and Wonka, and runs `wonka setup`:
 
    ```bash
    sudo -iu wonka
    export XDG_RUNTIME_DIR=/run/user/$(id -u)
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   source ~/.local/bin/env
-   uv tool install git+https://github.com/moises-querol/wonka
-   wonka setup
+   curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
    ```
 
    Add `WONKA_WEBHOOK_SECRET` to `~/.wonka/.env` for `serve`, as
@@ -840,7 +850,7 @@ To install them on a Debian or Ubuntu host:
 
 Read their logs with `journalctl --user -u wonka-serve` and
 `journalctl --user -u wonka-work`, and `journalctl --user -u wonka-clean`,
-and see when the next pass and clean run with `systemctl --user list-timers`. To upgrade, run `uv tool upgrade wonka-factory`,
+and see when the next pass and clean run with `systemctl --user list-timers`. To upgrade, run the installer again as that user,
 then `systemctl --user restart wonka-serve`; the next pass of `work` runs the
 new version by itself. Upgrading is safe while Wonka runs, as
 [Workspace](#workspace) describes, but restart `serve` right after anyway, so
