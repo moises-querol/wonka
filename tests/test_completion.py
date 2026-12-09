@@ -165,3 +165,53 @@ def test_fish_offers_no_files_where_only_fixed_values_fit() -> None:
     fish = completion.script(cli._parser(""), "fish")
 
     assert "complete -c wonka -n '__wonka_at \\'completion\\'' -f -a 'bash'" in fish
+
+
+def test_install_writes_bash_and_fish_where_they_load_by_themselves(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+
+    assert cli.main(["completion", "bash", "--install"]) == 0
+    assert cli.main(["completion", "fish", "--install"]) == 0
+    capsys.readouterr()
+
+    bash = tmp_path / ".local/share/bash-completion/completions/wonka"
+    fish = tmp_path / "config/fish/completions/wonka.fish"
+    assert bash.read_text() == _script("bash", capsys)
+    assert fish.read_text() == _script("fish", capsys)
+
+
+def test_install_again_rewrites_only_a_stale_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    installed = tmp_path / "bash-completion/completions/wonka"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("# from an older wonka\n")
+
+    cli.main(["completion", "bash", "--install"])
+    assert capsys.readouterr().out.startswith("Wrote Tab completion for bash")
+    cli.main(["completion", "bash", "--install"])
+
+    assert "is up to date" in capsys.readouterr().out
+    assert "_wonka()" in installed.read_text()
+
+
+def test_install_for_zsh_names_the_line_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert cli.main(["completion", "zsh", "--install"]) == 0
+
+    assert "`source <(wonka completion zsh)` to ~/.zshrc" in capsys.readouterr().out
+    assert not list(tmp_path.rglob("completions"))

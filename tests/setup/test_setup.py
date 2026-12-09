@@ -481,3 +481,67 @@ def test_a_command_without_a_terminal_fails_with_the_usual_error(
 def test_install_sh_runs_setup_on_a_terminal_and_skips_it_otherwise() -> None:
     script = (Path(__file__).parents[2] / "install.sh").read_text("utf-8")
     assert 'if [ -t 0 ]; then\n    "$(uv tool dir --bin)/wonka" setup' in script
+
+
+def test_install_sh_installs_completion_for_the_login_shell_before_setup() -> None:
+    script = (Path(__file__).parents[2] / "install.sh").read_text("utf-8")
+    install = script.index('completion "$(basename "$SHELL")" --install')
+    assert script.index('case "$(basename "${SHELL:-}")" in') < install
+    assert install < script.index('"$(uv tool dir --bin)/wonka" setup')
+
+
+OLLAMA = ["", "ollama", "qwen3", "always", "wonka", "", ""]
+BASH_COMPLETION = Path(".local/share/bash-completion/completions/wonka")
+
+
+def test_setup_installs_tab_completion_for_the_login_shell_once_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    questions = scripted(monkeypatch, answers=[*OLLAMA, "", "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert any("Install Tab completion for bash?" in q for q in questions)
+    installed = tmp_path / "home" / BASH_COMPLETION
+    assert "complete -o default -F _wonka wonka" in installed.read_text()
+
+
+def test_setup_installs_nothing_when_completion_is_declined(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    scripted(monkeypatch, answers=[*OLLAMA, "no", "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert not (tmp_path / "home" / BASH_COMPLETION).exists()
+
+
+def test_setup_refreshes_installed_completion_without_asking(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SHELL", "/usr/bin/bash")
+    installed = tmp_path / "home" / BASH_COMPLETION
+    installed.parent.mkdir(parents=True)
+    installed.write_text("# from an older wonka\n")
+    questions = scripted(monkeypatch, answers=[*OLLAMA, "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert not any("Tab completion" in q for q in questions)
+    assert "_wonka()" in installed.read_text()
+
+
+def test_setup_names_the_zsh_line_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    questions = scripted(monkeypatch, answers=[*OLLAMA, "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert not any("Tab completion" in q for q in questions)
+    assert "`source <(wonka completion zsh)` to ~/.zshrc" in capsys.readouterr().out

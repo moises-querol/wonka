@@ -120,7 +120,9 @@ Ctrl+C before then leaves every file as it was.
 | `~/.wonka/config.toml`, or the one `WONKA_CONFIG` names | The settings | `config.example.toml` |
 | `~/.wonka/.env`, readable by you alone (mode 0600) | The key; keys never go in the config file | `.env.example` |
 
-It ends with the local `wonka doctor` checks, offers one small request to
+It offers Tab completion for your shell, as
+[Shell completion](#shell-completion) says, then ends with the local
+`wonka doctor` checks, offers one small request to
 check the model and its key, and once all pass names the `wonka plan` command
 to run next.
 
@@ -178,15 +180,24 @@ prove them.
 `wonka completion <shell>` prints a script that lets Tab complete the
 commands, `db` actions, flags, and fixed flag values such as
 `setup --provider`, for `bash`, `zsh`, or `fish`. The script holds them all,
-so Tab never starts Wonka. Load it from the shell's startup file:
+so Tab never starts Wonka.
 
-| Shell | Add to |
+`wonka setup` on a terminal offers to install it for the shell `$SHELL`
+names. It edits no startup file: `wonka completion <shell> --install`
+writes the script where the shell loads it by itself, and for zsh names the
+line to add instead.
+
+| Shell | Installed to, or the line to add |
 | --- | --- |
-| bash | `~/.bashrc`: `eval "$(wonka completion bash)"` |
-| zsh | `~/.zshrc`, after `compinit`: `source <(wonka completion zsh)` |
-| fish | `~/.config/fish/config.fish`: `wonka completion fish \| source` |
+| bash | `~/.local/share/bash-completion/completions/wonka`, which needs the bash-completion package |
+| fish | `~/.config/fish/completions/wonka.fish` |
+| zsh | `source <(wonka completion zsh)` in `~/.zshrc`, after `compinit` |
 
-After an upgrade adds commands or flags, open a new shell to load them.
+`XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the bash and fish folders. The
+installed script is a copy: after an upgrade adds commands or flags, run
+`wonka setup` or `wonka completion <shell> --install` again, which rewrites
+it. Without bash-completion, add `eval "$(wonka completion bash)"` to
+`~/.bashrc` instead.
 
 ## Plan an issue
 

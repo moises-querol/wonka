@@ -144,7 +144,7 @@ def _positive_integer(value: str) -> int:
     return number
 
 
-def _offer_setup(dotenv: str) -> None:
+def _offer_setup(parser: argparse.ArgumentParser, dotenv: str) -> None:
     """Offer `wonka setup` on a terminal when first-run setup is missing.
 
     The command goes on afterwards with the keys setup wrote. Without a
@@ -155,7 +155,9 @@ def _offer_setup(dotenv: str) -> None:
     print("Wonka is not set up: a config file, model key, or GitHub login is missing.")
     if not setup_command.confirm("Run `wonka setup` now?"):
         return
-    setup_command.run(argparse.Namespace(non_interactive=False, dotenv=dotenv))
+    setup_command.run(
+        argparse.Namespace(non_interactive=False, dotenv=dotenv, parser=parser)
+    )
 
 
 def _parser(dotenv: str) -> argparse.ArgumentParser:
@@ -336,9 +338,15 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         choices=setup_command.DRAFT_MODES,
         help="when pull requests stay drafts",
     )
-    setup.set_defaults(handler=setup_command.run, dotenv=dotenv)
+    setup.set_defaults(handler=setup_command.run, dotenv=dotenv, parser=parser)
     scripted = commands.add_parser("completion", help=COMMANDS["completion"])
     scripted.add_argument("shell", choices=completion.SHELLS)
+    scripted.add_argument(
+        "--install",
+        action="store_true",
+        help="write the script where the shell loads it by itself, instead of "
+        "printing it; zsh has no such place, so it names the line to add",
+    )
     scripted.set_defaults(
         handler=lambda args: completion.run(parser, args), debug=False
     )
@@ -384,7 +392,7 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, dotenv: str)
     token = set_profile(getattr(args, "profile", None))
     try:
         if args.command not in _LOCAL and not getattr(args, "edit", False):
-            _offer_setup(dotenv)
+            _offer_setup(parser, dotenv)
             config()
             _require_keys(parser, args.command)
         return args.handler(args)

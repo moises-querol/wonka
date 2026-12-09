@@ -189,7 +189,7 @@ While it runs, `wonka dashboard` shows its steps at
 | `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
 | `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
 | `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
-| `wonka completion <shell>` | Prints the Tab completion script for `bash`, `zsh`, or `fish`; the user guide shows how to load it |
+| `wonka completion <shell> [--install]` | Prints the Tab completion script for `bash`, `zsh`, or `fish`; `--install` writes it where the shell loads it, which `wonka setup` offers |
 
 Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.

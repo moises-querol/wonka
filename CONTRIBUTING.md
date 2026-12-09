@@ -12,7 +12,8 @@ make install
 
 `make install` checks for git, the GitHub CLI, make, curl, and uv, installs
 what is missing with apt, dnf, or Homebrew (without make, run
-`./install.sh`), and installs the checkout's `wonka` command. `make
+`./install.sh`), installs the checkout's `wonka` command and the Tab
+completion of your shell. `make
 reinstall` replaces the installed command with the checkout's current code,
 and `make update` pulls the latest code first.
 
