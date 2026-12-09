@@ -75,6 +75,25 @@ git push
 Pushing needs git credentials, for example after `gh auth setup-git`. Finish
 the rebase first: Wonka aborts one in progress.
 
+## A command needs two toolchains
+
+A command the guidelines name runs in one toolchain's image, as the guide
+says under toolchains, so a `make` target that runs both `uv` and `npm`
+fails in either. Split it into one target per toolchain, and keep one that
+runs both for people:
+
+```make
+web-generate: api-schema web-types
+api-schema:  # Python only
+	uv run python -m app.openapi web/src/api/openapi.json
+web-types:  # Node only
+	cd web && npm run generate
+```
+
+Name the two targets in the guidelines. The agent then runs each with the
+folder of its toolchain. Have a command write its output file itself: agents
+run no shell, so a `>` redirect does not work.
+
 ## An agent ran out of steps
 
 Raise its role's limit in `[max_agent_steps]`, such as `plan = 80`, and run
