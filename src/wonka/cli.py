@@ -24,6 +24,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
 )
 
+from wonka import completion
 from wonka.agent import StepLimitError, TimeLimitError
 from wonka.apply import command as apply_command
 from wonka.clean import command as clean_command
@@ -66,6 +67,7 @@ _LOCAL = (
     "setup",
     "sandbox",
     "db",
+    "completion",
 )
 COMMANDS = {
     "setup": "Guide the first run: write the config file and keys",
@@ -82,6 +84,7 @@ COMMANDS = {
     "clean": "Delete the clones of issues whose pull request is merged or closed",
     "sandbox": "Open an issue's clone in its sandbox, or run a command there",
     "db": "Show, upgrade, or downgrade the schema of Wonka's database",
+    "completion": "Print the shell completion script for bash, zsh, or fish",
 }
 
 
@@ -334,6 +337,11 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="when pull requests stay drafts",
     )
     setup.set_defaults(handler=setup_command.run, dotenv=dotenv)
+    scripted = commands.add_parser("completion", help=COMMANDS["completion"])
+    scripted.add_argument("shell", choices=completion.SHELLS)
+    scripted.set_defaults(
+        handler=lambda args: completion.run(parser, args), debug=False
+    )
     return parser
 
 

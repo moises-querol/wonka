@@ -173,6 +173,21 @@ nothing but creating the workspace folder when it is missing. Push and pull
 request creation always show `NOT VERIFIED`, since a read-only check cannot
 prove them.
 
+### Shell completion
+
+`wonka completion <shell>` prints a script that lets Tab complete the
+commands, `db` actions, flags, and fixed flag values such as
+`setup --provider`, for `bash`, `zsh`, or `fish`. The script holds them all,
+so Tab never starts Wonka. Load it from the shell's startup file:
+
+| Shell | Add to |
+| --- | --- |
+| bash | `~/.bashrc`: `eval "$(wonka completion bash)"` |
+| zsh | `~/.zshrc`, after `compinit`: `source <(wonka completion zsh)` |
+| fish | `~/.config/fish/config.fish`: `wonka completion fish \| source` |
+
+After an upgrade adds commands or flags, open a new shell to load them.
+
 ## Plan an issue
 
 `wonka plan <issue-url>` writes the plan, saves it in Wonka's database, and
