@@ -1,0 +1,216 @@
+"""A Wonka run from a branch's checkout works on a copy of a database behind it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from revisions import HEAD, NEXT
+
+from wonka import cli
+from wonka.store import branch, open_store, schema
+from wonka.store.sqlite import SQLiteStore
+
+SLUG = "acme/widgets"
+BRANCH = "feat/93-pull-request-state"
+NOTE_UPGRADE = """
+with op.batch_alter_table("baselines") as batch:
+    batch.add_column(sa.Column("note", sa.Text()))
+"""
+NOTE_DOWNGRADE = """
+with op.batch_alter_table("baselines") as batch:
+    batch.drop_column("note")
+"""
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    """The configured workspace, as the CLI's commands find it."""
+    return tmp_path / "workspace"
+
+
+@pytest.fixture
+def live(workspace: Path) -> Path:
+    return workspace / "wonka.db"
+
+
+@pytest.fixture
+def on_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Run as if from a checkout whose HEAD is `head`, a ref or a commit."""
+
+    def check_out(head: str) -> None:
+        root = tmp_path / "checkout"
+        (root / ".git").mkdir(parents=True, exist_ok=True)
+        (root / ".git" / "HEAD").write_text(f"{head}\n", encoding="utf-8")
+        monkeypatch.setattr(branch, "checkout", lambda: root)
+
+    return check_out
+
+
+@pytest.fixture
+def behind(live: Path, add_revision: Callable[..., None]) -> Path:
+    """A live database with a baseline at the head, and a branch head after it."""
+    SQLiteStore(live).save_baseline(SLUG, "abc123")
+    add_revision(NEXT, HEAD, "note baselines", NOTE_UPGRADE, NOTE_DOWNGRADE)
+    return live
+
+
+def test_a_branch_works_on_a_copy_and_leaves_the_live_database(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = workspace / "wonka.db.branch-feat-93-pull-request-state"
+
+    store = open_store(workspace)
+
+    assert store.baseline(SLUG) == "abc123"
+    assert schema.current(behind) == HEAD
+    assert schema.current(copy) == NEXT
+    assert capsys.readouterr().err == (
+        f"wonka: branch {BRANCH} uses its own database, {copy}; "
+        f"--live-db uses {behind} and upgrades it.\n"
+    )
+    assert schema.backups(behind) == []
+
+
+def test_a_second_command_reuses_the_branchs_copy(
+    behind: Path,
+    on_branch: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = branch.database(behind)
+    SQLiteStore(copy).save_baseline(SLUG, "on the branch")
+
+    def copy_again(path: Path, target: Path) -> None:
+        raise AssertionError(f"copied {path} to {target} again")
+
+    monkeypatch.setattr(schema, "copy_once", copy_again)
+
+    assert branch.database(behind) == copy
+    assert SQLiteStore(copy).baseline(SLUG) == "on the branch"
+    assert capsys.readouterr().err.count("\n") == 1
+
+
+@pytest.mark.parametrize(
+    "head", ["ref: refs/heads/main", None], ids=["main", "package install"]
+)
+def test_main_and_an_installed_package_upgrade_the_live_database(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    head: str | None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    if head is not None:
+        on_branch(head)
+
+    assert open_store(workspace).baseline(SLUG) == "abc123"
+
+    assert schema.current(behind) == NEXT
+    assert list(behind.parent.glob("*.branch-*")) == []
+    assert capsys.readouterr().err == ""
+
+
+def test_a_branch_at_the_live_databases_revision_uses_it(
+    live: Path, workspace: Path, on_branch: Callable[[str], None]
+) -> None:
+    SQLiteStore(live).save_baseline(SLUG, "abc123")
+    on_branch(f"ref: refs/heads/{BRANCH}")
+
+    assert open_store(workspace).baseline(SLUG) == "abc123"
+
+    assert list(workspace.glob("*.branch-*")) == []
+
+
+def test_a_detached_head_counts_as_a_branch(
+    behind: Path, on_branch: Callable[[str], None]
+) -> None:
+    on_branch("0123456789abcdef0123456789abcdef01234567")
+
+    assert branch.database(behind) == behind.with_name(
+        "wonka.db.branch-detached-0123456789ab"
+    )
+
+
+def test_a_worktree_reads_the_branch_from_its_git_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "repo" / ".git" / "worktrees" / "wonka-93"
+    folder.mkdir(parents=True)
+    (folder / "HEAD").write_text(f"ref: refs/heads/{BRANCH}\n", encoding="utf-8")
+    root = tmp_path / "wonka-93"
+    root.mkdir()
+    (root / ".git").write_text(f"gitdir: {folder}\n", encoding="utf-8")
+
+    assert branch.branch(root) == BRANCH
+
+
+def test_live_db_opens_and_upgrades_the_live_database(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+
+    assert cli.main(["db", "upgrade", "--live-db"]) == 0
+
+    assert schema.current(behind) == NEXT
+    assert list(workspace.glob("*.branch-*")) == []
+    assert capsys.readouterr().out.startswith(
+        f"Upgraded {behind} from {HEAD} to {NEXT}."
+    )
+
+
+def test_db_current_reports_the_branchs_copy(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = workspace / "wonka.db.branch-feat-93-pull-request-state"
+
+    assert cli.main(["db", "current"]) == 0
+
+    output = capsys.readouterr()
+    assert output.out.startswith(f"Database: {copy}\nRevision: {HEAD} (older")
+    assert str(copy) in output.err
+    assert schema.current(behind) == HEAD
+
+
+def test_db_upgrade_upgrades_the_branchs_copy(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = workspace / "wonka.db.branch-feat-93-pull-request-state"
+
+    assert cli.main(["db", "upgrade"]) == 0
+
+    assert capsys.readouterr().out.startswith(f"Upgraded {copy} from {HEAD} to {NEXT}.")
+    assert schema.current(copy) == NEXT
+    assert schema.current(behind) == HEAD
+
+
+def test_db_downgrade_downgrades_the_branchs_copy(
+    behind: Path,
+    workspace: Path,
+    on_branch: Callable[[str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = workspace / "wonka.db.branch-feat-93-pull-request-state"
+    SQLiteStore(branch.database(behind)).baseline(SLUG)
+
+    assert cli.main(["db", "downgrade", HEAD, "--yes"]) == 0
+
+    assert f"Downgraded {copy} to {HEAD}." in capsys.readouterr().out
+    assert schema.current(copy) == HEAD
+    assert schema.current(behind) == HEAD

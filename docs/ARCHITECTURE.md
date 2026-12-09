@@ -98,6 +98,7 @@ src/wonka/          # the package
     history_rows.py #   the SQL of `history` and the rows it reads back
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
+    branch.py       #   the database a branch's checkout uses: the live one or its copy
     batch.py        #   Alembic's SQLite batch copies, made to skip generated columns
     migrations/     #   Alembic's environment, and the schema's revisions in versions/
     flock.py        #   `flock`s: holding an issue, and the gate an upgrade waits on
@@ -475,6 +476,22 @@ queries stay `sqlite3`.
 - A store upgrades the schema once per process, when it first opens the
   database, before it holds any issue; a process that holds one refuses to
   upgrade rather than wait on itself.
+- `open_store` and `wonka db` open the database `branch.database` chooses,
+  so a Wonka run from an unmerged branch never upgrades the live one past
+  what the Wonka from `main` reads:
+  - The checkout is the folder two levels above the `wonka` package, when it
+    holds `.git`; an installed package has none.
+  - The branch is read from `HEAD` in its git folder, a worktree's included,
+    with no `git` process; a detached HEAD is `detached-<commit>`.
+  - On a branch other than `main`, without `--live-db`, an existing
+    `wonka.db.branch-<branch>` is used; otherwise, a live database behind the
+    branch's head is copied there, online, checked with `PRAGMA quick_check`
+    under a name of the process's own, and hard-linked into place, so two
+    processes never both create it.
+  - A live database at the head, or newer, is used as before.
+  - A copy keeps its schema lock files in `locks/<copy name>/`, so its
+    upgrade never waits for holds on the live database; issue holds stay in
+    `locks/`, shared with the live database, as the clones are.
 - The upgrader takes `locks/upgrade.lock` exclusively, to announce itself,
   then `locks/schema.lock` exclusively, which waits for every hold to end.
 - Every hold takes `schema.lock` shared for its whole duration, after briefly

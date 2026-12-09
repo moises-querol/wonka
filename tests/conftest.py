@@ -42,9 +42,21 @@ from wonka.git import (
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
 from wonka.sandbox import podman
+from wonka.store import branch
 from wonka.toolchain import Toolchain
 from wonka.work import command as work_command
 from wonka.workspace import issue as issue_workspace
+
+
+@pytest.fixture(autouse=True)
+def no_branch_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the live database, whatever branch the tests run from.
+
+    The tests of `branch` fake a checkout of their own.
+    """
+    monkeypatch.setattr(branch, "checkout", lambda: None)
+    monkeypatch.setattr(branch, "_live", False)
+    monkeypatch.setattr(branch, "_announced", set())
 
 
 @pytest.fixture(autouse=True)

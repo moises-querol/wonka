@@ -12,9 +12,10 @@ first, and all of its steps run in one transaction.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -153,7 +154,7 @@ def check_version(connection: sqlite3.Connection, path: Path) -> None:
         raise _changed(path, revision)
 
 
-def _newer(revision: str | None) -> bool:
+def newer(revision: str | None) -> bool:
     """Whether `revision` is one this Wonka does not know: a newer one's."""
     return revision is not None and revision not in _known(VERSION_LOCATIONS)[1]
 
@@ -222,7 +223,7 @@ def migrate(
     goal = _resolve(target)
     with closing(connect(path)) as connection:
         revision = _stored_revision(connection)
-    if _newer(revision):
+    if newer(revision):
         raise _changed(path, revision)
     if revision == goal:
         return
@@ -241,7 +242,7 @@ def migrate(
         # is nothing to wait for running steps for.
         with closing(connect(path)) as connection:
             revision = _stored_revision(connection)
-            if not _newer(revision) and _position(revision) >= _position(goal):
+            if not newer(revision) and _position(revision) >= _position(goal):
                 return
             if revision is None:
                 # WAL is kept in the file, so it is set once, as the database
@@ -257,7 +258,7 @@ def _upgrade(path: Path, goal: str | None) -> None:
     try:
         with database.begin() as connection:
             revision = MigrationContext.configure(connection).get_current_revision()
-            if _newer(revision):
+            if newer(revision):
                 raise _changed(path, revision)
             if _position(revision) >= _position(goal):
                 return
@@ -308,7 +309,7 @@ def undone(path: Path, revision: str | None, target: str) -> list[Revision]:
     and for a revision a newer Wonka made.
     """
     goal = _resolve(target)
-    if _newer(revision):
+    if newer(revision):
         raise _changed(path, revision)
     if revision is None or _position(goal) >= _position(revision):
         raise ValueError(
@@ -403,14 +404,43 @@ def back_up(path: Path, revision: str, change: str = "upgraded") -> Path:
     _copy(path, target)
     problem = _problem(target)
     if problem is not None:
-        for leftover in (
-            target,
-            *(target.with_name(target.name + s) for s in ("-wal", "-shm")),
-        ):
-            leftover.unlink(missing_ok=True)
+        _discard(target)
         raise ValueError(
             f"The copy of {path} at {target} failed its check ({problem}), so it "
             f"was deleted and the schema was not {change}. Free some disk space "
             "or check the disk, then run Wonka again."
         )
     return target
+
+
+def _discard(target: Path) -> None:
+    """Delete the database at `target` and the files SQLite keeps beside it."""
+    for leftover in (
+        target,
+        *(target.with_name(target.name + suffix) for suffix in ("-wal", "-shm")),
+    ):
+        leftover.unlink(missing_ok=True)
+
+
+def copy_once(path: Path, target: Path) -> None:
+    """Copy the database at `path` to `target`, unless `target` exists by then.
+
+    The copy is made and checked under a name of this process's, then linked
+    to `target`, which fails if another process linked its copy first: no
+    process opens half a copy, or one that another replaced.
+    """
+    partial = target.with_name(f"{target.name}.{os.getpid()}.partial")
+    try:
+        _copy(path, partial)
+        problem = _problem(partial)
+        if problem is not None:
+            raise ValueError(
+                f"The copy of {path} for {target} failed its check ({problem}), "
+                "so it was deleted. Free some disk space or check the disk, "
+                "then run Wonka again."
+            )
+        # Another process may have linked its copy first.
+        with suppress(FileExistsError):
+            os.link(partial, target)
+    finally:
+        _discard(partial)

@@ -13,14 +13,18 @@ from pathlib import Path
 
 from wonka.settings import workspace_root
 from wonka.setup import command as setup_command
-from wonka.store import schema
-from wonka.store.sqlite import SQLiteStore
+from wonka.store import branch, schema
+from wonka.store.sqlite import DATABASE, SQLiteStore
 
 
 def _store(args: argparse.Namespace) -> SQLiteStore:
-    """The store of `--workspace`, or of the configured workspace."""
-    folder = args.workspace or workspace_root()
-    return SQLiteStore.in_workspace(Path(folder).expanduser())
+    """The store of `--workspace`, or of the configured workspace.
+
+    Its database is the one every other command uses: a branch's copy when
+    `branch.database` chooses one.
+    """
+    folder = Path(args.workspace or workspace_root()).expanduser()
+    return SQLiteStore(branch.database(folder / DATABASE))
 
 
 def _named(revision: str | None) -> str:
