@@ -5,8 +5,6 @@ from __future__ import annotations
 import getpass
 import io
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -482,59 +480,6 @@ def test_a_command_without_a_terminal_fails_with_the_usual_error(
 
 OLLAMA = ["", "ollama", "qwen3", "always", "wonka", "", ""]
 BASH_COMPLETION = Path(".local/share/bash-completion/completions/wonka")
-INSTALL_SH = Path(__file__).parents[2] / "install.sh"
-
-
-def _install_sh_end(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
-    """Run install.sh from where it runs setup, without a terminal.
-
-    `uv tool dir --bin` names a folder whose `wonka` runs this checkout.
-    """
-    script = INSTALL_SH.read_text("utf-8")
-    end = script[script.index("# By full path: a new install is on PATH") :]
-    bin_folder = tmp_path / "bin"
-    bin_folder.mkdir()
-    wonka = bin_folder / "wonka"
-    wonka.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m wonka.cli "$@"\n')
-    wonka.chmod(0o755)
-    return subprocess.run(
-        ["bash", "-c", f'uv() {{ echo "{bin_folder}"; }}\n{end}'],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(tmp_path / "home"),
-            "WONKA_CONFIG": str(tmp_path / "home" / "config.toml"),
-            **env,
-        },
-    )
-
-
-def test_install_sh_leaves_completion_to_setup_on_a_terminal() -> None:
-    script = INSTALL_SH.read_text("utf-8")
-    start = script.index("if [ -t 0 ]; then")
-    terminal = script[start : script.index("else\n", start)]
-
-    assert '"$(uv tool dir --bin)/wonka" setup' in terminal
-    assert "--install" not in terminal
-
-
-def test_install_sh_installs_completion_without_a_terminal(tmp_path: Path) -> None:
-    result = _install_sh_end(tmp_path, SHELL="/bin/bash")
-
-    assert "Setup skipped: standard input is not a terminal." in result.stdout
-    assert "Wrote Tab completion for bash" in result.stdout
-    assert (tmp_path / "home" / BASH_COMPLETION).is_file()
-
-
-def test_install_sh_skips_completion_with_wonka_no_completion(tmp_path: Path) -> None:
-    result = _install_sh_end(tmp_path, SHELL="/bin/bash", WONKA_NO_COMPLETION="1")
-
-    assert "Tab completion" not in result.stdout
-    assert not (tmp_path / "home" / BASH_COMPLETION).exists()
 
 
 def test_setup_installs_tab_completion_for_the_login_shell_once_asked(

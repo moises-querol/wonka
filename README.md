@@ -106,9 +106,9 @@ on. The rest of the team only uses it from GitHub.
   [Ollama](https://ollama.com) model works too.
 - Linux or macOS, with [git](https://git-scm.com/downloads), the
   [GitHub CLI](https://cli.github.com/) (`gh`),
-  [uv](https://docs.astral.sh/uv/getting-started/installation/),
   [Podman](https://podman.io/docs/installation), and
-  [passt](https://passt.top/).
+  [passt](https://passt.top/). The installer below installs the missing ones
+  with apt, dnf, or Homebrew.
 
 Wonka runs the repository's own code, in every language, in a disposable
 Podman container of its toolchain's image, never on its machine. The user
@@ -117,16 +117,20 @@ guide's safety rules say what the container can reach.
 ### Install and set up
 
 ```bash
-uv tool install git+https://github.com/moises-querol/wonka
-wonka setup
+curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
 ```
+
+The installer installs the missing tools and Wonka, then runs `wonka setup`.
+Homebrew has no passt: on macOS, Podman runs containers in a Podman machine,
+which provides it. Without apt, dnf, or Homebrew, the installer names the
+packages to install by hand; run it again once they are in.
 
 `wonka setup` asks for the GitHub login, your model and its key, how pull
 requests open, and the repositories to create the issue label on. It ends by
 running the local checks: one `[PASS]` or `[FAIL]` line each, then how many
-passed, failed, and could not be verified. Wonka needs Python 3.11 or
-later, which uv provides when the system has none. Update it with
-`uv tool upgrade wonka-factory`.
+passed, failed, and could not be verified. Wonka needs Python 3.11 or later,
+which the installer fetches when the system has none. To update Wonka, run the
+installer again.
 
 Each release is also published as a container image,
 `ghcr.io/moises-querol/wonka`, with git, `gh`, and uv inside, so the host only
