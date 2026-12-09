@@ -18,8 +18,11 @@ def _script(shell: str, capsys: pytest.CaptureFixture[str]) -> str:
     return capsys.readouterr().out
 
 
-def _complete(script: Path, *words: str) -> list[str]:
-    """What bash offers after `words`, the last one being the word under Tab."""
+def _complete(script: Path, *words: str, cwd: Path | None = None) -> list[str]:
+    """What bash offers after `words`, the last one being the word under Tab.
+
+    The words are split as bash splits them, at `=` and `:` too.
+    """
     result = subprocess.run(
         [
             "bash",
@@ -36,6 +39,7 @@ def _complete(script: Path, *words: str) -> list[str]:
         text=True,
         check=True,
         timeout=30,
+        cwd=cwd,
     )
     return result.stdout.split()
 
@@ -110,9 +114,46 @@ def test_bash_skips_flag_values_and_stops_at_the_sandbox_command(
     assert _complete(bash_script, "estimate", "--milestone", "db", "--w") == [
         "--workers"
     ]
-    # A free value, and the sandbox command, leave Tab to the shell's files.
+    # A free value completes nothing; the sandbox command is the shell's.
     assert _complete(bash_script, "estimate", "--milestone", "") == []
     assert _complete(bash_script, "sandbox", "o/r/1", "--", "") == []
+
+
+def test_bash_completes_values_after_equals_and_past_colons(
+    bash_script: Path,
+) -> None:
+    assert _complete(bash_script, "setup", "--provider", "=", "an") == ["anthropic"]
+    assert _complete(bash_script, "setup", "--draft", "=") == list(DRAFT_MODES)
+    assert _complete(bash_script, "setup", "--draft", "=", "al") == ["always"]
+    # The colon of a URL splits it in three words, which are one argument.
+    url = ("https", ":", "//github.com/acme/widgets")
+    assert _complete(bash_script, "doctor", *url, "--m") == ["--models"]
+    # A flag that takes no value completes nothing after `=`.
+    assert _complete(bash_script, "status", "--all", "=") == []
+
+
+def test_bash_offers_a_flag_once(bash_script: Path) -> None:
+    offered = _complete(bash_script, "plan", "--debug", "-h", "--")
+
+    assert "--debug" not in offered
+    assert "--help" not in offered
+    assert "--profile" in offered
+    # A flag given with `=` counts as given.
+    assert "--profile" not in _complete(
+        bash_script, "plan", "--profile", "=", "x", "--"
+    )
+
+
+def test_bash_completes_files_only_for_a_path(
+    bash_script: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "workspace-folder").mkdir()
+
+    assert _complete(bash_script, "plan", "", cwd=tmp_path) == []
+    assert "workspace-folder" in _complete(
+        bash_script, "db", "current", "--workspace", "", cwd=tmp_path
+    )
+    assert bash_script.read_text().endswith("\ncomplete -F _wonka wonka\n")
 
 
 def _toy_parser() -> argparse.ArgumentParser:
@@ -245,55 +286,134 @@ def _shell_script(
     return path
 
 
+def _fish_complete(script: Path, line: str, cwd: Path | None = None) -> list[str]:
+    """What fish offers for the command line `line`."""
+    result = subprocess.run(
+        ["fish", "--no-config", "-c", f"source {script}; complete -C '{line}'"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+        cwd=cwd,
+    )
+    return [row.split("\t")[0] for row in result.stdout.splitlines()]
+
+
+# zsh's completion system needs a terminal; stubs print what it was given.
+_ZSH_STUBS = (
+    "_describe() { local -a items=(${(P)${@[-1]}}); "
+    "print -rl -- ${items%%:*}; }\n"
+    "compadd() { shift; print -rl -- $@; }\n"
+    "compset() { :; }\n"
+    "_files() { print -- FILES; }\n"
+    "compdef() { :; }\n"
+)
+
+
+def _zsh_complete(script: Path, *words: str) -> list[str]:
+    """What the zsh script hands zsh after `words`, the last one under Tab."""
+    call = f"words=(wonka {' '.join(repr(w) for w in words)}); "
+    call += f"CURRENT={len(words) + 1}; _wonka"
+    result = subprocess.run(
+        ["zsh", "-f", "-c", f"{_ZSH_STUBS}source {script}\n{call}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.stderr == ""
+    return result.stdout.split()
+
+
 def test_fish_completes_commands_actions_and_choices(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     script = _shell_script("fish", tmp_path, capsys)
 
-    def complete(line: str) -> list[str]:
-        result = subprocess.run(
-            ["fish", "--no-config", "-c", f"source {script}; complete -C '{line}'"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        return [row.split("\t")[0] for row in result.stdout.splitlines()]
-
-    assert sorted(complete("wonka ")) == sorted(COMMANDS)
-    assert sorted(complete("wonka db ")) == sorted(
+    assert sorted(_fish_complete(script, "wonka ")) == sorted(COMMANDS)
+    assert sorted(_fish_complete(script, "wonka db ")) == sorted(
         ["current", "history", "upgrade", "downgrade"]
     )
-    assert sorted(complete("wonka setup --provider ")) == sorted(builtin_providers())
-    assert complete("wonka estimate --milestone db --w") == ["--workers"]
+    assert sorted(_fish_complete(script, "wonka setup --provider ")) == sorted(
+        builtin_providers()
+    )
+    assert _fish_complete(script, "wonka estimate --milestone db --w") == ["--workers"]
+
+
+def test_fish_completes_after_equals_offers_flags_once_and_files_for_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _shell_script("fish", tmp_path, capsys)
+    folder = tmp_path / "cwd"
+    (folder / "workspace-folder").mkdir(parents=True)
+
+    assert _fish_complete(script, "wonka setup --draft=al") == ["--draft=always"]
+    offered = _fish_complete(script, "wonka plan --debug -h --")
+    assert "--debug" not in offered
+    assert "--help" not in offered
+    assert "--profile" in offered
+    assert _fish_complete(script, "wonka plan ", cwd=folder) == []
+    assert "workspace-folder/" in _fish_complete(
+        script, "wonka db current --workspace ", cwd=folder
+    )
 
 
 def test_zsh_completes_commands_actions_and_choices(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     script = _shell_script("zsh", tmp_path, capsys)
-    # zsh's completion system needs a terminal; stubs print what it was given.
-    stubs = (
-        "_describe() { local -a items=(${(P)${@[-1]}}); "
-        "print -rl -- ${items%%:*}; }\n"
-        "compadd() { shift; print -rl -- $@; }\n"
-        "_files() { print -- FILES; }\n"
-        "compdef() { :; }\n"
-    )
 
-    def complete(*words: str) -> list[str]:
-        call = f"words=(wonka {' '.join(repr(w) for w in words)}); "
-        call += f"CURRENT={len(words) + 1}; _wonka"
-        result = subprocess.run(
-            ["zsh", "-f", "-c", f"{stubs}source {script}\n{call}"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        return result.stdout.split()
+    assert sorted(_zsh_complete(script, "")) == sorted(COMMANDS)
+    assert _zsh_complete(script, "db", "up") == [
+        "current",
+        "history",
+        "upgrade",
+        "downgrade",
+    ]
+    assert _zsh_complete(script, "setup", "--draft", "") == list(DRAFT_MODES)
+    assert _zsh_complete(script, "sandbox", "o/r/1", "--", "") == ["FILES"]
 
-    assert sorted(complete("")) == sorted(COMMANDS)
-    assert complete("db", "up") == ["current", "history", "upgrade", "downgrade"]
-    assert complete("setup", "--draft", "") == list(DRAFT_MODES)
-    assert complete("sandbox", "o/r/1", "--", "") == ["FILES"]
+
+def test_zsh_completes_after_equals_offers_flags_once_and_files_for_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _shell_script("zsh", tmp_path, capsys)
+
+    assert _zsh_complete(script, "setup", "--draft=al") == list(DRAFT_MODES)
+    offered = _zsh_complete(script, "plan", "--debug", "-h", "--")
+    assert "--debug" not in offered
+    assert "--help" not in offered
+    assert "--profile" in offered
+    assert _zsh_complete(script, "plan", "") == []
+    assert _zsh_complete(script, "db", "current", "--workspace", "") == ["FILES"]
+
+
+def test_refresh_rewrites_only_a_stale_installed_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    installed = tmp_path / "bash-completion" / "completions" / "wonka"
+
+    assert cli.main(["completion", "bash", "--refresh"]) == 0
+    assert not installed.exists()
+    assert capsys.readouterr().out == ""
+
+    installed.parent.mkdir(parents=True)
+    installed.write_text("# from an older wonka\n")
+    cli.main(["completion", "bash", "--refresh"])
+    assert capsys.readouterr().out.startswith("Wrote Tab completion for bash")
+    assert "_wonka()" in installed.read_text()
+
+    cli.main(["completion", "bash", "--refresh"])
+    assert capsys.readouterr().out == ""
+
+
+def test_install_and_refresh_are_exclusive(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["completion", "bash", "--install", "--refresh"])
+
+    assert "not allowed with argument" in capsys.readouterr().err
