@@ -74,6 +74,7 @@ forecasts the work left from the history of the work done.
 ```text
 src/wonka/          # the package
   cli.py            # the command-line interface
+  completion.py     # bash, zsh, and fish completion scripts, built from the CLI's parser
   settings.py       # settings shared by the commands, read from the config file
   config.py         # the settings the config file gives: roles, profiles, sections
   config_file.py    # reading the config file and its profiles folder
