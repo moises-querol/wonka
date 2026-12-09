@@ -533,15 +533,13 @@ def test_setup_refreshes_installed_completion_without_asking(
     assert "_wonka()" in installed.read_text()
 
 
-def test_setup_names_the_zsh_line_and_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+def test_setup_installs_zsh_completion_in_zfunc_once_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SHELL", "/bin/zsh")
-    questions = scripted(monkeypatch, answers=[*OLLAMA, "no"])
+    questions = scripted(monkeypatch, answers=[*OLLAMA, "", "no"])
 
     assert cli.main(["setup"]) == 0
 
-    assert not any("Tab completion" in q for q in questions)
-    assert "`source <(wonka completion zsh)` to ~/.zshrc" in capsys.readouterr().out
+    assert any("Install Tab completion for zsh?" in q for q in questions)
+    assert (tmp_path / "home" / ".zfunc" / "_wonka").is_file()

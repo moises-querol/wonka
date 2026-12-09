@@ -256,7 +256,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="make one live tool-call request per model",
     )
-    doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv)
+    doctor.set_defaults(handler=doctor_command.run, dotenv=dotenv, parser=parser)
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     status.add_argument(
         "--all",
@@ -344,8 +344,8 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     scripted.add_argument(
         "--install",
         action="store_true",
-        help="write the script where the shell loads it by itself, instead of "
-        "printing it; zsh has no such place, so it names the line to add",
+        help="write the script where the shell loads it from, instead of "
+        "printing it: bash-completion's or fish's folder, or ~/.zfunc for zsh",
     )
     scripted.set_defaults(
         handler=lambda args: completion.run(parser, args), debug=False

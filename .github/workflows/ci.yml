@@ -34,6 +34,9 @@ jobs:
           uv run alembic -x "$url" check
           uv run alembic -x "$url" downgrade base
           uv run alembic -x "$url" upgrade head
+      - name: Shells
+        # zsh and fish, so the completion tests run their scripts in them.
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish
       - name: Test
         run: make test
 

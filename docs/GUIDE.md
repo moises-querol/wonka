@@ -163,7 +163,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that the login shell's installed Tab completion matches this version; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -183,21 +183,21 @@ commands, `db` actions, flags, and fixed flag values such as
 so Tab never starts Wonka.
 
 `wonka setup` on a terminal offers to install it for the shell `$SHELL`
-names. It edits no startup file: `wonka completion <shell> --install`
-writes the script where the shell loads it by itself, and for zsh names the
-line to add instead.
+names. `wonka completion <shell> --install` writes the script where the
+shell loads it from when Tab first follows `wonka`, so opening a shell never
+starts Wonka, and it edits no startup file:
 
-| Shell | Installed to, or the line to add |
-| --- | --- |
-| bash | `~/.local/share/bash-completion/completions/wonka`, which needs the bash-completion package |
-| fish | `~/.config/fish/completions/wonka.fish` |
-| zsh | `source <(wonka completion zsh)` in `~/.zshrc`, after `compinit` |
+| Shell | Installed to | Needs |
+| --- | --- | --- |
+| bash | `~/.local/share/bash-completion/completions/wonka` | the bash-completion package, loaded by `~/.bashrc` as most systems do |
+| fish | `~/.config/fish/completions/wonka.fish` | nothing |
+| zsh | `~/.zfunc/_wonka` | `fpath+=(~/.zfunc)` in `~/.zshrc`, before `compinit`; the install names the line when `~/.zshrc` lacks it |
 
 `XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the bash and fish folders. The
-installed script is a copy: after an upgrade adds commands or flags, run
-`wonka setup` or `wonka completion <shell> --install` again, which rewrites
-it. Without bash-completion, add `eval "$(wonka completion bash)"` to
-`~/.bashrc` instead.
+installed script is a copy, so an upgrade that adds commands or flags leaves
+it stale until `wonka setup` or `wonka completion <shell> --install` rewrites
+it; `wonka doctor` warns when it is. Without bash-completion, add
+`eval "$(wonka completion bash)"` to `~/.bashrc` instead.
 
 ## Plan an issue
 

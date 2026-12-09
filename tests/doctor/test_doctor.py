@@ -414,3 +414,42 @@ def test_doctor_reports_the_retention_in_force(
     assert check_lines(capsys.readouterr().out, "retention") == [
         f"[PASS] retention: {line}"
     ]
+
+
+def test_doctor_reports_installed_tab_completion_and_warns_when_stale(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.delenv("OPENAI_API_KEY")
+    cli.main(["completion", "bash", "--install"])
+    installed = tmp_path / "data" / "bash-completion" / "completions" / "wonka"
+    capsys.readouterr()
+
+    cli.main(["doctor"])
+    assert check_lines(capsys.readouterr().out, "tab completion") == [
+        f"[PASS] tab completion: {installed} is up to date"
+    ]
+
+    installed.write_text("# from an older wonka\n")
+    assert cli.main(["doctor"]) == 0
+    assert check_lines(capsys.readouterr().out, "tab completion") == [
+        f"[WARN] tab completion: {installed} is from another version of Wonka; "
+        "run `wonka completion bash --install`"
+    ]
+
+
+def test_doctor_says_nothing_of_completion_that_is_not_installed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.delenv("OPENAI_API_KEY")
+
+    cli.main(["doctor"])
+
+    assert check_lines(capsys.readouterr().out, "tab completion") == []

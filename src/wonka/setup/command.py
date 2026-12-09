@@ -291,17 +291,13 @@ def _offer_completion(ask: Prompts, parser: argparse.ArgumentParser) -> None:
     """Install Tab completion for the login shell, asking only the first time.
 
     An installed script is rewritten without asking, since an upgrade may
-    have added commands; for zsh, which loads no folder by default, it prints
-    the line to add.
+    have added commands.
     """
     shell = completion.login_shell()
     if shell is None:
         return
-    path = completion.installed_path(shell)
-    if (
-        path is None
-        or path.is_file()
-        or ask.confirm(f"Install Tab completion for {shell}?", default=True)
+    if completion.installed_path(shell).is_file() or ask.confirm(
+        f"Install Tab completion for {shell}?", default=True
     ):
         print(completion.install(parser, shell))
 
@@ -380,7 +376,7 @@ def run(args: argparse.Namespace) -> int:
             _offer_completion(ask, args.parser)
     print("\nRunning the doctor's local checks.")
     checklist = Checklist()
-    _, models = doctor.local_checks(checklist, args.dotenv)
+    _, models = doctor.local_checks(checklist, args.dotenv, args.parser)
     if (
         interactive
         and not checklist.failed

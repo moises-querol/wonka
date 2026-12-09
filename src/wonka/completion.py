@@ -17,12 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SHELLS = ("bash", "zsh", "fish")
-# The startup-file line that loads each shell's script without installing it.
-LOAD_LINES = {
-    "bash": 'eval "$(wonka completion bash)"',
-    "zsh": "source <(wonka completion zsh)",
-    "fish": "wonka completion fish | source",
-}
 
 
 @dataclass(frozen=True)
@@ -212,7 +206,8 @@ def _zsh(root: Node) -> str:
     return "\n".join(
         [
             "#compdef wonka",
-            "# zsh completion for wonka; load it with",
+            "# zsh completion for wonka; save it as _wonka in a folder on $fpath,",
+            "# as `wonka completion zsh --install` does, or load it with",
             "#   source <(wonka completion zsh)",
             "_wonka() {",
             '    local node="" word cur="${words[CURRENT]}" prev="${words[CURRENT-1]}"',
@@ -352,12 +347,12 @@ def login_shell() -> str | None:
     return name if name in SHELLS else None
 
 
-def installed_path(shell: str) -> Path | None:
-    """Where `shell` loads wonka's completion by itself, with no startup line.
+def installed_path(shell: str) -> Path:
+    """Where `shell` loads wonka's completion from, with no line that runs it.
 
     bash-completion loads `completions/wonka` the first time Tab follows
-    `wonka`, and fish its `completions` folder; zsh has no such folder that
-    every setup loads.
+    `wonka`, and fish its `completions` folder. zsh autoloads `_wonka` from a
+    folder on `$fpath`; `~/.zfunc` is the usual one, which `~/.zshrc` must add.
     """
     home = Path.home()
     if shell == "bash":
@@ -366,27 +361,37 @@ def installed_path(shell: str) -> Path | None:
     if shell == "fish":
         config = os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
         return Path(config) / "fish" / "completions" / "wonka.fish"
-    return None
+    return home / ".zfunc" / "_wonka"
+
+
+def is_current(parser: argparse.ArgumentParser, shell: str) -> bool | None:
+    """Whether the installed script matches this Wonka's; None when none is."""
+    path = installed_path(shell)
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8") == script(parser, shell)
+
+
+def _zsh_fpath_line() -> str:
+    """The line ~/.zshrc lacks to load ~/.zfunc, or "" when it names it."""
+    zshrc = Path(os.environ.get("ZDOTDIR") or Path.home()) / ".zshrc"
+    if zshrc.is_file() and ".zfunc" in zshrc.read_text(encoding="utf-8"):
+        return ""
+    return " Add `fpath+=(~/.zfunc)` to ~/.zshrc, before compinit, to load it."
 
 
 def install(parser: argparse.ArgumentParser, shell: str) -> str:
-    """Write `shell`'s script where it loads by itself, and say what happened.
+    """Write `shell`'s script where it loads from, and say what happened.
 
-    Running it again after an upgrade rewrites a stale script. For zsh it
-    writes nothing and names the line to add to `~/.zshrc` instead.
+    Running it again after an upgrade rewrites a stale script.
     """
     path = installed_path(shell)
-    if path is None:
-        return (
-            f"{shell} loads no completion folder by default: add "
-            f"`{LOAD_LINES[shell]}` to ~/.zshrc, after compinit."
-        )
-    text = script(parser, shell)
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
-        return f"Tab completion for {shell} in {path} is up to date."
+    hint = _zsh_fpath_line() if shell == "zsh" else ""
+    if is_current(parser, shell):
+        return f"Tab completion for {shell} in {path} is up to date.{hint}"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return f"Wrote Tab completion for {shell} to {path}; new shells load it."
+    path.write_text(script(parser, shell), encoding="utf-8")
+    return f"Wrote Tab completion for {shell} to {path}; new shells load it.{hint}"
 
 
 def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
