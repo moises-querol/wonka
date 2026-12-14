@@ -80,7 +80,8 @@ base branch, not on one of your issues.
   project's own history.
 - **Shows every issue at a glance** on a local web page, `wonka dashboard`,
   that updates itself: each repository, each issue's step, and how its runs
-  and rounds went.
+  and rounds went, with a page per issue for its plan, tests, reviews, and
+  tool calls.
 - **Keeps a budget**: an optional daily token limit for each repository.
 - **Keeps little**: it deletes an issue's clone when the issue finishes and
   its records 30 days later, and `[retention]` can keep nothing but the
@@ -201,7 +202,7 @@ opens with it.
 | `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
 | `wonka estimate [--milestone <name>] [--workers N] <owner>/<repository>` | Estimates the tokens and finish date of every open issue labelled `wonka`, or of one milestone's, with `N` worked at once |
 | `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |
-| `wonka dashboard [--port N]` | Serves a read-only page of every repository's issues and their steps at `http://127.0.0.1:8642/`, or port `N`, until Ctrl+C |
+| `wonka dashboard [--port N]` | Serves a read-only page of every repository's issues, their steps, and a page per issue at `http://127.0.0.1:8642/`, or port `N`, until Ctrl+C |
 | `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
 | `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
 | `wonka clean [--purge]` | Deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
