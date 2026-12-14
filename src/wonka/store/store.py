@@ -26,6 +26,9 @@ LessonOrigin = Literal["learned", "compiled", "person"]
 OutageReason = Literal["out_of_credit", "unavailable", "rate_limited", "unauthorized"]
 # How a finished issue's pull request ended.
 Outcome = Literal["merged", "closed"]
+# What issue summaries can be sorted by. Ties fall back to the issue's row,
+# so every order is total and a cursor resumes it exactly.
+SummarySort = Literal["updated", "created", "number", "title", "status", "repository"]
 
 
 class IssueHeldError(ValueError):
@@ -101,6 +104,89 @@ class HistoryRow:
     ended_at: str | None = None
 
 
+@dataclass(frozen=True)
+class SummaryFilter:
+    """Which issues a summary covers: every field given must hold.
+
+    `statuses` matches an issue whose status is any of them, `not_statuses`
+    one whose status is set and none of them. `finished` matches on whether
+    the issue was saved merged or closed, `title` on a case-insensitive part
+    of its title. Times compare with when the issue was last saved, or first
+    saved merged or closed.
+    """
+
+    repository: str | None = None
+    statuses: frozenset[str] = frozenset()
+    not_statuses: frozenset[str] = frozenset()
+    finished: bool | None = None
+    waiting: bool | None = None
+    pull_request: bool | None = None
+    title: str | None = None
+    updated_since: datetime | None = None
+    updated_before: datetime | None = None
+    finished_since: datetime | None = None
+
+
+# The filter that matches every issue.
+EVERY_ISSUE = SummaryFilter()
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """An issue's latest run, as its columns hold it."""
+
+    run: int
+    trigger: str | None
+    started_at: str | None
+    finished_at: str | None
+    outcome: str | None
+
+
+@dataclass(frozen=True)
+class IssueSummary:
+    """One issue as its stored columns hold it, without its log.
+
+    `title`, `status`, `pull_request` (a number) and `waiting` (the situation
+    it waits for a person in) are None until a log records them. Times are
+    ISO 8601 UTC: `updated_at` is its last save, `finished_at` its first save
+    merged or closed. `runs` counts its runs; `last_run` is the latest one.
+    """
+
+    slug: str
+    number: int
+    title: str | None
+    status: str | None
+    pull_request: int | None
+    waiting: str | None
+    created_at: str
+    updated_at: str
+    finished_at: str | None
+    runs: int = 0
+    last_run: RunSummary | None = None
+
+
+@dataclass(frozen=True)
+class SummaryPage:
+    """One page of summaries, and the cursor of the next, None after the last."""
+
+    summaries: list[IssueSummary]
+    cursor: str | None
+
+
+@dataclass(frozen=True)
+class RepositoryCounts:
+    """How many of a repository's issues each named filter matches.
+
+    `issues` counts every issue the counts cover; `updated_at` is the last
+    save of any of them.
+    """
+
+    slug: str
+    issues: int
+    counts: dict[str, int]
+    updated_at: str | None
+
+
 class Store(ABC):
     """Wonka's state, kept per issue, per repository, and for the workspace.
 
@@ -148,6 +234,31 @@ class Store(ABC):
         An issue a lesson names as its source stays as an empty record, and
         so does its parent, so the lesson still names it.
         """
+
+    @abstractmethod
+    def summaries(
+        self,
+        where: SummaryFilter = EVERY_ISSUE,
+        sort: SummarySort = "updated",
+        descending: bool = True,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> SummaryPage:
+        """A page of at most `limit` summaries of the issues `where` matches.
+
+        Only issues with a stored log or plan count, and no log is read.
+        `cursor`, from the page before, resumes after that page's last row in
+        the same order; one of another order raises `ValueError` naming it.
+        """
+
+    @abstractmethod
+    def count_summaries(
+        self,
+        counts: Mapping[str, SummaryFilter],
+        where: SummaryFilter = EVERY_ISSUE,
+    ) -> list[RepositoryCounts]:
+        """Per repository with issues `where` matches, by slug, how many of
+        them each named filter of `counts` matches; no log is read."""
 
     @abstractmethod
     def finished_at(self, issue: IssueReference) -> datetime | None:

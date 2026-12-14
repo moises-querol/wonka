@@ -1,13 +1,14 @@
 """The store kept in one SQLite database in the workspace.
 
-It, `history_rows`, `runs`, `schema`, and the revisions in `migrations/` are
-the only modules that import `sqlite3` or hold SQL. The schema stays portable
-to Postgres: a log and a plan are JSON text, the plan as `wonka.plan.document`
-encodes it, a log's runs are rows of `runs`, times are ISO 8601 UTC text, ids
-are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT OR`.
-Every value is bound with the type its column declares, so nothing relies on
-SQLite's type affinity. Holding an issue keeps a `flock` on a file beside the
-database, which the kernel releases when the holder dies.
+It, `history_rows`, `runs`, `summaries`, `schema`, and the revisions in
+`migrations/` are the only modules that import `sqlite3` or hold SQL. The
+schema stays portable to Postgres: a log and a plan are JSON text, the plan
+as `wonka.plan.document` encodes it, a log's runs are rows of `runs`, times
+are ISO 8601 UTC text, ids are plain integer keys, and conflicts use `ON
+CONFLICT`, never `INSERT OR`. Every value is bound with the type its column
+declares, so nothing relies on SQLite's type affinity. Holding an issue keeps
+a `flock` on a file beside the database, which the kernel releases when the
+holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name
@@ -30,15 +31,20 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
-from wonka.store import history_rows, runs, schema
+from wonka.store import history_rows, runs, schema, summaries
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.store import (
+    EVERY_ISSUE,
     HistoryRow,
     Lesson,
     LessonOrigin,
     Outage,
     OutageReason,
+    RepositoryCounts,
     Store,
+    SummaryFilter,
+    SummaryPage,
+    SummarySort,
 )
 from wonka.workspace.log import FINISHED, LessonKind
 
@@ -333,6 +339,38 @@ class SQLiteStore(Store):
                 "THEN COALESCE(finished_at, ?) ELSE NULL END "
                 f"WHERE id = ({_ISSUE_ID})",
                 (finished, now, *self._names(issue.slug), issue.number),
+            )
+
+    def summaries(
+        self,
+        where: SummaryFilter = EVERY_ISSUE,
+        sort: SummarySort = "updated",
+        descending: bool = True,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> SummaryPage:
+        names = None if where.repository is None else _split(where.repository)
+        with self._reading() as connection:
+            return summaries.page(
+                connection,
+                self.host.hostname,
+                names,
+                where,
+                sort,
+                descending,
+                cursor,
+                limit,
+            )
+
+    def count_summaries(
+        self,
+        counts: Mapping[str, SummaryFilter],
+        where: SummaryFilter = EVERY_ISSUE,
+    ) -> list[RepositoryCounts]:
+        names = None if where.repository is None else _split(where.repository)
+        with self._reading() as connection:
+            return summaries.counts(
+                connection, self.host.hostname, names, counts, where
             )
 
     def plan(self, issue: IssueReference) -> str | None:

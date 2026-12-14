@@ -99,6 +99,7 @@ src/wonka/          # the package
     sqlite.py       #   its SQLite implementation of the operations
     runs.py         #   a log's runs split out into `runs` rows and joined back
     history_rows.py #   the SQL of `history` and the rows it reads back
+    summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
     branch.py       #   the database a branch's checkout uses: the live one or its copy
@@ -125,11 +126,15 @@ src/wonka/          # the package
     api.py          #   the store's issues as Pydantic response models, with no HTTP
     issue.py        #   one issue's page: typed views of its log and plan
     inbox.py        #   the issues of every repository that wait for a person
+    groups.py       #   the groups of issues counted and listed, as store filters
+    lists.py        #   paged lists of issue cards and their counts
+    overview.py     #   the overview: counts, oldest failed and stale issues
     app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
     page.html       #   the page's markup; page.css its styles
     util.js         #   helpers the page's scripts share
-    list.js         #   the repository list, the URL fragment, and polling
+    list.js         #   the lists, the sidebar, the URL fragment, and polling
+    overview.js     #   the overview the page opens on
     issue.js        #   the issue page's header, tabs, and folds
     inbox.js        #   the navbar's inbox icon, its count, and its panel
   estimate/         # the `estimate` command:
@@ -401,6 +406,9 @@ the root of the workspace, through the standard library's `sqlite3`:
 - An issue's `title`, `status`, `branch`, `pull_request`, and `waiting` (the
   situation of `waiting` in its log) are generated columns read from its log,
   for queries; the log stays the one source.
+  - Since revision `0006`, all but `branch` are stored: computed as the log is
+    saved, not as they are read, so summaries filter and count them without
+    parsing a log. `branch` is computed as it is read.
   - Revision `0005` adds `waiting` by copying `issues`: a column SQLite adds
     in place lands on the last column's line of the table's SQL, which
     SQLAlchemy then reads as part of that column's expression.
@@ -447,8 +455,30 @@ the root of the workspace, through the standard library's `sqlite3`:
   `issues_by_parent` (partial, on non-null values), `lessons_of_repository`
   (repository, kind, status, position), and `lessons_by_source` (partial),
   which `forget` and the foreign key check of deleting an issue use.
-- No index covers a generated column: it would parse the whole log on every
-  save. The unique (host, owner, name) index serves lookups by host and owner.
+- `issues_summarized` covers every column a summary filters, sorts, or
+  counts by: `updated_at` first, then repository, `status`, `finished_at`,
+  `waiting`, `pull_request`, `number`, `created_at`, and `title`.
+  - It is partial on `log IS NOT NULL OR plan IS NOT NULL`, which each
+    summary query repeats, so markers stay out.
+  - A log spills its row over several pages, so a summary that read the table
+    would read every log's pages; the index keeps counts and pages to their
+    shown rows.
+- No index covers a generated column computed as it is read: it would parse
+  the whole log on every save. The unique (host, owner, name) index serves
+  lookups by host and owner.
+- `Store.summaries` answers a page of issues from the columns of `issues`
+  and `runs` alone: no log is read.
+  - A `SummaryFilter` matches statuses, finished, waiting, pull request, a
+    title part, and times of the last save or first finish.
+  - Orders: updated, created, number, title, status, or repository, either
+    way, ties broken by row id.
+  - Pages are keyset: the cursor holds the last row's sort key, so a page
+    costs the same however deep, and one of another order is refused.
+  - Each row carries its run count and latest run from `runs` columns.
+  - The queries `CROSS JOIN` `repositories` after `issues`, so SQLite scans
+    `issues_summarized` instead of starting from the repositories.
+- `Store.count_summaries` counts, per repository, the issues each named
+  filter matches, in one grouped pass with one `SUM(CASE ...)` per filter.
 - `wonka clean` ends with `Store.optimize`, which runs `PRAGMA optimize`, so
   the planner's statistics follow the tables as they grow; a failure is
   logged only.
@@ -1109,13 +1139,30 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The store runs in WAL mode, so its reads never wait for `work` or `serve`.
 - Routes are plain `def` functions, which FastAPI runs in its thread pool, so
   the synchronous store needs no async code.
-- `api.py`, `issue.py`, and `inbox.py` build every answer; `app.py` only
-  maps routes to them.
+- `api.py`, `issue.py`, `inbox.py`, `lists.py`, and `overview.py` build
+  every answer; `app.py` only maps routes to them.
 - Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
-  scripts only), `GET /api/sidebar`,
+  scripts only), `GET /api/sidebar` (`?all=1` counts finished issues),
+  `GET /api/overview`, `GET /api/issues`,
   `GET /api/repositories/<owner>/<repository>`,
-  `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`;
-  `?all=1` adds finished issues, except to the inbox. Unknown paths answer 404 and other methods 405, as JSON.
+  `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`.
+  Unknown paths answer 404 and other methods 405, as JSON.
+- The sidebar, the overview, and the lists' counts read no log: they come
+  from `Store.count_summaries`. A list reads the logs of its shown rows
+  alone, for their traces; the inbox reads those of waiting issues alone.
+- The list routes, `/api/issues` and a repository's, take `status`,
+  `repository`, `q` (a title part), `sort` (`-` first for descending),
+  `cursor`, `limit` (50, at most 200), `since`, and `stale_after`.
+  - `status` is a group of `groups.py`, `all`, or a logged status. Each
+    count of the overview is a group, so it matches the list it opens.
+  - A bad `sort` or `cursor` answers 400 naming it; a repository with no
+    issues answers 404.
+  - Each answer has `as_of`, when it was read. A poll passes it as `since`,
+    in any status, and reads the page again only when an issue changed or a
+    count moved.
+- Stale is a running issue with no save for `stale_after` seconds, 2 hours
+  unless asked; merged today and this week count from midnight and Monday,
+  UTC.
 - The issue route answers typed views of `Store.log()` and `Store.plan()`,
   the raw log beside them, and what it could not read; 404 when the store
   does not hold the issue.
@@ -1125,7 +1172,8 @@ on `127.0.0.1` only, with no authentication or TLS.
 - `/openapi.json` is served, but no Swagger or ReDoc page, which would load
   scripts from a CDN; the page itself loads nothing from outside.
 - The sidebar is a list of entries with a `kind`; repositories are one kind.
-  Another panel is one more kind and route.
+  Another panel is one more kind and route. The overview is the page's own
+  link above them.
 - Each step of an issue's trace is passed, failed, running, or not reached.
   A run with no `finished_at` is running while the issue's status is outside
   the resting ones, and failed otherwise, since its call died. A planning or
@@ -1133,8 +1181,7 @@ on `127.0.0.1` only, with no authentication or TLS.
   step's rule.
 - The inbox lists each issue whose log records `waiting` and whose status is
   not finished, oldest `since` first, linked to its pull request or else its
-  issue. It reads each log, as the sidebar does; the page fetches it on every
-  poll.
+  issue. The page fetches it on every poll.
 - A bad log becomes an error card for that issue alone, and leaves the issue
   out of the inbox. A `SchemaChangedError`
   becomes a page-wide error asking for a restart, since the process reads one

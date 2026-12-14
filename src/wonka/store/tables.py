@@ -27,9 +27,13 @@ NAMING_CONVENTION = {
 metadata = sa.MetaData(naming_convention=NAMING_CONVENTION)
 
 
-def _from_log(path: str) -> sa.Computed:
-    """A column SQLite computes from the issue's JSON log as it reads it."""
-    return sa.Computed(f"json_extract(log, '{path}')", persisted=False)
+def _from_log(path: str, *, stored: bool = False) -> sa.Computed:
+    """A column SQLite computes from the issue's JSON log.
+
+    A stored one is computed as the log is written and can be indexed; any
+    other is computed as it is read.
+    """
+    return sa.Computed(f"json_extract(log, '{path}')", persisted=stored)
 
 
 repositories = sa.Table(
@@ -44,9 +48,10 @@ repositories = sa.Table(
 )
 
 # An issue row without a log or plan is a marker that keeps the issue a
-# lesson names, or the parent of such an issue. The columns read from the log
-# are computed as they are read; no index covers one, which would parse the
-# whole log on every save.
+# lesson names, or the parent of such an issue. The columns the issue
+# summaries filter, sort, and count by are computed from the log as it is
+# saved, so a summary of thousands of issues parses no log; `branch`, which
+# none reads, is computed as it is read and has no index.
 issues = sa.Table(
     "issues",
     metadata,
@@ -62,12 +67,14 @@ issues = sa.Table(
     sa.Column("created_at", sa.Text, nullable=False),
     sa.Column("updated_at", sa.Text, nullable=False),
     sa.Column("finished_at", sa.Text),
-    sa.Column("title", sa.Text, _from_log("$.issue.title")),
-    sa.Column("status", sa.Text, _from_log("$.status")),
+    sa.Column("title", sa.Text, _from_log("$.issue.title", stored=True)),
+    sa.Column("status", sa.Text, _from_log("$.status", stored=True)),
     sa.Column("branch", sa.Text, _from_log("$.branch")),
-    sa.Column("pull_request", sa.Integer, _from_log("$.pull_request.number")),
+    sa.Column(
+        "pull_request", sa.Integer, _from_log("$.pull_request.number", stored=True)
+    ),
     # The situation of an issue that waits for a person; NULL when none does.
-    sa.Column("waiting", sa.Text, _from_log("$.waiting.situation")),
+    sa.Column("waiting", sa.Text, _from_log("$.waiting.situation", stored=True)),
     sa.UniqueConstraint("repository_id", "number"),
     sa.Index(
         "issues_by_finished",
@@ -76,6 +83,23 @@ issues = sa.Table(
     ),
     sa.Index(
         "issues_by_parent", "parent_id", sqlite_where=sa.text("parent_id IS NOT NULL")
+    ),
+    # Every column an issue summary filters, sorts, or counts by, for the
+    # issues with a log or plan, so a count or a page scans this index and
+    # reads only its shown rows: a log spills each row over several pages.
+    # Newest first is the summaries' usual order.
+    sa.Index(
+        "issues_summarized",
+        "updated_at",
+        "repository_id",
+        "status",
+        "finished_at",
+        "waiting",
+        "pull_request",
+        "number",
+        "created_at",
+        "title",
+        sqlite_where=sa.text("log IS NOT NULL OR plan IS NOT NULL"),
     ),
 )
 

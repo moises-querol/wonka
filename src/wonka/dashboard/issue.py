@@ -428,7 +428,7 @@ def issue_page(
 ) -> IssuePage | None:
     """The issue's page, or None when the store does not hold the issue."""
     issue = IssueReference.from_slug(slug, number, host)
-    empty = IssueCard(number=number, url=issue.url)
+    empty = IssueCard(slug=slug, number=number, url=issue.url)
     try:
         if not store.exists() or (slug, number) not in store.issues(slug):
             return None
@@ -442,7 +442,7 @@ def issue_page(
     page = read_page(issue, log, plan)
     if log_error is not None:
         page.log_error = log_error
-        page.card = IssueCard(number=number, url=issue.url, error=log_error)
+        page.card = IssueCard(slug=slug, number=number, url=issue.url, error=log_error)
     if plan_error is not None:
         page.plan_error = plan_error
     return page

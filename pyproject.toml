@@ -74,6 +74,8 @@ packages = ["src/wonka"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: a timing test outside the default run; `make test-slow` runs them"]
 
 [tool.pyright]
 include = ["src", "tests"]
