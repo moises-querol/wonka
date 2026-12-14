@@ -248,3 +248,34 @@ pre.text { margin: 0; max-height: 420px; overflow: auto; padding: 10px 12px;
   .row.head { display: none; }
   .row .updated { text-align: left; }
 }
+
+/* Inbox: the navbar's icon, its badge, and the panel of waiting issues. */
+.inbox { position: relative; }
+.tray { position: relative; display: grid; place-items: center; width: 34px; height: 34px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+  color: var(--muted); cursor: pointer; }
+.tray:hover, .tray.on { background: var(--hover); color: var(--text); }
+.tray .count { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.tray .count[hidden] { display: none; }
+.inbox-panel { position: absolute; top: 42px; right: 0; width: 420px; max-height: 70vh;
+  overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); box-shadow: 0 8px 24px rgba(24, 24, 27, 0.12); }
+.inbox-panel[hidden] { display: none; }
+.inbox-head { position: sticky; top: 0; display: flex; justify-content: space-between;
+  padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.inbox-head .muted { color: var(--muted); }
+.inbox-panel .empty { padding: 18px 14px; color: var(--muted); }
+.inbox-panel .notice { margin: 10px 14px; }
+.inbox-entry { display: grid; gap: 3px; padding: 10px 14px; border-bottom: 1px solid var(--border);
+  border-left: 4px solid var(--failed-edge); }
+.inbox-entry:last-child { border-bottom: 0; }
+.inbox-entry .line { display: flex; justify-content: space-between; gap: 8px;
+  color: var(--muted); font-size: 12px; }
+.inbox-entry .title { font-weight: 500; }
+.inbox-entry .phase { color: var(--failed); font-size: 13px; }
+.inbox-entry .next { color: var(--muted); font-size: 13px; }
+.inbox-entry code { padding: 0 4px; border-radius: 4px; background: var(--idle-bg);
+  font-size: 12px; }
+.inbox-entry .answer { color: var(--focus); font-size: 13px; }

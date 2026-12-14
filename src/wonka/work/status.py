@@ -14,6 +14,7 @@ import re
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
 from wonka import bot
@@ -33,12 +34,14 @@ from wonka.work.sub_issues import SubIssue, status_table, table
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import IssueLog
-from wonka.workspace.log import BUDGET, OUT_OF_CREDIT, UNAVAILABLE
+from wonka.workspace.log import BUDGET, OUT_OF_CREDIT, UNAVAILABLE, Waiting
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
 MAX_OPEN_FAILURE_LINES = 10
+# The label, after the prefix, of an issue that waits for a person.
+WAITING_LABEL = "stuck"
 Situation = Literal[
     "working",
     "retrying",
@@ -104,7 +107,7 @@ _SHOWN: dict[Situation, _Shown] = {
         "Wonka refused this issue; its status comment says why. Comment "
         "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
-        label="stuck",
+        label=WAITING_LABEL,
     ),
     "split": _Shown(
         "Split into several pull requests",
@@ -116,7 +119,7 @@ _SHOWN: dict[Situation, _Shown] = {
         "or comment "
         "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
-        label="stuck",
+        label=WAITING_LABEL,
     ),
     "sub_issues": _Shown(
         "Split into sub-issues",
@@ -136,7 +139,7 @@ _SHOWN: dict[Situation, _Shown] = {
         "issue, or comment "
         "`/wonka plan <guidance>` to plan it again.",
         asks_about="plan",
-        label="stuck",
+        label=WAITING_LABEL,
     ),
     "already_done": _Shown(
         "Already done",
@@ -153,7 +156,7 @@ _SHOWN: dict[Situation, _Shown] = {
         "still unmet follows. Comment `/wonka apply` to try again, or "
         "`/wonka plan <guidance>` to plan afresh.",
         asks_about="runs",
-        label="stuck",
+        label=WAITING_LABEL,
         pr_notice="Wonka could not finish this work; what is still unmet "
         "follows. Comment here with what to change, and Wonka goes on. "
         "`/wonka plan <guidance>` on the issue plans afresh, on a new pull "
@@ -164,7 +167,7 @@ _SHOWN: dict[Situation, _Shown] = {
         "Fix what the failure below names; Wonka tries again at its next run.",
         "Wonka could not go on with this issue; its status comment shows the failure.",
         asks_about="failure",
-        label="stuck",
+        label=WAITING_LABEL,
     ),
     "out_of_credit": _Shown(
         "Paused: the model provider is out of credit",
@@ -277,6 +280,7 @@ def publish(
     shown as they are instead of being read from GitHub again.
     """
     shown = _SHOWN[situation]
+    _record_waiting(log, situation)
     filed = None
     if plan and split_pieces(plan):
         filed = (
@@ -294,6 +298,32 @@ def publish(
         key = _notice_key(situation, plan, log, failure)
         listed = split_into if split_into is not None else tasks
         _notice(github, reference, log, shown, key, failure, listed, written)
+
+
+def _record_waiting(log: IssueLog, situation: Situation) -> None:
+    """Record in the log whether the issue waits for a person, as its label says.
+
+    A situation that puts the waiting label on records its phase and next
+    step, and keeps the time it started while it lasts; any other clears it.
+    The log records it even when GitHub refuses the label.
+    """
+    shown = _SHOWN[situation]
+    before = log.data.get("waiting")
+    if shown.label != WAITING_LABEL:
+        if before is not None:
+            log.set(waiting=None)
+        return
+    same = before is not None and before["situation"] == situation
+    since = before["since"] if before and same else _now()
+    waiting = Waiting(
+        situation=situation, phase=shown.phase, next_step=shown.next_step, since=since
+    )
+    if waiting != before:
+        log.set(waiting=waiting)
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _notice_key(

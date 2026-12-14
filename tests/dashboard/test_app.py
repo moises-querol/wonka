@@ -40,6 +40,7 @@ ASSETS = {
     "util.js": "text/javascript",
     "issue.js": "text/javascript",
     "list.js": "text/javascript",
+    "inbox.js": "text/javascript",
 }
 
 
@@ -57,6 +58,7 @@ def test_page_and_its_assets_make_no_external_request(client: TestClient) -> Non
             assert "https://" not in text, name
             assert "http://" not in text, name
     assert "/api/sidebar" in client.get("/assets/list.js").text
+    assert "/api/inbox" in client.get("/assets/inbox.js").text
 
 
 @pytest.mark.parametrize("name", ["page.html", "app.py", "..%2Fapp.py", "missing.js"])
@@ -102,6 +104,30 @@ def test_issue_route(client: TestClient) -> None:
     assert page["raw_log"]["status"] == "implementing"
 
 
+def test_inbox_route(store: Store, client: TestClient) -> None:
+    assert client.get("/api/inbox").json() == {"entries": [], "error": None}
+    issue = IssueReference.from_slug("acme/widgets", 1, GITHUB_COM)
+    log = store.log(issue)
+    assert log is not None
+    log["waiting"] = {
+        "situation": "refused",
+        "phase": "Refused",
+        "next_step": "`/wonka plan <guidance>` to plan it again.",
+        "since": "2026-12-01T10:00:00+00:00",
+    }
+    store.save_log(issue, log)
+
+    response = client.get("/api/inbox")
+
+    assert response.status_code == 200
+    [entry] = response.json()["entries"]
+    assert (entry["slug"], entry["number"], entry["phase"]) == (
+        "acme/widgets",
+        1,
+        "Refused",
+    )
+
+
 def test_unknown_repository_and_path_are_json_404(client: TestClient) -> None:
     for path in (
         "/api/repositories/acme/missing",
@@ -122,6 +148,7 @@ def test_other_methods_are_json_405(client: TestClient, method: str) -> None:
         "/",
         "/assets/list.js",
         "/api/sidebar",
+        "/api/inbox",
         "/api/repositories/acme/widgets",
         "/api/issues/acme/widgets/1",
     ):
@@ -135,12 +162,18 @@ def test_openapi_schema_names_the_routes(client: TestClient) -> None:
 
     assert set(schema["paths"]) == {
         "/api/sidebar",
+        "/api/inbox",
         "/api/repositories/{owner}/{repository}",
         "/api/issues/{owner}/{repository}/{number}",
     }
-    assert {"Sidebar", "RepositoryView", "IssueCard", "IssuePage", "Run"} <= set(
-        schema["components"]["schemas"]
-    )
+    assert {
+        "Sidebar",
+        "Inbox",
+        "RepositoryView",
+        "IssueCard",
+        "IssuePage",
+        "Run",
+    } <= set(schema["components"]["schemas"])
 
 
 def test_no_database_answers_an_empty_sidebar(tmp_path: Path) -> None:

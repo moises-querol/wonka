@@ -316,6 +316,13 @@ class Settings(BaseModel):
     errors: list[str] = []
 
 
+class Waiting(BaseModel):
+    situation: str
+    phase: str
+    next_step: str
+    since: str
+
+
 class Attempt(BaseModel):
     """The issue-level state of the log, or of the work it superseded."""
 
@@ -343,6 +350,7 @@ class Attempt(BaseModel):
     retry_after_run: int | None = None
     cancelled: bool | None = None
     notice: str | None = None
+    waiting: Waiting | None = None
     commands: list[HandledCommand] = []
     merged: MergedProfile | None = None
     issue_closed: bool | None = None

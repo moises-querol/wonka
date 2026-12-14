@@ -189,6 +189,7 @@ async function refresh() {
   const live = document.getElementById("live");
   try {
     page.sidebar = (await getJson("/api/sidebar")).data;
+    await refreshInbox();
     const entries = page.sidebar.entries;
     if (page.issue !== null) {
       const shown = page.issue;
