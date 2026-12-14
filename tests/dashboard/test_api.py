@@ -11,7 +11,6 @@ from wonka.dashboard.groups import ALL
 from wonka.dashboard.lists import ListParams, issue_list
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.store import SchemaChangedError, Store, open_store
-from wonka.store import sqlite as sqlite_store
 from wonka.workspace.log import LOG_VERSION
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/{number}"
@@ -119,7 +118,7 @@ def card(store: Store, number: int) -> api.IssueCard:
 
 
 def test_sidebar_lists_each_repository_with_its_state_count_and_last_update(
-    store: Store, monkeypatch: pytest.MonkeyPatch
+    store: Store,
 ) -> None:
     for day, (number, slug, status) in enumerate(
         [
@@ -132,9 +131,8 @@ def test_sidebar_lists_each_repository_with_its_state_count_and_last_update(
         ],
         start=1,
     ):
-        saved = f"2026-12-0{day}T10:00:00+00:00"
-        monkeypatch.setattr(sqlite_store, "_now", lambda saved=saved: saved)
-        save(store, number, slug, status=status)
+        updated = f"2026-12-0{day}T10:00:00+00:00"
+        save(store, number, slug, status=status, updated_at=updated)
 
     sidebar = api.sidebar(store)
 
