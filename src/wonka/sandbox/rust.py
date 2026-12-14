@@ -15,6 +15,8 @@ import logging
 import shlex
 import subprocess
 
+from wonka.sandbox import output
+
 logger = logging.getLogger(__name__)
 # The variable the official Rust images set to the toolchain they install.
 _IMAGE_VARIABLE = "RUST_VERSION"
@@ -25,9 +27,7 @@ _PULL_TIMEOUT_SECONDS = 600
 def _podman(arguments: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
     """Run a podman command that starts no container."""
     logger.debug("$ %s", shlex.join(arguments))
-    return subprocess.run(  # noqa: S603
-        arguments, text=True, capture_output=True, timeout=timeout, check=False
-    )
+    return output.run(arguments, timeout)
 
 
 def _environment(image: str) -> list[object] | None:

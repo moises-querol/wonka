@@ -107,6 +107,13 @@ clone_days = 0                   # days a clone is kept; 0 deletes it when the i
 record_days = 30                 # days logs, plans, and archived lessons are kept; 0: at once
 lessons = true                   # false learns no lessons and forgets the kept ones
 
+[sandbox]
+# The OCI runtime Podman runs every container under, as a name Podman knows or
+# a path. Unset, Podman's default runtime runs them on the host's kernel;
+# "runsc" (gVisor) puts a user-space kernel between the code and the host.
+# `wonka doctor` checks that Podman finds it:
+# runtime = "runsc"
+
 [toolchains]
 # The Podman image each toolchain runs the repository's tests, its commands,
 # and its install (`uv sync`, `go mod download`, `cargo fetch`, `npm ci`) in,

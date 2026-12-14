@@ -294,6 +294,13 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         if socket
         else "every repository's code runs in podman",
     )
+    runtime = loaded.sandbox.runtime
+    if runtime:
+        checklist.run(
+            "sandbox runtime",
+            lambda: sandbox.check_runtime(runtime),
+            "Install it where podman finds it, or fix or remove [sandbox] runtime.",
+        )
     try:
         images = _checked_images(loaded)
     except ToolchainError as error:

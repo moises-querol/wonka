@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -41,7 +42,7 @@ from wonka.git import (
 )
 from wonka.models import ModelFactory
 from wonka.plan import command as plan_command
-from wonka.sandbox import podman
+from wonka.sandbox import output, podman
 from wonka.store import branch
 from wonka.toolchain import Toolchain
 from wonka.work import command as work_command
@@ -73,6 +74,22 @@ def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Retry GitHub requests at once instead of waiting between attempts."""
     monkeypatch.setattr(process, "sleep", lambda seconds: None)
     monkeypatch.setattr(account, "sleep", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
+def podman_through_subprocess_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send every podman call through `subprocess.run`, which tests fake.
+
+    The bounded reader starts processes with `Popen`, which no test fakes,
+    so none could start a real podman; tests/sandbox/test_output.py covers it.
+    """
+
+    def captured(arguments: list[str], timeout: float | None) -> CompletedProcess[str]:
+        return subprocess.run(
+            arguments, text=True, capture_output=True, timeout=timeout, check=False
+        )
+
+    monkeypatch.setattr(output, "run", captured)
 
 
 @pytest.fixture(autouse=True)

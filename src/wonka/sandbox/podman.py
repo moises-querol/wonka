@@ -2,7 +2,8 @@
 
 Each container has no network, except for the install, which reaches the
 internet but not the host through a mapped address; it sees only the clone, with its
-`.git` read-only, and starts with only a short allowlist of variables.
+`.git` read-only, and starts with only a short allowlist of variables, no
+capabilities, and no way to gain privileges.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from wonka import confined
 from wonka.git import IssueReference
+from wonka.sandbox import output
 from wonka.sandbox.caches import (
     NPM_VARIABLES,
     cargo_cache,
@@ -32,7 +34,7 @@ from wonka.sandbox.caches import (
     uv_pythons,
 )
 from wonka.sandbox.rust import image_toolchain
-from wonka.settings import serve_workers, workspace_store
+from wonka.settings import sandbox_runtime, serve_workers, workspace_store
 from wonka.toolchain import Toolchain
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,10 @@ _PULL_TIMEOUT_SECONDS = 600
 _INSTALL_NETWORK = "--network=pasta:--no-map-gw,--map-guest-addr,none"
 # What one container may use, so a runaway test cannot take the whole machine.
 _SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
+# No container needs a capability: with --userns=keep-id every command runs as
+# the host user's own uid, never as root, installs and the init process too,
+# and nothing it runs may gain privileges through a setuid file.
+_PRIVILEGES = ("--cap-drop=all", "--security-opt=no-new-privileges")
 _MIN_CPUS = 2
 # The issues a command acts on at once, when it is not `serve`.
 _workers: contextvars.ContextVar[int | None] = contextvars.ContextVar(
@@ -192,6 +198,35 @@ def _mount_source(repository: Path, source: Path) -> str:
     return str(source)
 
 
+def _podman(runtime: str | None) -> list[str]:
+    """Return podman with an OCI runtime, or with podman's own when None."""
+    return ["podman", f"--runtime={runtime}"] if runtime else ["podman"]
+
+
+def check_runtime(runtime: str) -> str:
+    """Return what `wonka doctor` reports of the runtime podman would run with.
+
+    Raises ValueError, with podman's reason, when podman cannot use it.
+    """
+    result = _podman_control(
+        [*_podman(runtime), "info", "--format", "{{json .Host.OCIRuntime}}"],
+        _PROBE_TIMEOUT_SECONDS,
+    )
+    if result.returncode:
+        raise ValueError(
+            f'podman cannot use the runtime "{runtime}": '
+            f"{result.stderr[-_ERROR_TAIL_CHARS:].strip()}"
+        )
+    try:
+        found = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        found = None
+    if not isinstance(found, dict):
+        raise ValueError(f'podman info printed no runtime for "{runtime}"')
+    version = str(found.get("version") or "unknown version").splitlines()[0]
+    return f"containers run under {found.get('path') or runtime}, {version}"
+
+
 def _sandbox_command(
     image: str,
     command: list[str],
@@ -216,13 +251,14 @@ def _sandbox_command(
     `overlay`, what the container writes to the clone is lost when it exits.
     """
     arguments = [
-        "podman",
+        *_podman(sandbox_runtime()),
         "run",
         "--rm",
         "--init",
         "--read-only",
         "--userns=keep-id",
         _INSTALL_NETWORK if network else "--network=none",
+        *_PRIVILEGES,
         *_SANDBOX_LIMITS,
         f"--cpus={_cpu_limit()}",
         "--http-proxy=false",
@@ -267,13 +303,7 @@ def _podman_run(
     logger.debug("$ %s", shlex.join(arguments))
     started = time.monotonic()
     try:
-        result = subprocess.run(  # noqa: S603
-            arguments,
-            text=True,
-            capture_output=True,
-            timeout=timeout + _PODMAN_GRACE_SECONDS,
-            check=False,
-        )
+        result = output.run(arguments, timeout + _PODMAN_GRACE_SECONDS)
     except subprocess.TimeoutExpired:
         logger.debug("sandbox: podman did not return after %d seconds", timeout)
         raise
@@ -552,7 +582,8 @@ def attach(
         )
     # Podman passes its input on only with `-i`, so a piped script reaches the shell.
     terminal = sys.stdin.isatty() and sys.stdout.isatty()
-    arguments[2:2] = ["-it"] if terminal else ["-i"]
+    after_run = arguments.index("run") + 1
+    arguments[after_run:after_run] = ["-it"] if terminal else ["-i"]
     logger.debug("$ %s", shlex.join(arguments))
     started = time.monotonic()
     try:
@@ -582,9 +613,7 @@ def _podman_control(
 ) -> subprocess.CompletedProcess[str]:
     """Run a podman command that starts no container, such as a listing."""
     logger.debug("$ %s", shlex.join(arguments))
-    return subprocess.run(  # noqa: S603
-        arguments, text=True, capture_output=True, timeout=timeout, check=False
-    )
+    return output.run(arguments, timeout)
 
 
 @dataclass(frozen=True)
