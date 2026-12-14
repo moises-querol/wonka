@@ -1,6 +1,7 @@
 """The store kept in one SQLite database in the workspace.
 
-It, `history_rows`, `runs`, `summaries`, `schema`, and the revisions in
+It, `history_rows`, `pull_requests`, `runs`, `summaries`, `schema`, and the
+revisions in
 `migrations/` are the only modules that import `sqlite3` or hold SQL. The
 schema stays portable to Postgres: a log and a plan are JSON text, the plan
 as `wonka.plan.document` encodes it, a log's runs are rows of `runs`, times
@@ -31,7 +32,7 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
-from wonka.store import history_rows, runs, schema, summaries
+from wonka.store import history_rows, pull_requests, runs, schema, summaries
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.store import (
     EVERY_ISSUE,
@@ -40,6 +41,7 @@ from wonka.store.store import (
     LessonOrigin,
     Outage,
     OutageReason,
+    PullRequestCondition,
     RepositoryCounts,
     Store,
     SummaryFilter,
@@ -422,6 +424,7 @@ class SQLiteStore(Store):
                 "UPDATE issues SET log = NULL, plan = NULL WHERE id = ?", tree
             )
             connection.executemany("DELETE FROM runs WHERE issue_id = ?", tree)
+            connection.executemany("DELETE FROM pull_requests WHERE issue_id = ?", tree)
             connection.executemany(
                 "DELETE FROM issues WHERE id = ? "
                 "AND NOT EXISTS (SELECT 1 FROM lessons "
@@ -429,6 +432,32 @@ class SQLiteStore(Store):
                 "AND NOT EXISTS (SELECT 1 FROM issues AS child "
                 "WHERE child.parent_id = issues.id)",
                 tree,
+            )
+
+    def pull_request_condition(
+        self, issue: IssueReference
+    ) -> PullRequestCondition | None:
+        with self._reading() as connection:
+            row = connection.execute(
+                _ISSUE_ID, (*self._names(issue.slug), issue.number)
+            ).fetchone()
+            return None if row is None else pull_requests.read(connection, row[0])
+
+    def learn_pull_request(
+        self,
+        issue: IssueReference,
+        number: int | None,
+        change: Callable[[PullRequestCondition], PullRequestCondition],
+    ) -> PullRequestCondition | None:
+        with self._writing() as connection:
+            row = connection.execute(
+                _ISSUE_ID, (*self._names(issue.slug), issue.number)
+            ).fetchone()
+            if row is None:
+                return None
+            name = f"{issue.slug}#{issue.number}"
+            return pull_requests.learn(
+                connection, name, int(row[0]), number, change, _now()
             )
 
     def finished_at(self, issue: IssueReference) -> datetime | None:
@@ -702,29 +731,14 @@ class SQLiteStore(Store):
             )
 
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
-        for row in rows:
-            counts = (row.tokens, row.runs, row.working_seconds, row.review_rounds)
-            if min(counts) < 0:
-                raise ValueError(
-                    f"Cannot keep the history of {row.slug}#{row.number} for "
-                    f"{row.model}: its tokens, runs, working seconds, and review "
-                    f"rounds are never negative, but they are {counts}."
-                )
+        history_rows.check(rows)
         recorded = _now()
         with self._writing() as connection:
             for row in rows:
+                repository = self._repository(connection, row.slug)
                 connection.execute(
                     history_rows.ADD,
-                    (
-                        self._repository(connection, row.slug),
-                        *(
-                            ",".join(row.toolchains)
-                            if column == "toolchains"
-                            else getattr(row, column)
-                            for column in history_rows.COLUMNS
-                        ),
-                        recorded,
-                    ),
+                    (repository, *history_rows.values(row), recorded),
                 )
 
     def history(self, owner: str) -> list[HistoryRow]:
@@ -758,20 +772,7 @@ class SQLiteStore(Store):
             connection.execute("DELETE FROM outages WHERE model = ?", (model,))
 
     def forget_backups(self, before: datetime | None = None) -> list[str]:
-        """Delete the copies an upgrade or downgrade made, by when they were
-        written, with the files SQLite may have left beside them."""
-        deleted = []
-        for backup in schema.backups(self.path):
-            written = datetime.fromtimestamp(backup.stat().st_mtime, UTC)
-            if before is not None and written >= before:
-                continue
-            for leftover in (
-                backup,
-                *(backup.with_name(backup.name + s) for s in ("-wal", "-shm")),
-            ):
-                leftover.unlink(missing_ok=True)
-            deleted.append(str(backup))
-        return deleted
+        return schema.forget_backups(self.path, before)
 
     def optimize(self) -> None:
         # Refreshes the planner's statistics of the tables that changed most.

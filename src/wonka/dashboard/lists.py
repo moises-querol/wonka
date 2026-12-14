@@ -24,7 +24,15 @@ from wonka.dashboard.groups import (
     status_filter,
 )
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
-from wonka.store import SchemaChangedError, Store, SummaryFilter, SummarySort
+from wonka.store import (
+    Checks,
+    Mergeable,
+    Review,
+    SchemaChangedError,
+    Store,
+    SummaryFilter,
+    SummarySort,
+)
 
 # The most rows one page holds, and how many it holds unless asked.
 MAX_LIMIT = 200
@@ -36,8 +44,9 @@ class ListParams(BaseModel):
 
     `status` is a group of `Counts`, `all`, or a status a log records. `sort`
     is an order of the store's, newest or largest first with a leading `-`.
-    `since` keeps only issues saved at or after it; `stale_after` is in
-    seconds.
+    `since` keeps only issues saved, or whose pull request was learned of, at
+    or after it; `stale_after` is in seconds. `checks`, `review`, and
+    `mergeable` keep only issues whose pull request was last learned to be so.
     """
 
     status: str = "open"
@@ -47,6 +56,9 @@ class ListParams(BaseModel):
     cursor: str | None = None
     limit: Annotated[int, Field(ge=1, le=MAX_LIMIT)] = LIMIT
     since: datetime | None = None
+    checks: Checks | None = None
+    review: Review | None = None
+    mergeable: Mergeable | None = None
     stale_after: Annotated[int, Field(ge=1)] = int(STALE_AFTER.total_seconds())
 
 
@@ -117,13 +129,18 @@ def issue_list(
         title=params.q or None,
         updated_since=None if params.since is None else utc(params.since),
     )
+    for field in ("checks", "review", "mergeable"):
+        if (value := getattr(params, field)) is not None:
+            where = replace(where, **{field: frozenset({value})})
     try:
         page = store.summaries(where, sort, descending, params.cursor, params.limit)
         counts = Counts()
         for _, _, each in scope_counts(store, now, stale_after, params.repository):
             counts = counts.add(each)
         cards = [
-            read_card(store, IssueReference.from_slug(row.slug, row.number, host))
+            read_card(
+                store, IssueReference.from_slug(row.slug, row.number, host)
+            ).model_copy(update={"pull_request_condition": row.condition})
             for row in page.summaries
         ]
     except SchemaChangedError as error:

@@ -147,6 +147,11 @@ h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .badge.running { color: var(--running); background: var(--running-bg); border-color: #f3e68a; }
 .badge.failed { color: var(--failed); background: var(--failed-bg); border-color: #f5c6c6; }
 .badge.passed { color: var(--passed); background: var(--passed-bg); border-color: #c3ebcd; }
+.condition { display: flex; flex-wrap: wrap; gap: 4px; }
+.condition .badge { font-size: 11px; padding: 0 6px; }
+.row .condition { margin-top: 4px; padding-left: 20px; }
+.subtitle + .condition { margin: -4px 0 10px; }
+.summary-row .condition { flex-wrap: nowrap; }
 .trace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .run { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 2px;
   border: 1px dashed var(--border); border-radius: var(--radius); }
@@ -294,7 +299,7 @@ a.stat:hover { text-decoration: none; }
   margin-bottom: 22px; }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; }
 .panel-head a { color: var(--muted); font-size: 12px; }
-.summary-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px;
+.summary-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px;
   padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
 .summary-row:first-child { border-top: 0; }
 .summary-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -302,7 +307,7 @@ a.stat:hover { text-decoration: none; }
 .summary-row .where, .summary-row .since, .muted { color: var(--muted); }
 .section-title { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
 .repo-row { display: grid; align-items: center; gap: 8px; padding: 9px 14px;
-  grid-template-columns: minmax(180px, 2fr) repeat(8, minmax(48px, 1fr)) 110px;
+  grid-template-columns: minmax(180px, 2fr) repeat(12, minmax(48px, 1fr)) 110px;
   border-top: 1px solid var(--border); border-left: 3px solid var(--border); }
 .repo-row.head { border-top: 0; background: var(--panel); }
 .repo-row.running { border-left-color: var(--running-edge); }
@@ -325,3 +330,4 @@ a.stat:hover { text-decoration: none; }
 .page-button { padding: 5px 12px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
 .page-button:disabled { color: var(--faint); cursor: default; }
+.repo-table { overflow-x: auto; }

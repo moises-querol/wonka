@@ -9,6 +9,7 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Queue
@@ -18,7 +19,8 @@ from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.model_errors import explained
 from wonka.serve.base import base_delivery, marker_label
-from wonka.serve.events import Router, signed
+from wonka.serve.conditions import observations
+from wonka.serve.events import Payload, Router, payload_slug, signed
 from wonka.serve.store import Delivery, DeliveryStore, delivery_id
 from wonka.settings import (
     base_branch,
@@ -30,8 +32,9 @@ from wonka.settings import (
     serve_workers,
     status_label_prefix,
     workspace_root,
+    workspace_store,
 )
-from wonka.store import SchemaChangedError
+from wonka.store import SchemaChangedError, Store
 from wonka.work.command import commands_step, step
 from wonka.work.in_review import issues_in_review
 
@@ -223,6 +226,9 @@ class Receiver:
     signature and the JSON and stores the delivery before it answers; the
     routing thread takes the deliveries in the order they came and queues
     the steps they call for. A delivery leaves the store once those finish.
+
+    Before it routes a delivery, it keeps in `conditions`, Wonka's store,
+    what the delivery says of the pull requests of issues in it.
     """
 
     def __init__(
@@ -232,11 +238,13 @@ class Receiver:
         queue: StepQueue,
         store: DeliveryStore,
         sleep: Callable[[float], object] | None = None,
+        conditions: Callable[[], Store] = workspace_store,
     ) -> None:
         self.secret = secret
         self.router = router
         self.queue = queue
         self.store = store
+        self.conditions = conditions
         queue.finished = store.complete
         self.stopping = threading.Event()
         # Waiting between attempts ends early once the server stops.
@@ -365,6 +373,7 @@ class Receiver:
         """Queue the steps a delivery calls for; say what was done and whether
         the delivery waits on a step."""
         event, payload = delivery.event, delivery.payload
+        self._learn(event, payload)
         references = list(dict.fromkeys(self.router.route(event, payload)))
         cancelled = [
             reference
@@ -385,6 +394,23 @@ class Receiver:
             f"{reference.slug}#{reference.number} {outcome}"
             for reference, outcome in zip(references, outcomes, strict=True)
         ), True
+
+    def _learn(self, event: str, payload: Payload) -> None:
+        """Keep what a delivery says of the pull requests of issues in the
+        store; a value the store refuses is reported, and routing goes on."""
+        slug = payload_slug(payload)
+        found = [] if slug is None else observations(event, payload)
+        at = datetime.now(UTC).isoformat(timespec="seconds")
+        for seen in found:
+            for reference in self.router.branch_issues(str(slug), seen.branch):
+                try:
+                    self.conditions().learn_pull_request(
+                        reference,
+                        seen.number,
+                        lambda condition, seen=seen: seen.apply(condition, at),
+                    )
+                except ValueError as error:
+                    self.report(event, f"not learned: {error}")
 
     @staticmethod
     def report(event: str, outcome: str) -> None:

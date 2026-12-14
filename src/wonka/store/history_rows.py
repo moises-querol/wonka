@@ -55,3 +55,23 @@ def read_row(row: Sequence[object]) -> HistoryRow:
         toolchains=tuple(toolchains.split(",")) if toolchains else (),
         **cast(dict[str, Any], values),
     )
+
+
+def check(rows: Sequence[HistoryRow]) -> None:
+    """Raise `ValueError` naming the issue and model of a negative count."""
+    for row in rows:
+        counts = (row.tokens, row.runs, row.working_seconds, row.review_rounds)
+        if min(counts) < 0:
+            raise ValueError(
+                f"Cannot keep the history of {row.slug}#{row.number} for "
+                f"{row.model}: its tokens, runs, working seconds, and review "
+                f"rounds are never negative, but they are {counts}."
+            )
+
+
+def values(row: HistoryRow) -> tuple[object, ...]:
+    """The row's values in `COLUMNS` order, as `ADD` binds them."""
+    return tuple(
+        ",".join(row.toolchains) if column == "toolchains" else getattr(row, column)
+        for column in COLUMNS
+    )

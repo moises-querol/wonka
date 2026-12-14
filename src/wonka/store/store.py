@@ -11,7 +11,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -29,6 +29,10 @@ Outcome = Literal["merged", "closed"]
 # What issue summaries can be sorted by. Ties fall back to the issue's row,
 # so every order is total and a cursor resumes it exactly.
 SummarySort = Literal["updated", "created", "number", "title", "status", "repository"]
+# A pull request's checks, its review, and whether it merges without conflict.
+Checks = Literal["passing", "failing", "pending"]
+Review = Literal["approved", "changes_requested", "none"]
+Mergeable = Literal["clean", "conflict", "unknown"]
 
 
 class IssueHeldError(ValueError):
@@ -105,14 +109,52 @@ class HistoryRow:
 
 
 @dataclass(frozen=True)
+class PullRequestCondition:
+    """What Wonka last learned of an issue's pull request.
+
+    Each of `checks`, `review`, and `mergeable` is None until learned, and
+    its `_at` is the ISO 8601 UTC time it last changed.
+    """
+
+    checks: Checks | None = None
+    checks_at: str | None = None
+    review: Review | None = None
+    review_at: str | None = None
+    mergeable: Mergeable | None = None
+    mergeable_at: str | None = None
+
+    def learned(
+        self,
+        at: str,
+        checks: Checks | None = None,
+        review: Review | None = None,
+        mergeable: Mergeable | None = None,
+    ) -> PullRequestCondition:
+        """This condition with each value given; one that changes is dated `at`."""
+        changes: dict[str, str] = {}
+        for name, value in (
+            ("checks", checks),
+            ("review", review),
+            ("mergeable", mergeable),
+        ):
+            if value is not None and value != getattr(self, name):
+                changes[name] = value
+                changes[f"{name}_at"] = at
+        return replace(self, **changes)  # type: ignore[arg-type]
+
+
+@dataclass(frozen=True)
 class SummaryFilter:
     """Which issues a summary covers: every field given must hold.
 
     `statuses` matches an issue whose status is any of them, `not_statuses`
     one whose status is set and none of them. `finished` matches on whether
     the issue was saved merged or closed, `title` on a case-insensitive part
-    of its title. Times compare with when the issue was last saved, or first
-    saved merged or closed.
+    of its title. `checks`, `review`, and `mergeable` match an issue whose
+    pull request was last learned to be in any of them. Times compare with
+    when the issue was last saved, or first saved merged or closed;
+    `updated_since` matches too an issue whose pull request was learned of
+    since.
     """
 
     repository: str | None = None
@@ -122,6 +164,9 @@ class SummaryFilter:
     waiting: bool | None = None
     pull_request: bool | None = None
     title: str | None = None
+    checks: frozenset[Checks] = frozenset()
+    review: frozenset[Review] = frozenset()
+    mergeable: frozenset[Mergeable] = frozenset()
     updated_since: datetime | None = None
     updated_before: datetime | None = None
     finished_since: datetime | None = None
@@ -150,6 +195,7 @@ class IssueSummary:
     it waits for a person in) are None until a log records them. Times are
     ISO 8601 UTC: `updated_at` is its last save, `finished_at` its first save
     merged or closed. `runs` counts its runs; `last_run` is the latest one.
+    `condition` is what was learned of its pull request, None while nothing.
     """
 
     slug: str
@@ -163,6 +209,7 @@ class IssueSummary:
     finished_at: str | None
     runs: int = 0
     last_run: RunSummary | None = None
+    condition: PullRequestCondition | None = None
 
 
 @dataclass(frozen=True)
@@ -259,6 +306,28 @@ class Store(ABC):
     ) -> list[RepositoryCounts]:
         """Per repository with issues `where` matches, by slug, how many of
         them each named filter of `counts` matches; no log is read."""
+
+    @abstractmethod
+    def pull_request_condition(
+        self, issue: IssueReference
+    ) -> PullRequestCondition | None:
+        """What was learned of the issue's current pull request, if anything."""
+
+    @abstractmethod
+    def learn_pull_request(
+        self,
+        issue: IssueReference,
+        number: int | None,
+        change: Callable[[PullRequestCondition], PullRequestCondition],
+    ) -> PullRequestCondition | None:
+        """Keep what `change` makes of the condition of the issue's pull request.
+
+        Only an issue whose stored log records pull request `number`, any
+        number when None, is changed; for any other this returns None and
+        changes nothing. `change` gets the condition kept, empty when none is
+        or it was of an earlier pull request; no other change comes between.
+        Returns the condition kept.
+        """
 
     @abstractmethod
     def finished_at(self, issue: IssueReference) -> datetime | None:

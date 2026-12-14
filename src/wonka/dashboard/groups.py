@@ -30,7 +30,10 @@ class Counts(BaseModel):
     `running` counts the issues a call works on, `stale` those of them saved
     no later than `stale_after` ago. `waiting` ones wait for a person, and
     `pull_requests` are unfinished issues with a pull request. The merged
-    ones count from midnight UTC, and from Monday's for `merged_week`.
+    ones count from midnight UTC, and from Monday's for `merged_week`. The
+    last four count unfinished issues by what was last learned of their pull
+    request: failing checks, changes requested, a conflict, or ready to merge
+    with checks passing, approved, and no conflict.
     """
 
     issues: int = 0
@@ -42,6 +45,10 @@ class Counts(BaseModel):
     merged_today: int = 0
     merged_week: int = 0
     stale: int = 0
+    checks_failing: int = 0
+    changes_requested: int = 0
+    conflicts: int = 0
+    ready: int = 0
 
     def add(self, other: Counts) -> Counts:
         return Counts(
@@ -70,6 +77,17 @@ def filters(now: datetime, stale_after: timedelta) -> dict[str, SummaryFilter]:
         "merged_today": SummaryFilter(statuses=merged, finished_since=today),
         "merged_week": SummaryFilter(statuses=merged, finished_since=week),
         "stale": SummaryFilter(not_statuses=_RESTING, updated_before=now - stale_after),
+        "checks_failing": SummaryFilter(finished=False, checks=frozenset({"failing"})),
+        "changes_requested": SummaryFilter(
+            finished=False, review=frozenset({"changes_requested"})
+        ),
+        "conflicts": SummaryFilter(finished=False, mergeable=frozenset({"conflict"})),
+        "ready": SummaryFilter(
+            finished=False,
+            checks=frozenset({"passing"}),
+            review=frozenset({"approved"}),
+            mergeable=frozenset({"clean"}),
+        ),
     }
 
 

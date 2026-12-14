@@ -1,0 +1,59 @@
+{
+  "action": "rerequested",
+  "check_suite": {
+    "id": 118578147,
+    "node_id": "MDEwOkNoZWNrU3VpdGUxMTg1NzgxNDc=",
+    "head_branch": "wonka/42-x",
+    "head_sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "status": "queued",
+    "conclusion": null,
+    "url": "https://api.github.com/repos/acme/widgets/check-suites/118578147",
+    "before": "146e867f55c26428e5f9fade55a9bbf5e95a7912",
+    "after": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "pull_requests": [
+      {
+        "url": "https://api.github.com/repos/acme/widgets/pulls/7",
+        "id": 1934,
+        "number": 7,
+        "head": {
+          "ref": "wonka/42-x",
+          "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "repo": {
+            "id": 1296269,
+            "name": "widgets"
+          }
+        },
+        "base": {
+          "ref": "main",
+          "sha": "f95f852bd8fca8fcc58a9a2d6c842781e32a215e",
+          "repo": {
+            "id": 1296269,
+            "name": "widgets"
+          }
+        }
+      }
+    ],
+    "app": {
+      "id": 15368,
+      "slug": "github-actions",
+      "name": "GitHub Actions"
+    },
+    "created_at": "2026-12-08T17:30:02Z",
+    "updated_at": "2026-12-08T17:31:05Z",
+    "latest_check_runs_count": 2
+  },
+  "repository": {
+    "id": 1296269,
+    "node_id": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+    "name": "widgets",
+    "full_name": "acme/widgets",
+    "private": false,
+    "default_branch": "main",
+    "html_url": "https://github.com/acme/widgets"
+  },
+  "sender": {
+    "login": "octocat",
+    "id": 1,
+    "type": "User"
+  }
+}
