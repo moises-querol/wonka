@@ -262,3 +262,33 @@ def test_conflicts_are_not_read_through_a_linked_folder(tmp_path: Path) -> None:
 
     assert repository.conflict_markers(["linked/app.py"]) == []
     assert repository.conflict_hunks(["linked/app.py"]) == ""
+
+
+def test_a_conflict_with_the_base_branch_is_found_without_changing_the_branch(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    conflicting_branch(repository, push_to_origin)
+    (repository.path / "notes.txt").write_text("in progress\n", encoding="utf-8")
+    before = repository.head_commit()
+
+    assert repository.conflicts_with_base()
+
+    assert repository.head_commit() == before
+    assert repository.dirty_files() == {"notes.txt"}
+    assert not (repository.path / ".git" / "rebase-merge").exists()
+    assert not (repository.path / ".git" / "MERGE_HEAD").exists()
+
+
+def test_a_branch_that_merges_cleanly_has_no_conflict_with_the_base_branch(
+    repository: Repository, push_to_origin: Callable[..., None]
+) -> None:
+    repository.create_branch("42-add-a-feature")
+    commit_file(repository.path, "feature.py", "FEATURE = 1\n")
+    push_to_origin("upstream.py", "UPSTREAM = 1\n")
+    repository.fetch()
+    before = repository.head_commit()
+
+    assert not repository.conflicts_with_base()
+
+    assert repository.head_commit() == before
+    assert not (repository.path / "upstream.py").exists()

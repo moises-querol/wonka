@@ -266,11 +266,15 @@ class SQLiteStore(Store):
         issue: IssueReference,
         column: IssueText,
         value: str,
+        now: str,
+        updated_at: str | None = None,
     ) -> None:
+        """Save the issue's log or plan; it changed `now` unless `updated_at`
+        says when."""
         repository = self._repository(connection, issue.slug)
-        now = _now()
         connection.execute(
-            _SAVE_ISSUE[column], (repository, issue.number, value, now, now)
+            _SAVE_ISSUE[column],
+            (repository, issue.number, value, now, updated_at or now),
         )
 
     def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
@@ -309,17 +313,26 @@ class SQLiteStore(Store):
     def save_log(self, issue: IssueReference, log: Mapping[str, object]) -> None:
         """Save the log, its runs in `runs`, and when the issue finished: at
         the first save of a merged or closed status, until a later save has
-        neither."""
+        neither. The issue changed when the log's `updated_at` says."""
         finished = log.get("status") in FINISHED
+        updated_at = log.get("updated_at")
+        now = _now()
         fields, rows = runs.split(f"{issue.slug}#{issue.number}", log)
         with self._writing() as connection:
-            self._save(connection, issue, "log", json.dumps(fields))
+            self._save(
+                connection,
+                issue,
+                "log",
+                json.dumps(fields),
+                now,
+                updated_at if isinstance(updated_at, str) else None,
+            )
             runs.save(connection, self._issue_row(connection, issue), rows)
             connection.execute(
                 "UPDATE issues SET finished_at = CASE WHEN ? "  # noqa: S608
-                "THEN COALESCE(finished_at, updated_at) ELSE NULL END "
+                "THEN COALESCE(finished_at, ?) ELSE NULL END "
                 f"WHERE id = ({_ISSUE_ID})",
-                (finished, *self._names(issue.slug), issue.number),
+                (finished, now, *self._names(issue.slug), issue.number),
             )
 
     def plan(self, issue: IssueReference) -> str | None:
@@ -328,7 +341,7 @@ class SQLiteStore(Store):
 
     def save_plan(self, issue: IssueReference, plan: str) -> None:
         with self._writing() as connection:
-            self._save(connection, issue, "plan", encode_plan(plan))
+            self._save(connection, issue, "plan", encode_plan(plan), _now())
 
     def set_parent(self, issue: IssueReference, parent: IssueReference) -> None:
         with self._writing() as connection:

@@ -501,6 +501,10 @@ comment.
 | `rebase` (default) | Rebases the branch onto it and force-pushes the result |
 | `merge` | Merges it into the branch, with a merge commit under Wonka's name, and pushes without force, so commits others pulled or reviewed stay as they were |
 
+Wonka updates the branch only when it starts a run on it, such as for a
+comment, a failed check, or a conflict with the base branch. A pull request
+with nothing to do stays behind the base branch.
+
 With `merge` and `squash = false`, the branch's history is never rewritten;
 with `squash` on, it is force-pushed only once, when Wonka first marks it
 ready. Switching from `merge` back to `rebase` replays the branch's commits one
@@ -1146,6 +1150,9 @@ wonka log https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
 
 - `status` is the current phase, such as `implementing`, `testing`, or
   `reviewing`.
+- `updated_at` is when the issue last made progress: a run, a change of
+  status, or its pull request marked ready. A call that finds nothing to do
+  leaves it as it was.
 - `runs` holds every round, test result, review verdict, and lesson.
 - `tool_calls`, on each agent's entry, lists what the agent asked for. `turn` is
   the turn that asked, numbered from 1 each time the agent starts, so a review
@@ -1481,7 +1488,7 @@ merged or closed.
 | Data | Where | Deleted |
 | --- | --- | --- |
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
-| Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the log was last updated |
+| Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the issue last made progress |
 | History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the issue's log and plan are deleted, `--purge` included |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |

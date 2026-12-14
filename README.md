@@ -104,7 +104,7 @@ on. The rest of the team only uses it from GitHub.
   Moonshot AI (Kimi), DeepSeek, Qwen Cloud, Z.ai (GLM), Xiaomi MiMo, or
   OpenRouter. A local
   [Ollama](https://ollama.com) model works too.
-- Linux or macOS, with [git](https://git-scm.com/downloads), the
+- Linux or macOS, with [git](https://git-scm.com/downloads) 2.38 or later, the
   [GitHub CLI](https://cli.github.com/) (`gh`),
   [Podman](https://podman.io/docs/installation), and
   [passt](https://passt.top/). The installer below installs the missing ones

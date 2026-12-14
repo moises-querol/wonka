@@ -71,6 +71,47 @@ def test_writing_a_log_untouched_keeps_its_time(tmp_path: Path) -> None:
     assert workspace.store.log(ISSUE) == log
 
 
+def test_a_log_that_holds_its_time_moves_it_only_on_a_status_change(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+    log.data["updated_at"] = "2020-01-01T00:00:00+00:00"
+    log.touch = False
+
+    log.set(branch="wonka/42-add-a-feature")
+    with log.step("clone"):
+        pass
+    log.save()
+    log.set(status="pr_open")
+    moved = log.workspace.store.log(ISSUE)
+    log.set(status="pr_open", branch="wonka/42-other")
+
+    assert moved is not None
+    assert moved["branch"] == "wonka/42-add-a-feature"
+    assert str(moved["updated_at"]) > "2020-01-01T00:00:00+00:00"
+    assert log.touch
+
+
+def test_a_log_that_holds_its_time_keeps_it_through_bookkeeping(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+    log.data["updated_at"] = "2020-01-01T00:00:00+00:00"
+    log.data["status"] = "pr_open"
+    log.touch = False
+
+    log.set(branch="wonka/42-add-a-feature")
+    with log.step("branch"):
+        pass
+    log.set(status="pr_open")
+    log.settle_last_step()
+
+    saved = log.workspace.store.log(ISSUE)
+    assert saved is not None
+    assert saved["branch"] == "wonka/42-add-a-feature"
+    assert saved["updated_at"] == "2020-01-01T00:00:00+00:00"
+
+
 def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
     workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
     workspace.store.save_log(ISSUE, {"version": 99})

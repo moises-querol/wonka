@@ -129,6 +129,21 @@ def test_an_issue_records_when_it_started_changed_and_finished(
     assert reopened["finished_at"] is None
 
 
+def test_an_issue_changed_when_its_log_says_and_finished_when_first_saved_so(
+    store: SQLiteStore, database: sqlite3.Connection
+) -> None:
+    store.save_log(ISSUE, {"status": "pr_open", "updated_at": "2020-01-01T00:00:00"})
+    open_row = _issue(database, 42)
+    store.save_log(ISSUE, {"status": "merged", "updated_at": "2020-01-02T00:00:00"})
+    merged = _issue(database, 42)
+
+    assert open_row is not None
+    assert merged is not None
+    assert open_row["updated_at"] == "2020-01-01T00:00:00"
+    assert merged["updated_at"] == "2020-01-02T00:00:00"
+    assert str(merged["finished_at"]) > "2020-01-02T00:00:00"
+
+
 def test_a_marker_row_starts_over_at_its_first_text(
     store: SQLiteStore, database: sqlite3.Connection
 ) -> None:

@@ -270,6 +270,24 @@ class Repository:
         self.abort_update()
         return False
 
+    def conflicts_with_base(self) -> bool:
+        """Report whether merging the fetched base branch would conflict.
+
+        The merge happens in memory with `git merge-tree` (git 2.38 or later),
+        so the branch and its working tree stay as they are. A rebase can still
+        stop on a commit when the merge would not, and the reverse.
+        """
+        result = execute(
+            ["git", "merge-tree", "--write-tree", self._remote_base(), "HEAD"],
+            cwd=self.path,
+            timeout=self.timeout,
+            environment=self._environment(),
+        )
+        if result.returncode not in (0, 1):
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise GitError(f"git failed: {detail}")
+        return result.returncode == 1
+
     def start_update(self, method: UpdateMethod = "rebase") -> Conflict | None:
         """Start rebasing onto, or merging, the fetched base branch.
 

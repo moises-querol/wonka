@@ -238,6 +238,45 @@ def test_running_out_of_rounds_fails_without_publishing_then_resumes(
     assert git(origin, "show", f"{BRANCH}:feature.py") == "VALUE = 3"
 
 
+OLD = "2020-01-01T00:00:00+00:00"
+
+
+def _checked_long_ago(plan: StoredPlan) -> None:
+    log = read_log(plan)
+    log["updated_at"] = OLD
+    write_log(plan, log)
+
+
+def test_a_call_with_nothing_to_do_keeps_when_the_issue_last_progressed(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    publish_first(plan, agent_runs)
+    github.checks_ran_on(read_log(plan)["head_commit"])
+    assert cli.main(["apply", str(plan)]) == 0
+    _checked_long_ago(plan)
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert len(log["runs"]) == 1
+    assert log["updated_at"] == OLD
+
+
+def test_a_run_moves_when_the_issue_last_progressed(
+    plan: StoredPlan, agent_runs: FakeAgentRuns
+) -> None:
+    publish_first(plan, agent_runs)
+    _checked_long_ago(plan)
+    plan.write_text("# Generated plan\n\nAlso add docs.\n", encoding="utf-8")
+    agent_runs.script = [writes("README.md", "# Docs\n"), verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    log = read_log(plan)
+    assert len(log["runs"]) == 2
+    assert log["updated_at"] > OLD
+
+
 def test_an_edited_plan_is_applied_to_the_existing_pull_request(
     plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
