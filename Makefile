@@ -5,8 +5,9 @@
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
 
-install: ## Install missing dependencies and the wonka command, then run wonka setup
+install: ## Install missing dependencies and the wonka command, run wonka setup, then install the commit hook
 	./install.sh
+	uv run pre-commit install
 
 reinstall: ## Replace the installed wonka command with the checkout's current code
 	uv tool install --force --reinstall .
@@ -25,9 +26,9 @@ test: ## Run the test suite
 test-slow: ## Run the timing tests the suite leaves out
 	uv run pytest -m slow
 
-lint: ## Check the code with Ruff and its types with pyright, without changing it
-	uv run ruff check src/ tests/
-	uv run ruff format --check src/ tests/
+lint: ## Run the pre-commit hooks on every file, fixing what they can, then pyright
+	@# --all-files would skip files not yet added to git, such as an agent's new ones.
+	git ls-files -z --cached --others --exclude-standard | xargs -0 uv run pre-commit run --files
 	uv run pyright
 
 docs: ## Build the documentation site into site/, failing on broken links

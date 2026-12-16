@@ -18,9 +18,10 @@ change, and never run the whole `make test`:
   command runs, and `wonka.clean.retention.learn_merged` imports the learning
   step when it runs. "Model SDKs" in `docs/ARCHITECTURE.md` says which modules
   may import an SDK.
-- Format with Ruff, and run `make lint` before you finish; CI fails on any
-  file `ruff format --check src/ tests/` would change. Where `make` cannot
-  run, run `ruff check src/ tests/` and `ruff format --check src/ tests/`.
+- Format with Ruff, and run `make lint` before you finish; it runs the
+  `.pre-commit-config.yaml` hooks on every file, then pyright, and CI fails
+  on any file a hook would change. Where `make` cannot run, run
+  `uv run pre-commit run --all-files` and `uv run pyright`.
 - Add meaningful tests for new features.
 - Fix a bug test first: write a test that reproduces it and see it fail, then
   fix the code and see the same test pass.

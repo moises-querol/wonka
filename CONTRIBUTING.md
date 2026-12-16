@@ -23,10 +23,12 @@ latest code first.
 and lint need no install step. Use `uv run wonka` to run the checkout's code
 directly instead of the installed command.
 
-Run `uvx pre-commit install` once in each clone or worktree you commit from.
-Each commit then fixes whitespace, applies Ruff's fixes and format to `src/`
-and `tests/`, and stops on invalid YAML or TOML, large files, or a private
-key. Pyright is left to `make lint`.
+`make install` also installs a pre-commit hook, which every worktree of the
+clone shares; in another clone, run `uv run pre-commit install`. Each commit
+then runs the `.pre-commit-config.yaml` hooks on its files: they fix
+whitespace, apply Ruff's fixes and format to `src/` and `tests/`, and stop on
+invalid YAML or TOML, large files, or a private key. Every hook runs a tool
+locked in `uv.lock`, so they work offline.
 
 ### Dev mode
 
@@ -55,7 +57,7 @@ workspace never upgrades `wonka.db` past what the installed Wonka reads.
 ```bash
 make test       # uv run pytest -n auto
 make test-slow  # the timing tests marked slow, which make test leaves out
-make lint       # what CI runs: Ruff check and format check, then pyright, changing nothing
+make lint       # what CI runs: the pre-commit hooks on every file, fixing what they can, then pyright
 make docs       # build the documentation site into site/, failing on broken links
 make docs-serve # preview the documentation site locally
 ```
