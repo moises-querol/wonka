@@ -1,0 +1,50 @@
+# Every hook runs a tool of the dev dependency group from uv.lock, so pre-commit
+# downloads nothing and `make lint` runs offline, as in Wonka's sandbox.
+# `make install` installs the commit hook.
+repos:
+  - repo: local
+    hooks:
+      - id: trailing-whitespace
+        name: trim trailing whitespace
+        entry: uv run --no-sync trailing-whitespace-fixer
+        language: system
+        types: [text]
+        # Templates keep a space after `- [ ]` and `1.` for the author to type after.
+        exclude: ^\.github/.*\.md$
+      - id: end-of-file-fixer
+        name: fix end of files
+        entry: uv run --no-sync end-of-file-fixer
+        language: system
+        types: [text]
+      - id: check-yaml
+        name: check yaml
+        entry: uv run --no-sync check-yaml --unsafe
+        language: system
+        types: [yaml]
+      - id: check-toml
+        name: check toml
+        entry: uv run --no-sync check-toml
+        language: system
+        types: [toml]
+      - id: check-added-large-files
+        name: check for added large files
+        entry: uv run --no-sync check-added-large-files
+        language: system
+      - id: detect-private-key
+        name: detect private key
+        entry: uv run --no-sync detect-private-key
+        language: system
+        types: [text]
+        exclude: ^tests/test_redact\.py$
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check --fix
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|tests)/
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --no-sync ruff format
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|tests)/

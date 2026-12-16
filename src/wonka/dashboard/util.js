@@ -156,4 +156,3 @@ function trace(card) {
   row.append(chip("Pull request", steps.pull_request.state, steps.pull_request.url));
   return row;
 }
-
