@@ -1,0 +1,31 @@
+# Install once per clone or worktree: uvx pre-commit install
+# Ruff runs from the project environment, so its version is the one in uv.lock
+# that `make lint` and CI use.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # Templates keep a space after `- [ ]` and `1.` for the author to type after.
+        exclude: ^\.github/.*\.md$
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--unsafe]
+      - id: check-toml
+      - id: check-added-large-files
+      - id: detect-private-key
+        exclude: ^tests/test_redact\.py$
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check --fix
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|tests)/
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --no-sync ruff format
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|tests)/

@@ -23,6 +23,11 @@ latest code first.
 and lint need no install step. Use `uv run wonka` to run the checkout's code
 directly instead of the installed command.
 
+Run `uvx pre-commit install` once in each clone or worktree you commit from.
+Each commit then fixes whitespace, applies Ruff's fixes and format to `src/`
+and `tests/`, and stops on invalid YAML or TOML, large files, or a private
+key. Pyright is left to `make lint`.
+
 ### Dev mode
 
 `WONKA_DEV=1`, in the environment or a worktree's `.env`, turns on dev mode
