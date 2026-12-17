@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -346,29 +347,122 @@ def test_summaries_name_no_issue_of_another_host(filled: Store) -> None:
     assert other.count_summaries({}) == []
 
 
-def test_counts_and_pages_scan_the_summary_index_not_the_logs(filled: Store) -> None:
-    """Each row's log spills over pages, so the scan must stay in the index."""
+def test_each_count_agrees_with_the_page_of_the_same_filter(
+    filled: Store, clock: Clock
+) -> None:
+    """Counts split by the issues each filter can match; a page reads them all."""
+    _save(filled, clock, "acme/gadgets", 7, "09:00", "merged")
+    _save(filled, clock, "acme/gadgets", 8, "11:00", "closed")
+    # Merged, then saved open again, which clears when it finished.
+    _save(filled, clock, "acme/widgets", 10, "11:01", "merged")
+    _save(filled, clock, "acme/widgets", 10, "11:02", "pr_open")
+    filled.learn_pull_request(
+        IssueReference("acme", "widgets", 4),
+        9,
+        lambda kept: replace(kept, checks="failing", mergeable="conflict"),
+    )
+    filled.learn_pull_request(
+        IssueReference("acme", "gadgets", 5),
+        10,
+        lambda kept: replace(kept, checks="passing", review="approved"),
+    )
+    named = {
+        "open": SummaryFilter(finished=False),
+        "running": SummaryFilter(not_statuses=frozenset({"new", "merged", "closed"})),
+        "failed": SummaryFilter(statuses=frozenset({"failed"})),
+        "finished": SummaryFilter(finished=True),
+        "merged": SummaryFilter(statuses=frozenset({"merged"})),
+        "merged_since": SummaryFilter(
+            statuses=frozenset({"merged"}), finished_since=_at("10:00")
+        ),
+        "ended_since": SummaryFilter(finished_since=_at("10:30")),
+        "waiting": SummaryFilter(waiting=True),
+        "stale": SummaryFilter(
+            not_statuses=frozenset({"merged", "closed"}), updated_before=_at("10:03")
+        ),
+        "failing": SummaryFilter(finished=False, checks=frozenset({"failing"})),
+        "approved": SummaryFilter(review=frozenset({"approved"})),
+        "titled": SummaryFilter(title="issue 1"),
+    }
+
+    for where in (
+        SummaryFilter(),
+        SummaryFilter(repository="acme/widgets"),
+        SummaryFilter(pull_request=True),
+    ):
+        counts = filled.count_summaries(named, where)
+        for row in counts:
+            scope = replace(where, repository=row.slug)
+            assert row.issues == len(_numbers(filled, scope))
+            assert row.counts == {
+                name: len(
+                    _numbers(
+                        filled,
+                        replace(
+                            each,
+                            repository=row.slug,
+                            pull_request=where.pull_request,
+                        ),
+                    )
+                )
+                for name, each in named.items()
+            }, (where, row.slug)
+        assert {row.slug for row in counts} == (
+            {"acme/widgets"} if where.repository else {"acme/gadgets", "acme/widgets"}
+        )
+    assert filled.count_summaries(named)[1].counts == {
+        "open": 5,
+        "running": 4,
+        "failed": 1,
+        "finished": 0,
+        "merged": 0,
+        "merged_since": 0,
+        "ended_since": 0,
+        "waiting": 1,
+        "stale": 3,
+        "failing": 1,
+        "approved": 0,
+        "titled": 2,
+    }
+
+
+def test_counts_and_pages_read_indexes_not_the_logs(filled: Store) -> None:
+    """Each row's log spills over pages, so every scan must stay in an index."""
     assert isinstance(filled, SQLiteStore)
     statements: list[str] = []
     connection = filled._connection()
     connection.set_trace_callback(statements.append)
     try:
         filled.count_summaries(
-            {"failed": SummaryFilter(statuses=frozenset({"failed"}))}
+            {
+                "failed": SummaryFilter(statuses=frozenset({"failed"})),
+                "merged": SummaryFilter(
+                    statuses=frozenset({"merged"}), finished_since=_at("10:00")
+                ),
+            }
         )
         filled.summaries(SummaryFilter(finished=False, title="issue"), limit=2)
     finally:
         connection.set_trace_callback(None)
 
-    plans = {
-        statement: " / ".join(
+    plans = [
+        " / ".join(
             str(row[3]) for row in connection.execute(f"EXPLAIN QUERY PLAN {statement}")
         )
         for statement in statements
         if statement.startswith("SELECT") and "FROM issues" in statement
-    }
-    assert len(plans) == 2, plans
-    for plan in plans.values():
-        assert "issues USING COVERING INDEX issues_summarized" in plan or (
-            "issues USING INDEX issues_summarized" in plan
+    ]
+    assert len(plans) == 4, plans
+    for plan, index in zip(
+        plans,
+        (
+            "issues_by_repository",
+            "issues_unfinished",
+            "issues_by_finished",
+            "issues_summarized",
+        ),
+        strict=True,
+    ):
+        assert f"USING INDEX {index}" in plan or (
+            f"USING COVERING INDEX {index}" in plan
         ), plan
