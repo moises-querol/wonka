@@ -97,6 +97,28 @@ revision follows are in `docs/ARCHITECTURE.md`.
    check` finds nothing to do, then try `uv run alembic downgrade -1` and
    `uv run alembic upgrade head` on the scratch database.
 
+## Measure the store at a team's volume
+
+`scripts/store_scale.py` builds a store at the head schema with generated
+issues, then times the dashboard API, `save_log`, and `Store.history` on it.
+Measure 4,000 pull requests a day with 365 days of logs and of history, the
+defaults:
+
+```bash
+uv run python scripts/store_scale.py build reports/store-scale-workspace
+uv run python scripts/store_scale.py measure reports/store-scale-workspace
+```
+
+- `build` takes an empty folder; `--pull-requests-per-day`, `--log-days`,
+  `--history-days`, and `--repositories` change the volume.
+- The rows are as many as the volume makes; texts are shorter than real
+  ones, about 10 GB in all. `Shape` in the script states every proportion.
+- `measure` prints each call's median and slowest time, and writes
+  `reports/store-scale-<time>-<commit>.json`: the timings, the plan of every
+  statement each call ran, and the size of each table and index.
+- Measure on a committed tree; `reports/` is git-ignored, so the evidence is
+  never committed.
+
 ## Import a workspace from before the store
 
 Once, after upgrading from a Wonka that kept its state in files, import a
