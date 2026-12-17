@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict
 
 from wonka.plan.document import PlanDocument, PlanSection, parse_plan
+
+
+def issue_hash(body: str) -> str:
+    """Fingerprint an issue's body, so a later call can tell that it was edited."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
 
 # The first line of a plan that refuses its issue instead of planning it.
 REFUSED = "## Refused"

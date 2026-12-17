@@ -30,6 +30,7 @@ from wonka.models import ModelFactory
 from wonka.plan.editor import edit_text
 from wonka.plan.sections import (
     carried_out,
+    issue_hash,
     missing_sections,
     plan_repository,
     refusal,
@@ -407,6 +408,10 @@ def _write_plan(
         workspace.write_log(log)
     workspace.store.save_plan(reference, plan)
     logger.debug("plan: saved %d characters", len(plan))
+    # A new plan reads the issue as it is now, so no conflict of the last stays.
+    log["issue_sha256"] = issue_hash(issue.body)
+    log.pop("criteria_conflicts", None)
+    workspace.write_log(log)
     if unplanned:
         log["status"] = "planned"
         workspace.write_log(log)

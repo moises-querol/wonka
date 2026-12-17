@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -10,6 +11,8 @@ from helpers import (
     Step,
     StoredPlan,
     configure,
+    fenced,
+    issue_at,
     publish_first,
     read_log,
     writes,
@@ -22,7 +25,12 @@ from wonka.apply.command import plan_hash
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment
-from wonka.plan.sections import acceptance_criteria, amended, with_amended_criteria
+from wonka.plan.sections import (
+    acceptance_criteria,
+    amended,
+    issue_hash,
+    with_amended_criteria,
+)
 
 CRITERIA = ["The feature works", "It has a limit", "It logs", "It is documented"]
 FOUR = PLAN.replace(
@@ -262,3 +270,155 @@ def test_refusing_to_change_a_criterion_wins_over_changing_it(answer: str) -> No
     assert changes.kept == {2: "secret"}
     assert changes.waived == {}
     assert changes.reworded == {}
+
+
+def _edit_issue(github: FakeGitHub, association: str = "OWNER") -> None:
+    """The issue's owner narrows it: the limit is no longer wanted."""
+    github.diagnostic_issue = replace(
+        github.diagnostic_issue,
+        body="Please add the feature, with no limit.",
+        author="maintainer",
+        association=association,
+    )
+
+
+def _amend_requests(agent_runs: FakeAgentRuns) -> list[str]:
+    return [request for name, request in agent_runs.model.calls if name == "amend.md"]
+
+
+def test_the_plan_records_the_issue_body_it_read(four: StoredPlan) -> None:
+    assert read_log(four)["issue_sha256"] == issue_hash("Please add the feature.")
+
+
+def test_an_unedited_issue_is_not_sent_to_the_amendment(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _comment_on(four, agent_runs, github, "none")
+
+    (request,) = _amend_requests(agent_runs)
+    assert "<issue_body" not in request
+    assert "Remove the limit." in request
+
+
+def test_an_owners_edit_to_the_issue_waives_what_it_no_longer_asks(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _edit_issue(github)
+    agent_runs.model.answers["amend.md"] = "waive 2: the issue dropped the limit"
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    (request,) = _amend_requests(agent_runs)
+    assert fenced(request, "issue_body") == "Please add the feature, with no limit."
+    text = four.read_text(encoding="utf-8")
+    assert acceptance_criteria(text) == [
+        "The feature works",
+        "It logs",
+        "It is documented",
+    ]
+    assert "- Waived for the edited issue: It has a limit" in text
+    assert any(
+        "changed for the edited issue, so Wonka will not merge" in body
+        for _, body in github.replies
+    )
+    assert read_log(four)["issue_sha256"] == issue_hash(
+        "Please add the feature, with no limit."
+    )
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    assert len(_amend_requests(agent_runs)) == 1
+
+
+def test_a_plan_made_before_the_hash_takes_the_issue_as_it_is_now(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    workspace = issue_at(four.parent)
+    log = read_log(four)
+    del log["issue_sha256"]
+    updated_at = log["updated_at"]
+    workspace.store.save_log(workspace.issue, log)
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    log = read_log(four)
+    assert log["issue_sha256"] == issue_hash("Please add the feature.")
+    assert log["updated_at"] == updated_at
+    assert _amend_requests(agent_runs) == []
+    _edit_issue(github)
+    agent_runs.model.answers["amend.md"] = "waive 2: the issue dropped the limit"
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    (request,) = _amend_requests(agent_runs)
+    assert fenced(request, "issue_body") == "Please add the feature, with no limit."
+
+
+def test_an_edit_by_an_untrusted_author_is_not_read(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _edit_issue(github, association="NONE")
+    agent_runs.model.answers["amend.md"] = "waive 2: the issue dropped the limit"
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    assert _amend_requests(agent_runs) == []
+    assert four.read_text(encoding="utf-8") == FOUR
+
+
+def test_a_comment_alone_never_drops_a_security_criterion(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    text = _comment_on(four, agent_runs, github, "drop 2: the limit is gone")
+
+    assert text == FOUR
+
+
+def test_an_owners_edit_that_removes_a_feature_drops_its_security_criterion(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    _edit_issue(github)
+    agent_runs.model.answers["amend.md"] = "drop 2: the issue removed the limit"
+
+    assert cli.main(["apply", str(four)]) == 0
+
+    text = four.read_text(encoding="utf-8")
+    assert "It has a limit" not in acceptance_criteria(text)
+    assert (
+        "- Waived since the owner's edit to the issue removed the feature it "
+        "covers: It has a limit Reason: the issue removed the limit"
+    ) in text
+
+
+def test_a_failed_criterion_the_amendment_kept_asks_for_a_new_plan(
+    four: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure("[apply]\nmax_rounds = 6\n")
+
+    def limit_unmet(tools: dict[str, BaseTool]) -> str:
+        for criterion in [*CRITERIA, SECURITY_CRITERION]:
+            tools["record_criterion"].invoke(
+                {
+                    "criterion": criterion,
+                    "met": criterion != "It has a limit",
+                    "evidence": "checked",
+                }
+            )
+        return "Reviewed."
+
+    github.comments = [_comment()]
+    agent_runs.model.answers["amend.md"] = "refuse 2: the limit stops abuse"
+    agent_runs.script = [
+        step
+        for value in range(3)
+        for step in (writes("feature.py", f"VALUE = {value}\n"), limit_unmet)
+    ]
+
+    assert cli.main(["apply", str(four)]) == 1
+
+    log = read_log(four)
+    assert log["criteria_conflicts"] == ["It has a limit"]
+    failure = log["runs"][-1]["failure"]
+    assert "The plan disagrees with the issue" in failure
+    assert "/wonka plan" in failure
+    assert "still unmet" not in failure

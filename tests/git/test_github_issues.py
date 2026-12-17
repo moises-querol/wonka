@@ -40,6 +40,23 @@ def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
     assert "--paginate" in gh.calls[1]
 
 
+def test_issue_details_reads_who_opened_the_issue_and_their_role(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/42": json.dumps(
+            {
+                "title": "T",
+                "body": "B",
+                "user": {"login": "Mona"},
+                "author_association": "MEMBER",
+            }
+        )
+    }
+
+    issue = GitHub(ACCOUNT).issue_details(IssueReference("acme", "widgets", 42))
+
+    assert (issue.author, issue.association) == ("Mona", "MEMBER")
+
+
 @pytest.mark.parametrize(("state", "is_open"), [("open", True), ("closed", False)])
 def test_issue_details_reads_whether_the_issue_is_open(
     gh: FakeGh, state: str, is_open: bool
