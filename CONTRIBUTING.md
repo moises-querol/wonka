@@ -116,8 +116,12 @@ uv run python scripts/store_scale.py measure reports/store-scale-workspace
 - `measure` prints each call's median and slowest time, and writes
   `reports/store-scale-<time>-<commit>.json`: the timings, the plan of every
   statement each call ran, and the size of each table and index.
-- Measure on a committed tree; `reports/` is git-ignored, so the evidence is
-  never committed.
+- Measure on a committed tree; `reports/` is git-ignored, so a run's report
+  stays out of git.
+- `benchmarks/store-scale-20261217T233315Z-2d31a3b.json` is the reference
+  report: the defaults, measured on one workstation before any store change
+  for that volume. Timings varied up to 1.7x between two runs, so compare
+  plans and orders of magnitude, not milliseconds.
 
 ## Import a workspace from before the store
 
