@@ -31,6 +31,7 @@ from wonka.workspace.log import UNREADABLE, Log
 HIDDEN_FIELDS = {
     "Log.version": "the log's format, which the raw log shows",
     "LogFields.plan_sha256": "a hash that tells plans apart, not what one says",
+    "LogFields.issue_sha256": "a hash that tells issue edits apart",
     "ReviewedWork.plan_sha256": "a hash that tells plans apart",
     "PlannedProfile.plan_sha256": "a hash that tells plans apart",
     "LogFields.budget_counted": "the tokens already added to the daily budget",
@@ -335,6 +336,7 @@ class Attempt(BaseModel):
     ci_reviewed_commit: str | None = None
     pull_request: PullRequest | None = None
     criteria: list[Criterion] = []
+    criteria_conflicts: list[str] = []
     reviewed: ReviewedWork | None = None
     draft_state: str | None = None
     draft_pending: str | None = None

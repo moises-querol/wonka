@@ -478,6 +478,10 @@ a run, one model call reads the comments of people with a role in
 `[github]` `trusted_associations`, and may waive, reword, or add criteria. Bots and
 logins trusted only through `trusted_logins` cannot amend a plan.
 
+Editing the issue after it was planned counts too: the same call reads the
+issue's new text, and may waive or reword a criterion the issue no longer asks
+for. It does so only when the issue's author has a trusted role.
+
 - The plan keeps every change under `## Amended criteria`, and the pull request
   gets a comment listing them.
 - Wonka does not merge a pull request whose plan was amended, whatever
@@ -490,6 +494,11 @@ logins trusted only through `trusted_logins` cannot amend a plan.
 - A plan criterion about security, such as redacting tokens or checking
   permissions, stays whatever the comments say. The pull request gets a comment
   naming each such criterion and why it stays; this alone does not stop a merge.
+  It is waived only when an edit to the issue removed the feature it guards,
+  and the pull request's comment says so.
+- When the review then fails a criterion that the issue or a comment
+  contradicts, the unfinished work's notice says the plan disagrees with the
+  issue and suggests `/wonka plan`, instead of listing it as work to do.
 
 To undo a change, edit the plan, which applies it again, or leave another
 comment.

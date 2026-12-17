@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import replace
 
-from wonka.apply.amend import amend_criteria
+from wonka.apply.amend import amend_plan
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
@@ -471,16 +471,20 @@ def _amend_plan(
     plan: str,
     comments: CommentCheck,
     trusted: Trust,
+    issue: Issue | None,
 ) -> tuple[str, CommentCheck]:
-    """Save what people's comments change in the plan; return it and the comments."""
-    amended, calls = amend_criteria(
+    """Save what people's comments and the issue's edit change in the plan;
+    return it and the comments."""
+    amended, calls = amend_plan(
         github=github,
+        log=log,
         model=model,
         slug=slug,
         pull_request=pull_request,
         plan=plan,
         comments=comments.actionable,
         trust=trusted,
+        issue=issue,
     )
     if amended != plan:
         workspace.store.save_plan(workspace.issue, amended)
@@ -568,6 +572,7 @@ def _apply_run(
         plan,
         comments,
         trusted,
+        issue,
     )
     plan_sha256 = plan_hash(plan)
     if waiting:

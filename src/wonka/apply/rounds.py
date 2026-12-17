@@ -365,14 +365,36 @@ def test_and_review(
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
 
-def _failure(tests: Tests, unmet: Sequence[Criterion]) -> str | None:
-    """Say what still fails after the tests and review, or None when nothing does."""
+def _failure(
+    tests: Tests, unmet: Sequence[Criterion], conflicts: Sequence[str] = ()
+) -> str | None:
+    """Say what still fails after the tests and review, or None when nothing does.
+
+    An unmet criterion among `conflicts` is one the issue or a trusted comment
+    contradicts, so it is told apart from work still to do.
+    """
     if tests["exit_code"] != 0:
         return f"The tests still fail:\n{tests['output_tail']}"
-    if unmet:
-        listing = "\n".join(f"- {verdict['criterion']}" for verdict in unmet)
-        return f"Acceptance criteria are still unmet:\n{listing}"
-    return None
+    if not unmet:
+        return None
+    contradicted = [
+        verdict
+        for verdict in unmet
+        if any(words(text) in words(verdict["criterion"]) for text in conflicts)
+    ]
+    todo = [verdict for verdict in unmet if verdict not in contradicted]
+    parts = []
+    if todo:
+        listing = "\n".join(f"- {verdict['criterion']}" for verdict in todo)
+        parts.append(f"Acceptance criteria are still unmet:\n{listing}")
+    if contradicted:
+        listing = "\n".join(f"- {verdict['criterion']}" for verdict in contradicted)
+        parts.append(
+            "The plan disagrees with the issue or a trusted comment on these "
+            f"criteria, so more work will not settle them:\n{listing}\n"
+            "Comment `/wonka plan` on the issue to plan it again."
+        )
+    return "\n\n".join(parts)
 
 
 @dataclass(frozen=True)
@@ -412,6 +434,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     `_earlier_review` says, so the agents run only when it fails on the
     updated base branch.
     """
+    conflicts = work.log.data.get("criteria_conflicts", [])
     if trigger in ("conflicts", "merge_queue"):
         work.check_cancelled()
         work.check_budget()
@@ -423,7 +446,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             earlier = _earlier_review(work, work.repository.working_tree())
         reviewed, update = earlier or (None, None)
         tests, unmet = test_and_review(work, checked, reviewed, update)
-        if _failure(tests, unmet) is None:
+        if _failure(tests, unmet, conflicts) is None:
             return None
     reason = trigger
     failure = ""
@@ -443,7 +466,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         )
         tests, unmet = test_and_review(work, entry, *(earlier or (None, None)))
         work.check_cancelled()
-        failure = _failure(tests, unmet)
+        failure = _failure(tests, unmet, conflicts)
         if failure is None:
             return None
         reason = "test_failures" if tests["exit_code"] != 0 else "review_failures"

@@ -854,11 +854,27 @@ a rebase brought. A changed plan, a failed review, or a difference too long to s
 gets the full review. Merging treats kept verdicts as the review they came from,
 since the files and plan are the ones it judged.
 
-Before a run on comments, one model call may amend the plan's acceptance
-criteria for comments of people with a trusted role, never bots. Wonka writes the
-change, not an agent, so the implementation cannot weaken what judges it; the
-plan's stored hash follows, so this does not count as an edit. A plan with
-`## Amended criteria` is never merged by Wonka.
+Before a run, one model call may amend the plan's acceptance criteria for
+comments of people with a trusted role, never bots, and for an edit to the
+issue's body. Wonka writes the change, not an agent, so the implementation
+cannot weaken what judges it; the plan's stored hash follows, so this does not
+count as an edit. A plan with `## Amended criteria` is never merged by Wonka.
+
+- Planning stores the issue body's hash as `issue_sha256` in the log. A log
+  without one, from a plan made before Wonka kept it, takes the body's hash at
+  its next apply, so only later edits reach the amendment.
+- When the body's hash differs, the amendment request carries the current body
+  beside the comments; otherwise its request is unchanged.
+- The body is sent only when the issue's author has a trusted role, since the
+  author may edit it; another author's edit is only marked as seen.
+- `issue_sha256` takes the new hash once an open pull request got the amendment.
+- A criterion about security is waived by a `drop` answer only when the request
+  carried the edited body; on a comment's word alone it stays.
+- `criteria_conflicts` in the log lists the criteria the amendment kept though
+  the issue or a trusted comment contradicts them: refused ones, and those of a
+  change too large to make. A new plan clears it.
+- When the review fails one of them, the unfinished notice lists it apart from
+  the work still to do and suggests `/wonka plan`.
 
 After addressing comments, one model call answers each comment. A file thread
 gets one reply, to its newest comment, however many new comments it has; the

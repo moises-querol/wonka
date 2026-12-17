@@ -123,6 +123,8 @@ class GitHub(Merging):
             labels,
             payload.get("state", "open") == "open",
             str(payload.get("created_at") or ""),
+            str((payload.get("user") or {}).get("login") or ""),
+            str(payload.get("author_association") or ""),
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:

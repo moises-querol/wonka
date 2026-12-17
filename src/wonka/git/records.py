@@ -185,7 +185,11 @@ class ReviewThread:
 
 @dataclass(frozen=True)
 class Issue:
-    """An issue; `created_at` is when it was opened, as GitHub's ISO 8601 time."""
+    """An issue; `created_at` is when it was opened, as GitHub's ISO 8601 time.
+
+    `author` opened it and `association` is their role in the repository, as
+    GitHub's `author_association` names it.
+    """
 
     reference: IssueReference
     title: str
@@ -194,6 +198,8 @@ class Issue:
     labels: tuple[str, ...] = ()
     open: bool = True
     created_at: str = ""
+    author: str = ""
+    association: str = ""
 
 
 @dataclass(frozen=True)

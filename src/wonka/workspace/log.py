@@ -342,6 +342,12 @@ class LogFields(TypedDict, total=False):
     status: str
     updated_at: str
     plan_sha256: str
+    # The issue body's hash when it was planned or last amended for, so an
+    # edit to the issue reaches the amendment of the plan's criteria.
+    issue_sha256: str
+    # Criteria the amendment kept though the issue or a trusted comment
+    # contradicts them; failing one asks for a new plan, not more work.
+    criteria_conflicts: list[str]
     head_commit: str
     ci_reviewed_commit: str
     pull_request: PullRequestDetails
