@@ -2,7 +2,7 @@
 
 Both read only the columns of `issues`, `runs`, and `pull_requests`, never a
 log: `title`, `status`, `pull_request`, and `waiting` are stored as each log
-is saved, and `issues_summarized` covers them all, so only the shown rows are
+is saved, and partial indexes cover them, so only a page's shown rows are
 read whole; each issue's pull request row is found by its key.
 A page is read by keyset: its cursor holds the sort key of its last row, so
 the next page starts after it however many rows came before.
@@ -15,10 +15,13 @@ import binascii
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any, Literal
 
 from wonka.store import pull_requests
 from wonka.store.store import (
+    EVERY_ISSUE,
     IssueSummary,
     RepositoryCounts,
     RunSummary,
@@ -26,6 +29,7 @@ from wonka.store.store import (
     SummaryPage,
     SummarySort,
 )
+from wonka.workspace.log import FINISHED
 
 _SLUG = "repositories.owner || '/' || repositories.name"
 # The expressions each order sorts by, all in one direction, before the row.
@@ -37,13 +41,25 @@ _KEYS: dict[SummarySort, tuple[str, ...]] = {
     "status": ("COALESCE(issues.status, '')", "issues.updated_at"),
     "repository": (_SLUG, "issues.number"),
 }
-# `CROSS JOIN` makes SQLite scan `issues` first, by `issues_summarized`, whose
-# condition the query repeats so the planner can use it.
-_FROM = (
-    "FROM issues CROSS JOIN repositories ON repositories.id = issues.repository_id "
-    f"{pull_requests.JOIN} WHERE repositories.host = ? "
-    "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
+# The issues a count of one part of them reads.
+_Part = Literal["all", "unfinished", "finished"]
+_FINISHED = frozenset(FINISHED)
+_REPOSITORY_ID = (
+    "SELECT named.id FROM repositories AS named "
+    "WHERE named.host = ? AND named.owner = ? AND named.name = ?"
 )
+
+
+_SUMMARIZED = "(issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
+# A page scans `issues` first, by `issues_summarized`, whose condition it
+# repeats: named, since the planner would sort the unfinished issues by
+# their own index whole, or a repository's by `number` from the table.
+_FROM = (
+    "FROM issues INDEXED BY issues_summarized CROSS JOIN repositories "
+    "ON repositories.id = issues.repository_id "
+    f"{pull_requests.JOIN} WHERE repositories.host = ? AND {_SUMMARIZED}"
+)
+
 _COLUMNS = (
     f"issues.id, {_SLUG}, issues.number, issues.title, issues.status, "
     "issues.pull_request, issues.waiting, issues.created_at, issues.updated_at, "
@@ -227,6 +243,68 @@ def _last_runs(
     }
 
 
+def _reads_pull_requests(each: SummaryFilter) -> bool:
+    """Whether `each` reads what was learned of an issue's pull request."""
+    return bool(each.checks or each.review or each.mergeable or each.updated_since)
+
+
+def _part(each: SummaryFilter) -> _Part:
+    """Which issues `each` can match. `save_log` sets `finished_at` exactly
+    when it saves a status of `FINISHED`, so a filter that needs any other
+    status matches only unfinished issues."""
+    if each.finished_since is not None:
+        return "finished"
+    if (
+        each.finished is False
+        or (each.statuses and each.statuses.isdisjoint(FINISHED))
+        or each.not_statuses >= _FINISHED
+    ):
+        return "unfinished"
+    return "all"
+
+
+def _grouped(
+    connection: sqlite3.Connection,
+    host: str,
+    head: str,
+    index: str | None,
+    scope: tuple[str, list[object]],
+    named: Mapping[str, SummaryFilter],
+    where: SummaryFilter,
+    names: tuple[str, str] | None,
+) -> dict[int, list[Any]]:
+    """Per repository id on `host`, its slug, the `head` columns, and how
+    many of its issues in `scope` each of `named` matches, of those `where`
+    matches."""
+    sums: list[str] = []
+    values: list[object] = []
+    for each in named.values():
+        clause, parameters = _where(each, None)
+        sums.append(f", SUM(CASE WHEN {clause} THEN 1 ELSE 0 END)")
+        values.extend(parameters)
+    condition, parameters = _where(where, None)
+    # The repository by its id, so the scan seeks to its issues.
+    if names is not None:
+        condition = f"issues.repository_id = ({_REPOSITORY_ID}) AND {condition}"
+        parameters = [host, *names, *parameters]
+    # A join SQLite keeps though no column of it is read, which would read
+    # each issue's pull request number from its row.
+    joined = any(_reads_pull_requests(each) for each in (*named.values(), where))
+    indexed = f" INDEXED BY {index}" if index else ""
+    # Grouped before the join, so each repository's row is read once.
+    rows = connection.execute(
+        f"SELECT counted.*, {_SLUG} FROM (SELECT issues.repository_id"  # noqa: S608
+        f"{head}{''.join(sums)} FROM issues{indexed}"
+        f"{' ' + pull_requests.JOIN if joined else ''} "
+        f"WHERE {_SUMMARIZED} AND {scope[0]} AND {condition} "
+        "GROUP BY issues.repository_id) AS counted "
+        "JOIN repositories ON repositories.id = counted.repository_id "
+        "WHERE repositories.host = ?",
+        (*values, *scope[1], *parameters, host),
+    ).fetchall()
+    return {int(row[0]): [row[-1], *row[1:-1]] for row in rows}
+
+
 def counts(
     connection: sqlite3.Connection,
     host: str,
@@ -235,32 +313,67 @@ def counts(
     where: SummaryFilter,
 ) -> list[RepositoryCounts]:
     """Per repository, how many of its issues `where` matches each of `named`
-    matches, in one pass over them; `names` splits `where.repository`."""
-    sums: list[str] = []
-    values: list[object] = []
-    for each in named.values():
-        clause, parameters = _where(each, None)
+    matches; `names` splits `where.repository`.
+
+    Each filter is counted over only the issues it can match: the unfinished
+    ones, those finished since its earliest moment, or else all of them, in
+    one query each. Each query names its index: with the statistics of a
+    store mostly of finished issues, SQLite picks one that reads every row.
+    """
+    parts: dict[_Part, dict[str, SummaryFilter]] = {
+        "all": {},
+        "unfinished": {},
+        "finished": {},
+    }
+    for name, each in named.items():
         if each.repository is not None:
             raise ValueError(
                 f"A count names repository {each.repository}; give it to `where`."
             )
-        sums.append(f"SUM(CASE WHEN {clause} THEN 1 ELSE 0 END)")
-        values.extend(parameters)
-    condition, parameters = _where(where, names)
-    rows = connection.execute(
-        f"SELECT {_SLUG}, COUNT(*), MAX(issues.updated_at)"
-        f"{''.join(', ' + total for total in sums)} {_FROM} AND {condition} "
-        "GROUP BY repositories.id ORDER BY 1",
-        (*values, host, *parameters),
-    ).fetchall()
-    return [
-        RepositoryCounts(
-            slug=str(row[0]),
-            issues=int(row[1]),
-            updated_at=row[2],
-            counts={
-                name: int(total) for name, total in zip(named, row[3:], strict=True)
-            },
-        )
-        for row in rows
+        parts[_part(each)][name] = each
+    # Only the repository and its last save: the narrow index holds both.
+    narrow = not parts["all"] and replace(where, repository=None) == EVERY_ISSUE
+    totals = _grouped(
+        connection,
+        host,
+        ", COUNT(*), MAX(issues.updated_at)",
+        "issues_by_repository" if narrow else None,
+        ("1", []),
+        parts["all"],
+        where,
+        names,
+    )
+    found = {
+        number: dict(zip(parts["all"], row[3:], strict=True))
+        for number, row in totals.items()
+    }
+    others: list[tuple[str, tuple[str, list[object]], _Part]] = [
+        ("issues_unfinished", ("issues.finished_at IS NULL", []), "unfinished")
     ]
+    if parts["finished"]:
+        since = min(
+            each.finished_since
+            for each in parts["finished"].values()
+            if each.finished_since is not None
+        )
+        finished = "issues.finished_at IS NOT NULL AND issues.finished_at >= ?"
+        others.append(("issues_by_finished", (finished, [_utc(since)]), "finished"))
+    for index, scope, part in others:
+        if not parts[part]:
+            continue
+        rows = _grouped(connection, host, "", index, scope, parts[part], where, names)
+        for number, each in found.items():
+            sums = rows.get(number, [None, *[0] * len(parts[part])])[1:]
+            each.update(zip(parts[part], sums, strict=True))
+    return sorted(
+        (
+            RepositoryCounts(
+                slug=str(row[0]),
+                issues=int(row[1]),
+                updated_at=row[2],
+                counts={name: int(found[number][name]) for name in named},
+            )
+            for number, row in totals.items()
+        ),
+        key=lambda counted: counted.slug,
+    )

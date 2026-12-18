@@ -76,17 +76,23 @@ issues = sa.Table(
     # The situation of an issue that waits for a person; NULL when none does.
     sa.Column("waiting", sa.Text, _from_log("$.waiting.situation", stored=True)),
     sa.UniqueConstraint("repository_id", "number"),
+    # The issues with a log or plan that finished, by when, so a count of
+    # those finished since a moment reads only them.
     sa.Index(
         "issues_by_finished",
         "finished_at",
-        sqlite_where=sa.text("finished_at IS NOT NULL"),
+        "repository_id",
+        "status",
+        sqlite_where=sa.text(
+            "finished_at IS NOT NULL AND (log IS NOT NULL OR plan IS NOT NULL)"
+        ),
     ),
     sa.Index(
         "issues_by_parent", "parent_id", sqlite_where=sa.text("parent_id IS NOT NULL")
     ),
-    # Every column an issue summary filters, sorts, or counts by, for the
-    # issues with a log or plan, so a count or a page scans this index and
-    # reads only its shown rows: a log spills each row over several pages.
+    # Every column an issue summary filters or sorts by, for the issues with
+    # a log or plan, so a page scans this index and reads only its shown
+    # rows: a log spills each row over several pages.
     # Newest first is the summaries' usual order.
     sa.Index(
         "issues_summarized",
@@ -100,6 +106,29 @@ issues = sa.Table(
         "created_at",
         "title",
         sqlite_where=sa.text("log IS NOT NULL OR plan IS NOT NULL"),
+    ),
+    # How many issues with a log or plan each repository has, and its last
+    # save, read in the repository's order with no other column.
+    sa.Index(
+        "issues_by_repository",
+        "repository_id",
+        "updated_at",
+        sqlite_where=sa.text("log IS NOT NULL OR plan IS NOT NULL"),
+    ),
+    # The few unfinished issues with every column a count of them reads, so
+    # counting them skips the finished ones that are most of the table.
+    sa.Index(
+        "issues_unfinished",
+        "repository_id",
+        "status",
+        "waiting",
+        "pull_request",
+        "updated_at",
+        "finished_at",
+        "title",
+        sqlite_where=sa.text(
+            "finished_at IS NULL AND (log IS NOT NULL OR plan IS NOT NULL)"
+        ),
     ),
 )
 

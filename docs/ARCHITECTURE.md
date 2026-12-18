@@ -452,18 +452,25 @@ the root of the workspace, through the standard library's `sqlite3`:
   issue on learned lessons alone, and budgets from going negative.
 - The unique (`issue_id`, `run`) index of `runs` serves reading an issue's
   runs in order.
-- Indexes beyond the keys and unique constraints: `issues_by_finished` and
-  `issues_by_parent` (partial, on non-null values), `lessons_of_repository`
+- Indexes beyond the keys and unique constraints: `issues_by_parent`
+  (partial, on non-null values), `lessons_of_repository`
   (repository, kind, status, position), and `lessons_by_source` (partial),
   which `forget` and the foreign key check of deleting an issue use.
-- `issues_summarized` covers every column a summary filters, sorts, or
-  counts by: `updated_at` first, then repository, `status`, `finished_at`,
-  `waiting`, `pull_request`, `number`, `created_at`, and `title`.
-  - It is partial on `log IS NOT NULL OR plan IS NOT NULL`, which each
-    summary query repeats, so markers stay out.
-  - A log spills its row over several pages, so a summary that read the table
-    would read every log's pages; the index keeps counts and pages to their
-    shown rows.
+- The summary indexes are partial on `log IS NOT NULL OR plan IS NOT NULL`,
+  which each summary query repeats, so markers stay out.
+  - A log spills its row over several pages, so a summary that read the
+    table would read every log's pages; the indexes keep counts and pages to
+    their shown rows.
+- `issues_summarized` covers every column a page filters or sorts by:
+  `updated_at` first, then repository, `status`, `finished_at`, `waiting`,
+  `pull_request`, `number`, `created_at`, and `title`.
+- `issues_by_repository` (repository, `updated_at`) holds each repository's
+  issue count and last save.
+- `issues_unfinished` holds the unfinished issues, by repository, with every
+  column a count of them filters by.
+- `issues_by_finished` (`finished_at`, repository, `status`) holds the
+  finished issues, so a count of those finished since a moment reads only
+  them.
 - No index covers a generated column computed as it is read: it would parse
   the whole log on every save. The unique (host, owner, name) index serves
   lookups by host and owner.
@@ -487,10 +494,18 @@ the root of the workspace, through the standard library's `sqlite3`:
   - Pages are keyset: the cursor holds the last row's sort key, so a page
     costs the same however deep, and one of another order is refused.
   - Each row carries its run count and latest run from `runs` columns.
-  - The queries `CROSS JOIN` `repositories` after `issues`, so SQLite scans
-    `issues_summarized` instead of starting from the repositories.
+  - A page scans `issues_summarized` by name (`INDEXED BY`) and `CROSS JOIN`s
+    `repositories` after `issues`: with a store's statistics, SQLite would
+    sort a whole other index or read the table instead.
 - `Store.count_summaries` counts, per repository, the issues each named
-  filter matches, in one grouped pass with one `SUM(CASE ...)` per filter.
+  filter matches, with one `SUM(CASE ...)` per filter.
+  - Each filter is counted over only the issues it can match: the
+    unfinished ones, those finished since its earliest moment, or all.
+  - A filter on `finished=False`, on statuses none of them merged or closed,
+    or excluding both, matches only unfinished issues: `save_log` sets
+    `finished_at` exactly when it saves merged or closed.
+  - One query per part, each by its index by name, grouped by repository
+    before joining `repositories`.
 - `wonka clean` ends with `Store.optimize`, which runs `PRAGMA optimize`, so
   the planner's statistics follow the tables as they grow; a failure is
   logged only.
