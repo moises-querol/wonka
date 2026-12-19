@@ -185,11 +185,15 @@ class StepQueue:
             )
         finally:
             with self.condition:
-                self.running.discard(reference)
                 done = self._release(held) if ended else []
-                self.condition.notify_all()
-        if done:
-            self.finished(done)
+            try:
+                if done:
+                    self.finished(done)
+            finally:
+                # Only now, as serve exits once no step is running.
+                with self.condition:
+                    self.running.discard(reference)
+                    self.condition.notify_all()
 
     def run_forever(self) -> None:
         while not self.stopping:
