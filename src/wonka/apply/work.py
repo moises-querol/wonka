@@ -35,14 +35,24 @@ class DailyBudgetError(Exception):
     """Its repository reached the day's token limit, so no run goes on now."""
 
 
+def start_daily_count(workspace: IssueWorkspace, log: Log) -> None:
+    """Leave out of the daily total what an issue never counted already spent.
+
+    Nothing says on which day those tokens were spent, so none count as today's.
+    """
+    if "budget_counted" not in log:
+        log["budget_counted"] = spent_tokens(log)
+        workspace.write_log(log, touch=False)
+
+
 def settle_daily_spend(workspace: IssueWorkspace, log: Log) -> None:
     """Add an issue's newly spent tokens to its repository's daily total.
+
+    They are added with no limit set too, so one set later counts the whole day.
 
     `budget_counted` is how much of the issue's spend was already added, so the
     same tokens are never counted twice after a restart.
     """
-    if max_tokens_per_repository_per_day() is None:
-        return
     spent = spent_tokens(log)
     counted = log.get("budget_counted", 0)
     if spent <= counted:
