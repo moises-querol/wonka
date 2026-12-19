@@ -113,7 +113,13 @@ Write code a careful maintainer of this repository would merge as it is:
   logic: share it.
 - Write only what the plan needs now: no option, layer, or general helper for
   a need it does not have.
-- Name a number or string whose meaning is not obvious.
+- Use no magic numbers: give a number or string whose meaning is not plain from
+  the line it is on a named constant, or the language's equivalent. The name
+  says what the value means, not what it is. Reuse a constant the repository,
+  its standard library, or a dependency already has. Replace the ones a review
+  or the audit log names, in this branch's changes.
+  A 0 or 1 that counts, indexes, or starts a sum, and a test's own example
+  values, need no name.
 - Leave no unused code, commented-out code, or debugging output, and delete a
   file the change makes obsolete instead of leaving it beside its replacement.
 - A comment says why, never what; when code needs a comment to say what it
@@ -124,7 +130,7 @@ Write code a careful maintainer of this repository would merge as it is:
   says which.
 
 Where the surrounding code does otherwise, match it: consistency with the
-repository comes first.
+repository comes first, except that new code never adds a magic number.
 
 Never delete, skip, or weaken a test just to make it pass. If the plan conflicts
 with the code or cannot be done, implement the safe part and report the

@@ -223,6 +223,18 @@ def test_prompts_have_a_change_to_persisted_data_carry_its_migration() -> None:
     assert "even when the plan lists no such item" in review
 
 
+def test_prompts_keep_magic_numbers_out_of_the_changes() -> None:
+    implement = " ".join(PACKAGED["implement.md"].split())
+    review = " ".join(PACKAGED["review.md"].split())
+
+    assert "Use no magic numbers" in implement
+    assert "Replace the ones a review or the audit log names" in implement
+    assert "new code never adds a magic number" in implement
+    assert "`The changes add no magic numbers`" in review
+    assert "even when the plan lists no such item: `The changes add no" in review
+    assert "names each file and line that breaks it" in review
+
+
 def test_prompts_have_the_implementer_follow_the_plans_brief() -> None:
     plan = " ".join(PACKAGED["plan.md"].split())
     implement = " ".join(PACKAGED["implement.md"].split())

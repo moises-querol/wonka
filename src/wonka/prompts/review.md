@@ -72,6 +72,19 @@ It is not met when a change has no migration, or its migration does not match
 the change, such as a column the model adds and the migration leaves out. Its
 `evidence` names the model change and its migration file, or what is missing.
 
+When the diff adds or changes code, also record this criterion, quoted exactly,
+even when the plan lists no such item:
+
+`The changes add no magic numbers`
+
+It is not met when a line the diff adds uses a number or string whose meaning
+is not plain from that line, instead of a named constant that says what it
+means. A constant named after its value does not meet it. A 0 or 1 that counts,
+indexes, or starts a sum, a value that a key, parameter, or constant beside it
+already names, a table of data, and a test's own example values are not magic
+numbers. Its `evidence` names each file and line that breaks it with the value,
+so the next round can fix them all, or says that none does.
+
 When the request carries guidelines, also record this criterion, quoted
 exactly:
 
