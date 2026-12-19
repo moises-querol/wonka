@@ -187,16 +187,15 @@ def test_with_every_tool_present_it_needs_no_package_manager(tmp_path: Path) -> 
     assert not any("sudo" in c for c in machine.calls())
 
 
-def test_on_a_terminal_setup_reads_the_terminal_and_offers_completion() -> None:
+def test_on_a_terminal_setup_reads_the_terminal() -> None:
     script = INSTALL_SH.read_text("utf-8")
     start = script.index("    if terminal; then")
     terminal = script[start : script.index("    else\n", start)]
 
     assert '"$(uv tool dir --bin)/wonka" setup < /dev/tty' in terminal
-    assert "--install" not in terminal
 
 
-def test_without_a_terminal_it_skips_setup_and_installs_completion(
+def test_without_a_terminal_it_skips_setup_and_installs_no_completion(
     tmp_path: Path,
 ) -> None:
     machine = Machine(tmp_path, ALL_TOOLS)
@@ -206,15 +205,5 @@ def test_without_a_terminal_it_skips_setup_and_installs_completion(
 
     assert result.returncode == 0, result.stderr
     assert "Setup skipped: standard input is not a terminal." in result.stdout
-    assert "Wrote Tab completion for bash" in result.stdout
-    assert (tmp_path / "home" / BASH_COMPLETION).is_file()
-
-
-def test_wonka_no_completion_skips_completion(tmp_path: Path) -> None:
-    machine = Machine(tmp_path, ALL_TOOLS)
-
-    result = machine.pipe(SHELL="/bin/bash", WONKA_NO_COMPLETION="1")
-
-    assert result.returncode == 0, result.stderr
-    assert not any(c.startswith("wonka completion") for c in machine.calls())
     assert "Tab completion" not in result.stdout
+    assert not (tmp_path / "home" / BASH_COMPLETION).exists()

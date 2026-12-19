@@ -42,7 +42,6 @@ _LOCAL = (
     "setup",
     "sandbox",
     "db",
-    "completion",
 )
 # The module whose `run` carries out each command. A command's module is
 # imported only when the command runs, so commands that call no model never
@@ -75,7 +74,6 @@ COMMANDS = {
     "clean": "Delete the clones of issues whose pull request is merged or closed",
     "sandbox": "Open an issue's clone in its sandbox, or run a command there",
     "db": "Show, upgrade, or downgrade the schema of Wonka's database",
-    "completion": "Print the shell completion script for bash, zsh, or fish",
 }
 
 
@@ -248,7 +246,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="make one live tool-call request per model",
     )
-    doctor.set_defaults(dotenv=dotenv, parser=parser)
+    doctor.set_defaults(dotenv=dotenv)
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     status.add_argument(
         "--all",
@@ -327,23 +325,6 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         help="when pull requests stay drafts",
     )
     setup.set_defaults(dotenv=dotenv, parser=parser)
-    scripted = commands.add_parser("completion", help=COMMANDS["completion"])
-    scripted.add_argument("shell", choices=completion.SHELLS)
-    written = scripted.add_mutually_exclusive_group()
-    written.add_argument(
-        "--install",
-        action="store_true",
-        help="write the script where the shell loads it from, instead of "
-        "printing it: bash-completion's or fish's folder, or ~/.zfunc for zsh",
-    )
-    written.add_argument(
-        "--refresh",
-        action="store_true",
-        help="rewrite the installed script if it is stale; install none",
-    )
-    scripted.set_defaults(
-        handler=lambda args: completion.run(parser, args), debug=False
-    )
     return parser
 
 
@@ -377,6 +358,20 @@ def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
             _fail(parser, f"{api_key} is required. Add it to .env or export it.")
 
 
+def _refresh_completion(parser: argparse.ArgumentParser) -> None:
+    """Rewrite an installed Tab completion that an upgrade made stale.
+
+    A failed write only warns: completion must never stop a command.
+    """
+    try:
+        completion.refresh(parser)
+    except OSError as error:
+        print(
+            f"{parser.prog}: warning: Tab completion not refreshed: {error}",
+            file=sys.stderr,
+        )
+
+
 def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, dotenv: str) -> int:
     """Run the command with the roles' profile of `--profile`, if given.
 
@@ -404,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = _parse(parser, sys.argv[1:] if argv is None else argv)
         _configure_logging(args.debug)
+        _refresh_completion(parser)
         branch.use_branch_copies(branch.dev_mode(os.environ.get(branch.DEV)))
         return _run(parser, args, dotenv)
     except ModelCallError as error:

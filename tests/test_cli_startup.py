@@ -94,7 +94,6 @@ def test_reading_the_configuration_imports_no_model_sdk(module: str) -> None:
         ["db", "current"],
         ["clean"],
         ["--help"],
-        ["completion", "bash"],
     ],
     ids=" ".join,
 )

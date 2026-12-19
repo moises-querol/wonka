@@ -118,7 +118,7 @@ Ctrl+C before then leaves every file as it was.
 | `~/.wonka/config.toml`, or the one `WONKA_CONFIG` names | The settings | `config.example.toml` |
 | `~/.wonka/.env`, readable by you alone (mode 0600) | The key; keys never go in the config file | `.env.example` |
 
-It offers Tab completion for your shell, as
+It installs Tab completion for your shell, as
 [Shell completion](#shell-completion) says, then ends with the local
 `wonka doctor` checks, offers one small request to
 check the model and its key, and once all pass names the `wonka plan` command
@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that the login shell's installed Tab completion matches this version; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -186,16 +186,14 @@ rm -rf ~/.wonka
 
 ### Shell completion
 
-`wonka completion <shell>` prints a script that lets Tab complete the
-commands, `db` actions, flags, and fixed flag values such as
+Tab completes the commands, `db` actions, flags, and fixed flag values such as
 `setup --provider` or `setup --draft=always`, for `bash`, `zsh`, or `fish`.
 The script holds them all, so Tab never starts Wonka. A flag already on the
 line is not offered again, and only a flag that takes a local path, such as
 `db --workspace`, completes file names: issue URLs and repositories complete
 nothing.
 
-`wonka setup` on a terminal offers to install it for the shell `$SHELL`
-names. `wonka completion <shell> --install` writes the script where the
+`wonka setup` installs the script for the shell `$SHELL` names, where the
 shell loads it from when Tab first follows `wonka`, so opening a shell never
 starts Wonka, and it edits no startup file:
 
@@ -205,13 +203,10 @@ starts Wonka, and it edits no startup file:
 | fish | `~/.config/fish/completions/wonka.fish` | nothing |
 | zsh | `~/.zfunc/_wonka` | `fpath+=(~/.zfunc)` in `~/.zshrc`, before `compinit`; the install names the line when `~/.zshrc` lacks it |
 
-`XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the bash and fish folders. The
-installed script is a copy, so an upgrade that adds commands or flags leaves
-it stale until `wonka setup` or `wonka completion <shell> --install` rewrites
-it; `wonka doctor` warns when it is. `wonka completion <shell> --refresh`
-rewrites only an installed script that is stale, and installs none. Without
-bash-completion, add
-`eval "$(wonka completion bash)"` to `~/.bashrc` instead.
+`XDG_DATA_HOME` and `XDG_CONFIG_HOME` move the bash and fish folders. Every
+`wonka` command rewrites an installed script that an upgrade made stale, and
+installs none where setup installed none; when it cannot write the file, it
+warns and goes on.
 
 ## Plan an issue
 

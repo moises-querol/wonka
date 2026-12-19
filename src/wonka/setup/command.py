@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import os
 import sys
 from pathlib import Path
@@ -271,18 +270,10 @@ def _review(
     return review
 
 
-def _offer_completion(ask: Prompts, parser: argparse.ArgumentParser) -> None:
-    """Install Tab completion for the login shell, asking only the first time.
-
-    An installed script is rewritten without asking, since an upgrade may
-    have added commands.
-    """
+def _install_completion(parser: argparse.ArgumentParser) -> None:
+    """Install Tab completion for the login shell, if Wonka has a script for it."""
     shell = completion.login_shell()
-    if shell is None:
-        return
-    if completion.installed_path(shell).is_file() or ask.confirm(
-        f"Install Tab completion for {shell}?", default=True
-    ):
+    if shell is not None:
         print(completion.install(parser, shell))
 
 
@@ -354,13 +345,10 @@ def run(args: argparse.Namespace) -> int:
             print(f"{env} already sets {variable}.")
         for slug in answers.repositories:
             print(create_label(slug, answers.label, _host(loaded)))
-    if interactive:
-        # Closed input only skips the offer: the files are written already.
-        with contextlib.suppress(InputEndedError):
-            _offer_completion(ask, args.parser)
+    _install_completion(args.parser)
     print("\nRunning the doctor's local checks.")
     checklist = Checklist()
-    _, models = doctor.local_checks(checklist, args.dotenv, args.parser)
+    _, models = doctor.local_checks(checklist, args.dotenv)
     if (
         interactive
         and not checklist.failed

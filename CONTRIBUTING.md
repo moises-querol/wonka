@@ -13,11 +13,9 @@ make install
 `make install` checks for git, the GitHub CLI, make, curl, Podman, passt, and
 uv, installs what is missing with apt, dnf, or Homebrew (without make, run
 `./install.sh`), and installs the checkout's `wonka` command. Run on a
-terminal, `wonka setup` then offers Tab completion; without one, the script
-installs it for your login shell unless `WONKA_NO_COMPLETION` is set.
+terminal, it then runs `wonka setup`, which also installs Tab completion.
 `make reinstall` replaces the installed command with the checkout's current
-code and refreshes an installed Tab completion, and `make update` pulls the
-latest code first.
+code, and `make update` pulls the latest code first.
 
 `uv run` creates and updates the development environment by itself, so tests
 and lint need no install step. Use `uv run wonka` to run the checkout's code

@@ -153,6 +153,11 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         "GH_ENTERPRISE_TOKEN",
         "GITHUB_ENTERPRISE_TOKEN",
         "CONTAINER_HOST",
+        # Every command refreshes the login shell's Tab completion.
+        "SHELL",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "ZDOTDIR",
     ):
         monkeypatch.delenv(name, raising=False)
     # Tests that run in a container still check the sandbox as on a host.

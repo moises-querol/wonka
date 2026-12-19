@@ -270,7 +270,8 @@ calls no model never imports them:
 - `config.py`, `settings.py`, and the store read model settings from
   `providers.py`, which imports no SDK.
 - The CLI imports a command's module only when that command runs, so `status`,
-  `log`, `lessons`, `db`, `clean`, `--help`, and completion load no SDK.
+  `log`, `lessons`, `db`, `clean`, and `--help` load no SDK, nor does the
+  Tab completion refresh every command runs.
 - `clean` imports the learning step only when a merged issue is left to learn
   from.
 - A command that calls a model wraps its `run` in `model_errors.explained`,

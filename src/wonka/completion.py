@@ -527,15 +527,12 @@ def install(parser: argparse.ArgumentParser, shell: str) -> str:
     return f"Wrote Tab completion for {shell} to {path}; new shells load it.{hint}"
 
 
-def run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    """Print the completion script of `args.shell`, install it, or refresh it.
+def refresh(parser: argparse.ArgumentParser) -> None:
+    """Rewrite the login shell's installed script if it is stale.
 
-    A refresh rewrites only an installed script that is stale, so it installs
-    nothing for someone who declined setup's offer, and prints nothing when
-    there is nothing to do.
+    Every command calls this, so an upgrade that adds a command or flag needs
+    no step of its own. It installs nothing where setup installed nothing.
     """
-    if args.install or (args.refresh and is_current(parser, args.shell) is False):
-        print(install(parser, args.shell))
-    elif not args.refresh:
-        print(script(parser, args.shell), end="")
-    return 0
+    shell = login_shell()
+    if shell is not None and is_current(parser, shell) is False:
+        installed_path(shell).write_text(script(parser, shell), encoding="utf-8")
