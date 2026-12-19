@@ -27,6 +27,7 @@ from wonka.issue_base import named_base, report_kept_base
 from wonka.lessons import Lessons
 from wonka.model_errors import explained
 from wonka.models import ModelFactory
+from wonka.plan.dependencies import instructions, requested
 from wonka.plan.editor import edit_text
 from wonka.plan.sections import (
     carried_out,
@@ -264,6 +265,15 @@ def _candidates(issue: Issue, log: Log | None) -> tuple[str, ...]:
     return tuple(candidates)
 
 
+def _folders(repository: Repository, slug: str) -> Sequence[toolchain.Toolchain]:
+    """Return a candidate's toolchains, none when it has none Wonka can run."""
+    try:
+        return toolchain.resolve(repository.path, slug)
+    except toolchain.ToolchainError as error:
+        logger.debug("plan: no toolchain in %s: %s", slug, error)
+        return ()
+
+
 def _read_guidance(
     workspace: IssueWorkspace, repositories: dict[str, Repository]
 ) -> tuple[str, str]:
@@ -354,6 +364,7 @@ def _write_plan(
         _warn_uncovered(github, slugs[0], toolchains)
         repositories = {slugs[0]: repository}
         readable, clones = repository.path, False
+        folders = {slugs[0]: toolchains}
     else:
         # Each clone sits under its `<owner>/<repo>` path; the repository the
         # plan names is cloned again for its work, so these stay as they are.
@@ -366,6 +377,10 @@ def _write_plan(
         }
         readable, clones = workspace.candidates, True
         loaded = Loaded()
+        folders = {
+            slug: _folders(repository, slug)
+            for slug, repository in repositories.items()
+        }
     guidelines, lessons = _read_guidance(workspace, repositories)
     model = model_settings(["plan"])["plan"]
     log, entry, unplanned = _save_log(workspace, issue, model)
@@ -395,7 +410,7 @@ def _write_plan(
         plan = run_agent(
             name="planning",
             model=ModelFactory.create(model),
-            system_prompt=prompts.load("plan.md"),
+            system_prompt=f"{prompts.load('plan.md')}\n\n{instructions(folders)}",
             tools=reading_tools(readable, clones=clones),
             request=_issue_text(
                 issue,
@@ -411,6 +426,7 @@ def _write_plan(
             on_progress=save_progress,
         )
     named = _check(plan, slugs, reference.slug)
+    requested(plan, folders[named or slugs[0]])
     if named is not None:
         # The issue changes the repository its plan names.
         log["repository"] = named

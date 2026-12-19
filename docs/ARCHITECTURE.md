@@ -117,13 +117,17 @@ src/wonka/          # the package
   environment.py    # running a clone's own code: install, tests, linter, tools
   install_record.py # what a clone's last installs read, so an unchanged one is skipped
   lockfiles/        # the packages an install fetches:
-    rule.py         #   refusing the ones the base branch does not have
+    rule.py         #   refusing the ones neither the base branch has nor a person approved
     model.py        #   a package, and strict reading of a file
     python.py node.py go.py rust.py  # what each toolchain's files fetch, with no I/O of their own
-  dependencies/     # the checks on a package new to a repository, which no run calls yet:
+  dependencies/     # the packages new to a repository, until a person approves them:
+    resolver.py     #   what each language must resolve, and the check of its answer
     checks.py       #   what refuses it: pure checks over facts others fetch
     osv.py          #   its known reports, the only code that knows OSV's API
     cvss.py         #   the base score of a CVSS v3 vector
+    record.py       #   the list as the issue's log keeps it
+    listing.py      #   the list as the issue and the pull request show it
+    allow.py        #   what `/wonka allow` approves, and why it is refused
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
@@ -805,8 +809,8 @@ which may read any file, always run.
 
 An install is the one step with a network, and what it fetches is decided by
 files an agent, a guideline command, or an update onto the base can change.
-So `install_dependencies` first compares the clone with the base branch, and
-raises `LockFileError` before any container starts.
+So `install_dependencies` first compares the clone with the base branch and
+the packages a person approved for the issue, and raises `LockFileError` before any container starts.
 
 - **When.** Before every install of `apply`, even one that would then be
   skipped, and again before each further toolchain's, since the install before
@@ -830,6 +834,10 @@ raises `LockFileError` before any container starts.
 - **Go's whole graph.** Below Go 1.17, or in a workspace, `go mod download`
   fetches modules `go.mod` does not list, and a removed line can select another
   version. There every change of the requirements counts, a removal too.
+- **Approved packages** count only in the lock file they were approved for, with
+  their version, source, and hashes. They add to the packages alone: settings
+  must still be the base branch's, and a build requirement, which has no hash,
+  can never be approved.
 - **The base** is the fetched remote branch, read with git and never from the
   working tree. While the branch is not updated onto it, the commit the branch
   left from counts too, as a branch with conflicts is installed before they
@@ -847,8 +855,7 @@ names, is not compared.
 ### The checks on new packages
 
 `wonka.dependencies` decides whether a package new to a repository may be
-offered to a person for approval. No run calls it yet: nothing resolves new
-packages, so the lock file rule refuses them all.
+offered to a person for approval.
 
 - **Facts in, verdicts out.** `check_packages` does no I/O. It takes each
   package with its registry facts, its reports, the exemptions, and the time,
@@ -870,6 +877,51 @@ packages, so the lock file rule refuses them all.
   its CVSS v3 vectors. It is unknown when there is neither, or when a vector
   cannot be read, and unknown refuses.
 - **Malware refuses** whatever the exemptions say.
+
+### Approving new packages
+
+A plan may ask for packages under `## Dependencies`. `RESOLVERS` maps a
+toolchain to the function that resolves them, and is empty: no language is
+supported yet, so every such plan is rejected.
+
+- **The request.** `wonka.plan.dependencies` reads the section strictly, when
+  the plan is written and again at each run. Only a plain registry name, or a
+  Go module path, with a version range passes. It also refuses a toolchain
+  without a resolver, one with install commands of its own, and any request
+  while `[dependencies]` `add` is `never`. The planning prompt says the same,
+  but nothing relies on it.
+- **The resolver** gets a reader of the base branch's files and the requests,
+  and returns new texts of the manifest and lock file with the registry's facts
+  on each new package. It may change no other file and no setting.
+- **What is new** is computed from the two lock files with the readers of the
+  lock file rule, and facts that do not cover exactly those packages are an
+  error.
+- **The order.** `apply.dependencies.settle` runs before any install, and
+  while the issue waits before any model call. The baseline then tests the
+  base branch's packages, `write` puts the approved files in the clone, and
+  `install`, the one way `apply` installs, fetches them.
+- **The log's `dependencies`** holds the list, its facts and reports, digests of
+  the base files it came from and of the resolved files, the comment that
+  approved it, and since when the status comment shows it. The resolved texts
+  are in `dependencies.json` beside the clone, and one that does not match its
+  digest is resolved again.
+- **A rerun while waiting** asks OSV again but resolves again only when the
+  requests or the base files changed. The same packages keep their approval;
+  any other list has none.
+- **An approval is bound to what its author could see.** `/wonka allow` counts
+  only if the comment was created after the status comment showed the current
+  list in full, both by GitHub's clock. A list that does not fit in a comment
+  is never marked as shown.
+- **The log's `allows`** keeps every accepted `/wonka allow`: who, when, the
+  list, and the exemptions. It outlasts a new plan, so exemptions do, while the
+  approval goes with the work a new plan replaces.
+- **The repeated check.** `install` asks OSV about the approved packages
+  before each install, and not at all without any. A refusal takes the approval
+  back and stops the issue; no answer stops it and keeps the approval.
+- **What is shown** comes from registries, OSV, and the plan, so each value is
+  in a code span it cannot leave, and no description or advisory is kept.
+- **The pull request** lists the packages between two hidden markers, and a
+  later exemption rewrites that part.
 
 ### The baseline
 

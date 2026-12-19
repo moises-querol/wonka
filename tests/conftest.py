@@ -25,8 +25,8 @@ from revisions import add_revision  # noqa: F401  (a fixture for every folder)
 from wonka import agent, cli, environment
 from wonka import settings as settings_module
 from wonka.apply import command as apply_command
+from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
-from wonka.apply import work as apply_work
 from wonka.clean import command as clean_command
 from wonka.clean import retention
 from wonka.dependencies import osv
@@ -76,6 +76,17 @@ def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(process, "sleep", lambda seconds: None)
     monkeypatch.setattr(account, "sleep", lambda seconds: None)
     monkeypatch.setattr(osv, "sleep", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_osv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have OSV know no report for the doctor, and fail any other unfaked question."""
+
+    def unfaked(packages: object) -> list[osv.Report]:
+        raise AssertionError("Tests must fake OSV.")
+
+    monkeypatch.setattr(doctor_command, "known_reports", lambda packages: [])
+    monkeypatch.setattr(apply_dependencies, "known_reports", unfaked)
 
 
 @pytest.fixture(autouse=True)
@@ -226,14 +237,9 @@ def origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(tmp_path, "clone", "--bare", str(seed), str(remote))
     # Installing dependencies needs the network, which tests never reach.
     monkeypatch.setattr(
-        apply_command,
+        apply_dependencies,
         "install_dependencies",
-        lambda repository, toolchains, timeout, approved: None,
-    )
-    monkeypatch.setattr(
-        apply_work,
-        "install_dependencies",
-        lambda repository, toolchains, timeout, approved: None,
+        lambda repository, toolchains, timeout, approved, allowed: None,
     )
     return remote
 

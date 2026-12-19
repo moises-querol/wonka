@@ -22,6 +22,7 @@ from wonka import environment
 from wonka.environment import install_dependencies
 from wonka.git.repository import Repository
 from wonka.lockfiles.model import LockFileError
+from wonka.lockfiles.rule import additions
 from wonka.toolchain import CUSTOM, RUST_DEFAULTS, Toolchain
 
 
@@ -207,6 +208,44 @@ def test_a_package_the_base_lacks_stops_before_the_install(
     assert f"{pin.version} in {kind.lock} ({reason})" in message
     assert f"{OTHER.name} {OTHER.version}" not in message
     assert "add it to the base branch yourself" in message
+    assert started == []
+
+
+def test_an_allowed_package_installs_and_nothing_beyond_it(
+    tmp_path: Path, started: list[str], kind: Kind
+) -> None:
+    base, files = kind.files(OTHER), kind.files(OTHER, GOOD)
+    added = additions(kind.toolchain, base.get, files.get)
+    assert [(a.file, a.earlier) for a in added] == [(kind.lock, ())]
+    assert added[0].package.name.endswith(GOOD.name)
+    allowed = {kind.lock: {added[0].package}}
+    write(tmp_path, files)
+
+    install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+
+    assert started == ["."]
+    for pins, reason in (
+        ((GOOD, Pin("evil")), "new"),
+        ((replace(GOOD, version="2.0.0"),), "another version"),
+        ((replace(GOOD, hash="bbbb"),), "another hash"),
+    ):
+        write(tmp_path, kind.files(OTHER, *pins))
+        with pytest.raises(LockFileError, match=rf"\({reason}\)"):
+            install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+    assert started == ["."]
+
+
+def test_a_package_is_allowed_in_its_own_lock_file_only(
+    tmp_path: Path, started: list[str], kind: Kind
+) -> None:
+    base, files = kind.files(OTHER), kind.files(OTHER, GOOD)
+    added = additions(kind.toolchain, base.get, files.get)
+    allowed = {f"web/{kind.lock}": {added[0].package}}
+    write(tmp_path, files)
+
+    with pytest.raises(LockFileError, match=GOOD.name):
+        install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+
     assert started == []
 
 

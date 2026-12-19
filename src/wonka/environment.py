@@ -80,11 +80,13 @@ def install_dependencies(
     toolchains: Sequence[Toolchain],
     timeout: int,
     approved: Sequence[Reader],
+    allowed: rule.Allowed = rule.NOTHING_ALLOWED,
 ) -> None:
     """Run each toolchain's install command in its folder of a clone.
 
     Each of `approved` reads the files of a commit, such as the base branch's,
-    whose packages an install may fetch. Any other package raises
+    whose packages an install may fetch, and `allowed` holds those a person
+    approved for the issue. Any other package raises
     `LockFileError` before the first install, and also before an install that
     would be skipped. The check repeats before each later install, since the
     ones before it ran code that could change the clone.
@@ -93,10 +95,10 @@ def install_dependencies(
     last one, as `install_record` decides. The lock file is installed as
     committed and never rewritten, so installing leaves no change in the clone.
     """
-    rule.check(repository, toolchains, approved)
+    rule.check(repository, toolchains, approved, allowed)
     for index, toolchain in enumerate(toolchains):
         if index:
-            rule.check(repository, (toolchain,), approved)
+            rule.check(repository, (toolchain,), approved, allowed)
         _install(repository, toolchain, timeout)
 
 

@@ -20,6 +20,7 @@ from helpers import (
 
 from wonka import cli, environment
 from wonka.apply import command as apply_command
+from wonka.apply import dependencies as apply_dependencies
 
 
 def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
@@ -27,9 +28,9 @@ def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
 ) -> None:
     events: list[object] = []
     monkeypatch.setattr(
-        apply_command,
+        apply_dependencies,
         "install_dependencies",
-        lambda repository, toolchains, timeout, approved: events.append(repository),
+        lambda repository, toolchains, timeout, *approved: events.append(repository),
     )
     monkeypatch.setattr(
         apply_command,
@@ -52,9 +53,9 @@ def test_a_call_with_nothing_to_do_installs_nothing(
     publish_first(plan, agent_runs)
     installed: list[Path] = []
     monkeypatch.setattr(
-        apply_command,
+        apply_dependencies,
         "install_dependencies",
-        lambda repository, toolchains, timeout, approved: installed.append(repository),
+        lambda repository, toolchains, timeout, *approved: installed.append(repository),
     )
     capsys.readouterr()
 

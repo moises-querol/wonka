@@ -28,6 +28,7 @@ from langgraph.errors import GraphRecursionError
 
 from wonka import cli, prompts
 from wonka.agent import StepLimitError
+from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.apply import work as apply_work
 from wonka.apply.review import SECURITY_CRITERION
@@ -588,9 +589,9 @@ def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
 ) -> None:
     events: list[str] = []
     monkeypatch.setattr(
-        apply_work,
+        apply_dependencies,
         "install_dependencies",
-        lambda repository, toolchains, timeout, approved: events.extend(
+        lambda repository, toolchains, timeout, *approved: events.extend(
             f"install {toolchain.folder}" for toolchain in toolchains
         ),
     )
@@ -606,7 +607,7 @@ def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert events == ["install web", "test .", "test web"]
+    assert events == ["install .", "install web", "test .", "test web"]
 
 
 def test_a_failing_folder_names_its_command_in_the_tests_output(

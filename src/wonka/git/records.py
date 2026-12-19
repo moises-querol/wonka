@@ -150,6 +150,7 @@ class Comment:
     in_reply_to: int | None = None
     state: str = ""
     quoted: tuple[Comment, ...] = ()
+    created_at: str = ""
 
 
 @dataclass(frozen=True)

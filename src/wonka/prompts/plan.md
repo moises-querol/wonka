@@ -101,7 +101,8 @@ handled.
 
 The agents that implement the plan may not change anything under
 `.github/workflows`, edit `.env`, install dependencies or change a lock file
-outside the commands the guidelines name, run `git` or `gh`, reach the
+outside the commands the guidelines name (the end of these instructions says
+whether the plan may ask Wonka for a package instead), run `git` or `gh`, reach the
 network, or touch files outside the repository. A step the issue needs under
 those limits goes under `## For a person`, saying what to do, never under
 `## Steps` or `## Acceptance criteria`.
@@ -160,7 +161,7 @@ What only a person can do for this issue, each item saying what to do.
 Release steps a pull request cannot carry belong here too, such as backing up
 and then running the migration on production data. Omit the section when the
 issue needs nothing from a person. When everything
-the issue asks for belongs here, such as adding dependencies, leave out
+the issue asks for belongs here, such as adding packages Wonka cannot add, leave out
 `## Steps`, `## Tests`, and `## Acceptance criteria`: the plan is not carried
 out, and a person is shown this section instead.
 

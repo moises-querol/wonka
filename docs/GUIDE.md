@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that this host reaches OSV, unless `[dependencies]` `add` is `never`; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -228,6 +228,10 @@ the pull request description ends with that list, so you see what is left to do
 by hand. A check that needs Docker or the network, which Wonka's sandbox lacks,
 is planned as a CI job, such as one with a `services:` container, rather than
 left to you to run; only the workflow edit is yours.
+
+**New packages.** Wonka cannot add or update packages for any language yet, so
+that work goes under `## For a person` too. The approval that will come first
+is in place, as [Approving packages](#approving-packages) says.
 
 **Refused issues.** Wonka refuses an issue whose purpose:
 
@@ -693,13 +697,14 @@ place:
 - what to do by hand, when the plan leaves everything to a person;
 - the pull request, once one is open;
 - the issues opened for later while working on it;
+- the packages that wait for your approval, if any;
 - why the last run stopped, when it did not finish, collapsed when the output
   is long;
 - the command to run next.
 
 Editing a comment notifies no one. So when you have to act (a run that did
 not finish, a refused issue, an older split Wonka cannot file, a plan only a
-person can carry out, or a failure such as a failing
+person can carry out, packages to approve, or a failure such as a failing
 baseline), Wonka also posts a short new comment saying so and linking to the
 status comment, once each time. A status comment posted new notifies by itself,
 so it gets no such comment.
@@ -713,7 +718,7 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its pull request's change measures that size, as Merging small pull requests explains; before there is one, its plan's `## Category` gives it. Each new commit or plan may swap it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it in an older form Wonka cannot file, or leaves everything to a person; its work stopped unfinished; or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it in an older form Wonka cannot file, or leaves everything to a person; its plan needs packages a person has not approved; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
@@ -739,6 +744,7 @@ issue or in its pull request's conversation:
 | --- | --- |
 | `/wonka apply` | Has Wonka try the plan again after its work stopped unfinished, addressing new review comments too, or go on after `/wonka cancel` |
 | `/wonka plan [guidance]` | Plans the issue afresh, taking the rest of the comment as guidance, and implements the new plan on a new branch; its pull request closes the earlier one. A new plan with nothing to code keeps the open pull request |
+| `/wonka allow [report-id...]` | Approves exactly the packages the status comment lists, while it asks for that, and exempts the vulnerability reports named; see [Approving packages](#approving-packages) |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
@@ -759,8 +765,41 @@ issue or in its pull request's conversation:
   own pull request, which closes the earlier one, Wonka keeps reading
   commands on the earlier pull request while it is open, and posts there
   the notices that ask a person to act, such as work that failed.
-- **Order.** A `/wonka cancel` refuses the `/wonka plan` and `/wonka apply`
-  comments written before it that Wonka has not acted on yet.
+- **Order.** A `/wonka cancel` refuses the `/wonka plan`, `/wonka apply`, and
+  `/wonka allow` comments written before it that Wonka has not acted on yet.
+
+### Approving packages
+
+No language is supported yet: Wonka rejects a plan that asks for a package, so
+no issue gets this far. Once a language is, its plans may list packages under
+`## Dependencies`, and Wonka installs none of them before a person approves
+the exact result:
+
+1. Wonka resolves what the plan asks for and checks every package that is new
+   or changed, including the ones other packages need. The
+   `[dependencies]` settings say how strictly.
+2. The issue gets `wk-stuck`. Its status comment lists each package with its
+   version, source, and hash, its release date, whether the issue or only the
+   plan named it, whether it runs code of its own when installed or built, its
+   known reports, and each check it failed.
+3. You answer with the command the status comment shows:
+   - `/wonka allow` approves exactly that list.
+   - `/wonka allow <report-id>...` also accepts the vulnerability reports it
+     names, for those package versions in this issue only. When another check
+     still fails, the exemptions are kept but nothing is approved.
+   - `/wonka plan <guidance>` changes the list. It is the only way on when a
+     package is reported as malware, which nobody can exempt.
+4. Wonka writes the approved files, installs them, and carries out the plan.
+   The pull request lists each package, who approved it, and each exemption.
+
+- **What an approval covers.** Only the list as the status comment showed it
+  when you wrote the command. After a change to the list, Wonka asks again and
+  refuses a command written before. A list too long for one comment cannot be
+  approved.
+- **Later installs.** Before each one Wonka asks OSV again. A new report that
+  refuses a package stops the issue until you exempt it or change the plan;
+  when OSV cannot be reached, the next run tries again.
+- **`--yolo`** skips none of this.
 
 ### Cancelling
 
@@ -1662,9 +1701,11 @@ act: find what wrote the file, then undo the change in the clone with git
 start over. A workflow change you keep with `wonka sandbox --write` stops the
 issue too.
 
-Wonka installs only packages the base branch already has. Before each install,
+Wonka installs only packages the base branch already has or that a person
+[approved for the issue](#approving-packages). Before each install,
 it compares the packages of the lock files, with the build requirements and
-the settings that choose where packages come from, with the base branch's.
+the settings that choose where packages come from, with the base branch's. An
+approval adds packages only, never a build requirement or a setting.
 Any other package, version, source, or hash stops the issue with an error
 naming it, whoever added it, and so does a lock file that cannot be read.
 Removing a package is fine. To add one, change the base branch yourself, then
@@ -2015,8 +2056,11 @@ describes.
 
 **Dependencies**
 
-How strictly Wonka checks a package new to a repository. Wonka adds no
-packages yet, so these settings are read but change nothing so far.
+How strictly Wonka checks a package new to a repository, before a person
+[approves it](#approving-packages). Wonka adds packages for no language yet, so
+for now only `wonka doctor` uses them: unless `add` is `never`, it checks that
+this host reaches `https://api.osv.dev`, where the known reports come from.
+Only this config file sets them, never a repository's own settings.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -2231,6 +2275,9 @@ relies on:
   without `## Steps`, or only `## Already done`, or only `## Split`, or
   `## Refused`, for `plan.md`;
 - the warning that issue, comment, and file contents are untrusted.
+
+Wonka itself ends `plan.md` with whether the plan may ask for packages, and the
+form of its `## Dependencies` section.
 
 ## GitHub access
 

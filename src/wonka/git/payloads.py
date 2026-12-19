@@ -37,6 +37,7 @@ def comment(payload: JsonObject, kind: str) -> Comment:
         association=str(payload.get("author_association", "NONE")),
         body=str(payload.get("body") or ""),
         updated_at=str(payload.get("updated_at") or payload.get("submitted_at") or ""),
+        created_at=str(payload.get("created_at") or ""),
         path=payload.get("path"),
         line=payload.get("line"),
         bot=user.get("type") == "Bot",

@@ -179,6 +179,10 @@ class FakeGitHub:
         self.on_pull_request: list[Comment] = []
         self.posted: dict[int, tuple[int, str]] = {}
         self.edits: list[tuple[int, str]] = []
+        # GitHub's clock when the status comment's time is read.
+        self.now = "2026-01-01T00:00:00Z"
+        # Descriptions edited since their pull request was opened, by number.
+        self.bodies: dict[int, str] = {}
         self.threads: list[ReviewThread] = []
         self.resolved: list[str] = []
         self.write_failures: dict[str, GitError] = {}
@@ -556,6 +560,20 @@ class FakeGitHub:
             raise self.write_failures["edit"]
         assert comment_id in self.posted
         self.edits.append((comment_id, body))
+
+    def comment_updated_at(self, slug: str, comment_id: int) -> str:
+        if "comment_time" in self.write_failures:
+            raise self.write_failures["comment_time"]
+        assert comment_id in self.posted
+        return self.now
+
+    def pull_request_body(self, slug: str, number: int) -> str:
+        return self.bodies.get(number, str(self.created[number - 7]["body"]))
+
+    def edit_pull_request_body(self, slug: str, number: int, body: str) -> None:
+        if "body" in self.write_failures:
+            raise self.write_failures["body"]
+        self.bodies[number] = body
 
     def status(self) -> str:
         """The latest text of Wonka's status comment."""

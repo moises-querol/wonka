@@ -23,7 +23,8 @@ from wonka.lockfiles.model import Package, PackageVersion, shown
 from wonka.retry import RETRIES, backoff
 from wonka.toolchain import GO, NODE, PYTHON, RUST
 
-_API = "https://api.osv.dev/v1"
+OSV_URL = "https://api.osv.dev"
+_API = f"{OSV_URL}/v1"
 # OSV takes every spelling of a PyPI or crates.io name, and a Go version with
 # its `v`, so names and versions go out as the lock file writes them.
 _ECOSYSTEMS = {PYTHON: "PyPI", NODE: "npm", GO: "Go", RUST: "crates.io"}
@@ -33,6 +34,8 @@ _MAX_PAGES = 100
 _MAX_BYTES = 32 * 1024 * 1024
 # OSV itself gives up on a batch after 35 seconds.
 _TIMEOUT = 60
+# A firewall that drops the connection is found sooner.
+_CONNECT_TIMEOUT = 10
 # The whole check ends by then, however slowly OSV answers.
 _MAX_SECONDS = 600
 _WORKERS = 8
@@ -42,7 +45,7 @@ _LOWEST_SCORES: tuple[tuple[Severity, float], ...] = (
     ("high", 7.0),
     ("moderate", 4.0),
 )
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
+REPORT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 _MALWARE_ID = "MAL-"
 _MALWARE_CWE = "CWE-506"
 _Json = dict[str, Any]
@@ -102,7 +105,9 @@ def known_reports(
                 "it has no exact version in a public registry."
             )
     with httpx2.Client(
-        timeout=_TIMEOUT, follow_redirects=False, transport=transport
+        timeout=httpx2.Timeout(_TIMEOUT, connect=_CONNECT_TIMEOUT),
+        follow_redirects=False,
+        transport=transport,
     ) as client:
         osv = _Osv(client)
         found: dict[PackageVersion, set[str]] = {}
@@ -252,7 +257,7 @@ def _strings(data: _Json, key: str) -> list[str]:
 
 def _id(data: _Json) -> str:
     value = data.get("id")
-    if not isinstance(value, str) or not _ID.fullmatch(value):
+    if not isinstance(value, str) or not REPORT_ID.fullmatch(value):
         raise _unreadable("a report has no valid ID")
     return value
 
@@ -266,7 +271,7 @@ def _record(report_id: str, data: _Json) -> _Record:
     rated = own.get("severity")
     return _Record(
         id=report_id,
-        ids=frozenset(name for name in names if _ID.fullmatch(name)),
+        ids=frozenset(name for name in names if REPORT_ID.fullmatch(name)),
         malware=any(name.upper().startswith(_MALWARE_ID) for name in names)
         or _MALWARE_CWE in _strings(own, "cwe_ids"),
         rated=_rating(rated) if isinstance(rated, str) else None,

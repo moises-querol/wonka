@@ -87,6 +87,9 @@ base branch, not on one of your issues.
   answers review comments and fixes failed CI checks and conflicts. Work it
   cannot finish becomes a draft that lists what is unmet. With `[github]
   auto_merge` set, it merges small work itself.
+- **Installs only what is approved.** A package the base branch does not have
+  stops the work before the install. Wonka cannot add packages itself yet: it
+  lists them for you to add.
 - **Splits large issues**, even across repositories, into sub-issues it works
   on, and files problems it cannot solve as `bug` or `question` issues.
 - **Follows your rules and learns your repository**, from `AGENTS.md`,

@@ -17,7 +17,10 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from wonka import bot
+from wonka.apply.command import plan_hash
 from wonka.apply.issues import issue_list, opened_issues
+from wonka.dependencies.listing import listing, too_long
+from wonka.dependencies.record import list_key
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.output import print_warning
 from wonka.plan.sections import (
@@ -29,16 +32,25 @@ from wonka.plan.sections import (
     split,
 )
 from wonka.plan.sections import pieces as split_pieces
-from wonka.settings import status_label_prefix
+from wonka.settings import dependencies, status_label_prefix
 from wonka.work.sub_issues import SubIssue, status_table, table
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import IssueLog
-from wonka.workspace.log import BUDGET, OUT_OF_CREDIT, UNAVAILABLE, Waiting
+from wonka.workspace.log import (
+    BUDGET,
+    OUT_OF_CREDIT,
+    UNAVAILABLE,
+    DependencyRecord,
+    Waiting,
+)
 
 logger = logging.getLogger(__name__)
 STATUS_MARKER = "<!-- wonka:status -->"
 MAX_FAILURE_CHARS = 2000
+# GitHub refuses a comment of more than 65,536 characters; the signature
+# Wonka adds and a margin fit in the rest.
+MAX_STATUS_CHARS = 65_000
 MAX_OPEN_FAILURE_LINES = 10
 # The label, after the prefix, of an issue that waits for a person.
 WAITING_LABEL = "stuck"
@@ -53,6 +65,7 @@ Situation = Literal[
     "sub_issues_closed",
     "person_only",
     "already_done",
+    "approval",
     "attention",
     "error",
     "out_of_credit",
@@ -64,10 +77,10 @@ class _Shown:
     """What Wonka shows on an issue in one situation.
 
     `phase` heads the status comment; empty, the log's status does. `notice`
-    asks a person to act, once for each `plan`, count of `runs`, `failure`, or
-    `outage` of the provider's credit that `asks_about` names; it goes on the
-    pull request once there is one, worded as `pr_notice` when that is set, and
-    ends with what failed.
+    asks a person to act, once for each `plan`, count of `runs`, `failure`,
+    list of `packages`, or `outage` of the provider's credit that `asks_about`
+    names; it goes on the pull request once there is one, worded as `pr_notice`
+    when that is set, and ends with what failed.
     `label`, after `[github]` `status_label_prefix`, marks an issue that waits
     for a person, beside `planned` and `size-` on an issue with a plan, the
     size its pull request measures once there is one, else the plan's; Wonka
@@ -77,7 +90,7 @@ class _Shown:
     phase: str
     next_step: str
     notice: str | None = None
-    asks_about: Literal["plan", "runs", "failure", "outage"] | None = None
+    asks_about: Literal["plan", "runs", "failure", "packages", "outage"] | None = None
     label: str | None = None
     pr_notice: str | None = None
 
@@ -146,6 +159,18 @@ _SHOWN: dict[Situation, _Shown] = {
         "Nothing: the plan finds the issue already done, so Wonka closed it. "
         "If it is not, reopen it and comment `/wonka plan <guidance>` to plan "
         "it again.",
+    ),
+    "approval": _Shown(
+        "Waiting for a person to approve packages",
+        "Read the packages below, then comment the command under them; "
+        "`/wonka plan <guidance>` changes them. Nothing new is installed until then.",
+        "Wonka's plan needs packages that a person must approve first. The "
+        "status comment lists them, with the command to answer with.",
+        asks_about="packages",
+        label=WAITING_LABEL,
+        pr_notice="This work needs packages that a person must approve before "
+        "Wonka goes on. The status comment on the issue lists them, with the "
+        "command to answer with, here or there.",
     ),
     "attention": _Shown(
         "Stopped: the work did not finish",
@@ -217,18 +242,22 @@ def render(
     situation: Situation,
     failure: str | None,
     sub_issues: str | None = None,
+    packages: str | None = None,
 ) -> str:
     """Write the status comment's text, without its signature.
 
     Nothing of the plan is shown but the reason a plan that refuses the issue
     gives, the pieces a plan splits the issue into, or the table of
-    `sub_issues` once they are filed, what a plan that
+    `sub_issues` once they are filed, the `packages` it asks for while they
+    wait for approval, what a plan that
     leaves everything to a person asks of them, and what a plan finds already
     does the issue; what the last run failed on is shown in full.
     """
     shown = _SHOWN[situation]
     phase = shown.phase or f"`{log.data.get('status', 'new')}`"
     pieces = [STATUS_MARKER, f"### Wonka: {phase}", f"**Next:** {shown.next_step}"]
+    if packages is not None:
+        pieces.append(packages)
     recorded = log.data.get("pull_request")
     if recorded:
         pieces.append(f"**Pull request:** {recorded['url']}")
@@ -286,8 +315,18 @@ def publish(
         filed = (
             table(sub_issues) if sub_issues else status_table(github, reference, plan)
         )
-    text = render(log, plan, situation, failure, filed)
+    record = log.data.get("dependencies") if situation == "approval" else None
+    now = datetime.now(UTC)
+    packages = listing(log.data, record, dependencies(), now) if record else None
+    text = render(
+        log, plan, situation, failure, filed, packages.text if packages else None
+    )
+    in_full = packages is not None
+    if record and len(text) > MAX_STATUS_CHARS:
+        text = render(log, plan, situation, failure, filed, too_long(record))
+        in_full = False
     written = _comment(github, reference, log, text)
+    _record_shown(github, reference, log, record if in_full else None, written)
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
     planned = "planned" if plan and carried_out(plan) else None
@@ -295,7 +334,10 @@ def publish(
     size = (measured or category(plan).get("size")) if planned and plan else None
     _labels(github, reference, log, [planned, size and f"size-{size}", shown.label])
     if shown.notice is not None:
-        key = _notice_key(situation, plan, log, failure)
+        about = None
+        if record and packages:
+            about = f"{plan_hash(plan or '')} {list_key(record)} {packages.approvable}"
+        key = _notice_key(situation, plan, log, failure, about)
         listed = split_into if split_into is not None else tasks
         _notice(github, reference, log, shown, key, failure, listed, written)
 
@@ -322,18 +364,56 @@ def _record_waiting(log: IssueLog, situation: Situation) -> None:
         log.set(waiting=waiting)
 
 
+def _record_shown(
+    github: GitHub,
+    reference: IssueReference,
+    log: IssueLog,
+    record: DependencyRecord | None,
+    written: Literal["posted", "edited"] | None,
+) -> None:
+    """Record since when the status comment shows the packages in full.
+
+    `/wonka allow` counts only when it was written after that. `record` is
+    None when the comment shows no list, or not all of it. Without the time,
+    such as when GitHub did not answer, the list cannot be approved yet.
+    """
+    if record is None:
+        current = log.data.get("dependencies", {})
+        if current and "shown" in current:
+            del current["shown"]
+            log.save()
+        return
+    key = list_key(record)
+    if written is None or record.get("shown", {}).get("list") == key:
+        return
+    record.pop("shown", None)
+    comment = log.data.get("status_comment_id")
+    at = comment and bot.post(
+        "read when the status comment changed",
+        lambda: github.comment_updated_at(reference.slug, comment),
+    )
+    if at:
+        record["shown"] = {"list": key, "at": at}
+    log.save()
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _notice_key(
-    situation: Situation, plan: str | None, log: IssueLog, failure: str | None
+    situation: Situation,
+    plan: str | None,
+    log: IssueLog,
+    failure: str | None,
+    packages: str | None = None,
 ) -> str:
     """Name what a person is asked to act on, so each is asked about once."""
     about = {
         "plan": plan,
         "runs": str(len(log.data["runs"])),
         "failure": failure,
+        "packages": packages,
         # Runs other than the refused ones, so one outage's runs are one thing.
         "outage": str(sum(run["outcome"] != OUT_OF_CREDIT for run in log.data["runs"])),
     }.get(_SHOWN[situation].asks_about or "")

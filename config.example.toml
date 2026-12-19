@@ -108,8 +108,9 @@ record_days = 30                 # days logs, plans, and archived lessons are ke
 lessons = true                   # false learns no lessons and forgets the kept ones
 
 [dependencies]
-# Checks on a package new to a repository. Wonka adds none yet, so nothing uses
-# these settings so far; a later version will:
+# Checks on a package new to a repository, before a person approves it with
+# `/wonka allow`. Wonka adds packages for no language yet, so for now only
+# `wonka doctor` uses them, to check that this host reaches OSV:
 add = "ask"                      # "ask" a person to approve it, or "never" add one
 min_age_days = 7                 # refuse a version released less than this many days ago
 refuse_severity = "high"         # refuse its known vulnerabilities from "low", "moderate", "high", or "critical" up
