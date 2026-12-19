@@ -237,15 +237,15 @@ def tracker_reason(github: GitHub, parent: IssueReference) -> str | None:
 
 def with_sub_issues(
     github: GitHub, issues: Sequence[LabelledIssue]
-) -> tuple[list[LabelledIssue], list[str]]:
+) -> tuple[list[LabelledIssue], list[tuple[IssueReference, GitError]]]:
     """Add the sub-issues of each labelled issue after it, and theirs after them.
 
-    Returns the issues, each once, and why the sub-issues of some could not
-    be listed.
+    Returns the issues, each once, and those whose sub-issues could not be
+    listed, with why.
     """
     taken: list[LabelledIssue] = []
     seen: set[IssueReference] = set()
-    failures: list[str] = []
+    failures: list[tuple[IssueReference, GitError]] = []
     pending = list(issues)
     while pending:
         issue = pending.pop(0)
@@ -256,7 +256,7 @@ def with_sub_issues(
         try:
             found = sub_issues_to_take(github, issue)
         except GitError as error:
-            failures.append(f"{issue.reference.url}: {error or type(error).__name__}")
+            failures.append((issue.reference, error))
             continue
         pending[:0] = found
     return taken, failures

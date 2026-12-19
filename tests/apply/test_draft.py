@@ -17,6 +17,7 @@ from fake_github import (
 )
 from helpers import (
     BRANCH,
+    PULL_REQUEST_URL,
     FakeAgentRuns,
     StoredPlan,
     config_file,
@@ -26,6 +27,7 @@ from helpers import (
     read_log,
     subjects,
     verdict,
+    write_log,
     writes,
 )
 
@@ -225,6 +227,37 @@ def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
     assert github.drafts == [False, True]
     assert read_log(published)["draft_state"] == "draft"
     assert len(github.replies) == 1
+
+
+@pytest.mark.parametrize(
+    ("draft", "checks", "said"),
+    [
+        (False, [PASSED], "Waiting for review: "),
+        (True, [PASSED], "Nothing to do. Pull request: "),
+        (False, [FAILED], "Nothing to do. Pull request: "),
+    ],
+)
+def test_only_a_ready_pull_request_with_passed_checks_waits_for_review(
+    draft: bool,
+    checks: list[Check],
+    said: str,
+    published: StoredPlan,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[github]\ndraft = "always"\n')
+    github.check_runs = checks
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=draft)
+    log = read_log(published)
+    # A failed check was worked on already, so it starts no run.
+    log["ci_reviewed_commit"] = github.pull_request.head_commit
+    write_log(published, log)
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == f"{said}{PULL_REQUEST_URL}"
 
 
 def test_a_state_a_person_set_is_left_alone(

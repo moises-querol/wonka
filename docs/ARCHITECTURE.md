@@ -102,8 +102,9 @@ src/wonka/          # the package
     history_rows.py #   the SQL of `history`: rows written, and an estimate's reads
     lesson_rows.py  #   the SQL of `lessons` and the lessons it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
-    message_rows.py #   the SQL of `messages`: the last one printed per subject
+    message_rows.py #   the SQL of `messages`: the last ones printed per subject
     outage_rows.py  #   the SQL of `outages`
+    pass_rows.py    #   the SQL of `last_pass`: when the last `work` pass finished
     usage_rows.py   #   the SQL of `usage`: rows saved per hour, and their totals
     waiting_rows.py #   the SQL of the inbox: the waiting issues' columns
     pull_requests.py #  the SQL of `pull_requests`: each pull request's state
@@ -142,7 +143,7 @@ src/wonka/          # the package
     command.py      #   picking each labelled issue and taking its next step
     in_review.py    #   the open pull requests, and the places left under the limit
     endings.py      #   the pull requests that ended since a pass saw them open
-    output.py       #   the issue in front of each line when several run at once
+    output.py       #   the time, level, and issue in front of each logged message
     unchanged.py    #   leaves out messages an earlier pass already printed
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit
@@ -377,7 +378,7 @@ the root of the workspace, through the standard library's `sqlite3`:
 - WAL mode, so readers never wait for a writer.
 - Tables: `repositories` (host, owner, name), `issues` (log, plan,
   timestamps, parent), `runs`, `lessons`, `baselines`, `usage`, `outages`,
-  `messages`, `history`, and Alembic's `alembic_version`.
+  `messages`, `last_pass`, `history`, and Alembic's `alembic_version`.
 - `issues.log` holds the log without its runs; each run is a row of `runs`.
   - Columns: `issue_id`, `run` (unique with `issue_id`), `trigger`,
     `started_at`, `finished_at`, `outcome`, and `body`, the rest of the run
@@ -1616,7 +1617,7 @@ what to do; unexpected ones propagate without custom recovery. In `apply`,
 running out of steps or time ends the round, not the command.
 
 Each command logs only Wonka's own messages, so libraries stay quiet. The
-default shows what is being worked on, and `--debug` adds every `git` and `gh`
+default shows what changed and what is being worked on, and `--debug` adds every `git` and `gh`
 command and tool call, without file contents.
 
 ## Testing

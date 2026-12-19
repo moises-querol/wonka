@@ -10,7 +10,7 @@ from helpers import (
     FakeAgentRuns,
     StoredPlan,
     configure,
-    printed,
+    messages,
     publish_first,
     read_log,
     verdict,
@@ -47,9 +47,8 @@ def test_work_plans_and_implements_a_new_issue(
     assert github.blocking_lookups == []
     assert labelled.read_text(encoding="utf-8") == PLAN
     assert read_log(labelled)["status"] == "pr_open"
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        PULL_REQUEST_URL,
+    assert messages(capsys.readouterr().out) == [
+        f"acme/widgets#42 {PULL_REQUEST_URL}",
     ]
 
 
@@ -85,9 +84,8 @@ def test_work_skips_an_issue_whose_label_was_removed_after_listing(
     assert agent_runs.requests == []
     assert not labelled.exists()
     assert github.created == []
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        "Skipped: the issue has no 'wonka' label.",
+    assert messages(capsys.readouterr().out) == [
+        "acme/widgets#42 Skipped: the issue has no 'wonka' label.",
     ]
 
 
@@ -158,15 +156,14 @@ def test_work_continues_after_a_finished_pull_request(
     )
     # The pass notices a pull request that left the open list before its steps.
     noticed = (
-        [f"Issue {ISSUE.url}", f"Pull request closed: {PULL_REQUEST_URL}"]
+        [f"acme/widgets#42 Pull request closed: {PULL_REQUEST_URL}"]
         if state == "closed"
         else []
     )
-    assert printed(output.out)[: len(noticed) + 3] == [
+    assert messages(output.out) == [
         *noticed,
-        f"Issue {ISSUE.url}",
-        terminal,
-        f"Issue {following.url}",
+        f"acme/widgets#42 {terminal}",
+        "acme/widgets#43 https://github.com/acme/widgets/pull/8",
     ]
     assert output.err == ""
     assert agent_runs.requests[1].startswith("Implement the plan below")
@@ -206,10 +203,8 @@ def test_work_moves_on_when_one_issue_fails(
 
     output = capsys.readouterr()
     assert "Another wonka process" in output.err
-    assert printed(output.out) == [
-        f"Issue {busy.url}",
-        f"Issue {ISSUE.url}",
-        PULL_REQUEST_URL,
+    assert messages(output.out) == [
+        f"acme/widgets#42 {PULL_REQUEST_URL}",
     ]
 
 
@@ -235,8 +230,8 @@ def test_work_leaves_an_issue_a_serve_step_holds(
         assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
 
     output = capsys.readouterr()
-    assert "Another wonka process" in output.err
-    assert f"acme/widgets#42: Issue {ISSUE.url}" in printed(output.out)
+    assert "ERROR acme/widgets#41 Another wonka process" in output.err
+    assert f"acme/widgets#42 {PULL_REQUEST_URL}" in messages(output.out)
     assert read_log(labelled)["status"] == "pr_open"
     assert not (folder / "plan.md").exists()
 

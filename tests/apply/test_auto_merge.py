@@ -266,7 +266,8 @@ def assert_not_merged(plan: StoredPlan, github: FakeGitHub, output: str) -> None
     """Check that no merge was attempted and the pull request stayed open."""
     assert github.merges == []
     assert read_log(plan)["status"] == "pr_open"
-    assert "Nothing to do. Pull request:" in "\n".join(printed(output))
+    assert printed(output)[-1].endswith(PULL_REQUEST_URL)
+    assert "Merged" not in output
 
 
 def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
@@ -293,7 +294,7 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
     assert log["merged"] == merged_profile(files)
     output = printed(capsys.readouterr().out)
     assert f"Merged the pull request: {PULL_REQUEST_URL}" in output
-    assert "Nothing to do" not in "\n".join(output)
+    assert "Waiting for review" not in "\n".join(output)
     # The merge is recorded at once: its history, and the issue closed.
     history = stored_history(workspace_store(), "acme")
     assert {(row.number, row.outcome) for row in history} == {(42, "merged")}

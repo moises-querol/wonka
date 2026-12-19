@@ -35,6 +35,7 @@ from wonka.store import (
     lesson_rows,
     message_rows,
     outage_rows,
+    pass_rows,
     pull_requests,
     runs,
     schema,
@@ -745,13 +746,17 @@ class SQLiteStore(Store):
         with self._writing() as connection:
             outage_rows.end(connection, model)
 
-    def record_message(self, subject: str, text: str) -> bool:
+    def record_messages(self, subject: str, texts: Sequence[str]) -> set[str]:
         with self._writing() as connection:
-            return message_rows.record(connection, subject, text)
+            return message_rows.record(connection, subject, texts)
 
-    def forget_message(self, subject: str) -> None:
+    def record_pass(self, finished_at: datetime) -> None:
         with self._writing() as connection:
-            message_rows.forget(connection, subject)
+            pass_rows.record(connection, finished_at)
+
+    def last_pass(self) -> str | None:
+        with self._reading() as connection:
+            return pass_rows.last(connection)
 
     def forget_backups(self, before: datetime | None = None) -> list[str]:
         return schema.forget_backups(self.path, before)

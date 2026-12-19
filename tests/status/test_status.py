@@ -8,6 +8,7 @@ import pytest
 from helpers import PULL_REQUEST_URL, StoredPlan, write_log
 
 from wonka import cli
+from wonka.settings import workspace_store
 from wonka.status.command import _ago
 from wonka.table import count
 from wonka.workspace.log import LOG_VERSION
@@ -35,7 +36,8 @@ def _log(
 
 def table(capsys: pytest.CaptureFixture[str]) -> list[list[str]]:
     """The printed table, each row split into its filled cells."""
-    return [re.split(r"\s{3,}", line) for line in capsys.readouterr().out.splitlines()]
+    rows, _, _ = capsys.readouterr().out.partition("\n\n")
+    return [re.split(r"\s{3,}", line) for line in rows.splitlines()]
 
 
 def test_status_lists_every_issue_in_sorted_order(
@@ -65,6 +67,22 @@ def test_status_lists_every_issue_in_sorted_order(
         ["acme/widgets#2", "planned", "0", "0", "0", "0"],
         ["acme/widgets#9", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"],
     ]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "finished"), [(None, "never"), (3, "3 minutes ago"), (0, "just now")]
+)
+def test_status_ends_with_when_the_last_pass_finished(
+    minutes: int | None, finished: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if minutes is not None:
+        ago = timedelta(minutes=minutes)
+        workspace_store().record_pass(datetime.now(UTC) - ago)
+
+    assert cli.main(["status"]) == 0
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == f"Last `wonka work` pass finished: {finished}"
 
 
 def test_status_aligns_its_columns_under_the_header(

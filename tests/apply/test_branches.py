@@ -118,7 +118,7 @@ def test_a_rebase_left_by_an_interrupted_call_is_aborted_and_the_call_goes_on(
 
     assert not (clone / ".git" / "rebase-merge").exists()
     assert git(clone, "branch", "--show-current") == BRANCH
-    assert "Nothing to do. Pull request:" in capsys.readouterr().out
+    assert "Waiting for review:" in capsys.readouterr().out
 
 
 def test_a_call_with_nothing_to_do_leaves_the_branch_at_its_remote(

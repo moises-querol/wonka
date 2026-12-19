@@ -962,10 +962,25 @@ fill the disk.
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#safety)).
 
-A pass whose output is not a terminal prints what an issue waits for only when
-it changed since an earlier pass, and ends with how many messages it left out.
-Errors are always printed. A repository at its daily token budget gets one
-line, not one per issue. `wonka status` shows every issue's state.
+A pass whose output is not a terminal logs what changed, and nothing when
+nothing did:
+
+```text
+2026-12-19T18:05:01+01:00 INFO acme/widgets#90 Every check passed; marked the pull request ready for review.
+2026-12-19T18:05:01+01:00 INFO acme/widgets#90 Waiting for review: https://github.com/acme/widgets/pull/222
+```
+
+- `wonka work` stamps its own lines with date and time, so the crontab needs
+  no `date` before it.
+- The level (`INFO`, `WARNING`, or `ERROR`) and the issue or repository
+  follow; a message about neither names none. The other lines of a longer
+  message are indented under its first.
+- What an issue waits for is logged once, until it changes; `--debug` adds how
+  many messages a pass left out.
+- Errors are logged on every pass, on stderr.
+- A repository at its daily token budget gets one line, not one per issue.
+- `wonka status` shows every issue's state, and when the last pass finished,
+  which tells a quiet log from a cron that stopped.
 
 `flock` lets one pass run at a time, so an issue labelled while a pass runs
 waits for the slowest issue of that pass before the next pass takes it, even
@@ -1242,9 +1257,15 @@ them:
 - `CACHE READ` and `CACHE WRITE`: input tokens read from and written to it;
 - `OUTPUT`: output tokens.
 
-`wonka status --json` prints the same issues as a JSON list, for scripts
-that compare issues or models; `--all` adds finished ones as for the table.
-Each object holds:
+Its last line says when the last `wonka work` pass finished. A pass also counts
+when it found no issue, was paused, or had an issue fail; one that an error
+stopped, such as a rejected API key, does not, and neither do the steps of
+`serve`.
+
+`wonka status --json` prints the same as a JSON object, for scripts that
+compare issues or models: `last_pass`, the UTC time of that pass or null
+before the first, and `issues`; `--all` adds finished ones as for the table.
+Each issue holds:
 
 - `issue` (`<owner>/<repository>#<number>`), `status`, `pull_request` (its
   URL or null), and `updated_at`;
@@ -1261,7 +1282,7 @@ An issue whose log is missing or unreadable has only `issue` and an `error`
 saying why.
 
 ```bash
-wonka status --all --json | jq '.[] | {issue, status, seconds, tokens}'
+wonka status --all --json | jq '.issues[] | {issue, status, seconds, tokens}'
 ```
 
 `wonka clean` keeps the logs for `[retention]` `record_days`, so both work

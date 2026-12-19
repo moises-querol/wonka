@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from helpers import spend
@@ -168,16 +168,28 @@ def test_a_store_exists_once_used_and_asking_creates_nothing(store: Store) -> No
     assert store.exists()
 
 
-def test_a_message_is_new_until_it_is_the_last_one_on_its_subject(
+def test_a_message_is_new_unless_it_is_among_the_last_ones_on_its_subject(
     store: Store,
 ) -> None:
-    assert store.record_message("issue 1", "waits")
-    assert not store.record_message("issue 1", "waits")
-    assert store.record_message("issue 2", "waits")
-    assert store.record_message("issue 1", "blocked")
-    assert store.record_message("issue 1", "waits")
+    assert store.record_messages("issue 1", ["waits"]) == {"waits"}
+    assert store.record_messages("issue 1", ["waits"]) == set()
+    assert store.record_messages("issue 2", ["waits"]) == {"waits"}
+    assert store.record_messages("issue 1", ["waits", "fails"]) == {"fails"}
+    assert store.record_messages("issue 1", ["fails"]) == set()
+    assert store.record_messages("issue 1", ["waits"]) == {"waits"}
 
-    store.forget_message("issue 1")
+    store.record_messages("issue 1", [])
 
-    assert store.record_message("issue 1", "waits")
-    assert not store.record_message("issue 2", "waits")
+    assert store.record_messages("issue 1", ["waits"]) == {"waits"}
+    assert store.record_messages("issue 2", ["waits"]) == set()
+
+
+def test_the_last_pass_is_kept_in_utc_and_replaced_by_the_next(store: Store) -> None:
+    assert store.last_pass() is None
+    noon = datetime(2026, 12, 19, 12, tzinfo=timezone(timedelta(hours=1)))
+
+    store.record_pass(noon)
+    assert store.last_pass() == "2026-12-19T11:00:00+00:00"
+
+    store.record_pass(noon + timedelta(minutes=5))
+    assert store.last_pass() == "2026-12-19T11:05:00+00:00"

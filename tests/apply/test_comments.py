@@ -150,7 +150,7 @@ def test_comments_that_ask_for_nothing_are_checked_off_without_a_run(
     assert capsys.readouterr().out.splitlines() == [
         "Checked 1 new comment(s); none asks for a change.",
         "Its last run was clean; marked the pull request ready for review.",
-        f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
+        f"Waiting for review: {PULL_REQUEST_URL}",
     ]
     assert agent_runs.requests == []
     assert github.replies == []

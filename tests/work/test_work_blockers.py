@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import PLAN, FakeAgentRuns, StoredPlan, read_log, steps, verdict, writes
+from helpers import PLAN, FakeAgentRuns, StoredPlan, read_log, stamped, verdict, writes
 
 from wonka import cli
 from wonka.git import (
@@ -117,6 +117,8 @@ def test_work_debug_logs_open_blockers_including_an_empty_result(
 
     assert cli.main(["work", "acme/widgets", "--debug"]) == 0
 
-    logged = steps(capsys.readouterr().out)
-    assert f"issue #41: open blockers: ['{blocker.url}']" in logged
-    assert "issue #42: open blockers: []" in logged
+    logged = stamped(capsys.readouterr().out)
+    assert (
+        f"DEBUG acme/widgets#41 issue #41: open blockers: ['{blocker.url}']" in logged
+    )
+    assert "DEBUG acme/widgets#42 issue #42: open blockers: []" in logged

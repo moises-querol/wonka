@@ -212,7 +212,7 @@ opens with it.
 | `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
 | `wonka serve` | Acts on GitHub webhooks as they arrive |
 | `wonka estimate <owner>/<repository>` | Estimates the tokens and finish date of the open work |
-| `wonka status` | Lists the issues in progress, with their pull requests and tokens |
+| `wonka status` | Lists the issues in progress, with their pull requests and tokens, and when `work` last finished a pass |
 | `wonka usage` | Shows the tokens used per day, hour, model, role, or issue, and what is left of the daily limit |
 | `wonka log <issue-url>` | Prints an issue's log as JSON |
 | `wonka lessons <owner>/<repository>` | Prints the lessons learned on a repository |

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub, notices
-from helpers import SPLIT_PLAN, FakeAgentRuns, printed, read_log
+from helpers import SPLIT_PLAN, FakeAgentRuns, messages, read_log
 from split_fixtures import write_log
 
 from wonka import cli
@@ -131,9 +131,8 @@ def test_the_sub_issues_are_worked_on_once_their_blockers_close(
     log = parser.read_log()
     assert log is not None
     assert log["repository"] == "acme/widgets"
-    output = printed(capsys.readouterr().out)
-    assert f"Issue {COMMAND.url}" in output
-    assert "Issue is blocked by: #100" in output
+    output = messages(capsys.readouterr().out)
+    assert f"{COMMAND.slug}#{COMMAND.number} Issue is blocked by: #100" in output
     assert IssueWorkspace.for_issue(workspace_root(), COMMAND).read_log() is None
 
 
@@ -248,9 +247,10 @@ def test_a_parent_with_a_labelled_sub_issue_a_person_made_is_a_tracker(
     assert agent_runs.requests == []
     assert not labelled.exists()
     assert (
-        f"Skipped: {ISSUE.url} tracks labelled sub-issues {HAND_MADE.url}; "
+        f"acme/widgets#42 Skipped: {ISSUE.url} tracks labelled sub-issues "
+        f"{HAND_MADE.url}; "
         "Wonka works those instead."
-    ) in printed(capsys.readouterr().out)
+    ) in messages(capsys.readouterr().out)
 
 
 def test_an_unlabelled_sub_issue_a_person_made_leaves_the_parent_worked(

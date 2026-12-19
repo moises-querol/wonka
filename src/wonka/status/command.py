@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from wonka.settings import github_host, workspace_root
+from wonka.settings import github_host, workspace_root, workspace_store
 from wonka.status.summary import TOKEN_NAMES, summary
 from wonka.table import aligned, count
 from wonka.workspace.issue import IssueWorkspace, tokens
@@ -104,8 +104,17 @@ def _record(workspace: IssueWorkspace) -> tuple[str | None, dict[str, object]]:
     return checked.status, record
 
 
+def _last_pass() -> str | None:
+    """When the last `work` pass finished; asking creates no store."""
+    store = workspace_store()
+    return store.last_pass() if store.exists() else None
+
+
 def run(args: argparse.Namespace) -> int:
     """Print the recorded state of every issue in the store, as a table or JSON.
+
+    Both also say when the last `work` pass finished, since its log is silent
+    while nothing changes.
 
     Issues whose pull request is recorded as merged or closed are left out
     unless `--all` asks for them.
@@ -116,7 +125,7 @@ def run(args: argparse.Namespace) -> int:
         listed = [
             record for status, record in records if args.all or status not in FINISHED
         ]
-        print(json.dumps(listed, indent=2))
+        print(json.dumps({"last_pass": _last_pass(), "issues": listed}, indent=2))
         return 0
     now = datetime.now(UTC)
     rows: list[list[str]] = [list(HEADER)]
@@ -125,4 +134,7 @@ def run(args: argparse.Namespace) -> int:
         if args.all or status not in FINISHED:
             rows.append(row)
     print("\n".join(aligned(rows)))
+    last_pass = _last_pass()
+    finished = _ago(last_pass, now) if last_pass else "never"
+    print(f"\nLast `wonka work` pass finished: {finished}")
     return 0

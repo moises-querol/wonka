@@ -335,12 +335,10 @@ def _report_idle(
     if comments.skipped:
         count = len(comments.skipped)
         print(f"Checked {count} new comment(s); none asks for a change.")
-    if ci.pending:
-        names = ", ".join(check.name for check in ci.pending)
-        print(f"{len(ci.pending)} CI check(s) are still running: {names}")
     measure(github, slug, pull_request, log)
     passed, blocked = _green(repository, pull_request, log, ci)
-    if release(github, repository, slug, pull_request, log, passed):
+    released = release(github, repository, slug, pull_request, log, passed)
+    if released:
         evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
         print(f"{evidence}; marked the pull request ready for review.")
     merged = merge(github, repository, slug, pull_request, log, passed, plan)
@@ -364,7 +362,24 @@ def _report_idle(
             "Not marking the pull request ready: a person changed its draft "
             "state, so marking it ready is left to them."
         )
-    print(f"Nothing to do. Pull request: {url}")
+    ready = released or (pull_request is not None and not pull_request.draft)
+    print(_waits_for(ci, ready, passed, url))
+
+
+def _waits_for(ci: CiReview, ready: bool, passed: bool, url: str) -> str:
+    """Say what the issue waits for, as far as this call already knows.
+
+    `ready` says whether the pull request is open and no draft. Neither a
+    draft nor a head whose checks did not pass is said to wait for review.
+    """
+    if ci.pending:
+        names = ", ".join(check.name for check in ci.pending)
+        return (
+            f"Waiting for {len(ci.pending)} CI check(s): {names}. Pull request: {url}"
+        )
+    if ready and passed:
+        return f"Waiting for review: {url}"
+    return f"Nothing to do. Pull request: {url}"
 
 
 def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:

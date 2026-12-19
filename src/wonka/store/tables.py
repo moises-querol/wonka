@@ -290,13 +290,23 @@ outages = sa.Table(
     ),
 )
 
-# A digest of the last message a `work` pass printed on each subject: an
-# issue's URL, or a repository at its daily token budget.
+# Digests, with a space between them, of the messages a `work` pass last printed
+# on each subject: an issue's URL, a repository at its daily token budget, or
+# the pass itself.
 messages = sa.Table(
     "messages",
     metadata,
     sa.Column("subject", sa.Text, primary_key=True),
     sa.Column("digest", sa.Text, nullable=False),
+)
+
+# When the last `work` pass finished, in the only row.
+last_pass = sa.Table(
+    "last_pass",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("finished_at", sa.Text, nullable=False),
+    sa.CheckConstraint("id = 1", name="id"),
 )
 
 # One row per finished issue and model: derived data an estimate reads, which
