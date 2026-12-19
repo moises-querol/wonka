@@ -121,28 +121,14 @@ terminal() {
     [ -t 0 ] || { [ -t 1 ] && (: < /dev/tty) 2> /dev/null; }
 }
 
-# Tab completion for the login shell, unless WONKA_NO_COMPLETION is set.
-install_completion() {
-    local shell_name
-    shell_name="$(basename "${SHELL:-}")"
-    [ -z "${WONKA_NO_COMPLETION:-}" ] || return 0
-    case "$shell_name" in
-        bash | zsh | fish)
-            "$(uv tool dir --bin)/wonka" completion "$shell_name" --install ||
-                echo "Tab completion was not installed; run: wonka completion --help"
-            ;;
-    esac
-}
-
 # By full path: a new install is on PATH only in a new shell.
 run_setup() {
     if terminal; then
-        # Setup asks whether to install Tab completion.
+        # Setup also installs Tab completion for the login shell.
         "$(uv tool dir --bin)/wonka" setup < /dev/tty ||
             echo "Setup reported problems above; fix them and run: wonka setup"
     else
         echo "Setup skipped: standard input is not a terminal. Run: wonka setup"
-        install_completion
     fi
 }
 

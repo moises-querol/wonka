@@ -482,52 +482,25 @@ OLLAMA = ["", "ollama", "qwen3", "always", "wonka", "", ""]
 BASH_COMPLETION = Path(".local/share/bash-completion/completions/wonka")
 
 
-def test_setup_installs_tab_completion_for_the_login_shell_once_asked(
+def test_setup_installs_tab_completion_for_the_login_shell_without_asking(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SHELL", "/bin/bash")
-    questions = scripted(monkeypatch, answers=[*OLLAMA, "", "no"])
-
-    assert cli.main(["setup"]) == 0
-
-    assert any("Install Tab completion for bash?" in q for q in questions)
-    installed = tmp_path / "home" / BASH_COMPLETION
-    assert "complete -F _wonka wonka" in installed.read_text()
-
-
-def test_setup_installs_nothing_when_completion_is_declined(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("SHELL", "/bin/bash")
-    scripted(monkeypatch, answers=[*OLLAMA, "no", "no"])
-
-    assert cli.main(["setup"]) == 0
-
-    assert not (tmp_path / "home" / BASH_COMPLETION).exists()
-
-
-def test_setup_refreshes_installed_completion_without_asking(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("SHELL", "/usr/bin/bash")
-    installed = tmp_path / "home" / BASH_COMPLETION
-    installed.parent.mkdir(parents=True)
-    installed.write_text("# from an older wonka\n")
     questions = scripted(monkeypatch, answers=[*OLLAMA, "no"])
 
     assert cli.main(["setup"]) == 0
 
     assert not any("Tab completion" in q for q in questions)
-    assert "_wonka()" in installed.read_text()
+    installed = tmp_path / "home" / BASH_COMPLETION
+    assert "complete -F _wonka wonka" in installed.read_text()
 
 
-def test_setup_installs_zsh_completion_in_zfunc_once_asked(
+def test_setup_installs_zsh_completion_in_zfunc(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("SHELL", "/bin/zsh")
-    questions = scripted(monkeypatch, answers=[*OLLAMA, "", "no"])
+    scripted(monkeypatch, answers=[*OLLAMA, "no"])
 
     assert cli.main(["setup"]) == 0
 
-    assert any("Install Tab completion for zsh?" in q for q in questions)
     assert (tmp_path / "home" / ".zfunc" / "_wonka").is_file()
