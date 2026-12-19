@@ -15,12 +15,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from wonka.output import MessageStream, set_subject, stdout_handler
 from wonka.store import Store
-from wonka.work.output import MessageStream, set_subject, stdout_handler
 
 logger = logging.getLogger(__name__)
 # The subject of the messages about the whole pass, such as why it is paused.
 WHOLE_RUN = "pass"
+# The subject of the messages about the containers a killed run left.
+CONTAINERS = "containers"
 
 
 class _Held:

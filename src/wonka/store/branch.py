@@ -11,12 +11,13 @@ installed package, every store uses the live database.
 
 from __future__ import annotations
 
+import logging
 import re
-import sys
 import threading
 from pathlib import Path
 
 import wonka
+from wonka.output import print_at
 from wonka.store import schema
 from wonka.store.store import SchemaChangedError
 
@@ -145,8 +146,9 @@ def _announce(copy: Path, name: str, live: Path) -> None:
         if copy in _announced:
             return
         _announced.add(copy)
-    print(
-        f"wonka: branch {name} uses its own database, {copy}, not {live}; "
+    print_at(
+        logging.INFO,
+        f"Branch {name} uses its own database, {copy}, not {live}; "
         "delete the copy once the branch is done with it.",
-        file=sys.stderr,
+        "wonka",
     )

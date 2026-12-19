@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,6 +19,7 @@ from typing import Literal
 from wonka import bot
 from wonka.apply.issues import issue_list, opened_issues
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
+from wonka.output import print_warning
 from wonka.plan.sections import (
     already_done,
     carried_out,
@@ -357,9 +357,12 @@ def _comment(
             github.edit_comment(slug, comment_id, body)
             return "edited"
         except NotFoundError:
-            logger.info("status comment %d is gone; posting a new one", comment_id)
+            logger.info(
+                "Could not find status comment %d, so a new one will be posted",
+                comment_id,
+            )
         except GitError as error:
-            print(f"Could not edit the status comment: {error}", file=sys.stderr)
+            print_warning(f"Could not edit the status comment: {error}")
             return None
     posted = bot.post(
         "post the status comment", lambda: github.add_comment(slug, number, body)

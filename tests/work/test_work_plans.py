@@ -11,6 +11,7 @@ from helpers import (
     StoredPlan,
     messages,
     read_log,
+    stamped,
     verdict,
     writes,
 )
@@ -104,6 +105,51 @@ def test_work_closes_an_issue_its_plan_finds_already_done(
     assert "### Wonka: Already done" in status
     assert "- `merge.py` dedupes predictions." in status
     assert notices(github) == []
+
+
+LONG_TASKS_PLAN = (
+    "## Summary\nAdd the packages.\n\n## For a person\n"
+    "- Run `uv add httpx` and commit the lock file it writes.\n"
+    "- Ask the administrator of the organization for a token that may read "
+    "packages.\n- Store the token.\n"
+)
+
+
+def test_an_issue_only_a_person_can_do_gets_one_line_with_its_link(
+    labelled: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agent_runs.script = [lambda tools: LONG_TASKS_PLAN]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    lines = stamped(capsys.readouterr().out)
+    assert lines[-1] == (
+        "INFO acme/widgets#42 Only a person can do this issue: Run `uv add httpx` "
+        "and commit the lock file it writes; Ask the administrator of the "
+        f"organization… {ISSUE.url}"
+    )
+    # The whole list stays on the issue.
+    assert "- Store the token." in github.status()
+
+
+def test_a_terminal_shows_all_that_only_a_person_can_do(
+    labelled: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent_runs.script = [lambda tools: LONG_TASKS_PLAN]
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Do these by hand and close it" in output
+    assert "\n- Store the token.\n" in output
 
 
 def test_an_already_done_issue_a_person_reopens_stays_open(

@@ -54,10 +54,13 @@ RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE)
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
-# A line of `work` off a terminal: its time, level, and the rest, which is a
-# logged step when it starts in lower case after the subject.
+# A line of a command's log off a terminal: its time, level, and the rest,
+# which after the subject starts as one of these when it is a logged step.
 _STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d ([A-Z]+) (.*)")
-_STAMPED_STEP = re.compile(r"(?:\S+/\S+ )?+(?!https:)[a-z].*")
+_STAMPED_STEP = re.compile(
+    r"(?:\S+/\S+ )?(?:Started|Round \d|Marked the issue as|Added \d|Deleted folder|"
+    r"Opened issue|Received the command|Could not find status comment) .*"
+)
 
 
 Step = Callable[[dict[str, BaseTool]], str | AIMessage | None]
@@ -310,7 +313,7 @@ def printed(output: str) -> list[str]:
 
 
 def stamped(output: str) -> list[str]:
-    """Return each line `work` logged, as its level and the rest, without its
+    """Return each line a command logged, as its level and the rest, without its
     time; a line without a header is returned as it is."""
     return [
         f"{match[1]} {match[2]}" if (match := _STAMPED.fullmatch(line)) else line
@@ -319,7 +322,7 @@ def stamped(output: str) -> list[str]:
 
 
 def messages(output: str) -> list[str]:
-    """Return the messages `work` printed off a terminal, each after the issue
+    """Return the messages a command printed off a terminal, each after the issue
     it names, without the logged steps."""
     return [
         match[2]

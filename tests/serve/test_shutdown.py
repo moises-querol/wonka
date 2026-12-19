@@ -12,12 +12,13 @@ from typing import Any
 import pytest
 from deliveries import ISSUE, REPOSITORY, SECRET, _ignore, signature
 from fake_github import FakeGitHub
-from helpers import configure
+from helpers import configure, stamped
 
 from wonka import cli, settings
-from wonka.git import IssueReference
+from wonka.git import GitError, IssueReference
+from wonka.output import stamped_output
 from wonka.serve import command as serve_command
-from wonka.serve.command import Receiver, StepQueue
+from wonka.serve.command import Receiver, Server, StepQueue
 from wonka.serve.events import Router
 from wonka.serve.store import DeliveryStore
 from wonka.store import SchemaChangedError
@@ -205,9 +206,9 @@ def test_a_step_still_running_at_the_limit_keeps_its_delivery(
     assert waited == [0]
     assert delivery.id == DELIVERY
     assert (
-        "Stopped with 1 steps still running; the deliveries they came from stay "
-        "stored for the next start"
-    ) in capsys.readouterr().err
+        "WARNING Stopped with 1 steps still running; the deliveries they came from "
+        "stay stored for the next start"
+    ) in capsys.readouterr().out
 
 
 def test_serve_gives_running_steps_a_minute_unless_set_otherwise() -> None:
@@ -256,9 +257,10 @@ def test_a_schema_upgraded_by_a_newer_wonka_stops_serve_with_1_keeping_the_deliv
 
     [delivery] = DeliveryStore(settings.workspace_root()).pending()
     assert delivery.id == DELIVERY
-    err = capsys.readouterr().err
-    assert "Stopping: wonka.db has schema version 2" in err
-    assert "error: wonka.db has schema version 2" in err
+    output = capsys.readouterr()
+    said = "wonka.db has schema version 2. Upgrade Wonka."
+    assert f"WARNING Stopping: {said}" in stamped(output.out)
+    assert stamped(output.err) == [f"ERROR {said}"]
 
 
 def test_routing_that_finds_the_schema_upgraded_stops_serve(
@@ -278,3 +280,47 @@ def test_routing_that_finds_the_schema_upgraded_stops_serve(
     assert receiver.stopping.is_set()
     assert str(receiver.schema_error) == "upgraded"
     assert [delivery.id for delivery in store.pending()] == [DELIVERY]
+
+
+def test_serve_s_log_gives_each_message_its_level_and_issue_once(
+    serving: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def take(github: object, reference: IssueReference) -> None:
+        print("Waiting for review.")
+        SignalledServer.started.set()
+        raise GitError("HTTP 502")
+
+    monkeypatch.setattr(serve_command, "step", take)
+
+    assert cli.main(["serve"]) == 0
+
+    output = capsys.readouterr()
+    assert stamped(output.err) == ["ERROR acme/widgets#42 The step failed: HTTP 502"]
+    logged = stamped(output.out)
+    assert logged[0] == "INFO Routing 1 stored deliveries again"
+    assert sorted(logged[1:]) == [
+        "INFO Listening on http://127.0.0.1:8080/webhook",
+        "INFO Shutting down",
+        "INFO acme/widgets issues: acme/widgets#42 queued",
+        "INFO acme/widgets#42 Waiting for review.",
+        "WARNING issues: refused: the server is shutting down",
+    ]
+
+
+def test_a_request_that_breaks_is_one_warning(
+    receiver: Receiver, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with Server(("127.0.0.1", 0), receiver) as server, stamped_output():
+        try:
+            raise BrokenPipeError("gone")
+        except BrokenPipeError:
+            server.handle_error(None, ("10.0.0.1", 5))
+
+    output = capsys.readouterr()
+    assert output.err == ""
+    first, *rest = stamped(output.out)
+    assert first == "WARNING Could not answer a request from 10.0.0.1:"
+    assert rest[-1].strip() == "BrokenPipeError: gone"
+    assert all(line.startswith("  ") for line in rest)

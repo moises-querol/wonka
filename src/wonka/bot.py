@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-import sys
 from collections.abc import Callable
 from typing import TypeVar
 
 from wonka.git import Comment, GitError, Identity, Trust
+from wonka.output import print_warning
 
 NAME = "wonka[bot]"
 # Hidden in what Wonka posts, so it is never read back as a person's comment.
@@ -42,7 +42,7 @@ def post(action: str, call: Callable[[], T]) -> T | None:
     try:
         return call()
     except GitError as error:
-        print(f"Could not {action}: {error}", file=sys.stderr)
+        print_warning(f"Could not {action}: {error}")
         return None
 
 
@@ -51,7 +51,7 @@ def attempt(action: str, call: Callable[[], object]) -> bool:
     try:
         call()
     except GitError as error:
-        print(f"Could not {action}: {error}", file=sys.stderr)
+        print_warning(f"Could not {action}: {error}")
         return False
     return True
 

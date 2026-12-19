@@ -18,6 +18,7 @@ from helpers import (
     failed,
     fenced,
     read_log,
+    steps,
     verdict,
     writes,
 )
@@ -380,6 +381,37 @@ def test_a_round_cut_short_while_reading_gets_one_more_round(
     assert second["input"] == "review_failures"
     assert log["runs"][0]["outcome"] == "published"
     assert len(github.created) == 1
+
+
+@pytest.mark.parametrize(
+    ("idle", "said"),
+    [
+        (
+            lambda tools: "Nothing done.",
+            "Round 1 changed no file, so one more round will run",
+        ),
+        (
+            _reads_until_the_step_limit,
+            "Round 1 reached its step or time limit before it changed a file, so "
+            "the next round will start from its report",
+        ),
+    ],
+)
+@pytest.mark.parametrize("max_rounds", [1, 2])
+def test_one_more_round_is_announced_only_when_one_follows(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    capsys: pytest.CaptureFixture[str],
+    idle: Step,
+    said: str,
+    max_rounds: int,
+) -> None:
+    configure(f"[apply]\nmax_rounds = {max_rounds}\n")
+    agent_runs.script = [idle, verdict(False)] * max_rounds
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    assert (said in steps(capsys.readouterr().out)) is (max_rounds > 1)
 
 
 def test_a_second_round_cut_short_without_a_change_stops_the_work(

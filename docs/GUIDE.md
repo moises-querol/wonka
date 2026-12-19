@@ -970,14 +970,19 @@ nothing did:
 2026-12-19T18:05:01+01:00 INFO acme/widgets#90 Waiting for review: https://github.com/acme/widgets/pull/222
 ```
 
-- `wonka work` stamps its own lines with date and time, so the crontab needs
-  no `date` before it.
+- `wonka work`, `wonka clean`, and `wonka serve` stamp their own lines with date
+  and time, so the crontab needs no `date` before either command.
 - The level (`INFO`, `WARNING`, or `ERROR`) and the issue or repository
   follow; a message about neither names none. The other lines of a longer
   message are indented under its first.
 - What an issue waits for is logged once, until it changes; `--debug` adds how
   many messages a pass left out.
-- Errors are logged on every pass, on stderr.
+- `WARNING` is a problem Wonka carries on from, such as a status comment it
+  could not edit. It is logged once, like any other message, until it changes.
+- `ERROR` is a failure someone may have to act on. It is logged on every pass,
+  on stderr; everything else goes to stdout.
+- An issue only a person can do gets one line with the start of what to do and
+  the issue's link; its status comment lists it all.
 - A repository at its daily token budget gets one line, not one per issue.
 - `wonka status` shows every issue's state, and when the last pass finished,
   which tells a quiet log from a cron that stopped.
@@ -1041,7 +1046,7 @@ How deliveries are handled:
 - A delivery is answered at once, before Wonka asks GitHub anything, and is
   routed to its issues afterwards in the order they came. GitHub's delivery
   log therefore shows a delivery as accepted even when routing it fails
-  later; that failure is only in `serve`'s line on stderr.
+  later; that failure is only in `serve`'s log.
 - Before answering, `serve` stores the delivery in the workspace's
   `serve_deliveries/` folder, and keeps it there until the actions it called
   for finish. When `serve` starts, it routes the stored deliveries again, in
@@ -1060,8 +1065,16 @@ How deliveries are handled:
 - A completed check suite or a final commit status on the base branch concerns
   no issue of yours, so it skips the queue: Wonka reads the branch's own latest
   commit and reports what it finds in the `wk-base-broken` marker issue.
-- `serve` prints one line per delivery on stderr, and an action that fails is
-  printed without stopping the server.
+- `serve` logs one line per delivery, and an action that fails is logged as an
+  error without stopping the server. Its log has the format of `work`'s, on
+  stdout but for the errors:
+
+  ```text
+  2026-12-19T18:05:01+01:00 INFO Listening on http://127.0.0.1:8080/webhook
+  2026-12-19T18:07:12+01:00 INFO acme/widgets issue_comment: acme/widgets#90 queued
+  2026-12-19T18:07:13+01:00 INFO acme/widgets#90 Started run 2 because of comments on the pull request
+  ```
+
 - On `SIGTERM` or `SIGINT`, such as `systemctl --user stop wonka-serve`,
   `serve` answers new deliveries and `GET /healthz` with `503`, starts no new
   action, and gives the running ones `[serve]` `shutdown_seconds` (60) to
@@ -1171,11 +1184,11 @@ older lessons before learning:
 `plan`, `apply`, and `work` print what they are working on:
 
 ```text
-10:02:14 round 1: started because of plan
-10:02:14 status: implementing
-10:02:14 implementation agent: started, limit of 20 steps
-10:03:02 status: testing
-10:03:02 status: reviewing
+10:02:14 Started round 1 because of the plan
+10:02:14 Started implementing the changes
+10:02:14 Started the implementation agent with a limit of 20 steps
+10:03:02 Started running the tests
+10:03:02 Started reviewing the changes
 ```
 
 The `limit of 20 steps` applies to round 1's implementation agent, not to the

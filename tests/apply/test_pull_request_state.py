@@ -200,7 +200,7 @@ def test_a_failed_files_read_of_a_merge_is_printed_and_retried_by_a_later_apply(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert "could not read the merged pull request's files" in capsys.readouterr().err
+    assert "Could not read the merged pull request's files" in capsys.readouterr().err
     log = read_log(plan)
     assert log["status"] == "pr_open"
     assert "merged" not in log

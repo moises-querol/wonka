@@ -235,7 +235,10 @@ def test_switching_to_a_branch_that_diverged_takes_the_remote_and_logs_what_it_d
 
     assert repository.head_commit() == git(origin, "rev-parse", "42-add-a-feature")
     assert (repository.path / "app.py").read_text(encoding="utf-8") == "answer = 2\n"
-    assert f"{ours} Ours" in caplog.text
+    assert (
+        "Dropped commits that only the clone held, to match branch "
+        f"origin/42-add-a-feature:\n{ours} Ours"
+    ) in caplog.messages
 
 
 def test_switch_to_branch_creates_a_new_branch_from_the_updated_default(

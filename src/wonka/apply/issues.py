@@ -169,7 +169,7 @@ def open_requested(
             continue
         request["url"] = reference.url
         work.log.save()
-        logger.info("issues: opened %s", reference.url)
+        logger.info("Opened issue %s", reference.url)
         bot.post(
             f"label {reference.url} {request['kind']}",
             partial(github.add_label, slug, reference.number, request["kind"]),

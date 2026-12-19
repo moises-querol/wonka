@@ -125,6 +125,7 @@ src/wonka/          # the package
   redact.py         # short, secret-free logs of a command's output
   retry.py          # how long to wait before retrying a third party
   bot.py            # the name Wonka gives to what it does automatically
+  output.py         # the time, level, and issue in front of each message of a command that logs
   spinner.py        # a spinner that shows a model request is still running
   plan/             # the `plan` command, and reading a plan:
     document.py     #   a plan's Markdown split at its `##` headings, and its JSON
@@ -143,7 +144,6 @@ src/wonka/          # the package
     command.py      #   picking each labelled issue and taking its next step
     in_review.py    #   the open pull requests, and the places left under the limit
     endings.py      #   the pull requests that ended since a pass saw them open
-    output.py       #   the time, level, and issue in front of each logged message
     unchanged.py    #   leaves out messages an earlier pass already printed
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit
@@ -1611,7 +1611,8 @@ runs `wonka`, `git`, `gh`, `uv`, and `podman` in it, with no login and no push.
 
 ## Errors and logging
 
-Errors go to stderr. Progress and the result, a plan path or pull request URL,
+Errors go to stderr. So do warnings on a terminal, or in a command whose output
+is not a log. Progress and the result, a plan path or pull request URL,
 go to stdout, the result last. Known failures become plain CLI errors that say
 what to do; unexpected ones propagate without custom recovery. In `apply`,
 running out of steps or time ends the round, not the command.
@@ -1619,6 +1620,14 @@ running out of steps or time ends the round, not the command.
 Each command logs only Wonka's own messages, so libraries stay quiet. The
 default shows what changed and what is being worked on, and `--debug` adds every `git` and `gh`
 command and tool call, without file contents.
+
+The output of `work`, `serve`, and `clean` off a terminal is a log, as a timer,
+cron, or a service manager runs them. `output.py` wraps stdout and stderr there,
+so a `print`, a logged step, and an error all get the same header: time, level,
+and the issue or repository the context is about, also on the threads of `serve`
+and of an agent's tools. Text printed on stdout is `INFO` and on stderr `ERROR`;
+a problem Wonka carries on from is printed with `print_warning`. The output of
+every other command, such as `--json`, is never stamped.
 
 ## Testing
 

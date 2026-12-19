@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 from collections.abc import Sequence
 
 from wonka import prompts
@@ -14,6 +13,7 @@ from wonka.apply.work import Work
 from wonka.git import Comment, Repository
 from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
+from wonka.output import print_warning
 from wonka.settings import keeps_lessons, model_settings
 from wonka.workspace.audit import audit_log, deciding_runs
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -121,10 +121,10 @@ def _compile(work: Work, compilation: Compilation) -> None:
     compiled = work.lessons.compile(compilation, text)
     name = work.lessons.name(compilation.kind)
     if not compiled:
-        logger.info("lessons: could not compile the older ones of %s", name)
+        logger.warning("Could not compile the older entries of %s", name)
         return
     logger.info(
-        "lessons: compiled %d older ones of %s into %d; the originals are archived",
+        "Compiled %d older entries of %s into %d and archived the originals",
         len(compilation.lessons),
         name,
         len(compiled),
@@ -141,11 +141,10 @@ def _learn(
     if compilation is not None:
         _compile(work, compilation)
     if work.lessons.full(kind):
-        print(
+        print_warning(
             f"Wonka holds {MAX_LESSONS} of {work.lessons.name(kind)} and could "
             "not compile them, so it learns no new ones until a compilation "
-            "succeeds.",
-            file=sys.stderr,
+            "succeeds."
         )
         return []
     with work.model_call("lessons") as call:
@@ -157,7 +156,10 @@ def _learn(
     lessons = work.lessons.add(kind, text, work.workspace.issue)
     if lessons:
         logger.info(
-            "lessons: learned %d, added to %s", len(lessons), work.lessons.name(kind)
+            "Added %d learned %s to %s",
+            len(lessons),
+            "lesson" if len(lessons) == 1 else "lessons",
+            work.lessons.name(kind),
         )
     for lesson in lessons:
         logger.debug("lessons: %s", lesson)
@@ -221,10 +223,10 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
         try:
             learned = _learn(work, "implement", unpublished, merged=True)
         except Exception as error:  # a failed lesson must not stop the command
-            print(
-                f"{workspace.root}: could not learn from the merged pull request's "
-                f"unfinished runs: {error or type(error).__name__}",
-                file=sys.stderr,
+            print_warning(
+                "Could not learn from the merged pull request's unfinished runs: "
+                f"{error or type(error).__name__}",
+                workspace.root,
             )
             return False
         finally:

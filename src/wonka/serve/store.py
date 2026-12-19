@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
-import sys
 import tempfile
 import threading
 import uuid
@@ -22,6 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from wonka.output import print_at
 from wonka.serve.events import Payload
 
 FOLDER = "serve_deliveries"  # not a GitHub owner: owners have no underscore
@@ -94,10 +95,9 @@ class DeliveryStore:
                         Delivery(identifier, str(stored["event"]), stored["payload"])
                     )
                 except (OSError, ValueError, KeyError, TypeError) as error:
-                    print(
+                    print_at(
+                        logging.ERROR,
                         f"delivery {identifier}: dropped: unreadable file ({error})",
-                        file=sys.stderr,
-                        flush=True,
                     )
                     self._remove(identifier)
         return deliveries

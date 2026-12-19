@@ -176,12 +176,12 @@ def finish(workspace: IssueWorkspace) -> None:
         deleted = expire(workspace, due)
     except OSError as error:
         logger.warning(
-            "retention: could not delete %s, left to `wonka clean`: %s",
+            "Could not delete folder %s and left it to `wonka clean`: %s",
             workspace.root,
             error,
         )
         return
     for path in deleted:
-        logger.info("retention: deleted %s", path)
+        logger.info("Deleted folder %s", path)
     if due.records:
-        logger.info("retention: forgot the log and plan of %s", workspace.issue.url)
+        logger.info("Deleted the log and plan of issue %s", workspace.issue.url)

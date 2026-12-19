@@ -94,13 +94,18 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
     fingerprint = install_record.fingerprint(repository, toolchain)
     if install_record.is_current(repository, toolchain, fingerprint):
         logger.debug(
-            "dependencies: skipped %s in %s; nothing it installs from changed",
+            "Skipped installing dependencies with %s in folder %s because nothing "
+            "it installs from changed",
             toolchain.install,
             directory,
         )
         return
     install_record.remember(repository, toolchain, None)
-    logger.info("dependencies: running %s in %s", toolchain.install, directory)
+    logger.info(
+        "Started installing dependencies with %s in folder %s",
+        toolchain.install,
+        directory,
+    )
     run = partial(sandbox.install, repository, image, command, toolchain, timeout)
     try:
         result = _recorded("install", command, image, run)

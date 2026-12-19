@@ -7,9 +7,9 @@ merged into the latest base branch, and merges it later or takes it out again.
 from __future__ import annotations
 
 import logging
-import sys
 
 from wonka.git import GitError, GitHub, PullRequest
+from wonka.output import print_warning
 from wonka.workspace.issue import IssueLog
 from wonka.workspace.log import MergeQueueRecord
 
@@ -72,9 +72,8 @@ def enqueue(
     try:
         github.enqueue_pull_request(slug, pull_request)
     except GitError as error:
-        print(
-            f"GitHub refused to add the pull request to the merge queue: {error}",
-            file=sys.stderr,
+        print_warning(
+            f"GitHub refused to add the pull request to the merge queue: {error}"
         )
         log.set(merge_refused=True)
         return False
@@ -99,7 +98,7 @@ def waits_in_queue(github: GitHub, log: IssueLog) -> bool:
     try:
         state = github.merge_queue_state(log.code_slug, pull_request["number"])
     except GitError as error:
-        print(f"Could not read the merge queue: {error}", file=sys.stderr)
+        print_warning(f"Could not read the merge queue: {error}")
         return True
     if state.queued:
         print(f"The pull request waits in the merge queue: {pull_request['url']}")

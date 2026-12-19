@@ -116,7 +116,7 @@ def _locked(path: Path, *, exclusive: bool) -> Iterator[None]:
         try:
             fcntl.flock(descriptor, mode | fcntl.LOCK_NB)
         except BlockingIOError:
-            logger.info("store: waiting for %s", path)
+            logger.info("Started waiting for the store lock %s", path)
             fcntl.flock(descriptor, mode)
         yield
     finally:

@@ -474,11 +474,15 @@ def test_a_fix_run_that_finds_nothing_to_fix_queues_the_same_head_again(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     head = queue(plan, agent_runs, github)
     github.queue_state = removed("failed_checks")
+    capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
+
+    assert "Started implementing the changes" not in capsys.readouterr().out
 
     run = read_log(plan)["runs"][-1]
     assert (run["trigger"], run["outcome"]) == ("merge_queue", "published")

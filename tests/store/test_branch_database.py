@@ -75,7 +75,7 @@ def test_a_branch_works_on_a_copy_and_leaves_the_live_database(
     assert schema.current(behind) == HEAD
     assert schema.current(copy) == NEXT
     assert capsys.readouterr().err == (
-        f"wonka: branch {BRANCH} uses its own database, {copy}, not {behind}; "
+        f"wonka: Branch {BRANCH} uses its own database, {copy}, not {behind}; "
         "delete the copy once the branch is done with it.\n"
     )
     assert schema.backups(behind) == []

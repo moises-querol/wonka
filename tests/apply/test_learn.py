@@ -115,7 +115,7 @@ def test_a_blocked_round_teaches_an_implement_lesson(
     assert stored(plan, "implement") == [learned]
     assert stored(plan, "review") == []
     logged = steps(capsys.readouterr().out)
-    assert f"lessons: learned 1, added to {NAME}" in logged
+    assert f"Added 1 learned lesson to {NAME}" in logged
     assert f"lessons: {learned}" not in logged
     run = read_log(plan)["runs"][0]
     assert run["lessons"] == [{"kind": "implement", "lesson": learned}]
@@ -325,8 +325,7 @@ def test_unfinished_work_teaches_implement_lessons_once_its_pull_request_merges(
     learned = f"{FORMAT} (#42)"
     assert stored(stalled, "implement") == [learned]
     assert stored(stalled, "review") == []
-    logged = steps(capsys.readouterr().out)
-    assert f"lessons: learned 1, added to {NAME}" in logged
+    assert f" Added 1 learned lesson to {NAME}\n" in capsys.readouterr().out
     log = read_log(stalled)
     assert log["status"] == "merged"
     assert log["merged_lessons"] == [{"kind": "implement", "lesson": learned}]
@@ -372,7 +371,7 @@ def test_a_failed_lesson_after_a_merge_keeps_the_clone_for_the_next_clean(
 
     assert cli.main(["clean"]) == 0
 
-    assert "the model is down" in capsys.readouterr().err
+    assert "the model is down" in capsys.readouterr().out
     assert (stalled.parent / "repo").exists()
     assert "merged_lessons" not in read_log(stalled)
     assert read_log(stalled)["status"] == "pr_open"

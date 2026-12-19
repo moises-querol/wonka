@@ -8,12 +8,12 @@ left to learn from.
 from __future__ import annotations
 
 import logging
-import sys
 from typing import Literal
 
 from wonka.clean import retention
 from wonka.estimate.history import finished_rows
 from wonka.git import AppError, GitError, GitHub
+from wonka.output import print_warning
 from wonka.profiles import read_merged_profile
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 
@@ -85,7 +85,7 @@ def close_issue(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> Non
             github.close_issue(issue.slug, issue.number)
             print(f"Closed the issue, which the merge left open: {issue.url}")
     except GitError as error:
-        print(f"Could not close the issue {issue.url}: {error}", file=sys.stderr)
+        print_warning(f"Could not close the issue {issue.url}: {error}")
         return
     log.set(issue_closed=True)
 
@@ -107,7 +107,7 @@ def _record_history(github: GitHub, workspace: IssueWorkspace, log: IssueLog) ->
         workspace.store.add_history(rows)
     except (AppError, GitError, OSError, ValueError, KeyError, TypeError) as error:
         logger.warning(
-            "ending: could not record the history of %s: %s", reference.url, error
+            "Could not record the history of issue %s: %s", reference.url, error
         )
         return
     log.set(history_recorded=True)

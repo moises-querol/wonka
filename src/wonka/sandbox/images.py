@@ -6,9 +6,9 @@ every tag of each configured or shipped image's repository found here.
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Iterable
 
+from wonka.output import print_warning
 from wonka.sandbox.podman import SandboxError, local_images, pull
 
 
@@ -34,7 +34,7 @@ def refresh(images: Iterable[str]) -> int:
     try:
         names = sorted(set(local_images()))
     except SandboxError as error:
-        print(f"Could not list the local images to pull: {error}", file=sys.stderr)
+        print_warning(f"Could not list the local images to pull: {error}")
         return 0
     pulled = 0
     for name in names:
@@ -43,10 +43,10 @@ def refresh(images: Iterable[str]) -> int:
         try:
             print(pull(name))
         except ValueError as error:
-            print(error, file=sys.stderr)
+            print_warning(str(error))
             continue
         except OSError as error:
-            print(f"Could not pull {name}: {error}", file=sys.stderr)
+            print_warning(f"Could not pull {name}: {error}")
             continue
         pulled += 1
     return pulled

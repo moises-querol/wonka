@@ -121,9 +121,10 @@ def test_a_failed_lookup_is_printed_and_learns_nothing(
 
     assert cli.main(["clean"]) == 0
 
-    assert "could not read the pull request's condition: gh failed: HTTP 502" in (
-        capsys.readouterr().err
-    )
+    assert (
+        "WARNING acme/widgets#42 Could not read the pull request's condition: "
+        "gh failed: HTTP 502"
+    ) in capsys.readouterr().out
     assert settings.workspace_store().pull_request_condition(ISSUE) is None
 
 

@@ -52,6 +52,7 @@ from wonka.git import (
 from wonka.issue_base import check_kept_base
 from wonka.model_errors import explained
 from wonka.models import is_out_of_credit, is_unavailable
+from wonka.output import print_warning
 from wonka.plan.sections import (
     SPLIT,
     already_done,
@@ -126,9 +127,12 @@ def _check_baseline(
     """
     tree = repository.base_tree()
     if workspace.store.baseline(log.code_slug) == tree:
-        logger.debug("baseline: passed before on tree %s; not run again", tree[:12])
+        logger.debug(
+            "Skipped the tests before any change because they passed on tree %s",
+            tree[:12],
+        )
         return None
-    logger.info("baseline: running the tests before any change")
+    logger.info("Started running the tests before any change")
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
     with log.step("baseline"), record_times(times, lambda: None):
@@ -529,11 +533,10 @@ def _apply_run(
     report_ignored(log)
     ci = review_ci(github=github, slug=slug, pull_request=pull_request, log=log)
     if ci.unreadable:
-        print(
+        print_warning(
             f"Could not read the pull request's CI checks: {ci.unreadable}. "
             "Failed checks are not fixed and the pull request is not marked "
-            "ready until the token may see checks and Actions.",
-            file=sys.stderr,
+            "ready until the token may see checks and Actions."
         )
     logger.debug(
         "pull request: %s", pull_request.url if pull_request else "none open yet"

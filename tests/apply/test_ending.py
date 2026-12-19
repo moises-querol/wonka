@@ -165,8 +165,8 @@ def test_a_history_that_cannot_be_read_keeps_the_ending(
     assert read_log(folder)["status"] == "closed"
     assert _history(folder) == []
     assert (
-        "could not record the history of https://github.com/acme/widgets/issues/42: "
-        "HTTP 502"
+        "Could not record the history of issue "
+        "https://github.com/acme/widgets/issues/42: HTTP 502"
     ) in caplog.text
 
 

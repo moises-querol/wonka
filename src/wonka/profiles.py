@@ -9,12 +9,12 @@ profile.
 from __future__ import annotations
 
 import re
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.git import GitHub, PullRequestFile
+from wonka.output import print_warning
 from wonka.plan import sections
 from wonka.workspace.log import MergedProfile, PlannedProfile
 
@@ -192,16 +192,16 @@ def read_merged_profile(
 ) -> MergedProfile | None:
     """Read a merged pull request's profile from its files on GitHub.
 
-    A read that fails is printed to stderr and yields None, so the caller
+    A read that fails is printed and yields None, so the caller
     records nothing and a later call retries it.
     """
     try:
         files = github.pull_request_files(slug, number)
     except Exception as error:  # a failed read must not stop the caller
-        print(
-            f"{root}: could not read the merged pull request's files: "
+        print_warning(
+            "Could not read the merged pull request's files: "
             f"{error or type(error).__name__}",
-            file=sys.stderr,
+            root,
         )
         return None
     return merged_profile(files)

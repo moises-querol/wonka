@@ -243,7 +243,10 @@ def _warn_uncovered(
         return
     missing = toolchain.uncovered(languages, {item.name for item in toolchains})
     if missing:
-        logger.warning("%s", toolchain.uncovered_warning(slug, missing))
+        logger.warning(
+            "Found code that no toolchain runs: %s",
+            toolchain.uncovered_warning(slug, missing).removesuffix("."),
+        )
 
 
 def _candidates(issue: Issue, log: Log | None) -> tuple[str, ...]:
@@ -325,7 +328,7 @@ def _write_plan(
     account = github.account
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     logger.info(
-        "issue #%d %r with %d comments; workspace %s",
+        "Started planning issue #%d %r (comments: %d) in workspace %s",
         reference.number,
         issue.title,
         len(issue.comments),

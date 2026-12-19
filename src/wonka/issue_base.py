@@ -107,7 +107,9 @@ def check_kept_base(
     try:
         issue = github.issue_details(reference)
     except GitError as error:
-        logger.warning("could not read %s for its Base: line: %s", reference.url, error)
+        logger.warning(
+            "Could not read issue %s to check its Base: line: %s", reference.url, error
+        )
         return None
     report_kept_base(github, log, reference, issue.body, kept)
     return issue

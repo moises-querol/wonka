@@ -1,4 +1,4 @@
-"""Name the issue and the time of what `work` prints.
+"""Name the issue, level, and time of what a command whose output is a log prints.
 
 Off a terminal, where the output is a log, each message starts with its time,
 its level, and the issue or repository it is about. A terminal shows messages
@@ -198,6 +198,25 @@ def is_stamped() -> bool:
     return isinstance(sys.stdout, MessageStream)
 
 
+def print_at(level: int, text: str, name: object = None) -> None:
+    """Print a message with its level in a log, errors on stderr.
+
+    Elsewhere, such as on a terminal, it goes to stderr as it is, after the
+    `name` of what it is about, which a log's header gives.
+    """
+    stream = sys.stderr if level >= logging.ERROR else sys.stdout
+    if isinstance(stream, MessageStream):
+        stream.deliver(level, text)
+        return
+    shown = text if name is None else f"{name}: {text}"
+    print(shown, file=sys.stderr, flush=True)
+
+
+def print_warning(text: str, name: object = None) -> None:
+    """Print a problem Wonka carries on from, as `print_at` does."""
+    print_at(logging.WARNING, text, name)
+
+
 def print_issue(reference: IssueReference) -> None:
     """Print the issue the next lines are about, unless each one names it."""
     if not is_stamped():
@@ -206,13 +225,9 @@ def print_issue(reference: IssueReference) -> None:
 
 def print_error(subject: IssueReference | str, error: Exception) -> None:
     """Print the failure of an issue or a repository on stderr."""
-    text = str(error) or type(error).__name__
-    if is_stamped():
-        with about(subject):
-            print(text, file=sys.stderr)
-        return
     name = subject.url if isinstance(subject, IssueReference) else subject
-    print(f"{name}: {text}", file=sys.stderr)
+    with about(subject):
+        print_at(logging.ERROR, str(error) or type(error).__name__, name)
 
 
 @contextmanager

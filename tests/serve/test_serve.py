@@ -23,7 +23,7 @@ from deliveries import (
     waiting,
 )
 from fake_github import FakeGitHub
-from helpers import FakePodman, configure, container, printed
+from helpers import FakePodman, configure, container, messages
 
 from wonka import cli, settings
 from wonka.git import GitError, GitHubHost, IssueReference
@@ -94,8 +94,9 @@ def test_serve_removes_a_leftover_container_before_it_listens(
 
     assert fake_podman.listings == [["podman", "ps", "-a", "--format", "json"]]
     assert fake_podman.removed == ["abc"]
-    assert printed(capsys.readouterr().out) == [
-        "Removed leftover container abc of issue acme/widgets/42"
+    assert messages(capsys.readouterr().out) == [
+        "Removed leftover container abc of issue acme/widgets/42",
+        "Listening on http://127.0.0.1:8080/webhook",
     ]
 
 
@@ -369,7 +370,7 @@ def test_a_failed_step_is_reported_and_the_next_one_runs(
     receiver.queue.run_next()
     receiver.queue.run_next()
 
-    assert "acme/widgets/issues/42: the step failed: the model is down" in (
+    assert "acme/widgets/issues/42: The step failed: the model is down" in (
         capsys.readouterr().err
     )
     assert [reference.number for reference in steps.taken] == [42, 43]

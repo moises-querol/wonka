@@ -10,8 +10,9 @@ from helpers import (
     StoredPlan,
     configure,
     container,
-    printed,
+    messages,
     read_log,
+    stamped,
     write_log,
 )
 
@@ -57,7 +58,7 @@ def test_clean_removes_a_leftover_container_before_it_cleans_issues(
 
     assert len(fake_podman.listings) == 1
     assert fake_podman.removed == ["abc"]
-    assert "Removed leftover container abc of issue acme/widgets/42" in printed(
+    assert "Removed leftover container abc of issue acme/widgets/42" in messages(
         capsys.readouterr().out
     )
 
@@ -86,7 +87,10 @@ def test_clean_pulls_every_tag_of_the_configured_and_shipped_images(
         "registry.example.com/tools:2",
         "registry.example.com/uv:debian",
     ]
-    assert "could not pull docker.io/library/golang:1.24" in capsys.readouterr().err
+    assert (
+        "WARNING podman could not pull docker.io/library/golang:1.24"
+        in capsys.readouterr().out
+    )
 
 
 def test_clean_goes_on_when_podman_is_missing(
@@ -139,10 +143,11 @@ def test_clean_deletes_the_clones_a_plan_read_across_repositories(
     assert not folder.exists()
     assert StoredPlan(folder).exists()
     # The issue the merge left open is closed, as `apply` closes it.
-    assert printed(capsys.readouterr().out) == [
-        "Closed the issue, which the merge left open: "
+    assert stamped(capsys.readouterr().out) == [
+        "INFO acme/widgets#42 Marked the issue as merged",
+        "INFO acme/widgets#42 Closed the issue, which the merge left open: "
         "https://github.com/acme/widgets/issues/42",
-        str(folder),
+        f"INFO acme/widgets#42 Deleted folder {folder}",
     ]
 
 
@@ -161,7 +166,7 @@ def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
     assert github.state_lookups == [("acme/widgets", 7)]
     assert github.file_lookups == [("acme/widgets", 7)]
     output = capsys.readouterr().out.splitlines()
-    assert output[0] == "Nothing to delete."
+    assert stamped(output[0]) == ["INFO Nothing to delete."]
     assert output[2].split()[:3] == ["acme/widgets#42", "merged", "https://example/pr"]
 
 
@@ -206,7 +211,10 @@ def test_a_failed_files_read_after_a_merge_keeps_the_clone_for_the_next_clean(
 
     assert (folder / "repo").exists()
     assert _status(folder) == "pr_open"
-    assert "could not read the merged pull request's files" in capsys.readouterr().err
+    assert (
+        "WARNING acme/widgets#42 Could not read the merged pull request's files"
+        in capsys.readouterr().out
+    )
 
     github.file_error = None
     github.pull_request_file_list = (PullRequestFile("feature.py", "added", 2, 0),)
@@ -241,9 +249,11 @@ def test_a_failed_state_lookup_keeps_that_clone_and_cleans_the_others(
     assert (unreadable / "repo").exists()
     assert _status(unreadable) == "pr_open"
     assert not finished.exists()
-    output = capsys.readouterr()
-    assert f"{unreadable}: could not read the pull request: {error}" in output.err
-    assert printed(output.out) == [str(finished)]
+    assert stamped(capsys.readouterr().out) == [
+        f"WARNING acme/widgets#1 Could not read the pull request: {error}",
+        "INFO acme/widgets#2 Marked the issue as closed without a merge",
+        f"INFO acme/widgets#2 Deleted folder {finished}",
+    ]
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])
@@ -269,10 +279,15 @@ def test_purge_deletes_the_whole_folder_of_finished_pull_requests(
     assert not StoredPlan(finished).exists()
     assert (open_one / "repo").exists()
     assert StoredPlan(open_one).exists()
-    assert printed(capsys.readouterr().out) == [
-        *([] if cleaned_before else [str(finished)]),
-        "Forgot the log and plan of https://github.com/acme/widgets/issues/42",
+    deleted = [
+        line for line in stamped(capsys.readouterr().out) if line.startswith("INFO")
     ]
+    folder_line = f"INFO acme/widgets#42 Deleted folder {finished}"
+    assert (folder_line in deleted) is not cleaned_before
+    assert deleted[-1] == (
+        "INFO acme/widgets#42 Forgot the log and plan of "
+        "https://github.com/acme/widgets/issues/42"
+    )
     assert cli.main(["status", "--all"]) == 0
     assert "acme/widgets#42" not in capsys.readouterr().out
     lookups = [("acme/widgets", 7), ("acme/widgets", 8)]
@@ -330,7 +345,7 @@ def test_clean_reports_an_empty_workspace(
 ) -> None:
     assert cli.main(["clean"]) == 0
 
-    assert capsys.readouterr().out == "Nothing to delete.\n"
+    assert stamped(capsys.readouterr().out) == ["INFO Nothing to delete."]
     assert github.state_lookups == []
 
 
@@ -369,5 +384,46 @@ def test_a_store_that_fails_to_optimize_is_logged_and_the_clean_succeeds(
 
     assert not (finished / "repo").exists()
     output = capsys.readouterr().out
-    assert "clean: could not optimize the store" in output
+    assert "Could not optimize the store" in output
     assert "disk I/O error" in output
+
+
+def test_a_clean_s_log_names_the_level_and_the_issue_of_each_message(
+    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _log(_folder(tmp_path, 1))
+    finished = _folder(tmp_path, 2)
+    _log(finished, 8)
+    github.state_errors[7] = GitError("HTTP 502")
+    github.pull_request_states[8] = "closed"
+
+    assert cli.main(["clean"]) == 0
+
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert stamped(output.out) == [
+        "WARNING acme/widgets#1 Could not read the pull request: HTTP 502",
+        "INFO acme/widgets#2 Marked the issue as closed without a merge",
+        f"INFO acme/widgets#2 Deleted folder {finished}",
+    ]
+
+
+def test_a_clean_on_a_terminal_prints_only_what_it_deleted(
+    tmp_path: Path,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unreadable = _folder(tmp_path, 1)
+    _log(unreadable)
+    finished = _folder(tmp_path, 2)
+    _log(finished, 8)
+    github.state_errors[7] = GitError("HTTP 502")
+    github.pull_request_states[8] = "closed"
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+
+    assert cli.main(["clean"]) == 0
+
+    output = capsys.readouterr()
+    assert output.out.splitlines()[-1] == str(finished)
+    assert output.err == f"{unreadable}: Could not read the pull request: HTTP 502\n"

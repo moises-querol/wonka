@@ -7,7 +7,9 @@ import contextvars
 import logging
 import os
 import queue
+import re
 import sys
+import textwrap
 import threading
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -30,6 +32,13 @@ from wonka.git import (
 )
 from wonka.model_errors import explained
 from wonka.models import is_out_of_credit
+from wonka.output import (
+    about,
+    is_stamped,
+    prefixed_by_issue,
+    print_error,
+    print_issue,
+)
 from wonka.plan.command import plan_held
 from wonka.plan.sections import already_done, person_only, pieces, refusal, split
 from wonka.sandbox import podman
@@ -56,7 +65,6 @@ from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.endings import record_endings
 from wonka.work.in_review import InReview, Place
-from wonka.work.output import about, prefixed_by_issue, print_error, print_issue
 from wonka.work.status import Situation, last_failure, publish
 from wonka.work.sub_issues import (
     SubIssue,
@@ -65,7 +73,7 @@ from wonka.work.sub_issues import (
     tracker_reason,
     with_sub_issues,
 )
-from wonka.work.unchanged import WHOLE_RUN, UnchangedMessages, only_changes
+from wonka.work.unchanged import CONTAINERS, WHOLE_RUN, UnchangedMessages, only_changes
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -90,6 +98,10 @@ _UNAVAILABLE_RUNS = 5
 # Issues yolo mode runs at once without --workers: one per CPU would start
 # dozens of agents on a large host, past provider rate limits and token budgets.
 MAX_YOLO_WORKERS = 4
+# How much of what only a person can do a log's line shows.
+MAX_LOGGED_TASKS_CHARS = 100
+# What separates two items of a Markdown list, with the period before it.
+_LIST_ITEM = re.compile(r"\.?\s*\n\s*(?:[-*+]|\d+[.)])\s+")
 # How many parents up a sub-issue's label is looked for, as a split's pieces
 # may be split again.
 _MAX_PARENTS = 5
@@ -214,10 +226,7 @@ def _next_step(
     kept = has_open_pull_request(log.data)
     tasks = person_only(plan)
     if tasks is not None and not kept:
-        print(
-            "Only a person can do this issue. Do these by hand and close it, or "
-            f"comment `/wonka plan <guidance>` to plan it again:\n{tasks}"
-        )
+        _print_person_only(reference, tasks)
         return "person_only", 0
     evidence = already_done(plan)
     if evidence is not None and not kept:
@@ -245,6 +254,20 @@ def _next_step(
     if _gave_up(log.data, plan):
         return "attention", code
     return ("retrying" if _unfinished(log.data) else "working"), code
+
+
+def _print_person_only(reference: IssueReference, tasks: str) -> None:
+    """Print what only a person can do; a log gets its start and a link to the
+    issue, whose status comment lists it all."""
+    if is_stamped():
+        listed = _LIST_ITEM.sub("; ", f"\n{tasks}").removeprefix("; ")
+        short = textwrap.shorten(listed, MAX_LOGGED_TASKS_CHARS, placeholder="…")
+        print(f"Only a person can do this issue: {short} {reference.url}")
+        return
+    print(
+        "Only a person can do this issue. Do these by hand and close it, or "
+        f"comment `/wonka plan <guidance>` to plan it again:\n{tasks}"
+    )
 
 
 def _split_step(
@@ -313,7 +336,10 @@ def _paused(reference: IssueReference) -> bool:
     """Whether an outage holds back the step of `serve` on the issue; print why."""
     reason = pause_reason()
     if reason is not None:
-        print(f"Issue {reference.url}\n{reason}", flush=True)
+        # One print, so the steps of other threads never come between.
+        print(
+            reason if is_stamped() else f"Issue {reference.url}\n{reason}", flush=True
+        )
     return reason is not None
 
 
@@ -716,12 +742,13 @@ def _pass(
     if reason is not None:
         _print_on_pass(messages, reason)
         return 0
-    sandbox.remove_leftover_containers()
+    with messages.on(CONTAINERS) if messages else nullcontext():
+        sandbox.remove_leftover_containers()
     github = GitHub(github_account())
     # Issues with an open pull request go on at the limit, as they bring it down.
     limit = None if yolo else max_open_pull_requests()
     in_review = InReview(github, limit)
-    failures = record_endings(github, workspace_store(), in_review)
+    failures = record_endings(github, workspace_store(), in_review, messages)
     listed, unlisted_repositories = _labelled_issues(github, args.repository)
     failures += unlisted_repositories
     if not any(issues for _, issues in listed) and not failures:
