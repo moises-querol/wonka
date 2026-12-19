@@ -8,7 +8,15 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, StoredPlan, configure, printed, verdict, writes
+from helpers import (
+    FakeAgentRuns,
+    StoredPlan,
+    configure,
+    printed,
+    spend,
+    verdict,
+    writes,
+)
 
 from wonka import cli
 from wonka.git import GitError, IssueReference, LabelledIssue
@@ -107,7 +115,7 @@ def test_a_repository_at_its_daily_budget_gets_one_line_for_all_its_issues(
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(OTHER)]
     today = datetime.now(UTC).date()
-    open_store(tmp_path / "workspace").add_daily_tokens("acme/widgets", today, 100)
+    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
 
     (line,) = _pass(capsys)
 

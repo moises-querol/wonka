@@ -7,6 +7,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
 from wonka.models import OutOfTimeError, check_time, counting_retries, time_limit
+from wonka.providers import CACHE_WRITES
 from wonka.spinner import Spinner
 from wonka.tool_results import ClearOldToolResults
 
@@ -96,19 +98,19 @@ class _RequestLog(BaseCallbackHandler):
         self._started[run_id] = time.monotonic()
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
-        self.records.append(
-            {**_request_tokens(response), "seconds": self._seconds(run_id)}
-        )
+        self.records.append({**_request_tokens(response), **self._timed(run_id)})
 
     def on_llm_error(
         self, error: BaseException, *, run_id: UUID, **kwargs: Any
     ) -> None:
-        self.records.append(
-            {"failed": type(error).__name__, "seconds": self._seconds(run_id)}
-        )
+        self.records.append({"failed": type(error).__name__, **self._timed(run_id)})
 
-    def _seconds(self, run_id: UUID) -> float:
-        return round(time.monotonic() - self._started.pop(run_id), 1)
+    def _timed(self, run_id: UUID) -> dict[str, object]:
+        """How long the request that just ended took, and when that was."""
+        return {
+            "seconds": round(time.monotonic() - self._started.pop(run_id), 1),
+            "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
 
 
 def _request_tokens(response: LLMResult) -> dict[str, int]:
@@ -121,7 +123,8 @@ def _request_tokens(response: LLMResult) -> dict[str, int]:
         "input": usage.get("input_tokens", 0),
         "output": usage.get("output_tokens", 0),
         "cache_read": details.get("cache_read", 0),
-        "cache_write": details.get("cache_creation", 0),
+        "cache_write": sum(details.get(kind) or 0 for kind in CACHE_WRITES),
+        "reasoning": (usage.get("output_token_details") or {}).get("reasoning", 0),
     }
     return {kind: count for kind, count in tokens.items() if count}
 

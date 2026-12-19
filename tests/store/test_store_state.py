@@ -3,11 +3,20 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from helpers import spend
 
-from wonka.store import Outage, Store
+from wonka.git import IssueReference
+from wonka.store import Outage, Store, UsageGroup, UsageRow
 
 SLUG = "acme/widgets"
 DAY = date(2026, 1, 1)
+ISSUE = IssueReference("acme", "widgets", 42)
+
+
+def _row(
+    hour: str, role: str = "implement", model: str = "m", **counts: int
+) -> UsageRow:
+    return UsageRow(hour, role, model, "high", **counts)
 
 
 def test_a_repository_has_no_baseline_until_one_is_saved(store: Store) -> None:
@@ -20,27 +29,79 @@ def test_a_repository_has_no_baseline_until_one_is_saved(store: Store) -> None:
     assert store.baseline("acme/gadgets") is None
 
 
-def test_daily_tokens_add_up_per_repository_and_day(store: Store) -> None:
+def test_a_days_tokens_add_up_over_hours_and_issues(store: Store) -> None:
     assert store.daily_tokens(SLUG, DAY) == 0
 
-    store.add_daily_tokens(SLUG, DAY, 120)
-    store.add_daily_tokens(SLUG, DAY, 30)
-    store.add_daily_tokens(SLUG, date(2026, 1, 2), 5)
+    store.save_usage(
+        ISSUE,
+        SLUG,
+        [
+            _row("2026-01-01T00", input=1, cache_read=20, reasoning=7),
+            _row("2026-01-01T23", output=300, cache_write=4000),
+            _row("2026-01-02T00", input=5),
+        ],
+    )
+    spend(store, SLUG, DAY, 50_000)
 
-    assert store.daily_tokens(SLUG, DAY) == 150
+    assert store.daily_tokens(SLUG, DAY) == 54_321
     assert store.daily_tokens(SLUG, date(2026, 1, 2)) == 5
     assert store.daily_tokens("acme/gadgets", DAY) == 0
 
 
-def test_negative_tokens_are_refused_naming_the_repository_and_day(
-    store: Store,
-) -> None:
-    store.add_daily_tokens(SLUG, DAY, 10)
+def test_saving_usage_again_sets_its_hours_and_keeps_the_others(store: Store) -> None:
+    store.save_usage(ISSUE, SLUG, [_row("2026-01-01T01", input=10)])
+    store.save_usage(ISSUE, SLUG, [_row("2026-01-01T02", input=3)])
+    store.save_usage(ISSUE, SLUG, [_row("2026-01-01T02", input=4)])
+    store.save_usage(ISSUE, SLUG, [])
 
-    with pytest.raises(ValueError, match=r"-5 tokens .* acme/widgets on 2026-01-01"):
-        store.add_daily_tokens(SLUG, DAY, -5)
+    assert store.daily_tokens(SLUG, DAY) == 14
+
+
+def test_usage_counts_for_the_repository_the_issue_changes(store: Store) -> None:
+    store.save_usage(ISSUE, SLUG, [_row("2026-01-01T01", input=10)])
+    store.save_usage(ISSUE, "acme/gadgets", [_row("2026-01-01T01", input=10)])
+
+    assert store.daily_tokens(SLUG, DAY) == 0
+    (total,) = store.usage(DAY, "issue")
+    assert (total.repository, total.label) == ("acme/gadgets", "acme/widgets#42")
+
+
+def test_usage_outlives_its_issue(store: Store) -> None:
+    store.save_log(ISSUE, {"status": "merged"})
+    store.save_usage(ISSUE, SLUG, [_row("2026-01-01T01", input=10)])
+
+    store.forget(ISSUE)
 
     assert store.daily_tokens(SLUG, DAY) == 10
+
+
+@pytest.mark.parametrize(
+    ("group", "expected"),
+    [
+        ("day", [("2026-01-02", 1), ("2026-01-01", 60)]),
+        ("hour", [("2026-01-02T00", 1), ("2026-01-01T09", 20), ("2026-01-01T08", 40)]),
+        ("model", [("m", 41), ("other", 20)]),
+        ("role", [("plan", 40), ("implement", 21)]),
+        ("issue", [("acme/widgets#42", 61)]),
+    ],
+)
+def test_usage_is_added_up_by_group(
+    store: Store, group: UsageGroup, expected: list[tuple[str, int]]
+) -> None:
+    store.save_usage(
+        ISSUE,
+        SLUG,
+        [
+            _row("2025-12-31T23", input=999),
+            _row("2026-01-01T08", role="plan", input=40),
+            _row("2026-01-01T09", model="other", input=20),
+            _row("2026-01-02T00", input=1),
+        ],
+    )
+
+    found = store.usage(DAY, group)
+
+    assert [(total.label, total.tokens) for total in found] == expected
 
 
 def test_no_outage_is_under_way_in_a_new_store(store: Store) -> None:
@@ -90,7 +151,7 @@ def test_an_outage_detail_has_its_credentials_redacted(
 def test_optimizing_keeps_every_value(store: Store) -> None:
     store.optimize()  # Before anything is stored too.
     store.save_baseline(SLUG, "abc123")
-    store.add_daily_tokens(SLUG, DAY, 120)
+    spend(store, SLUG, DAY, 120)
 
     store.optimize()
 

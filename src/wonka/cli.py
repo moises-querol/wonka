@@ -9,7 +9,7 @@ import os
 import sys
 from importlib.metadata import version
 from types import ModuleType
-from typing import NoReturn
+from typing import NoReturn, get_args
 
 from dotenv import find_dotenv, load_dotenv
 
@@ -28,11 +28,12 @@ from wonka.settings import (
 from wonka.setup import prompts
 from wonka.spinner import CLEAR_LINE
 from wonka.status import stored
-from wonka.store import SchemaChangedError, branch
+from wonka.store import SchemaChangedError, UsageGroup, branch
 
 # The commands that need no model: they inspect, clean, set up, or edit.
 _LOCAL = (
     "status",
+    "usage",
     "log",
     "lessons",
     "clean",
@@ -53,6 +54,7 @@ _MODULES = {
     "serve": "wonka.serve.command",
     "estimate": "wonka.estimate.command",
     "status": "wonka.status.command",
+    "usage": "wonka.usage.command",
     "clean": "wonka.clean.command",
     "sandbox": "wonka.sandbox.command",
 }
@@ -65,6 +67,7 @@ COMMANDS = {
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
+    "usage": "Show the tokens used per day, hour, model, role, or issue",
     "log": "Print an issue's log as JSON",
     "lessons": "Print the lessons Wonka learned on a repository",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
@@ -253,6 +256,25 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="print a JSON list with exact totals per issue, for scripts",
+    )
+    usage = commands.add_parser("usage", parents=[debug], help=COMMANDS["usage"])
+    usage.add_argument(
+        "--by",
+        choices=get_args(UsageGroup),
+        default="day",
+        help="what to add the usage up by, besides its repository; day by default",
+    )
+    usage.add_argument(
+        "--days",
+        type=_positive_integer,
+        default=1,
+        metavar="N",
+        help="show the last N UTC days, today included; only today by default",
+    )
+    usage.add_argument(
+        "--json",
+        action="store_true",
+        help="print a JSON list with exact token counts, for scripts",
     )
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")

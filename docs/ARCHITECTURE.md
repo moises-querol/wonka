@@ -93,6 +93,7 @@ src/wonka/          # the package
     log.py          #   the schema of an issue's log, and the outcomes of a run
     audit.py        #   the history of runs rendered for an agent
     budget.py       #   the daily token budget of a repository
+    usage.py        #   what an issue's model calls used per hour, from its log
   store/            # the only code that reads or writes Wonka's state:
     __init__.py     #   `open_store`, the one place that names an implementation
     store.py        #   the `Store` interface: its operations, no SQL or transactions
@@ -103,6 +104,7 @@ src/wonka/          # the package
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
     message_rows.py #   the SQL of `messages`: the last one printed per subject
     outage_rows.py  #   the SQL of `outages`
+    usage_rows.py   #   the SQL of `usage`: rows saved per hour, and their totals
     waiting_rows.py #   the SQL of the inbox: the waiting issues' columns
     pull_requests.py #  the SQL of `pull_requests`: each pull request's state
     tables.py       #   the schema at the head, declared for Alembic to compare against
@@ -126,7 +128,8 @@ src/wonka/          # the package
   plan/             # the `plan` command, and reading a plan:
     document.py     #   a plan's Markdown split at its `##` headings, and its JSON
     sections.py     #   the sections Wonka reads: refusal, split, criteria, steps
-  apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  table.py          # token counts made short and columns lined up, for a command's table
+  apply/ serve/ status/ usage/ clean/ doctor/ setup/  # one package per command
   estimate/         # the `estimate` command:
     command.py      #   its two phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -261,7 +264,7 @@ calls no model never imports them:
 - `config.py`, `settings.py`, and the store read model settings from
   `providers.py`, which imports no SDK.
 - The CLI imports a command's module only when that command runs, so `status`,
-  `log`, `lessons`, `db`, `clean`, and `--help` load no SDK, nor does the
+  `usage`, `log`, `lessons`, `db`, `clean`, and `--help` load no SDK, nor does the
   Tab completion refresh every command runs.
 - `clean` imports the learning step only when a merged issue is left to learn
   from.
@@ -373,7 +376,7 @@ the root of the workspace, through the standard library's `sqlite3`:
 
 - WAL mode, so readers never wait for a writer.
 - Tables: `repositories` (host, owner, name), `issues` (log, plan,
-  timestamps, parent), `runs`, `lessons`, `baselines`, `budgets`, `outages`,
+  timestamps, parent), `runs`, `lessons`, `baselines`, `usage`, `outages`,
   `messages`, `history`, and Alembic's `alembic_version`.
 - `issues.log` holds the log without its runs; each run is a row of `runs`.
   - Columns: `issue_id`, `run` (unique with `issue_id`), `trigger`,
@@ -458,7 +461,7 @@ the root of the workspace, through the standard library's `sqlite3`:
 - An outage is one row per model, with a reason and a detail whose
   credentials are redacted.
 - `CHECK` constraints keep known values in the enumerated columns, a source
-  issue on learned lessons alone, and budgets from going negative.
+  issue on learned lessons alone, and usage from going negative.
 - The unique (`issue_id`, `run`) index of `runs` serves reading an issue's
   runs in order.
 - Indexes beyond the keys and unique constraints: `issues_by_parent`
@@ -643,11 +646,17 @@ judged stale. Postgres would use a session advisory lock, which the server
 releases when the connection drops. The file records the holder's pid, for
 the refusal message only.
 
-**The daily budget.** The store keeps the tokens issues changing one
-repository spent on each UTC day; a spend is added in one step, with or
-without a limit set, so a limit set during the day counts all of it. What an
-issue spent before its tokens were first counted is left out, as its day is
-unknown.
+**Usage.** The store keeps what model calls used in `usage`: requests, seconds,
+and tokens by kind, one row per UTC hour, issue, role, model, and effort.
+
+- `workspace/usage.py` works the rows out from the issue's log, where each
+  request has the time it ended. They are saved at every round boundary and as
+  a call ends, with or without a daily limit set.
+- A row holds a total, not an addition, so saving it again counts nothing
+  twice.
+- Rows name their issue by repository and number and outlive its log.
+- No price is kept, as prices change; a cost follows from the tokens.
+- The daily budget is the sum of a repository's rows of the UTC day.
 
 **An outage.** The store keeps each model whose provider refused a `work`
 call or `serve` action for lack of credit, and since when; a second refusal
@@ -1056,8 +1065,7 @@ unfinished, which waits for a person. In that last case, only a person's new
 comment resumes it, so bots, CI, and conflicts spend nothing.
 
 **Budgets.** A run checks its repository's daily token budget at every round
-boundary, and settles this issue's newly spent tokens into the daily total
-there and when the call ends. A repository at its daily limit starts no new
+boundary, once it has saved what the issue used so far. A repository at its daily limit starts no new
 step that day, and a running step ends at its next round boundary with the
 `BUDGET` outcome. The first call after midnight UTC goes on without a command.
 A final round can overshoot the limit, since the check runs only at round

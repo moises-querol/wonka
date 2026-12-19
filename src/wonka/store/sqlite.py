@@ -39,6 +39,7 @@ from wonka.store import (
     runs,
     schema,
     summaries,
+    usage_rows,
     waiting_rows,
 )
 from wonka.store.flock import holding, is_held, schema_shared
@@ -57,6 +58,9 @@ from wonka.store.store import (
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    UsageGroup,
+    UsageRow,
+    UsageTotal,
     WaitingIssue,
 )
 from wonka.workspace.log import FINISHED, LessonKind
@@ -72,7 +76,7 @@ _REPOSITORY = (
 # picks a repository's rows with `_REPOSITORY`.
 _BY_REPOSITORY = {
     table: f"{table} JOIN repositories ON repositories.id = {table}.repository_id"
-    for table in ("issues", "lessons", "baselines", "budgets")
+    for table in ("issues", "lessons", "baselines")
 }
 _ISSUE = f"FROM {_BY_REPOSITORY['issues']} WHERE {_REPOSITORY} AND issues.number = ?"
 _ISSUE_ID = f"SELECT issues.id {_ISSUE}"
@@ -685,29 +689,23 @@ class SQLiteStore(Store):
                 (repository, tree, _now()),
             )
 
+    def save_usage(
+        self, issue: IssueReference, slug: str, rows: Sequence[UsageRow]
+    ) -> None:
+        if not rows:
+            return
+        with self._writing() as connection:
+            origin = self._repository(connection, issue.slug)
+            repository = self._repository(connection, slug)
+            usage_rows.save(connection, (origin, issue.number), repository, rows)
+
     def daily_tokens(self, slug: str, day: date) -> int:
         with self._reading() as connection:
-            row = connection.execute(
-                f"SELECT budgets.tokens FROM {_BY_REPOSITORY['budgets']} "  # noqa: S608
-                f"WHERE {_REPOSITORY} AND budgets.day = ?",
-                (*self._names(slug), day.isoformat()),
-            ).fetchone()
-        return 0 if row is None else int(row[0])
+            return usage_rows.day_tokens(connection, self._names(slug), day)
 
-    def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
-        if tokens < 0:
-            raise ValueError(
-                f"Cannot add {tokens} tokens to the budget of {slug} on "
-                f"{day.isoformat()}: the tokens spent are never negative."
-            )
-        with self._writing() as connection:
-            repository = self._repository(connection, slug)
-            connection.execute(
-                "INSERT INTO budgets (repository_id, day, tokens) VALUES (?, ?, ?) "
-                "ON CONFLICT (repository_id, day) "
-                "DO UPDATE SET tokens = budgets.tokens + excluded.tokens",
-                (repository, day.isoformat(), tokens),
-            )
+    def usage(self, first: date, group: UsageGroup) -> list[UsageTotal]:
+        with self._reading() as connection:
+            return usage_rows.totals(connection, self.host.hostname, first, group)
 
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
         history_rows.check(rows)

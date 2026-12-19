@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from wonka.estimate.forecast import Forecast, Row
+from wonka.table import aligned, count
 
 # Marks a size the model gave, for an issue with no plan yet.
 SIZED_BY_MODEL = "*"
-
-
-def count(tokens: int) -> str:
-    """A token count in a few characters, such as 950, 12.3K, or 11.7M."""
-    for suffix, size in (("M", 1_000_000), ("K", 1_000)):
-        if tokens >= size:
-            return f"{tokens / size:.1f}{suffix}"
-    return str(tokens)
 
 
 def duration(hours: float) -> str:
@@ -49,18 +41,6 @@ def _cells(row: Row, start: datetime) -> list[str]:
     ]
 
 
-def _table(lines: Sequence[Sequence[str]]) -> list[str]:
-    widths = [
-        max(len(line[column]) for line in lines) for column in range(len(lines[0]))
-    ]
-    return [
-        "   ".join(
-            cell.ljust(width) for cell, width in zip(line, widths, strict=True)
-        ).rstrip()
-        for line in lines
-    ]
-
-
 def render(title: str, forecast: Forecast, start: datetime, sizing_tokens: int) -> str:
     """The estimate as text: a heading, the table, and the totals."""
     header = [
@@ -81,7 +61,7 @@ def render(title: str, forecast: Forecast, start: datetime, sizing_tokens: int) 
         f"Times are UTC from {start.strftime('%Y-%m-%d %H:%M')}; work and review "
         "wait are medians.",
         "",
-        *_table([header, *(_cells(row, start) for row in rows)]),
+        *aligned([header, *(_cells(row, start) for row in rows)]),
         "",
     ]
     totals = [

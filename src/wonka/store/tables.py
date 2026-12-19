@@ -239,15 +239,42 @@ baselines = sa.Table(
     sa.Column("updated_at", sa.Text, nullable=False),
 )
 
-budgets = sa.Table(
-    "budgets",
+# What model calls used, per UTC hour. Derived from the logs as they are
+# written, so it outlives them. It names its issue by repository and number, not
+# by an `issues` row; `repository_id` is the repository the issue changes.
+_USAGE_COUNTS = (
+    "requests",
+    "failed",
+    "input",
+    "output",
+    "reasoning",
+    "cache_read",
+    "cache_write",
+)
+usage = sa.Table(
+    "usage",
     metadata,
     sa.Column(
-        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), primary_key=True
+        "issue_repository_id",
+        sa.Integer,
+        sa.ForeignKey("repositories.id"),
+        primary_key=True,
     ),
-    sa.Column("day", sa.Text, primary_key=True),
-    sa.Column("tokens", sa.Integer, nullable=False),
-    sa.CheckConstraint("tokens >= 0", name="tokens"),
+    sa.Column("number", sa.Integer, primary_key=True),
+    sa.Column("hour", sa.Text, primary_key=True),
+    sa.Column("role", sa.Text, primary_key=True),
+    sa.Column("model", sa.Text, primary_key=True),
+    sa.Column("effort", sa.Text, primary_key=True),
+    sa.Column(
+        "repository_id", sa.Integer, sa.ForeignKey("repositories.id"), nullable=False
+    ),
+    sa.Column("seconds", sa.Float, nullable=False),
+    *(sa.Column(name, sa.Integer, nullable=False) for name in _USAGE_COUNTS),
+    sa.CheckConstraint(
+        " AND ".join(f"{name} >= 0" for name in ("seconds", *_USAGE_COUNTS)),
+        name="counts",
+    ),
+    sa.Index("usage_by_repository", "repository_id", "hour"),
 )
 
 outages = sa.Table(

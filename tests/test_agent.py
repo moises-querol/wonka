@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -534,11 +535,14 @@ def test_an_agent_records_each_model_request_without_the_kinds_it_had_none_of(
     _run_scripted(tmp_path, asks, answer, on_progress=seen.append)
 
     requests = seen[-1].requests
-    assert [{k: v for k, v in r.items() if k != "seconds"} for r in requests] == [
+    assert [
+        {k: v for k, v in r.items() if k not in ("seconds", "at")} for r in requests
+    ] == [
         {"input": 120, "output": 8, "cache_write": 110},
         {"input": 190, "output": 12, "cache_read": 110, "cache_write": 75},
     ]
     assert all(isinstance(r["seconds"], float) for r in requests)
+    assert all(datetime.fromisoformat(str(r["at"])).tzinfo for r in requests)
     assert seen[-1].retries == 0
 
 
@@ -579,7 +583,7 @@ def test_an_answer_that_dies_midway_is_recorded_as_failed_with_no_tokens(
 
     (request,) = seen[-1].requests
     assert request["failed"] == name
-    assert set(request) == {"failed", "seconds"}
+    assert set(request) == {"failed", "seconds", "at"}
     assert seen[-1].usage == {}
 
 

@@ -11,6 +11,7 @@ import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any, cast
@@ -25,7 +26,7 @@ from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.store import HistoryRow, Store
+from wonka.store import HistoryRow, Store, UsageRow
 from wonka.store.history_rows import COLUMNS
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.issue import IssueWorkspace
@@ -516,3 +517,10 @@ def stored_history(store: Store, owner: str) -> list[HistoryRow]:
             )
         )
     return found
+
+
+def spend(store: Store, slug: str, day: date, tokens: int, number: int = 99) -> None:
+    """Record that issue `number` of `slug` used `tokens` on a UTC day."""
+    row = UsageRow(f"{day.isoformat()}T12", "implement", "m", "", input=tokens)
+    owner, name = slug.split("/")
+    store.save_usage(IssueReference(owner, name, number), slug, [row])

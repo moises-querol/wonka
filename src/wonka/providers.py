@@ -141,6 +141,15 @@ def builtin_providers() -> dict[str, Provider]:
     }
 
 
+# Where LangChain puts the tokens written to a provider's cache. It reports them
+# by lifetime when the provider does, and then leaves `cache_creation` at 0.
+CACHE_WRITES = (
+    "cache_creation",
+    "ephemeral_5m_input_tokens",
+    "ephemeral_1h_input_tokens",
+)
+
+
 class LoggedSettings(TypedDict):
     """Which of the config's settings a step of the log ran with."""
 

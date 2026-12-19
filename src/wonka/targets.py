@@ -159,9 +159,7 @@ def new_issue_log(issue: Issue) -> Log:
         "number": issue.reference.number,
         "title": issue.title,
     }
-    log = new_log(slugs[0], details, slugs)
-    log["budget_counted"] = 0
-    return log
+    return new_log(slugs[0], details, slugs)
 
 
 def branch_stem(prefix: str, issue: IssueReference, slug: str) -> str:
