@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from wonka.store import Outage, Store
+from wonka.store import DayTokens, Outage, Store
 
 SLUG = "acme/widgets"
 DAY = date(2026, 1, 1)
@@ -120,3 +120,17 @@ def test_a_message_is_new_until_it_is_the_last_one_on_its_subject(
 
     assert store.record_message("issue 1", "waits")
     assert not store.record_message("issue 2", "waits")
+
+
+def test_daily_totals_are_listed_newest_day_first_then_by_repository(
+    store: Store,
+) -> None:
+    later = date(2026, 1, 2)
+    store.add_daily_tokens(SLUG, DAY, 10)
+    store.add_daily_tokens(SLUG, later, 20)
+    store.add_daily_tokens("acme/gadgets", later, 30)
+    store.add_daily_tokens("acme/idle", later, 0)
+
+    newest = [DayTokens("acme/gadgets", later, 30), DayTokens(SLUG, later, 20)]
+    assert store.daily_tokens_since(later) == newest
+    assert store.daily_tokens_since(DAY) == [*newest, DayTokens(SLUG, DAY, 10)]

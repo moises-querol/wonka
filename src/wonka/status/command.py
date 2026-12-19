@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from wonka.settings import github_host, workspace_root
 from wonka.status.summary import TOKEN_NAMES, summary
+from wonka.table import aligned, count
 from wonka.workspace.issue import IssueWorkspace, tokens
 from wonka.workspace.log import FINISHED, UNREADABLE, Log
 
@@ -32,17 +33,9 @@ def _ago(updated_at: object, now: datetime) -> str:
         return ""
     for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
         if seconds >= size:
-            count = int(seconds // size)
-            return f"{count} {unit}{'s' if count > 1 else ''} ago"
+            units = int(seconds // size)
+            return f"{units} {unit}{'s' if units > 1 else ''} ago"
     return "just now"
-
-
-def _count(tokens: int) -> str:
-    """A token count in a few characters, such as 950, 12.3K, or 11.7M."""
-    for suffix, size in (("M", 1_000_000), ("K", 1_000)):
-        if tokens >= size:
-            return f"{tokens / size:.1f}{suffix}"
-    return str(tokens)
 
 
 def _issue(workspace: IssueWorkspace) -> str:
@@ -84,7 +77,7 @@ def _row(workspace: IssueWorkspace, now: datetime) -> tuple[str | None, list[str
         return None, [issue, "log missing", *[""] * (len(HEADER) - 2)]
     updated = _ago(checked.log.get("updated_at"), now)
     totals = tokens(checked.log)
-    cells = [_count(totals[kind]) for kind in TOKEN_NAMES]
+    cells = [count(totals[kind]) for kind in TOKEN_NAMES]
     return checked.status, [issue, checked.status, checked.url, updated, *cells]
 
 
@@ -131,8 +124,5 @@ def run(args: argparse.Namespace) -> int:
         status, row = _row(workspace, now)
         if args.all or status not in FINISHED:
             rows.append(row)
-    widths = [max(len(row[column]) for row in rows) for column in range(len(HEADER))]
-    for row in rows:
-        cells = zip(row, widths, strict=True)
-        print("   ".join(cell.ljust(width) for cell, width in cells).rstrip())
+    print("\n".join(aligned(rows)))
     return 0

@@ -31,6 +31,7 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.store import (
+    budget_rows,
     history_rows,
     lesson_rows,
     message_rows,
@@ -45,6 +46,7 @@ from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.lesson_rows import LessonStatus
 from wonka.store.store import (
     EVERY_ISSUE,
+    DayTokens,
     HistoryKey,
     HistoryRow,
     Lesson,
@@ -72,7 +74,7 @@ _REPOSITORY = (
 # picks a repository's rows with `_REPOSITORY`.
 _BY_REPOSITORY = {
     table: f"{table} JOIN repositories ON repositories.id = {table}.repository_id"
-    for table in ("issues", "lessons", "baselines", "budgets")
+    for table in ("issues", "lessons", "baselines")
 }
 _ISSUE = f"FROM {_BY_REPOSITORY['issues']} WHERE {_REPOSITORY} AND issues.number = ?"
 _ISSUE_ID = f"SELECT issues.id {_ISSUE}"
@@ -687,12 +689,11 @@ class SQLiteStore(Store):
 
     def daily_tokens(self, slug: str, day: date) -> int:
         with self._reading() as connection:
-            row = connection.execute(
-                f"SELECT budgets.tokens FROM {_BY_REPOSITORY['budgets']} "  # noqa: S608
-                f"WHERE {_REPOSITORY} AND budgets.day = ?",
-                (*self._names(slug), day.isoformat()),
-            ).fetchone()
-        return 0 if row is None else int(row[0])
+            return budget_rows.read(connection, self._names(slug), day)
+
+    def daily_tokens_since(self, first: date) -> list[DayTokens]:
+        with self._reading() as connection:
+            return budget_rows.since(connection, self.host.hostname, first)
 
     def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
         if tokens < 0:
@@ -702,12 +703,7 @@ class SQLiteStore(Store):
             )
         with self._writing() as connection:
             repository = self._repository(connection, slug)
-            connection.execute(
-                "INSERT INTO budgets (repository_id, day, tokens) VALUES (?, ?, ?) "
-                "ON CONFLICT (repository_id, day) "
-                "DO UPDATE SET tokens = budgets.tokens + excluded.tokens",
-                (repository, day.isoformat(), tokens),
-            )
+            budget_rows.add(connection, repository, day, tokens)
 
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
         history_rows.check(rows)

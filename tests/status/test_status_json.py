@@ -7,7 +7,7 @@ import pytest
 from helpers import PULL_REQUEST_URL, StoredPlan, write_log
 
 from wonka import cli
-from wonka.status.command import _count
+from wonka.table import count as short_count
 from wonka.workspace.log import LOG_VERSION
 
 SETTINGS = {"profile": "default", "effort": None}
@@ -134,7 +134,7 @@ def test_json_counts_the_tokens_the_table_shows(
     tokens = printed(capsys)[0]["tokens"]
 
     assert isinstance(tokens, dict)
-    assert table[-4:] == [_count(count) for count in tokens.values()]
+    assert table[-4:] == [short_count(count) for count in tokens.values()]
 
 
 def test_json_counts_only_the_finished_time_of_a_running_issue(

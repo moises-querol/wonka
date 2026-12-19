@@ -172,6 +172,7 @@ guessing from GitHub:
 | Command | Gives |
 | --- | --- |
 | `wonka status --json` | A JSON list, one object per issue in Wonka's workspace: `issue` (`<owner>/<repo>#<n>`), `status`, `pull_request`, `updated_at`, token totals, `seconds`, `runs`, `rounds`, `steps`, `criteria`; `--all` adds issues whose pull request is merged or closed |
+| `wonka usage --json` | A JSON list, one object per repository with tokens counted today, in UTC: `repository`, `day`, `tokens`, `limit`, `left`, `resets_at`; `--days <n>` adds earlier days |
 | `wonka log <issue-url>` | The issue's full log, as JSON: each run, its rounds and why it stopped |
 | `wonka lessons <owner>/<repo>` | The lessons Wonka learned on the repository, from failed rounds and review comments |
 | `wonka estimate <owner>/<repo> --milestone "<name>"` | The tokens and timeline a milestone's open issues should take |

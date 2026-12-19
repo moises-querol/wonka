@@ -8,7 +8,8 @@ import pytest
 from helpers import PULL_REQUEST_URL, StoredPlan, write_log
 
 from wonka import cli
-from wonka.status.command import _ago, _count
+from wonka.status.command import _ago
+from wonka.table import count
 from wonka.workspace.log import LOG_VERSION
 
 
@@ -183,7 +184,7 @@ def test_status_takes_cache_reads_and_writes_out_of_the_input(
     ("tokens", "shown"), [(950, "950"), (12_345, "12.3K"), (11_660_000, "11.7M")]
 )
 def test_token_counts_are_shortened(tokens: int, shown: str) -> None:
-    assert _count(tokens) == shown
+    assert count(tokens) == shown
 
 
 @pytest.mark.parametrize(

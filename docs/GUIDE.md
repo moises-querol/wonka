@@ -1267,6 +1267,24 @@ wonka status --all --json | jq '.[] | {issue, status, seconds, tokens}'
 `wonka clean` keeps the logs for `[retention]` `record_days`, so both work
 after merging.
 
+`wonka usage` shows the tokens that issues changing each repository spent
+today, in UTC:
+
+```bash
+wonka usage
+```
+
+- With `[budget]` `max_tokens_per_repository_per_day` set, it also shows the
+  limit, the tokens left, and when the count starts again, in the host's time
+  zone.
+- `--days <n>` adds the earlier days of the last `n`, without a limit, as
+  Wonka does not record which one a past day had.
+- `--json` prints the same rows as a JSON list, for scripts: `repository`,
+  `day`, `tokens`, `limit`, `left`, and `resets_at`, null where the table has
+  no value.
+- A running step's tokens are added at its round boundaries, so the total can
+  lag behind it. Repositories with no tokens counted are left out.
+
 A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
 a run, the issue's status comment shows the tokens counted for it.

@@ -78,6 +78,15 @@ class Outage:
 
 
 @dataclass(frozen=True)
+class DayTokens:
+    """The tokens issues changing a repository spent on one UTC day."""
+
+    repository: str
+    day: date
+    tokens: int
+
+
+@dataclass(frozen=True)
 class HistoryRow:
     """What one model spent on one finished issue, and how long the issue took.
 
@@ -500,6 +509,11 @@ class Store(ABC):
     @abstractmethod
     def daily_tokens(self, slug: str, day: date) -> int:
         """The tokens issues changing the repository spent on a UTC day."""
+
+    @abstractmethod
+    def daily_tokens_since(self, first: date) -> list[DayTokens]:
+        """Every repository's total of each UTC day from `first` on that has
+        tokens, the newest day first and then by repository."""
 
     @abstractmethod
     def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:

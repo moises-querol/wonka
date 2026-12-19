@@ -98,6 +98,7 @@ src/wonka/          # the package
     store.py        #   the `Store` interface: its operations, no SQL or transactions
     sqlite.py       #   its SQLite implementation of the operations
     runs.py         #   a log's runs split out into `runs` rows and joined back
+    budget_rows.py  #   the SQL of `budgets`: the tokens spent per repository and day
     history_rows.py #   the SQL of `history`: rows written, and an estimate's reads
     lesson_rows.py  #   the SQL of `lessons` and the lessons it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
@@ -126,7 +127,8 @@ src/wonka/          # the package
   plan/             # the `plan` command, and reading a plan:
     document.py     #   a plan's Markdown split at its `##` headings, and its JSON
     sections.py     #   the sections Wonka reads: refusal, split, criteria, steps
-  apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
+  table.py          # token counts made short and columns lined up, for a command's table
+  apply/ serve/ status/ usage/ clean/ doctor/ setup/  # one package per command
   estimate/         # the `estimate` command:
     command.py      #   its two phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -261,7 +263,7 @@ calls no model never imports them:
 - `config.py`, `settings.py`, and the store read model settings from
   `providers.py`, which imports no SDK.
 - The CLI imports a command's module only when that command runs, so `status`,
-  `log`, `lessons`, `db`, `clean`, and `--help` load no SDK, nor does the
+  `usage`, `log`, `lessons`, `db`, `clean`, and `--help` load no SDK, nor does the
   Tab completion refresh every command runs.
 - `clean` imports the learning step only when a merged issue is left to learn
   from.

@@ -213,6 +213,7 @@ opens with it.
 | `wonka serve` | Acts on GitHub webhooks as they arrive |
 | `wonka estimate <owner>/<repository>` | Estimates the tokens and finish date of the open work |
 | `wonka status` | Lists the issues in progress, with their pull requests and tokens |
+| `wonka usage` | Shows the tokens each repository spent today, and what is left of its daily limit |
 | `wonka log <issue-url>` | Prints an issue's log as JSON |
 | `wonka lessons <owner>/<repository>` | Prints the lessons learned on a repository |
 | `wonka clean` | Deletes what finished issues leave behind |

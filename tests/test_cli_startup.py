@@ -89,6 +89,7 @@ def test_reading_the_configuration_imports_no_model_sdk(module: str) -> None:
     "argv",
     [
         ["status"],
+        ["usage"],
         ["log", ISSUE_URL],
         ["lessons", "acme/widgets"],
         ["db", "current"],
