@@ -20,3 +20,5 @@ site/
 *.pem
 # The scratch database alembic.ini points at
 /alembic-scratch.db*
+# Evidence of measurement runs, never committed
+/reports/
