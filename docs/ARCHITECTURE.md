@@ -101,6 +101,8 @@ src/wonka/          # the package
     history_rows.py #   the SQL of `history`: rows written, and an estimate's reads
     lesson_rows.py  #   the SQL of `lessons` and the lessons it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
+    message_rows.py #   the SQL of `messages`: the last one printed per subject
+    outage_rows.py  #   the SQL of `outages`
     waiting_rows.py #   the SQL of the inbox: the waiting issues' columns
     pull_requests.py #  the SQL of `pull_requests`: each pull request's state
     tables.py       #   the schema at the head, declared for Alembic to compare against
@@ -138,6 +140,7 @@ src/wonka/          # the package
     in_review.py    #   the open pull requests, and the places left under the limit
     endings.py      #   the pull requests that ended since a pass saw them open
     output.py       #   the issue in front of each line when several run at once
+    unchanged.py    #   leaves out messages an earlier pass already printed
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit
     status.py       #   the status comment on an issue
@@ -371,7 +374,7 @@ the root of the workspace, through the standard library's `sqlite3`:
 - WAL mode, so readers never wait for a writer.
 - Tables: `repositories` (host, owner, name), `issues` (log, plan,
   timestamps, parent), `runs`, `lessons`, `baselines`, `budgets`, `outages`,
-  `history`, and Alembic's `alembic_version`.
+  `messages`, `history`, and Alembic's `alembic_version`.
 - `issues.log` holds the log without its runs; each run is a row of `runs`.
   - Columns: `issue_id`, `run` (unique with `issue_id`), `trigger`,
     `started_at`, `finished_at`, `outcome`, and `body`, the rest of the run

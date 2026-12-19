@@ -70,14 +70,19 @@ class _IssuePrefixFilter(logging.Filter):
         return True
 
 
-def _stdout_handler() -> logging.StreamHandler | None:
-    """Return the handler that writes Wonka's steps to stdout, if any."""
+def stdout_handler() -> logging.StreamHandler | None:
+    """Return the handler that writes Wonka's steps to stdout, if any.
+
+    It writes to the stream itself, also while `sys.stdout` is wrapped.
+    """
+    stdout = sys.stdout
+    if isinstance(stdout, _PrefixedOutput):
+        stdout = stdout.stream
     return next(
         (
             handler
             for handler in logging.getLogger("wonka").handlers
-            if isinstance(handler, logging.StreamHandler)
-            and handler.stream is sys.stdout
+            if isinstance(handler, logging.StreamHandler) and handler.stream is stdout
         ),
         None,
     )
@@ -90,7 +95,7 @@ def _prefixed_by_issue(workers: int) -> Iterator[None]:
         yield
         return
     stream = sys.stdout
-    handler = _stdout_handler()
+    handler = stdout_handler()
     prefix_filter = _IssuePrefixFilter()
     sys.stdout = _PrefixedOutput(stream)
     if handler is not None:

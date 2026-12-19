@@ -263,6 +263,15 @@ outages = sa.Table(
     ),
 )
 
+# A digest of the last message a `work` pass printed on each subject: an
+# issue's URL, or a repository at its daily token budget.
+messages = sa.Table(
+    "messages",
+    metadata,
+    sa.Column("subject", sa.Text, primary_key=True),
+    sa.Column("digest", sa.Text, nullable=False),
+)
+
 # One row per finished issue and model: derived data an estimate reads, which
 # the logs and GitHub can rebuild. It names its issue by number, not by an
 # `issues` row, so it outlives the issue's log and plan. `toolchains` is a

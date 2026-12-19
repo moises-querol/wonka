@@ -962,6 +962,11 @@ fill the disk.
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#safety)).
 
+A pass whose output is not a terminal prints what an issue waits for only when
+it changed since an earlier pass, and ends with how many messages it left out.
+Errors are always printed. A repository at its daily token budget gets one
+line, not one per issue. `wonka status` shows every issue's state.
+
 `flock` lets one pass run at a time, so an issue labelled while a pass runs
 waits for the slowest issue of that pass before the next pass takes it, even
 with `--workers` above 1.
@@ -1361,6 +1366,7 @@ Running the estimate again as issues merge moves rows towards `project`.
   - `baselines`: the default-branch tree whose tests last passed.
   - `budgets`: the tokens spent per repository and UTC day.
   - `outages`: each model whose provider refused, why, and since when.
+  - `messages`: a digest of the last message `work` printed on each issue.
   - `history`: one row per finished issue and model, which `wonka estimate`
     reads; written as the pull request's merge or close is recorded.
   - `alembic_version`: the revision of the schema.

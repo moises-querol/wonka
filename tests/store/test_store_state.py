@@ -105,3 +105,18 @@ def test_a_store_exists_once_used_and_asking_creates_nothing(store: Store) -> No
     store.save_baseline(SLUG, "abc123")
 
     assert store.exists()
+
+
+def test_a_message_is_new_until_it_is_the_last_one_on_its_subject(
+    store: Store,
+) -> None:
+    assert store.record_message("issue 1", "waits")
+    assert not store.record_message("issue 1", "waits")
+    assert store.record_message("issue 2", "waits")
+    assert store.record_message("issue 1", "blocked")
+    assert store.record_message("issue 1", "waits")
+
+    store.forget_message("issue 1")
+
+    assert store.record_message("issue 1", "waits")
+    assert not store.record_message("issue 2", "waits")
