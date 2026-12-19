@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import tempfile
+from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlparse
@@ -22,8 +23,8 @@ from langchain_core.tools import tool
 
 from wonka import sandbox, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
+from wonka.dependencies import npm, pypi
 from wonka.dependencies.osv import OSV_URL, known_reports
-from wonka.dependencies.pypi import PYPI_URL, check_reachable
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
@@ -36,12 +37,12 @@ from wonka.git import (
     RepositoryReference,
     process,
 )
-from wonka.lockfiles.model import Package
+from wonka.lockfiles.model import Package, PackageVersion
 from wonka.model_errors import explained
 from wonka.models import ModelFactory
 from wonka.prompts import SECURITY
 from wonka.providers import ModelSettings
-from wonka.toolchain import PYTHON, ToolchainError, fill_version
+from wonka.toolchain import NODE, PYTHON, ToolchainError, fill_version
 
 logger = logging.getLogger(__name__)
 
@@ -324,23 +325,27 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         )
 
 
-OSV, PYPI = "OSV", "PyPI"
-# A well-known release with known reports, so both of OSV's requests are made.
-_PROBE = Package(PYTHON, "requests", "2.31.0")
+# What each registry is asked, by its name and address: a well-known release,
+# which for OSV has known reports, so that both of its requests are made.
+_SOURCES: dict[tuple[str, str], Callable[[], object]] = {
+    ("OSV", OSV_URL): lambda: known_reports([Package(PYTHON, "requests", "2.31.0")]),
+    ("PyPI", pypi.PYPI_URL): lambda: pypi.check_reachable(
+        PackageVersion(PYTHON, "requests", "2.31.0")
+    ),
+    ("npm", npm.NPM_URL): lambda: npm.check_reachable(
+        PackageVersion(NODE, "semver", "7.6.0")
+    ),
+}
 
 
 def _package_sources(checklist: Checklist, loaded: Config | None) -> None:
     """Check that this host can ask about packages, before an issue needs it."""
+    for (name, url), ask in _SOURCES.items():
 
-    def ask_osv() -> str:
-        known_reports([_PROBE])
-        return f"{OSV_URL} answers"
+        def answers(ask: Callable[[], object] = ask, url: str = url) -> str:
+            ask()
+            return f"{url} answers"
 
-    def ask_pypi() -> str:
-        check_reachable(_PROBE.package_version)
-        return f"{PYPI_URL} answers"
-
-    for name, url, ask in ((OSV, OSV_URL, ask_osv), (PYPI, PYPI_URL, ask_pypi)):
         if loaded is None:
             checklist.add(
                 State.NOT_VERIFIED,
@@ -356,7 +361,7 @@ def _package_sources(checklist: Checklist, loaded: Config | None) -> None:
         else:
             checklist.run(
                 name,
-                ask,
+                answers,
                 f"Let this host reach {url}: without it new packages fail their "
                 'checks. Or set [dependencies] new_packages = "never".',
             )

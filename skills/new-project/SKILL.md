@@ -87,7 +87,7 @@ Write it in a new, empty local folder named after the repository.
 - `AGENTS.md`: how to set up, test and lint, the code style, Conventional
   Commits, "fix a bug test first", and where docs go (`README.md` for users,
   `docs/architecture.md` for the design). Add that agents cannot install
-  dependencies: Wonka itself adds the Python packages a plan lists, and a
+  dependencies: Wonka itself adds the Python and Node packages a plan lists, and a
   change needing one of another language is a separate issue for a person.
 - `CONTRIBUTING.md`: the development setup and the `make` targets.
 - `Makefile` with at least:

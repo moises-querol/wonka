@@ -124,11 +124,14 @@ src/wonka/          # the package
     resolution.py   #   what is asked of a language's resolver, and what it answers
     resolver.py     #   the resolver of each language, and the check of its answer
     python.py       #   the one for Python: uv, which builds only what a person accepted
+    node.py         #   the one for Node: npm, which runs no script
+    npm.py          #   a release's facts, the only code that knows the npm registry's API
+    working_copy.py #   the folder they work in, emptied before each use
     uv_files.py     #   edits to its files that keep uv from building, and their undoing
     pypi.py         #   a release's files, the only code that knows PyPI's API
     checks.py       #   what each package fails: pure checks over facts others fetch
     osv.py          #   its known reports, the only code that knows OSV's API
-    web.py          #   the limited JSON requests osv.py and pypi.py send
+    web.py          #   the limited JSON requests osv.py, pypi.py, and npm.py send
     cvss.py         #   the base score of a CVSS v3 vector
     record.py       #   the list as the issue's log keeps it
     listing.py      #   the list as the issue and the pull request show it
@@ -895,8 +898,8 @@ to accept something about them.
 ### Approving new packages
 
 A plan may ask for packages under `## Dependencies`. `RESOLVERS` maps a
-toolchain to the function that resolves them. Only Python has one, so a plan
-that asks for a package of another language is rejected.
+toolchain to the function that resolves them. Python and Node have one, and a
+plan that asks for a package of another language is rejected.
 
 - **The request.** `wonka.plan.dependencies` reads the section strictly, when
   the plan is written and again at each run. Only a plain registry name, or a
@@ -944,6 +947,23 @@ that asks for a package of another language is rejected.
   taken from the lock file: a package's hash counts as verified only when PyPI
   lists each pinned file with that hash, and its date is that of its newest
   pinned file. No answer is an unknown fact, which fails its check.
+- **Node's resolver** copies the manifests, the lock file, and each `.npmrc` the
+  same way, and runs `npm install --package-lock-only --ignore-scripts` with
+  `--before`, again without it when that leaves no answer. npm keeps locked
+  packages that are newer than the limit. `--lockfile-version` keeps the lock
+  file's version.
+- **An `.npmrc` may hold a token.** Wonka passes the file on but no variable it
+  names, and shows or logs nothing npm prints: an error holds npm's code and
+  the names and ranges of conflicting peers, each of a strict form.
+- **npm's facts** come from two documents: a version's manifest gives its
+  hashes, address, and scripts, and only the whole package's, up to 128 MiB,
+  the time of each version. Only the times of the second are kept as it is
+  read. A SHA-1 alone verifies nothing. Packages whose address is elsewhere
+  are not named to the registry.
+- **Whether a Node package runs code** joins the lock file's `hasInstallScript`
+  with the registry's manifest: its install scripts, or a `binding.gyp`, which
+  npm builds without one. Either "yes" counts, and only two "no"s mean no. The
+  manifest is the publisher's own word, which nothing compares with the archive.
 - **What is new** is computed from the two lock files with the readers of the
   lock file rule, and facts that do not cover exactly those packages are an
   error.

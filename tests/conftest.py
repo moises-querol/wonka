@@ -29,7 +29,7 @@ from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.clean import command as clean_command
 from wonka.clean import retention
-from wonka.dependencies import osv, pypi, web
+from wonka.dependencies import npm, osv, pypi, web
 from wonka.doctor import command as doctor_command
 from wonka.doctor import repository as doctor_repository
 from wonka.estimate import command as estimate_command
@@ -72,26 +72,27 @@ def quiet_logging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Retry GitHub, OSV, and PyPI requests at once, without waiting between."""
+    """Retry requests to GitHub and registries at once, without waiting between."""
     monkeypatch.setattr(process, "sleep", lambda seconds: None)
     monkeypatch.setattr(account, "sleep", lambda seconds: None)
     monkeypatch.setattr(web, "sleep", lambda seconds: None)
 
 
 @pytest.fixture(autouse=True)
-def no_real_osv_or_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have both answer the doctor, and fail any other unfaked question."""
+def no_real_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have each answer the doctor, and fail any other unfaked question."""
 
     def unfaked(packages: object) -> list[osv.Report]:
         raise AssertionError("Tests must fake OSV.")
 
-    def unfaked_files(versions: object) -> dict[object, pypi.Release | None]:
-        raise AssertionError("Tests must fake PyPI.")
+    def unfaked_files(versions: object) -> dict[object, object]:
+        raise AssertionError("Tests must fake the registry.")
 
     monkeypatch.setattr(doctor_command, "known_reports", lambda packages: [])
     monkeypatch.setattr(apply_dependencies, "known_reports", unfaked)
-    monkeypatch.setattr(doctor_command, "check_reachable", lambda version: None)
-    monkeypatch.setattr(pypi, "releases", unfaked_files)
+    for registry in (pypi, npm):
+        monkeypatch.setattr(registry, "check_reachable", lambda version: None)
+        monkeypatch.setattr(registry, "releases", unfaked_files)
 
 
 @pytest.fixture(autouse=True)

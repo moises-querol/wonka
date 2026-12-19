@@ -28,8 +28,9 @@ from wonka.lockfiles.model import (
 )
 from wonka.toolchain import NODE, NODE_LOCK, NODE_PACKAGE
 
-LOCKS = (NODE_LOCK, "npm-shrinkwrap.json")
-_CONFIG = ".npmrc"
+SHRINKWRAP = "npm-shrinkwrap.json"
+LOCKS = (NODE_LOCK, SHRINKWRAP)
+CONFIG = ".npmrc"
 _MODULES = "node_modules"
 _BUNDLED = "bundled in its parent"
 # The only lock file version that leaves out an empty list of packages.
@@ -48,7 +49,7 @@ def read(read_file: Reader, folder: str) -> Inputs:
     """Return what a Node folder's install fetches."""
     inputs = Inputs()
     for place in places(folder):
-        config = join(place, _CONFIG)
+        config = join(place, CONFIG)
         inputs.set(config, _config(read_file(config) or ""))
         projects = {place}
         for name in LOCKS:
@@ -84,6 +85,11 @@ def _config(text: str) -> list[str]:
     ]
 
 
+def settings(text: str) -> list[str]:
+    """Return the names of the settings of an .npmrc, which hold no secret."""
+    return [line.partition("=")[0] for line in _config(text)]
+
+
 def parse_lock(text: str) -> tuple[set[Package], set[str]]:
     """Return the packages of a lock file, and the paths of the local projects.
 
@@ -111,6 +117,23 @@ def parse_lock(text: str) -> tuple[set[Package], set[str]]:
             projects.add(path + name)
     _add_dependencies(table(data, "dependencies"), packages, projects)
     return packages, projects
+
+
+def install_scripts(text: str) -> dict[Package, bool]:
+    """Return whether each package has an install script, as the lock file says.
+
+    One of version 1 does not say, so its packages are missing.
+    """
+    found: dict[Package, bool] = {}
+    locations = table(parse_json(text), "packages")
+    for location in locations:
+        entry = table(locations, location)
+        _, fetched, name = location.rpartition(f"{_MODULES}/")
+        if fetched and not entry.get("link"):
+            package = _package(string(entry, "name") or name, entry, "inBundle")
+            marked = bool(entry.get("hasInstallScript"))
+            found[package] = found.get(package, False) or marked
+    return found
 
 
 def _add_dependencies(

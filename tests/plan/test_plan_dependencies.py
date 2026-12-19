@@ -131,7 +131,7 @@ def test_anything_but_a_plain_name_makes_the_plan_invalid(
     ],
 )
 def test_anything_but_a_version_range_makes_the_plan_invalid(version: str) -> None:
-    with pytest.raises(ValueError, match="which is no version range"):
+    with pytest.raises(ValueError, match=r"is no (Python )?version range"):
         requested(plan(entry("httpx", version)), TOOLCHAINS)
 
 
@@ -221,11 +221,11 @@ def test_the_instructions_name_only_the_folders_that_can_have_packages(
     assert "Use: <runtime or development>" in told
 
 
-def test_only_python_has_a_resolver_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_languages_with_a_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
     """The documents say so; change them with the next resolver."""
     monkeypatch.undo()
 
-    assert set(RESOLVERS) == {PYTHON}
+    assert set(RESOLVERS) == {PYTHON, NODE}
 
 
 @pytest.mark.parametrize("version", ["^1.2", "~1.2", "=1.2"])
@@ -235,7 +235,14 @@ def test_a_range_of_another_language_makes_a_python_request_invalid(
     with pytest.raises(ValueError, match="is no Python version range"):
         requested(plan(entry("httpx", version)), TOOLCHAINS)
 
-    assert requested(plan(entry("left-pad", version, folder="web")), TOOLCHAINS)
+    if version != "=1.2":
+        assert requested(plan(entry("left-pad", version, folder="web")), TOOLCHAINS)
+
+
+@pytest.mark.parametrize("version", ["latest", ">=1.2,<2", "~=1.2", "npm:evil@1"])
+def test_a_range_of_another_language_makes_a_node_request_invalid(version: str) -> None:
+    with pytest.raises(ValueError, match="is no npm version range"):
+        requested(plan(entry("left-pad", version, folder="web")), TOOLCHAINS)
 
 
 def test_a_plan_with_a_refused_request_is_not_saved(

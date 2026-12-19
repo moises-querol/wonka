@@ -7,6 +7,7 @@ bounded here, redirects are not followed, and no error quotes it.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from time import monotonic, sleep
 from typing import Any, Self
 
@@ -15,6 +16,8 @@ import httpx2
 from wonka.retry import RETRIES, backoff
 
 Json = dict[str, Any]
+# Called with the pairs of each JSON object, returns what to keep of it.
+Keep = Callable[[list[tuple[str, Any]]], Json]
 MAX_BYTES = 32 * 1024 * 1024
 # OSV itself gives up on a batch after 35 seconds.
 _TIMEOUT = 60
@@ -47,8 +50,11 @@ class JsonApi:
         url: str,
         error: type[ApiError],
         transport: httpx2.BaseTransport | None = None,
+        *,
+        max_bytes: int | None = None,
     ) -> None:
         self._name = name
+        self._max_bytes = MAX_BYTES if max_bytes is None else max_bytes
         self._url = url
         self._error = error
         self._ends = monotonic() + MAX_SECONDS
@@ -64,7 +70,14 @@ class JsonApi:
     def __exit__(self, *_: object) -> None:
         self._client.close()
 
-    def request(self, method: str, path: str, body: Json | None = None) -> Json:
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: Json | None = None,
+        *,
+        keep: Keep | None = None,
+    ) -> Json:
         problem, status = "", None
         for retry in range(1, RETRIES + 2):
             try:
@@ -76,7 +89,7 @@ class JsonApi:
                 )
             else:
                 if status == httpx2.codes.OK:
-                    return self._parse(content)
+                    return self._parse(content, keep)
                 problem = f"it answered {status}"
                 if not _is_temporary(status):
                     break
@@ -109,9 +122,9 @@ class JsonApi:
             raise self.unreadable(f"{key} holds something other than {what}")
         return items
 
-    def _parse(self, content: bytes) -> Json:
+    def _parse(self, content: bytes, keep: Keep | None) -> Json:
         try:
-            data = json.loads(content)
+            data = json.loads(content, object_pairs_hook=keep)
         except (ValueError, RecursionError) as error:
             raise self.unreadable("it is not JSON") from error
         if not isinstance(data, dict):
@@ -127,7 +140,7 @@ class JsonApi:
                 for chunk in response.iter_bytes():
                     self._check_time()
                     content += chunk
-                    if len(content) > MAX_BYTES:
+                    if len(content) > self._max_bytes:
                         raise self._error(
                             f"{self._name}'s answer on {path} is too large."
                         )
