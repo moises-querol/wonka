@@ -380,24 +380,33 @@ class ReportRecord(TypedDict):
 
 
 class ExemptionRecord(TypedDict):
-    """A vulnerability report a person accepted for one package version."""
+    """A failed check a person can accept, or did, for one exact package.
+
+    `package` is its `Package.digest`, which covers its source and hashes.
+    `check` is a `wonka.dependencies.checks.Check`, and `report` the ID of the
+    vulnerability or malware report behind it, None for any other check.
+    """
 
     ecosystem: str
     name: str
     version: str
-    report: str
+    package: str
+    check: str
+    report: str | None
 
 
-class AllowRecord(TypedDict):
-    """One `/wonka allow`: who wrote the comment, when, and what it did.
+class DecisionRecord(TypedDict):
+    """What a `/wonka allow` did, or that Wonka approved a list by itself.
 
-    `packages` is the list it was about, as the status comment showed it, and
-    `approved` says whether it approved that list: one that leaves a check
-    failing only exempts the reports it names.
+    `by` is the author of the comment whose ID is `comment`, and both are None
+    when Wonka approved the list because every check passed. `at` is when the
+    comment was written, or when Wonka decided. `packages` is the list it was
+    about, as the status comment shows it. `approved` is False for a comment
+    that left a check failing and so only recorded its `exemptions`.
     """
 
-    comment: int
-    by: str
+    by: str | None
+    comment: int | None
     at: str
     approved: bool
     packages: list[str]
@@ -405,9 +414,14 @@ class AllowRecord(TypedDict):
 
 
 class ShownRecord(TypedDict):
-    """The list the status comment shows in full, and since when, by GitHub."""
+    """The list the status comment shows in full, and since when, by GitHub.
+
+    `failed` holds every failed check shown with it, accepted ones included:
+    all that a `/wonka allow` can name.
+    """
 
     list: str
+    failed: list[ExemptionRecord]
     at: str
 
 
@@ -417,8 +431,10 @@ class DependencyRecord(TypedDict):
     `requests` identifies the plan's requests. `inputs` and `files` hold the
     SHA-256 of each file of the base branch they were resolved from, None for
     a missing one, and of each file they change. `osv_error` is None once OSV
-    answered for every package. `approved` is the comment that approved the
-    packages, and until there is one the issue waits. `written` says the
+    answered for every package. `approved` is the place in the log's
+    `decisions` of the one that approved the packages, and until there is one
+    the issue waits. It also waits while the approval is `suspended`, as OSV
+    did not answer before a later install. `written` says the
     branch has the files, and `described` is the SHA-256 of what the pull
     request says of them.
     """
@@ -430,6 +446,7 @@ class DependencyRecord(TypedDict):
     reports: list[ReportRecord]
     osv_error: str | None
     approved: NotRequired[int]
+    suspended: NotRequired[bool]
     shown: NotRequired[ShownRecord]
     written: NotRequired[bool]
     described: NotRequired[str]
@@ -491,8 +508,8 @@ class LogFields(TypedDict, total=False):
     settings: SettingsRecord
     repository_file_reported: str
     dependencies: DependencyRecord
-    # Every `/wonka allow` on the issue; its exemptions outlast a new plan.
-    allows: list[AllowRecord]
+    # Never shortened, so `approved` stays right; exemptions outlast a new plan.
+    decisions: list[DecisionRecord]
 
 
 class Log(LogFields):

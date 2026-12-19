@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from wonka.lockfiles.model import (
+    BUILD_REQUIREMENT,
     Inputs,
     Package,
     Reader,
@@ -162,7 +163,7 @@ def build_requirements(requires: list[str], sources: Table) -> set[Package]:
         if redirect is not None:
             where += canonical(redirect)
         packages.add(
-            Package(PYTHON, _normal(name), version, f"build requirement {where}")
+            Package(PYTHON, _normal(name), version, f"{BUILD_REQUIREMENT} {where}")
         )
     return packages
 

@@ -108,12 +108,14 @@ record_days = 30                 # days logs, plans, and archived lessons are ke
 lessons = true                   # false learns no lessons and forgets the kept ones
 
 [dependencies]
-# Checks on a package new to a repository, before a person approves it with
-# `/wonka allow`. Wonka adds packages for no language yet, so for now only
-# `wonka doctor` uses them, to check that this host reaches OSV:
-add = "ask"                      # "ask" a person to approve it, or "never" add one
-min_age_days = 7                 # refuse a version released less than this many days ago
-refuse_severity = "high"         # refuse its known vulnerabilities from "low", "moderate", "high", or "critical" up
+# What Wonka does when an issue needs a package, or a version of one, that the
+# base branch does not have. "auto" installs packages that all pass every check
+# and waits for `/wonka allow` otherwise, "ask" always waits, "never" adds none.
+# Wonka adds packages for no language yet, so for now only `wonka doctor` uses
+# this section, to check that this host reaches OSV:
+new_packages = "auto"
+min_age_days = 7                 # a version released less than this many days ago fails
+refuse_severity = "high"         # so do known vulnerabilities from "low", "moderate", "high", or "critical" up
 
 [sandbox]
 # The OCI runtime Podman runs every container under, as a name Podman knows or

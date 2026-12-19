@@ -174,7 +174,7 @@ def _without_resolver(monkeypatch: pytest.MonkeyPatch) -> Toolchain:
 
 
 def _never(monkeypatch: pytest.MonkeyPatch) -> Toolchain:
-    configure('[dependencies]\nadd = "never"\n')
+    configure('[dependencies]\nnew_packages = "never"\n')
     return PYTHON_DEFAULTS
 
 

@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that this host reaches OSV, unless `[dependencies]` `add` is `never`; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that this host reaches OSV, unless `[dependencies]` `new_packages` is `never`; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -230,8 +230,8 @@ is planned as a CI job, such as one with a `services:` container, rather than
 left to you to run; only the workflow edit is yours.
 
 **New packages.** Wonka cannot add or update packages for any language yet, so
-that work goes under `## For a person` too. The approval that will come first
-is in place, as [Approving packages](#approving-packages) says.
+that work goes under `## For a person` too. The checks and the approval that
+will come first are in place, as [Approving packages](#approving-packages) says.
 
 **Refused issues.** Wonka refuses an issue whose purpose:
 
@@ -718,7 +718,7 @@ one stands:
 | --- | --- |
 | `wk-planned` | It has a plan, through every run and retry, and while its pull request is open |
 | `wk-size-S`, `wk-size-M`, `wk-size-L`, `wk-size-XL` | Its pull request's change measures that size, as Merging small pull requests explains; before there is one, its plan's `## Category` gives it. Each new commit or plan may swap it |
-| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it in an older form Wonka cannot file, or leaves everything to a person; its plan needs packages a person has not approved; its work stopped unfinished; or Wonka could not go on |
+| `wk-stuck` | It waits for a person to read the status comment: its plan refuses it, splits it in an older form Wonka cannot file, or leaves everything to a person; its plan needs packages that are not approved; its work stopped unfinished; or Wonka could not go on |
 | `wk-base-broken` | Wonka's own marker issue says the base branch's latest commit has a failed check; your issues never carry it |
 | `wk-cancelled` | It is held by `/wonka cancel`, until `/wonka apply` or `/wonka plan` |
 
@@ -744,7 +744,7 @@ issue or in its pull request's conversation:
 | --- | --- |
 | `/wonka apply` | Has Wonka try the plan again after its work stopped unfinished, addressing new review comments too, or go on after `/wonka cancel` |
 | `/wonka plan [guidance]` | Plans the issue afresh, taking the rest of the comment as guidance, and implements the new plan on a new branch; its pull request closes the earlier one. A new plan with nothing to code keeps the open pull request |
-| `/wonka allow [report-id...]` | Approves exactly the packages the status comment lists, while it asks for that, and exempts the vulnerability reports named; see [Approving packages](#approving-packages) |
+| `/wonka allow [name...]` | Approves exactly the packages the status comment lists, while it asks for that, and accepts the failed checks and reports named; see [Approving packages](#approving-packages) |
 | `/wonka cancel` | Removes queued work, ends a running apply at a round boundary, and holds the issue until a later `/wonka apply` or `/wonka plan` |
 | `/wonka help` | Replies with the list of commands |
 
@@ -772,33 +772,56 @@ issue or in its pull request's conversation:
 
 No language is supported yet: Wonka rejects a plan that asks for a package, so
 no issue gets this far. Once a language is, its plans may list packages under
-`## Dependencies`, and Wonka installs none of them before a person approves
-the exact result:
+`## Dependencies`, and Wonka installs them only once the exact result is
+approved:
 
 1. Wonka resolves what the plan asks for and checks every package that is new
    or changed, including the ones other packages need. The
    `[dependencies]` settings say how strictly.
-2. The issue gets `wk-stuck`. Its status comment lists each package with its
-   version, source, and hash, its release date, whether the issue or only the
-   plan named it, whether it runs code of its own when installed or built, its
-   known reports, and each check it failed.
-3. You answer with the command the status comment shows:
-   - `/wonka allow` approves exactly that list.
-   - `/wonka allow <report-id>...` also accepts the vulnerability reports it
-     names, for those package versions in this issue only. When another check
-     still fails, the exemptions are kept but nothing is approved.
-   - `/wonka plan <guidance>` changes the list. It is the only way on when a
-     package is reported as malware, which nobody can exempt.
-4. Wonka writes the approved files, installs them, and carries out the plan.
-   The pull request lists each package, who approved it, and each exemption.
+2. When every package passes every check, Wonka approves the list itself and
+   goes on in the same run. With `new_packages = "ask"` it waits for a person
+   even then.
+3. Otherwise the whole list waits and the issue gets `wk-stuck`. Its status
+   comment lists each package with its version, source, and hash, its release
+   date, whether the issue or only the plan named it, whether it runs code of
+   its own when installed or built, its known reports, and each check it
+   failed, with what accepting that failure means.
+4. You answer with the command the status comment shows:
+   - `/wonka allow` approves exactly that list, when no check fails.
+   - `/wonka allow <name>...` also accepts the failures it names, for those
+     exact packages in this issue only. When another check still fails, what
+     you accepted is kept but nothing is approved.
+   - `/wonka plan <guidance>` changes the list.
+5. Wonka writes the approved files, installs them, and carries out the plan.
+   The pull request lists each package, whether a person or Wonka approved it
+   and when, and each failure that was accepted and by whom.
+
+You can accept any failed check, but only by its name. No setting and no
+`/wonka allow` without names does it for you:
+
+| Name | The package | What accepting it means |
+| --- | --- | --- |
+| A report's ID, such as `MAL-2026-1` | Is reported as malware | It is reported as malicious, and its code will run in the sandbox and reach the pull request |
+| A report's ID, such as `GHSA-…` | Has a vulnerability that `refuse_severity` refuses | The vulnerability comes with the package |
+| `no_hash` | Has no verified hash in the lock file, or is a build requirement, which no lock file pins | Wonka cannot tell whether the file it installs later is the one that was checked |
+| `other_source` | Is not known to come from the public registry | Wonka cannot vouch for where it comes from |
+| `unknown_code` | Is not known to run no code of its own | Installing it may run its code, with a network |
+| `no_wheel` | Is a Python package without a wheel | Its build code runs with a network, and may fetch packages no lock file pins and no check covers |
+| `bad_date` | Has no release date, or one in the future | Wonka cannot tell how old the version is |
+| `too_new` | Was released less than `min_age_days` ago | A problem in it may not be known yet |
+| `no_osv` | Could not be looked up in OSV | Known vulnerabilities and malware may have been missed; once OSV answers, its reports count |
 
 - **What an approval covers.** Only the list as the status comment showed it
   when you wrote the command. After a change to the list, Wonka asks again and
   refuses a command written before. A list too long for one comment cannot be
-  approved.
+  approved by a person.
 - **Later installs.** Before each one Wonka asks OSV again. A new report that
-  refuses a package stops the issue until you exempt it or change the plan;
-  when OSV cannot be reached, the next run tries again.
+  refuses a package takes the approval back, and the issue waits until you
+  accept the report or change the plan. When OSV cannot be reached, the next
+  run tries again, or you accept `no_osv`.
+- **Package manager settings,** such as another package index, are no exact
+  package, so nothing can approve a change to them: the issue stops with an
+  error naming the file. Change them on the base branch yourself.
 - **`--yolo`** skips none of this.
 
 ### Cancelling
@@ -1701,11 +1724,11 @@ act: find what wrote the file, then undo the change in the clone with git
 start over. A workflow change you keep with `wonka sandbox --write` stops the
 issue too.
 
-Wonka installs only packages the base branch already has or that a person
+Wonka installs only packages the base branch already has or that were
 [approved for the issue](#approving-packages). Before each install,
 it compares the packages of the lock files, with the build requirements and
 the settings that choose where packages come from, with the base branch's. An
-approval adds packages only, never a build requirement or a setting.
+approval adds packages only, never a setting.
 Any other package, version, source, or hash stops the issue with an error
 naming it, whoever added it, and so does a lock file that cannot be read.
 Removing a package is fine. To add one, change the base branch yourself, then
@@ -2056,21 +2079,27 @@ describes.
 
 **Dependencies**
 
-How strictly Wonka checks a package new to a repository, before a person
-[approves it](#approving-packages). Wonka adds packages for no language yet, so
-for now only `wonka doctor` uses them: unless `add` is `never`, it checks that
+Which new packages Wonka [installs](#approving-packages), and how strictly it
+checks them. Wonka adds packages for no language yet, so for now only `wonka
+doctor` uses these settings: unless `new_packages` is `never`, it checks that
 this host reaches `https://api.osv.dev`, where the known reports come from.
 Only this config file sets them, never a repository's own settings.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `[dependencies]` `add` | `ask` | `ask` a person to approve each new package, or `never` add one |
-| `[dependencies]` `min_age_days` | `7` | Refuse a version released less than this many days ago; `0` refuses none for its age |
-| `[dependencies]` `refuse_severity` | `high` | Refuse a package with a known vulnerability of this severity or above: `low`, `moderate`, `high`, or `critical`. A vulnerability of unknown severity refuses it too, and a lower one is only listed |
+| `[dependencies]` `new_packages` | `auto` | What Wonka does when an issue needs a package, or a version of one, that the base branch does not have. `auto` installs the packages when all of them pass every check, and otherwise waits for a person; `ask` always waits for a person; `never` adds none. Packages already on the base branch install with any value |
+| `[dependencies]` `min_age_days` | `7` | A version released less than this many days ago fails; with `0` none fails for its age |
+| `[dependencies]` `refuse_severity` | `high` | A package with a known vulnerability of this severity or above fails: `low`, `moderate`, `high`, or `critical`. One of unknown severity fails too, and a lower one is only listed |
 
-No setting allows a package whose report marks it as malware. Some malware is
-reported without that mark and counts as an ordinary vulnerability, so below
-`refuse_severity` it is only listed.
+No setting lets a package through whose report marks it as malware: a person
+would have to accept that report by its ID. Some malware is reported without
+that mark and counts as an ordinary vulnerability, so below `refuse_severity`
+it is only listed.
+
+`auto` does not catch a wrong or look-alike package that is old enough and has
+no reports, and it installs one known to run its own code while installing. With
+`auto_merge` on, nobody may look at either before the merge. Set
+`new_packages = "ask"` to have a person look at each list first.
 
 **GitHub**
 

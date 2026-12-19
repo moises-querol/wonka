@@ -19,7 +19,7 @@ from typing import Literal
 from wonka import bot
 from wonka.apply.command import plan_hash
 from wonka.apply.issues import issue_list, opened_issues
-from wonka.dependencies.listing import listing, too_long
+from wonka.dependencies.listing import Listing, listing, too_long
 from wonka.dependencies.record import list_key
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
 from wonka.output import print_warning
@@ -41,7 +41,6 @@ from wonka.workspace.log import (
     BUDGET,
     OUT_OF_CREDIT,
     UNAVAILABLE,
-    DependencyRecord,
     Waiting,
 )
 
@@ -326,7 +325,7 @@ def publish(
         text = render(log, plan, situation, failure, filed, too_long(record))
         in_full = False
     written = _comment(github, reference, log, text)
-    _record_shown(github, reference, log, record if in_full else None, written)
+    _record_shown(github, reference, log, packages if in_full else None, written)
     split_into = split(plan) if plan else None
     tasks = person_only(plan) if plan else None
     planned = "planned" if plan and carried_out(plan) else None
@@ -368,23 +367,28 @@ def _record_shown(
     github: GitHub,
     reference: IssueReference,
     log: IssueLog,
-    record: DependencyRecord | None,
+    packages: Listing | None,
     written: Literal["posted", "edited"] | None,
 ) -> None:
     """Record since when the status comment shows the packages in full.
 
-    `/wonka allow` counts only when it was written after that. `record` is
-    None when the comment shows no list, or not all of it. Without the time,
+    `/wonka allow` counts only when it was written after that, and can accept
+    only the failures shown. `packages` is None when the comment shows no
+    list, or not all of it. Without the time,
     such as when GitHub did not answer, the list cannot be approved yet.
     """
+    record = log.data.get("dependencies")
     if record is None:
-        current = log.data.get("dependencies", {})
-        if current and "shown" in current:
-            del current["shown"]
+        return
+    if packages is None:
+        if "shown" in record:
+            del record["shown"]
             log.save()
         return
-    key = list_key(record)
-    if written is None or record.get("shown", {}).get("list") == key:
+    key, before = list_key(record), record.get("shown")
+    if written is None or (
+        before and (before["list"], before["failed"]) == (key, packages.failed)
+    ):
         return
     record.pop("shown", None)
     comment = log.data.get("status_comment_id")
@@ -393,7 +397,7 @@ def _record_shown(
         lambda: github.comment_updated_at(reference.slug, comment),
     )
     if at:
-        record["shown"] = {"list": key, "at": at}
+        record["shown"] = {"list": key, "failed": packages.failed, "at": at}
     log.save()
 
 

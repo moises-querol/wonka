@@ -45,7 +45,8 @@ _LOWEST_SCORES: tuple[tuple[Severity, float], ...] = (
     ("high", 7.0),
     ("moderate", 4.0),
 )
-REPORT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
+# OSV names a report `<database>-<entry>`, so each ID has a hyphen.
+REPORT_ID = re.compile(r"(?=[^-]+-)[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 _MALWARE_ID = "MAL-"
 _MALWARE_CWE = "CWE-506"
 _Json = dict[str, Any]
@@ -87,6 +88,16 @@ class _Record:
     malware: bool
     rated: Severity | None
     scores: tuple[Severity | None, ...]
+
+
+def can_check(package: Package) -> bool:
+    """Whether OSV can look the package up: it knows only exact versions."""
+    version = package.package_version
+    return (
+        version.ecosystem in _ECOSYSTEMS
+        and all(version)
+        and not package.is_build_requirement
+    )
 
 
 def known_reports(

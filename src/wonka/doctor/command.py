@@ -337,11 +337,11 @@ def _osv(checklist: Checklist, loaded: Config | None) -> None:
             "the config file is invalid, so its [dependencies] cannot be read",
         )
         return
-    if loaded.dependencies.add == "never":
+    if loaded.dependencies.new_packages == "never":
         checklist.add(
             State.NOT_VERIFIED,
             OSV,
-            'not needed: [dependencies] add is "never", so Wonka adds no package',
+            'not needed: [dependencies] new_packages is "never", so Wonka adds none',
         )
         return
 
@@ -352,8 +352,8 @@ def _osv(checklist: Checklist, loaded: Config | None) -> None:
     checklist.run(
         OSV,
         ask,
-        f"Let this host reach {OSV_URL}: without it no new package passes its "
-        'checks. Or set [dependencies] add = "never".',
+        f"Let this host reach {OSV_URL}: without it new packages fail that "
+        'check. Or set [dependencies] new_packages = "never".',
     )
 
 

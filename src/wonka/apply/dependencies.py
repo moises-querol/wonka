@@ -1,8 +1,9 @@
-"""The packages a plan asks for: resolved, approved by a person, then installed.
+"""The packages a plan asks for: resolved, checked, approved, then installed.
 
-`settle` runs before any install and stops the call while a person has to
-decide. `install` is the one way `apply` installs, so no install skips the lock
-file rule or the repeated OSV check.
+`settle` runs before any install. It approves packages that pass every check,
+if the operator lets it, and stops the call while a person has to decide.
+`install` is the one way `apply` installs, so no install skips the lock file
+rule or the repeated OSV check.
 """
 
 from __future__ import annotations
@@ -16,11 +17,15 @@ from pathlib import Path, PurePath
 from typing import cast
 
 from wonka import confined, settings
-from wonka.dependencies.osv import OsvError, known_reports
+from wonka.dependencies.allow import approve_passing
+from wonka.dependencies.checks import Check
+from wonka.dependencies.osv import OsvError, can_check, known_reports
 from wonka.dependencies.record import (
     approved_packages,
+    automatic,
     check,
     facts,
+    refusing,
     report_records,
     same_packages,
     waits,
@@ -33,14 +38,14 @@ from wonka.lockfiles.rule import Addition
 from wonka.plan.dependencies import requested
 from wonka.toolchain import PYTHON, Toolchain
 from wonka.workspace.issue import IssueLog, IssueWorkspace
-from wonka.workspace.log import DependencyRecord, PackageRecord
+from wonka.workspace.log import DependencyRecord, PackageRecord, ReportRecord
 
 logger = logging.getLogger(__name__)
 # The resolved files' texts, beside the clone, where no sandbox can write. The
 # log holds their digests, and a missing or changed file is resolved again.
 _CACHE = "dependencies.json"
 _NOT_ASKED = "OSV has not been asked yet."
-_CARRIED = ("approved", "shown", "written", "described")
+_CARRIED = ("approved", "suspended", "shown", "written", "described")
 
 
 class DependencyError(ValueError):
@@ -61,12 +66,13 @@ def settle(
 ) -> bool:
     """Resolve and check what the plan asks for; return whether work may go on.
 
-    It may not while a person has to approve the packages. A rerun then
+    It may not while the packages are not approved. A rerun then
     resolves nothing again unless the plan's requests or the base branch's
     files changed, and an approval stands as long as the packages are the same.
     """
     requests = requested(plan, toolchains)
     data = log.data
+    waited = waits(data)
     record = data.get("dependencies")
     if requests:
         if record is None or not _stands(workspace, repository, record, requests):
@@ -75,12 +81,30 @@ def settle(
         data.pop("dependencies")
         log.save()
     record = data.get("dependencies")
-    if record is None or not waits(data):
+    if record is None:
         return True
-    _ask_osv(log, record)
+    rules = settings.dependencies()
+    if automatic(data) and rules.new_packages != "auto":
+        # The operator has since asked for a person to look first.
+        del record["approved"]
+        log.save()
+    if not waits(data):
+        return True
+    outage = _ask_osv(log, record)
+    if not waits(data):
+        return True
+    if rules.new_packages == "auto" and approve_passing(
+        data, record, rules, datetime.now(UTC), outage
+    ):
+        if waited:
+            # Runs that failed on the packages do not count against the work.
+            data["retry_after_run"] = len(data["runs"])
+        log.save()
+        print("Every check on the packages the plan adds passed, so they are approved.")
+        return True
     print(
-        "The plan needs packages a person has not approved. The issue's status "
-        "comment lists them; nothing is installed until someone answers it."
+        "The plan needs packages that are not approved. The issue's status comment "
+        "lists them, and says why and how to go on; nothing is installed until then."
     )
     return False
 
@@ -199,20 +223,29 @@ def _names(text: str, name: str) -> bool:
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
-def _ask_osv(log: IssueLog, record: DependencyRecord) -> None:
-    """Update the reports a person reads before deciding.
+def _ask_osv(log: IssueLog, record: DependencyRecord) -> str | None:
+    """Update the reports, and return why OSV did not answer, or None if it did.
 
-    An outage keeps the ones OSV gave before: the install asks again anyway.
+    An outage keeps the list as a person reads it: the install asks again
+    anyway. An answer restores an approval that only an outage suspended.
     """
+    error = None
     try:
-        found = known_reports(item.package for item in facts(record))
-    except OsvError as error:
-        if record["osv_error"] is not None:
-            record["osv_error"] = str(error)
-    else:
-        record["reports"] = report_records(found)
+        record["reports"] = _reports(record)
         record["osv_error"] = None
+        record.pop("suspended", None)
+    except OsvError as caught:
+        error = str(caught)
+        if record["osv_error"] is not None:
+            record["osv_error"] = error
     log.save()
+    return error
+
+
+def _reports(record: DependencyRecord) -> list[ReportRecord]:
+    """Ask OSV about the packages it can look up; the others fail its check."""
+    packages = (item.package for item in facts(record))
+    return report_records(known_reports(filter(can_check, packages)))
 
 
 def _cache(workspace: IssueWorkspace) -> Path:
@@ -291,32 +324,40 @@ def install(
 def _recheck(log: IssueLog) -> None:
     """Ask OSV again about the approved packages, when the issue has any.
 
-    A check that fails now takes the approval back, so the issue waits for a
-    person again, and raises `DependencyError` naming the package.
+    Failures a person accepted still pass. Any other takes the approval back
+    and raises `DependencyError` naming the package. No answer from OSV only
+    suspends the approval, until it answers or a person accepts that too.
     """
     record = log.data.get("dependencies")
     if record is None or "approved" not in record:
         return
     try:
-        found = known_reports(item.package for item in facts(record))
+        record["reports"] = _reports(record)
+        record["osv_error"] = None
     except OsvError as error:
-        raise UncheckedError(
-            f"Nothing was installed, since the approved packages could not be "
-            f"checked again: {error}"
-        ) from error
-    record["reports"] = report_records(found)
+        record["osv_error"] = str(error)
     results = check(log.data, record, settings.dependencies(), datetime.now(UTC))
-    refused = [
-        f"{shown(version.name)} {shown(version.version)}: {failure.reason}"
-        for result in results
-        for version in (result.resolved.package.package_version,)
-        for failure in result.failures
-    ]
-    if refused:
+    refused = refusing(results)
+    unanswered = record["osv_error"] is not None and all(
+        failure.check is Check.OSV for _, failure in refused
+    )
+    if refused and unanswered:
+        record["suspended"] = True
+    elif refused:
         del record["approved"]
+        record.pop("suspended", None)
     log.save()
+    if refused and unanswered:
+        raise UncheckedError(
+            "Nothing was installed, since the approved packages could not be "
+            f"checked again: {record['osv_error']}"
+        )
     if refused:
+        listed = [
+            f"{shown(version.name)} {shown(version.version)}: {failure.reason}"
+            for version, failure in refused
+        ]
         raise DependencyError(
             "Nothing was installed, since approved packages are now refused: "
-            f"{' '.join(refused)}"
+            f"{' '.join(listed)}"
         )

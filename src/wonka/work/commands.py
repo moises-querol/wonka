@@ -54,9 +54,9 @@ HELP = "\n".join(
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance, and implements the new plan; a plan with "
         "nothing to code keeps the open pull request |",
-        "| `/wonka allow [report-id...]` | Approves exactly the packages the "
-        "status comment lists, while it asks for that, and exempts the "
-        "vulnerability reports named |",
+        "| `/wonka allow [name...]` | Approves exactly the packages the status "
+        "comment lists, while it asks for that, and accepts the failed checks "
+        "and reports named, which that comment explains |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
         "boundary, and holds "
         "the issue until a later `/wonka apply` or `/wonka plan` |",

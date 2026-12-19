@@ -83,9 +83,12 @@ summary:
 | `/wonka apply` | Its work stopped unfinished, or the issue was cancelled, and it should go on with the same plan |
 | `/wonka cancel` | Stop the work and hold the issue until a later `/wonka apply` or `/wonka plan` |
 
-- **Approving packages** is the user's own decision. When a status comment
-  lists packages to approve, show the list with its reports and failed checks,
-  and have the user write the command it ends with. Never post it for them.
+- **Approving packages** is the user's own decision. Wonka approves a list that
+  passes every check itself, unless its `new_packages` setting is `ask`. When a
+  status comment lists packages to approve, show the list with its reports, its
+  failed checks and what accepting each means, malware first, and have the user
+  write the command it ends with. Never post it for them, and never suggest
+  accepting a failure.
 - **Guidance** for `/wonka plan`: write it from what the user says is wrong.
   Say what to change and what to keep, in short sentences, as instructions
   to Wonka; keep the user's own constraints and file names. Put it on the

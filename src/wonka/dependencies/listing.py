@@ -1,4 +1,4 @@
-"""How the issue and the pull request show the packages a person decides on.
+"""How the issue and the pull request show new packages, failures, and decisions.
 
 Names, versions, sources, hashes, and report IDs come from registries, OSV, and
 a model's plan. Each is shown in a code span that it cannot leave, or after the
@@ -8,26 +8,31 @@ advisory text is kept, so none is shown.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from wonka.config import DependencySettings
-from wonka.dependencies.checks import Check, Checked, Exemption, Failure
+from wonka.dependencies.checks import Check, Checked, Failure
 from wonka.dependencies.osv import Report
 from wonka.dependencies.record import (
-    approver,
-    blocked,
+    approval,
     check,
-    exemptions,
+    exempted_version,
+    failed,
     package,
-    refusing_reports,
+    refusing,
     reports,
 )
 from wonka.dependencies.resolver import digest
 from wonka.lockfiles.model import Package, PackageVersion
 from wonka.plan.sections import DEPENDENCIES
-from wonka.workspace.log import DependencyRecord, LogFields, PackageRecord
+from wonka.workspace.log import (
+    DependencyRecord,
+    ExemptionRecord,
+    LogFields,
+    PackageRecord,
+)
 
 _REPORT_URL = "https://osv.dev/vulnerability/"
 _DATE_CHARS = len("2026-01-31")
@@ -41,6 +46,24 @@ _NAMED_BY = {
 _RUNS_CODE = {True: "yes", False: "no", None: "not known"}
 _ALLOW = "/wonka allow"
 _REPLAN = "`/wonka plan <guidance>`"
+# What follows when a person accepts each failed check. Fixed text, as what the
+# registries and OSV say of a package is untrusted.
+MEANINGS = {
+    Check.MALWARE: "the package is reported as malicious, and its code will run in "
+    "the sandbox and reach the pull request.",
+    Check.HASH: "Wonka cannot tell whether the file it installs later is the one "
+    "that was checked.",
+    Check.SOURCE: "Wonka cannot vouch for where the package comes from.",
+    Check.CODE: "installing it may run code of its own, with a network.",
+    Check.WHEEL: "installing it runs its build code with a network, and that build "
+    "may fetch packages that no lock file pins and no check covers.",
+    Check.DATE: "Wonka cannot tell how old the version is, so it may be one that "
+    "nobody has examined yet.",
+    Check.AGE: "the version is so new that a problem in it may not be known yet.",
+    Check.OSV: "known vulnerabilities and malware reports may have been missed.",
+    Check.VULNERABILITY: "the vulnerability comes with the package.",
+}
+_MALWARE = "**Reported as malware**"
 # What in a code span would end it, or its table cell.
 _ENDS_CODE = {"`": "\\x60", "|": "\\x7c"}
 
@@ -49,11 +72,13 @@ _ENDS_CODE = {"`": "\\x60", "|": "\\x7c"}
 class Listing:
     """The packages that wait for approval, as Markdown.
 
-    `approvable` says whether a bare `/wonka allow` approves them now.
+    `approvable` says whether a bare `/wonka allow` approves them now, and
+    `failed` holds each failed check it shows, accepted ones included.
     """
 
     text: str
     approvable: bool
+    failed: list[ExemptionRecord]
 
 
 def code(text: str) -> str:
@@ -130,69 +155,88 @@ def report_link(report_id: str) -> str:
     return f"[{code(report_id)}]({_REPORT_URL}{report_id})"
 
 
-def _report_line(report: Report, exempted: set[Exemption]) -> str:
-    kind = "malware" if report.malware else "vulnerability"
+def _report_line(report: Report, accepted: set[str]) -> str:
+    kind = "**malware**" if report.malware else "vulnerability"
     severity = report.severity or "unknown"
     line = (
         f"- {label(report.package)}: {report_link(report.id)}, {kind}, "
         f"{severity} severity"
     )
-    if not report.malware and any(
-        item.package == report.package and item.report_id in report.ids
-        for item in exempted
-    ):
-        line += ", exempted"
-    return line
+    return f"{line}, accepted" if report.id in accepted else line
 
 
-def failure_lines(results: Iterable[Checked]) -> list[str]:
-    """Return each failed check as a list item; OSV failing is one for all."""
-    lines: dict[str, None] = {}
-    for result in results:
-        name = label(result.resolved.package.package_version)
-        for failure in result.failures:
-            lines[_failure_line(name, failure)] = None
-    return list(lines)
+def failure_text(results: Sequence[Checked]) -> str:
+    """Return every failure nobody accepted, malware first; empty without any."""
+    return "\n\n".join(filter(None, (_malware(results), _failed_checks(results))))
 
 
-def _failure_line(name: str, failure: Failure) -> str:
-    if failure.check is Check.OSV:
-        # Its message may name a package.
-        return f"- Every package, {failure.check}: {code(failure.reason)}"
+def _malware(results: Sequence[Checked]) -> str:
+    """Return the packages reported as malware in a block that stands out."""
+    lines = [
+        f"> {_failure_line(version, failure)}"
+        for version, failure in refusing(results)
+        if failure.check is Check.MALWARE
+    ]
+    if not lines:
+        return ""
+    meaning = f"Accepting it means: {MEANINGS[Check.MALWARE]}"
+    return "\n".join(["> [!CAUTION]", f"> {_MALWARE}. {meaning}", ">", *lines])
+
+
+def _failed_checks(results: Sequence[Checked]) -> str:
+    """Return the other failures, each check with what accepting it means."""
+    groups: dict[Check, dict[str, None]] = {}
+    for version, failure in refusing(results):
+        if failure.check is not Check.MALWARE:
+            line = f"  {_failure_line(version, failure)}"
+            groups.setdefault(failure.check, {})[line] = None
+    lines = []
+    for failed_check, found in groups.items():
+        by_id = failed_check is Check.VULNERABILITY
+        name = "Vulnerability" if by_id else code(failed_check.value)
+        lines += [f"- {name}. Accepting it means: {MEANINGS[failed_check]}", *found]
+    return _headed("**Failed checks:**", lines)
+
+
+def _headed(heading: str, lines: Sequence[str]) -> str:
+    return "\n".join([heading, "", *lines]) if lines else ""
+
+
+def _failure_line(version: PackageVersion, failure: Failure) -> str:
     if failure.report is not None:
-        return f"- {name}, {failure.check}: {report_link(failure.report.id)}"
-    return f"- {name}, {failure.check}: {failure.reason}"
+        severity = failure.report.severity or "unknown"
+        link = report_link(failure.report.id)
+        return f"- {label(version)}: {link}, {severity} severity"
+    # OSV's error may name a package.
+    reason = code(failure.reason) if failure.check is Check.OSV else failure.reason
+    return f"- {label(version)}: {reason}"
 
 
-def _answer(results: Sequence[Checked]) -> tuple[str, bool]:
-    """Say what to comment, and whether a bare `/wonka allow` approves."""
-    if any(
-        failure.check is Check.MALWARE for item in results for failure in item.failures
-    ):
-        return (
-            "A package is reported as malware, which nobody can exempt. Comment "
-            f"{_REPLAN} to have Wonka do without it.",
-            False,
+def _answer(results: Sequence[Checked], settings: DependencySettings) -> str:
+    """Say what to comment for the list to be approved."""
+    failures = [failure for _, failure in refusing(results)]
+    names = " ".join(dict.fromkeys(failure.name for failure in failures))
+    if names:
+        text = (
+            "To accept every failed check above, for these exact packages and this "
+            "issue only, and approve exactly this list, comment:\n\n"
+            f"```text\n{_ALLOW} "
+            f"{names}\n```\n\nLeave out what you do not accept, and nothing is "
+            f"installed. Or comment {_REPLAN} to change the list."
         )
-    if blocked(results):
-        return (
-            "A check that nobody can exempt fails, so this list cannot be "
-            f"approved now. Comment {_REPLAN} to change it.",
-            False,
+    else:
+        text = (
+            f"To approve exactly this list, comment:\n\n```text\n{_ALLOW}\n```\n\n"
+            f"Or comment {_REPLAN} to change it."
         )
-    refusing = list(dict.fromkeys(report.id for report in refusing_reports(results)))
-    if refusing:
-        return (
-            "To approve exactly this list and exempt the reports that refuse it, "
-            f"for these versions and this issue only, comment:\n\n```text\n{_ALLOW} "
-            f"{' '.join(refusing)}\n```\n\nOr comment {_REPLAN} to change it.",
-            False,
+    if any(failure.check is Check.OSV for failure in failures):
+        text += " Wonka asks OSV again at its next run."
+    elif not failures and settings.new_packages == "auto":
+        text += (
+            " Or wait: at its next run Wonka asks OSV again, and approves the list "
+            "itself if every check still passes."
         )
-    return (
-        f"To approve exactly this list, comment:\n\n```text\n{_ALLOW}\n```\n\n"
-        f"Or comment {_REPLAN} to change it.",
-        True,
-    )
+    return text
 
 
 def listing(
@@ -203,19 +247,32 @@ def listing(
 ) -> Listing:
     """Show every package, report, and failed check, and the command to answer with."""
     results = check(log, record, settings, now)
-    answer, approvable = _answer(results)
-    parts = [
-        "**Packages to approve**, which the plan needs and Wonka has not installed:",
-        _table(record["packages"]),
+    accepted = [
+        (result.resolved.package.package_version, failure)
+        for result in results
+        for failure in result.accepted
     ]
-    if known := reports(record):
-        exempted = exemptions(log)
-        lines = [_report_line(report, exempted) for report in known]
-        parts.append("**Known reports:**\n\n" + "\n".join(lines))
-    if failed := failure_lines(results):
-        parts.append("**Failed checks:**\n\n" + "\n".join(failed))
-    parts.append(answer)
-    return Listing("\n\n".join(parts), approvable)
+    by_id = {failure.report.id for _, failure in accepted if failure.report}
+    known = [_report_line(report, by_id) for report in reports(record)]
+    waived = [
+        f"- {label(version)}: {code(failure.name)}"
+        for version, failure in accepted
+        if failure.report is None
+    ]
+    parts = (
+        _malware(results),
+        "**Packages to approve**, which the plan needs:",
+        _table(record["packages"]),
+        _headed("**Known reports:**", known),
+        _headed("**Accepted on this issue:**", waived),
+        _failed_checks(results),
+        _answer(results, settings),
+    )
+    return Listing(
+        "\n\n".join(part for part in parts if part),
+        not refusing(results),
+        failed(results),
+    )
 
 
 def too_long(record: DependencyRecord) -> str:
@@ -228,30 +285,56 @@ def too_long(record: DependencyRecord) -> str:
 
 
 def pull_request_section(log: LogFields) -> str | None:
-    """Return the packages the branch adds, who approved them, and each exemption."""
+    """Return the packages the branch adds, how they were approved, and exemptions."""
     record = log.get("dependencies")
-    approved = approver(log)
-    if record is None or approved is None or not record.get("written"):
+    decision = approval(log)
+    if record is None or decision is None or not record.get("written"):
         return None
+    listed = {package(item).digest for item in record["packages"]}
+    exempted = _exemption_lines(log, listed)
+    on = decision["at"][:_DATE_CHARS]
+    if decision["by"] is not None:
+        approved = f"approved by {code(decision['by'])} on {on}"
+    elif exempted:
+        approved = (
+            f"approved automatically on {on}, as every check passed or a person "
+            "had accepted it"
+        )
+    else:
+        approved = f"approved automatically on {on}, as every check passed"
     lines = []
-    listed = set()
     for item in record["packages"]:
-        version = package(item).package_version
-        listed.add(version)
         earlier = ", ".join(map(code, item["earlier"]))
         change = f"updated from {earlier}" if earlier else "added"
         lines.append(
-            f"- {label(version)} in {code(item['file'])}: {change}, approved by "
-            f"{code(approved.by)} on {approved.at[:_DATE_CHARS]}"
+            f"- {label(package(item).package_version)} in {code(item['file'])}: "
+            f"{change}, {approved}"
         )
-    for allow in log.get("allows", []):
-        for exemption in allow["exemptions"]:
-            version = PackageVersion(
-                exemption["ecosystem"], exemption["name"], exemption["version"]
-            )
-            if version in listed:
-                lines.append(
-                    f"- {report_link(exemption['report'])} on {label(version)}: "
-                    f"exempted by {code(allow['by'])} on {allow['at'][:_DATE_CHARS]}"
-                )
-    return f"{DEPENDENCIES}\n\n" + "\n".join(lines)
+    parts = [DEPENDENCIES, "\n".join(lines)]
+    if exempted:
+        parts.append("Failed checks a person accepted:\n\n" + "\n".join(exempted))
+    return "\n\n".join(parts)
+
+
+def _exemption_lines(log: LogFields, listed: set[str]) -> list[str]:
+    """Say who accepted each failure of the listed packages, the gravest first."""
+    found: dict[tuple[str, ...], tuple[int, str]] = {}
+    order = [item.value for item in Check]
+    for decision in log.get("decisions", []):
+        for item in decision["exemptions"]:
+            version = exempted_version(item)
+            key = (item["package"], item["check"], item["report"] or "")
+            if item["package"] in listed and key not in found:
+                who = f"{code(decision['by'] or '')} on {decision['at'][:_DATE_CHARS]}"
+                line = f"- {_accepted(item)} on {label(version)}: accepted by {who}"
+                found[key] = (order.index(item["check"]), line)
+    return [line for _, line in sorted(found.values(), key=lambda entry: entry[0])]
+
+
+def _accepted(item: ExemptionRecord) -> str:
+    """Name an accepted failure, so that a reviewer cannot miss the grave ones."""
+    if item["report"] is not None:
+        link = report_link(item["report"])
+        return f"{_MALWARE}, {link}," if item["check"] == Check.MALWARE else link
+    name = code(item["check"])
+    return f"**No verified hash**, {name}," if item["check"] == Check.HASH else name

@@ -98,9 +98,7 @@ def test_an_update_names_the_earlier_version() -> None:
     assert "update of `0.9`" in listing({}, found, DependencySettings(), NOW).text
 
 
-def test_an_exempting_command_is_not_offered_next_to_a_check_nobody_can_exempt() -> (
-    None
-):
+def test_one_command_accepts_every_failure_shown() -> None:
     found = record(
         entry(package("httpx", "1.0"), released=None),
         reports=report_records([report("httpx", "1.0", "GHSA-aaaa")]),
@@ -109,8 +107,11 @@ def test_an_exempting_command_is_not_offered_next_to_a_check_nobody_can_exempt()
     shown = listing({}, found, DependencySettings(), NOW)
 
     assert not shown.approvable
-    assert "/wonka allow" not in shown.text
-    assert "cannot be approved now" in shown.text
+    assert "```text\n/wonka allow bad_date GHSA-aaaa\n```" in shown.text
+    assert [(item["check"], item["report"]) for item in shown.failed] == [
+        ("bad_date", None),
+        ("vulnerability", "GHSA-aaaa"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -134,6 +135,8 @@ def test_the_pull_request_lists_updates_and_only_exemptions_of_its_packages() ->
             "ecosystem": "python",
             "name": "httpx",
             "version": version,
+            "package": package("httpx", version).digest,
+            "check": "vulnerability",
             "report": "GHSA-aaaa",
         }
 
@@ -146,14 +149,14 @@ def test_the_pull_request_lists_updates_and_only_exemptions_of_its_packages() ->
         "exemptions": [exemption("1.0"), exemption("0.5")],
     }
     found = record(
-        entry(package("httpx", "1.0"), earlier=["0.9"]), approved=5, written=True
+        entry(package("httpx", "1.0"), earlier=["0.9"]), approved=0, written=True
     )
-    log: LogFields = {"dependencies": found, "allows": [allow]}  # type: ignore[list-item]
+    log: LogFields = {"dependencies": found, "decisions": [allow]}  # type: ignore[list-item]
 
     assert pull_request_section(log) == (
         "## Dependencies\n\n"
         "- `httpx` `1.0` in `uv.lock`: updated from `0.9`, approved by `ana` on "
-        "2026-01-02\n"
+        "2026-01-02\n\nFailed checks a person accepted:\n\n"
         "- [`GHSA-aaaa`](https://osv.dev/vulnerability/GHSA-aaaa) on `httpx` `1.0`: "
-        "exempted by `ana` on 2026-01-02"
+        "accepted by `ana` on 2026-01-02"
     )

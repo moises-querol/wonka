@@ -2,17 +2,32 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from fake_github import FakeGitHub
+from helpers import (
+    FakeAgentRuns,
+    Step,
+    StoredPlan,
+    config_file,
+    read_log,
+    verdict,
+    writes,
+)
+
+from wonka import cli
 from wonka.dependencies.checks import Resolved
 from wonka.dependencies.osv import OsvError, Report
 from wonka.dependencies.resolver import RESOLVERS, Request, Resolution
+from wonka.git import Comment
 from wonka.lockfiles.model import Package, Reader, parse_toml
 from wonka.lockfiles.python import parse_lock
 from wonka.toolchain import PYTHON, Toolchain
+from wonka.work import status
 
 LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
 NEEDS_HTTPX = (
@@ -51,12 +66,14 @@ def report(name: str, version: str, report_id: str, **facts: Any) -> Report:
 class FakeRegistry:
     """Resolves any request to `versions`, and answers for OSV.
 
-    `facts` replaces facts by package name, and `digests` the hash of a name.
+    `facts` replaces facts by package name, `digests` the hash of a name, and
+    `entries` its whole entry in the lock file.
     """
 
     versions: dict[str, str] = field(default_factory=lambda: {**HTTPX, **H11})
     facts: dict[str, dict[str, Any]] = field(default_factory=dict)
     digests: dict[str, str] = field(default_factory=dict)
+    entries: dict[str, str] = field(default_factory=dict)
     reports: list[Report] = field(default_factory=list)
     outage: bool = False
     resolved: list[list[Request]] = field(default_factory=list)
@@ -69,7 +86,7 @@ class FakeRegistry:
         path = "uv.lock" if toolchain.folder == "." else f"{toolchain.folder}/uv.lock"
         before = base(path) or "version = 1\n"
         entries = [
-            locked(name, version, self.digests.get(name, ""))
+            self.entries.get(name) or locked(name, version, self.digests.get(name, ""))
             for name, version in self.versions.items()
         ]
         text = before + "".join(entry for entry in entries if entry not in before)
@@ -104,3 +121,78 @@ def register(registry: FakeRegistry, monkeypatch: Any) -> None:
     monkeypatch.setattr(
         "wonka.apply.dependencies.known_reports", registry.known_reports
     )
+
+
+BASE = "version = 1\n"
+APPROVED = BASE + locked("httpx", "0.28.1") + locked("h11", "0.16.0")
+SHOWN_AT = "2026-01-01T00:00:00Z"
+LATER = "2026-01-01T00:00:01Z"
+MUCH_LATER = "2026-02-01T00:00:00Z"
+GHSA = "GHSA-aaaa-bbbb-cccc"
+OTHER = "GHSA-dddd-eeee-ffff"
+
+
+def work() -> int:
+    return cli.main(["work", "acme/widgets"])
+
+
+def says(
+    github: FakeGitHub,
+    identifier: int,
+    body: str,
+    at: str = LATER,
+    association: str = "OWNER",
+    author: str = "maintainer",
+) -> None:
+    github.on_issue.append(
+        Comment(
+            identifier,
+            "conversation",
+            author,
+            association,
+            body,
+            at,
+            bot=author.endswith("[bot]"),
+            created_at=at,
+        )
+    )
+
+
+def implements(agent_runs: FakeAgentRuns, step: Step | None = None) -> None:
+    agent_runs.script += [
+        step or writes("feature.py"),
+        verdict(),
+        lambda tools: "Clean.",
+    ]
+
+
+def outcome(plan: StoredPlan) -> tuple[str, str]:
+    """The last command and what became of it."""
+    entry = read_log(plan)["commands"][-1]
+    return entry["command"], entry["outcome"]
+
+
+def replied(github: FakeGitHub) -> str:
+    return next(
+        body
+        for _, body in reversed(github.posted.values())
+        if status.STATUS_MARKER not in body
+    )
+
+
+def approved(plan: StoredPlan) -> bool:
+    return "approved" in read_log(plan)["dependencies"]
+
+
+def dependency_settings(text: str) -> None:
+    """Replace the `[dependencies]` table, leaving `[github]` the file's last."""
+    path = config_file()
+    config = re.sub(
+        r"\n\[dependencies\]\n.*?\n(?=\n\[|\Z)",
+        "",
+        path.read_text(encoding="utf-8"),
+        flags=re.DOTALL,
+    )
+    before, github, after = config.rpartition("\n[github]\n")
+    table = f"\n[dependencies]\n{text}\n"
+    path.write_text(f"{before}{table}{github}{after}", encoding="utf-8")

@@ -7,22 +7,34 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from subprocess import CompletedProcess
 
 import pytest
 from fake_dependencies import (
+    APPROVED,
+    BASE,
+    GHSA,
     HTTPX,
+    LATER,
+    MUCH_LATER,
     NEEDS_HTTPX,
+    OTHER,
+    SHOWN_AT,
     FakeRegistry,
+    approved,
+    dependency_settings,
+    implements,
     locked,
-    register,
+    outcome,
+    package,
+    replied,
     report,
+    says,
+    work,
 )
 from fake_github import FakeGitHub, notices
 from helpers import (
     PLAN,
     FakeAgentRuns,
-    Step,
     StoredPlan,
     configure,
     read_log,
@@ -31,115 +43,12 @@ from helpers import (
 )
 from langchain_core.tools import BaseTool
 
-from wonka import cli, environment
+from wonka import cli
 from wonka.apply import dependencies as apply_dependencies
 from wonka.dependencies import listing
 from wonka.git import Comment, GitError
-from wonka.toolchain import Toolchain
 from wonka.work import status
 from wonka.work.command import commands_step
-
-BASE = "version = 1\n"
-APPROVED = BASE + locked("httpx", "0.28.1") + locked("h11", "0.16.0")
-SHOWN_AT = "2026-01-01T00:00:00Z"
-LATER = "2026-01-01T00:00:01Z"
-MUCH_LATER = "2026-02-01T00:00:00Z"
-GHSA = "GHSA-aaaa-bbbb-cccc"
-OTHER = "GHSA-dddd-eeee-ffff"
-
-
-@pytest.fixture
-def registry(monkeypatch: pytest.MonkeyPatch) -> FakeRegistry:
-    fake = FakeRegistry()
-    register(fake, monkeypatch)
-    return fake
-
-
-@pytest.fixture
-def installs(origin: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The lock files installed, by the real steps in a fake sandbox."""
-    installed: list[str] = []
-
-    def install(
-        repository: Path,
-        image: str,
-        command: list[str],
-        toolchain: Toolchain,
-        timeout: int,
-    ) -> CompletedProcess[str]:
-        lock = toolchain.directory(repository) / "uv.lock"
-        installed.append(lock.read_text(encoding="utf-8"))
-        return CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(environment.sandbox, "install", install)
-    monkeypatch.setattr(
-        apply_dependencies, "install_dependencies", environment.install_dependencies
-    )
-    return installed
-
-
-@pytest.fixture
-def waiting(
-    labelled: StoredPlan,
-    registry: FakeRegistry,
-    installs: list[str],
-    agent_runs: FakeAgentRuns,
-) -> StoredPlan:
-    """An issue whose plan needs httpx; nothing has run yet."""
-    agent_runs.script = [lambda tools: NEEDS_HTTPX]
-    return labelled
-
-
-def work() -> int:
-    return cli.main(["work", "acme/widgets"])
-
-
-def says(
-    github: FakeGitHub,
-    identifier: int,
-    body: str,
-    at: str = LATER,
-    association: str = "OWNER",
-    author: str = "maintainer",
-) -> None:
-    github.on_issue.append(
-        Comment(
-            identifier,
-            "conversation",
-            author,
-            association,
-            body,
-            at,
-            bot=author.endswith("[bot]"),
-            created_at=at,
-        )
-    )
-
-
-def implements(agent_runs: FakeAgentRuns, step: Step | None = None) -> None:
-    agent_runs.script += [
-        step or writes("feature.py"),
-        verdict(),
-        lambda tools: "Clean.",
-    ]
-
-
-def outcome(plan: StoredPlan) -> tuple[str, str]:
-    """The last command and what became of it."""
-    entry = read_log(plan)["commands"][-1]
-    return entry["command"], entry["outcome"]
-
-
-def replied(github: FakeGitHub) -> str:
-    return next(
-        body
-        for _, body in reversed(github.posted.values())
-        if status.STATUS_MARKER not in body
-    )
-
-
-def approved(plan: StoredPlan) -> bool:
-    return "approved" in read_log(plan)["dependencies"]
 
 
 def test_the_packages_wait_for_approval_before_anything_is_installed(
@@ -219,7 +128,7 @@ def test_approving_the_list_installs_it_and_carries_out_the_plan(
     clone = waiting.parent / "repo"
     assert (clone / "uv.lock").read_text(encoding="utf-8") == APPROVED
     log = read_log(waiting)
-    (entry,) = log["allows"]
+    (entry,) = log["decisions"]
     assert (entry["by"], entry["at"], entry["approved"]) == ("maintainer", LATER, True)
     assert entry["packages"][0].startswith("python h11 0.16.0 in uv.lock from ")
     assert "sha256:h110.16.0" in entry["packages"][0]
@@ -434,10 +343,10 @@ def test_a_cancelled_issue_takes_no_approval_until_the_list_is_shown_again(
 @pytest.mark.parametrize(
     ("words", "reason"),
     [
-        ("GHSA-unknown", "has a report `GHSA-unknown`"),
-        ("only httpx, please", "has a report `only`"),
-        ("@team/x", "`@team/x` is not a report ID"),
-        (f"{GHSA}\n`--all`", "is not a report ID"),
+        ("GHSA-unknown", "`GHSA-unknown` names no failed check"),
+        ("only httpx, please", "`only` names no failed check"),
+        ("@team/x", "`@team/x` names no failed check"),
+        (f"{GHSA}\n`--all`", "names no failed check"),
     ],
 )
 def test_an_id_that_names_no_listed_report_is_refused(
@@ -456,7 +365,7 @@ def test_an_id_that_names_no_listed_report_is_refused(
     assert outcome(waiting) == ("allow", "refused")
     assert reason in replied(github)
     log = read_log(waiting)
-    assert "allows" not in log
+    assert "decisions" not in log
     assert not approved(waiting)
 
 
@@ -469,7 +378,10 @@ def test_a_bare_allow_exempts_no_refusing_report(
     registry.reports = [report("httpx", "0.28.1", GHSA)]
     work()
     assert f"```text\n/wonka allow {GHSA}\n```" in github.status()
-    assert "- `httpx` `0.28.1`, vulnerability: " in github.status()
+    assert (
+        "- Vulnerability. Accepting it means: the vulnerability comes"
+        in github.status()
+    )
     says(github, 101, "/wonka allow")
 
     work()
@@ -497,17 +409,19 @@ def test_naming_the_refusing_report_exempts_it_and_approves(
     assert work() == 0
 
     assert installs[-1] == APPROVED
-    assert read_log(waiting)["allows"][0]["exemptions"] == [
+    assert read_log(waiting)["decisions"][0]["exemptions"] == [
         {
             "ecosystem": "python",
             "name": "httpx",
             "version": "0.28.1",
+            "package": package("httpx", "0.28.1").digest,
+            "check": "vulnerability",
             "report": GHSA,
         }
     ]
     assert (
         f"- [`{GHSA}`](https://osv.dev/vulnerability/{GHSA}) on `httpx` `0.28.1`: "
-        "exempted by `maintainer` on 2026-01-01"
+        "accepted by `maintainer` on 2026-01-01"
     ) in github.created[0]["body"]
 
 
@@ -532,7 +446,7 @@ def test_an_exemption_that_leaves_a_refusing_report_installs_nothing(
     assert installs == []
     shown = github.status()
     assert f"```text\n/wonka allow {OTHER}\n```" in shown
-    assert "high severity, exempted" in shown
+    assert "high severity, accepted" in shown
 
     says(github, 102, f"/wonka allow {OTHER}")
     implements(agent_runs)
@@ -540,51 +454,27 @@ def test_an_exemption_that_leaves_a_refusing_report_installs_nothing(
     assert installs[-1] == APPROVED
 
 
-def test_malware_is_refused_whatever_a_person_writes(
+def test_malware_passes_for_no_setting_and_no_bare_allow(
     waiting: StoredPlan,
     registry: FakeRegistry,
     installs: list[str],
     github: FakeGitHub,
 ) -> None:
-    configure('[dependencies]\nrefuse_severity = "critical"\nmin_age_days = 0\n')
+    dependency_settings(
+        'new_packages = "auto"\nrefuse_severity = "critical"\nmin_age_days = 0'
+    )
     registry.reports = [
         report("h11", "0.16.0", "MAL-2026-1", malware=True, severity=None)
     ]
     work()
-    shown = github.status()
-    assert "reported as malware" in shown
-    assert "`/wonka plan <guidance>`" in shown
-    assert "/wonka allow" not in shown.replace("`/wonka allow`", "")
-    says(github, 101, "/wonka allow MAL-2026-1")
-    says(github, 102, "/wonka allow")
+    says(github, 101, "/wonka allow")
+    says(github, 102, "/wonka allow malware")
 
     cli.main(["work", "--yolo", "acme/widgets"])
 
-    assert [entry["outcome"] for entry in read_log(waiting)["commands"]] == [
-        "refused",
-        "refused",
-    ]
+    commands = read_log(waiting)["commands"]
+    assert [entry["outcome"] for entry in commands] == ["refused", "refused"]
     assert not approved(waiting)
-    assert installs == []
-
-
-def test_a_failed_check_cannot_be_approved(
-    waiting: StoredPlan,
-    registry: FakeRegistry,
-    installs: list[str],
-    github: FakeGitHub,
-) -> None:
-    registry.facts["h11"] = {"released": None}
-    work()
-    assert "- `h11` `0.16.0`, release age: Its release date is not known." in (
-        github.status()
-    )
-    assert "```text\n/wonka allow" not in github.status()
-    says(github, 101, "/wonka allow")
-
-    work()
-
-    assert outcome(waiting) == ("allow", "refused")
     assert installs == []
 
 
@@ -596,7 +486,7 @@ def test_osv_being_unreachable_fails_the_check_until_it_answers(
 ) -> None:
     registry.outage = True
     work()
-    assert "- Every package, OSV: `OSV could not check" in github.status()
+    assert "- `httpx` `0.28.1`: `OSV could not check" in github.status()
     says(github, 101, "/wonka allow")
     work()
     assert outcome(waiting) == ("allow", "refused")
@@ -681,7 +571,7 @@ def test_osv_being_unreachable_stops_a_later_install_but_keeps_the_approval(
     assert installs == []
     assert "could not be checked again" in capsys.readouterr().err
     assert approved(waiting)
-    assert "Could not go on" in github.status()
+    assert "```text\n/wonka allow no_osv\n```" in github.status()
 
 
 def test_an_issue_without_packages_never_asks_osv(
@@ -807,7 +697,7 @@ def test_a_new_plan_after_an_approval_asks_again(
     assert not approved(waiting)
     assert len(installs) == before
     assert "Waiting for a person to approve packages" in github.status()
-    assert len(read_log(waiting)["allows"]) == 1
+    assert len(read_log(waiting)["decisions"]) == 1
 
 
 def test_a_new_plan_without_packages_installs_none(
@@ -906,7 +796,7 @@ def test_other_commands_leave_the_list_shown(
     commands_step(github, github.diagnostic_issue.reference)  # type: ignore[arg-type]
 
     assert github.status() == shown
-    assert "| `/wonka allow [report-id...]` |" in replied(github)
+    assert "| `/wonka allow [name...]` |" in replied(github)
 
 
 def test_a_young_release_can_be_approved_once_it_is_old_enough(
@@ -917,7 +807,7 @@ def test_a_young_release_can_be_approved_once_it_is_old_enough(
     registry.facts["h11"] = {"released": datetime.now(UTC)}
     work()
     assert "released less than 7 days ago" in github.status()
-    configure("[dependencies]\nmin_age_days = 0\n")
+    dependency_settings('new_packages = "ask"\nmin_age_days = 0')
 
     work()
 
@@ -989,7 +879,7 @@ def test_a_plan_edited_to_ask_where_nothing_is_allowed_is_refused_in_code(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     work()
-    configure('[dependencies]\nadd = "never"\n')
+    dependency_settings('new_packages = "never"')
     asked = len(registry.asked)
 
     assert work() == 1

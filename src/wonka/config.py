@@ -48,8 +48,9 @@ YOLO: Final = "yolo"
 # The `auto_merge` values from the one that merges least to the one that merges most.
 AUTO_MERGE_ORDER: tuple[AutoMerge, ...] = ("never", "S", "M", YOLO)
 ResolveThreads = Literal["bots", "always", "never"]
-# Whether Wonka may ask a person to approve a new package, or leaves it to them.
-AddDependencies = Literal["ask", "never"]
+# Whether new packages that pass every check need no person, each list waits for
+# a person, or Wonka adds none.
+NewPackages = Literal["auto", "ask", "never"]
 Severity = Literal["low", "moderate", "high", "critical"]
 # From the least severe to the most.
 SEVERITIES: tuple[Severity, ...] = get_args(Severity)
@@ -256,12 +257,13 @@ class RetentionSettings:
 class DependencySettings:
     """The checks on packages new to a repository, as `[dependencies]` sets.
 
-    A package released less than `min_age_days` ago is refused, and so is one
-    with a vulnerability of `refuse_severity` or above. With 0 days only a
-    missing or future release date is.
+    With `new_packages` as "auto", packages that all pass every check need no
+    person. A package released less than `min_age_days` ago fails, and so does
+    one with a vulnerability of `refuse_severity` or above. With 0 days only a
+    missing or future release date does.
     """
 
-    add: AddDependencies = "ask"
+    new_packages: NewPackages = "auto"
     min_age_days: int = 7
     refuse_severity: Severity = "high"
 

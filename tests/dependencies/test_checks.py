@@ -17,8 +17,8 @@ from wonka.dependencies.checks import (
     Resolved,
     check_packages,
 )
-from wonka.dependencies.osv import OsvError, Report
-from wonka.lockfiles.model import Package
+from wonka.dependencies.osv import Report
+from wonka.lockfiles.model import BUILD_REQUIREMENT, Package
 from wonka.toolchain import GO, NODE, PYTHON, RUST
 
 NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
@@ -48,10 +48,10 @@ def check(
     resolved: Resolved = GOOD,
     *reports: Report,
     settings: DependencySettings = DEFAULTS,
-    exempt: Sequence[str] = (),
+    exempt: Sequence[tuple[Check, str]] = (),
 ) -> Checked:
-    exemptions = {Exemption(resolved.package.package_version, name) for name in exempt}
-    (checked,) = check_packages([resolved], settings, reports, exemptions, NOW)
+    exemptions = {Exemption(resolved.package.digest, *item) for item in exempt}
+    (checked,) = check_packages([resolved], settings, reports, None, exemptions, NOW)
     return checked
 
 
@@ -80,7 +80,7 @@ def test_a_package_that_runs_code_passes_and_says_so() -> None:
 @pytest.mark.parametrize(
     ("facts", "expected"),
     [
-        ({"released": None}, Check.AGE),
+        ({"released": None}, Check.DATE),
         ({"from_public_registry": None}, Check.SOURCE),
         ({"from_public_registry": False}, Check.SOURCE),
         ({"hash_verified": None}, Check.HASH),
@@ -104,7 +104,7 @@ def test_a_package_with_no_facts_fails_every_one() -> None:
     bare = Resolved(Package(PYTHON, "django", "3.2"))
 
     assert failed(check(bare)) == [
-        Check.AGE,
+        Check.DATE,
         Check.SOURCE,
         Check.HASH,
         Check.WHEEL,
@@ -141,7 +141,8 @@ def test_release_age(released: datetime, days: int, reason: str | None) -> None:
         assert checked.failures == ()
     else:
         (failure,) = checked.failures
-        assert failure.check is Check.AGE
+        young = reason.startswith("less than")
+        assert failure.check is (Check.AGE if young else Check.DATE)
         assert reason in failure.reason
 
 
@@ -182,7 +183,7 @@ def test_an_exemption_covers_a_report_under_any_of_its_ids(
 ) -> None:
     known = report(severity=severity, aliases=["CVE-1"])
 
-    checked = check(GOOD, known, exempt=[named])
+    checked = check(GOOD, known, exempt=[(Check.VULNERABILITY, named)])
 
     assert checked.failures == ()
     assert checked.reports == (known,)
@@ -191,7 +192,9 @@ def test_an_exemption_covers_a_report_under_any_of_its_ids(
 def test_an_exemption_leaves_another_refusing_report() -> None:
     other = report("GHSA-b")
 
-    checked = check(GOOD, report("GHSA-a"), other, exempt=["GHSA-a"])
+    checked = check(
+        GOOD, report("GHSA-a"), other, exempt=[(Check.VULNERABILITY, "GHSA-a")]
+    )
 
     assert [failure.report for failure in checked.failures] == [other]
 
@@ -202,38 +205,60 @@ def test_an_exemption_leaves_another_refusing_report() -> None:
         replace(LODASH, version="4.17.20"),
         replace(LODASH, name="lodash-es"),
         replace(LODASH, ecosystem=PYTHON),
+        replace(LODASH, source="elsewhere"),
+        replace(LODASH, hashes=frozenset({"sha512-b"})),
     ],
 )
-def test_an_exemption_is_for_one_package_version(package: Package) -> None:
-    exemptions = {Exemption(package.package_version, "GHSA-a")}
+def test_an_exemption_is_for_one_exact_package(package: Package) -> None:
+    exemptions = {Exemption(package.digest, Check.VULNERABILITY, "GHSA-a")}
 
     (checked,) = check_packages(
-        [GOOD], DependencySettings(), [report()], exemptions, NOW
+        [GOOD], DependencySettings(), [report()], None, exemptions, NOW
     )
 
     assert failed(checked) == [Check.VULNERABILITY]
 
 
 def test_an_exemption_lifts_no_other_check() -> None:
-    checked = check(replace(GOOD, released=NOW), report(), exempt=["GHSA-a"])
+    checked = check(
+        replace(GOOD, released=NOW), report(), exempt=[(Check.VULNERABILITY, "GHSA-a")]
+    )
 
     assert failed(checked) == [Check.AGE]
 
 
 @pytest.mark.parametrize("severity", ["low", None])
-def test_malware_refuses_whatever_is_exempted_or_set(severity: Severity | None) -> None:
+def test_only_its_own_exemption_accepts_malware(severity: Severity | None) -> None:
     malware = report("MAL-1", severity, aliases=["GHSA-a"], malware=True)
+    lenient = DependencySettings(refuse_severity="critical")
 
-    checked = check(
-        GOOD,
-        malware,
-        settings=DependencySettings(refuse_severity="critical"),
-        exempt=["MAL-1", "GHSA-a"],
+    refused = check(
+        GOOD, malware, settings=lenient, exempt=[(Check.VULNERABILITY, "GHSA-a")]
     )
+    accepted = check(GOOD, malware, settings=lenient, exempt=[(Check.MALWARE, "MAL-1")])
 
-    (failure,) = checked.failures
-    assert failure.check is Check.MALWARE
-    assert failure.report == malware
+    assert [failure.report for failure in refused.failures] == [malware]
+    assert failed(refused) == [Check.MALWARE]
+    assert accepted.failures == ()
+    assert [failure.check for failure in accepted.accepted] == [Check.MALWARE]
+
+
+@pytest.mark.parametrize("word", list(Check))
+def test_an_exemption_accepts_its_own_check_alone(word: Check) -> None:
+    bad = Resolved(replace(LODASH, ecosystem=PYTHON, hashes=frozenset()))
+    everything = {Check.HASH, Check.SOURCE, Check.CODE, Check.WHEEL, Check.DATE}
+
+    checked = check(bad, exempt=[(word, "")])
+
+    assert set(failed(checked)) == everything - {word}
+
+
+def test_a_build_requirement_is_known_to_nobody() -> None:
+    package = Package(PYTHON, "setuptools", ">=40", f"{BUILD_REQUIREMENT} ")
+
+    checked = check(replace(GOOD, package=package, has_wheel=True))
+
+    assert failed(checked) == [Check.HASH, Check.OSV]
 
 
 def test_reports_count_only_for_their_own_package_version() -> None:
@@ -245,22 +270,26 @@ def test_reports_count_only_for_their_own_package_version() -> None:
     assert checked.reports == ()
 
 
-def test_without_osvs_answer_every_package_fails_that_check() -> None:
+def test_without_osvs_answer_every_package_fails_that_check_too() -> None:
     other = replace(GOOD, package=replace(LODASH, name="react"))
 
     checked = check_packages(
         [GOOD, replace(other, released=None)],
         DependencySettings(),
-        OsvError("OSV could not check the packages: it answered 503."),
+        [report()],
+        "OSV could not check the packages: it answered 503.",
         set(),
         NOW,
     )
 
-    assert [failed(each) for each in checked] == [[Check.OSV], [Check.AGE, Check.OSV]]
+    assert [failed(each) for each in checked] == [
+        [Check.OSV, Check.VULNERABILITY],
+        [Check.DATE, Check.OSV],
+    ]
     assert "it answered 503" in checked[0].failures[0].reason
 
 
 def test_an_osv_error_without_a_message_still_names_osv() -> None:
-    (checked,) = check_packages([GOOD], DependencySettings(), OsvError(), set(), NOW)
+    (checked,) = check_packages([GOOD], DependencySettings(), [], "", set(), NOW)
 
     assert "OSV" in checked.failures[0].reason
