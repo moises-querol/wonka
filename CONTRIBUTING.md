@@ -57,7 +57,7 @@ make test       # uv run pytest -n auto
 make test-slow  # the timing tests marked slow, which make test leaves out
 make lint       # what CI runs: pyright, then the pre-commit hooks on every file, fixing what they can
 make docs       # build the documentation site into site/, failing on broken links
-make docs-serve # preview the documentation site locally
+make docs-serve # preview the documentation site locally; DOCS_ADDR=localhost:8001 picks another port
 ```
 
 The `dev` dependency group provides Zensical and pyright's Node, so after

@@ -2,6 +2,8 @@
 
 .PHONY: help install reinstall update test test-slow lint docs docs-serve
 
+DOCS_ADDR ?= localhost:8000
+
 help: ## Show the available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
 
@@ -33,4 +35,4 @@ docs: ## Build the documentation site into site/, failing on broken links
 	uv run zensical build --clean --strict
 
 docs-serve: ## Preview the documentation site locally
-	uv run zensical serve
+	uv run zensical serve --dev-addr $(DOCS_ADDR)
