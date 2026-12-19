@@ -834,8 +834,9 @@ log and the clone carry the state between them.
    criterion starts the next round.
 
 Besides the plan's criteria, the review always judges the security rules,
-the repository's guidelines and review lessons when it has them, and, when the
-diff changes persisted data, that each change has its migration. A criterion
+the repository's guidelines and review lessons when it has them, when the diff
+changes code, that it adds no magic numbers, and, when the diff changes
+persisted data, that each change has its migration. A criterion
 with no verdict counts as unmet, so a review cannot pass by saying nothing.
 
 **Stalling.** A round that fails without changing any file ends the rounds,
