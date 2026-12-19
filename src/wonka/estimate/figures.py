@@ -2,19 +2,20 @@
 
 Each figure comes from the project's own history when it holds enough
 merged issues of that size, model, and toolchain; else from the history of
-every repository of the same owner; else from the built-in table.
+every repository of the same owner; else from the built-in table. Each
+history is its newest `SAMPLE` merged rows of the key.
 """
 
 from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from wonka.store import HistoryRow
+from wonka.store import HistoryKey, MergedRow, Store
 
 # Where a figure came from: the project's history, its owner's, or the table.
 Source = Literal["project", "owner", "built-in"]
@@ -22,6 +23,8 @@ Source = Literal["project", "owner", "built-in"]
 SOURCES: tuple[Source, ...] = ("project", "owner", "built-in")
 # The merged issues a history needs before its figures are used.
 MIN_ISSUES = 5
+# The newest merged rows of a key a history reads.
+SAMPLE = 1000
 _HOUR = 3600
 
 
@@ -79,7 +82,7 @@ def spread(values: Sequence[float]) -> Spread:
     )
 
 
-def _wait_hours(row: HistoryRow) -> float | None:
+def _wait_hours(row: MergedRow) -> float | None:
     """The hours from Wonka's start to the merge that Wonka was not working."""
     if row.started_at is None or row.ended_at is None:
         return None
@@ -88,27 +91,30 @@ def _wait_hours(row: HistoryRow) -> float | None:
 
 
 class History:
-    """The merged rows of an owner's repositories, read for one project."""
+    """The merged rows of a project and of its owner's repositories, read
+    once per key and source."""
 
-    def __init__(self, slug: str, rows: Sequence[HistoryRow]) -> None:
+    def __init__(self, store: Store, slug: str) -> None:
+        self.store = store
         self.slug = slug
-        self.rows = [row for row in rows if row.outcome == "merged"]
+        self._read: dict[tuple[Source, HistoryKey], list[MergedRow]] = {}
+
+    def _rows(self, source: Source, key: HistoryKey) -> list[MergedRow]:
+        if (source, key) not in self._read:
+            self._read[source, key] = (
+                self.store.project_history(self.slug, key, SAMPLE)
+                if source == "project"
+                else self.store.owner_history(self.slug.partition("/")[0], key, SAMPLE)
+            )
+        return self._read[source, key]
 
     def _matching(
         self, size: str, model: str, toolchain: str
-    ) -> list[tuple[Source, list[HistoryRow]]]:
-        """The matching rows of the project, then of the whole owner."""
-        rows = [
-            row
-            for row in self.rows
-            if row.planned_size == size
-            and row.model == model
-            and toolchain in row.toolchains
-        ]
-        return [
-            ("project", [row for row in rows if row.slug == self.slug]),
-            ("owner", rows),
-        ]
+    ) -> Iterator[tuple[Source, list[MergedRow]]]:
+        """The matching rows of the project, then, if asked for, of the owner."""
+        key = HistoryKey(size, model, toolchain)
+        for source in SOURCES[:2]:
+            yield source, self._rows(source, key)
 
     def tokens(self, size: str, model: str, toolchain: str) -> Tokens | None:
         """The model's tokens from the closest history with enough issues.

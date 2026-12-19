@@ -138,7 +138,12 @@ def test_clean_deletes_the_clones_a_plan_read_across_repositories(
 
     assert not folder.exists()
     assert StoredPlan(folder).exists()
-    assert printed(capsys.readouterr().out) == [str(folder)]
+    # The issue the merge left open is closed, as `apply` closes it.
+    assert printed(capsys.readouterr().out) == [
+        "Closed the issue, which the merge left open: "
+        "https://github.com/acme/widgets/issues/42",
+        str(folder),
+    ]
 
 
 def test_a_cleaned_issue_is_not_looked_up_again_and_shows_how_it_ended(
@@ -238,7 +243,7 @@ def test_a_failed_state_lookup_keeps_that_clone_and_cleans_the_others(
     assert not finished.exists()
     output = capsys.readouterr()
     assert f"{unreadable}: could not read the pull request: {error}" in output.err
-    assert output.out == f"{finished}\n"
+    assert printed(output.out) == [str(finished)]
 
 
 @pytest.mark.parametrize("cleaned_before", [False, True])

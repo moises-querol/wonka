@@ -4,9 +4,11 @@ The store is built at the head schema straight in SQL, not through
 `save_log` once per issue, so a year of 4,000 pull requests a day builds in
 minutes. Its rows are as many as that volume makes; its texts are shorter
 than real ones, which `Shape` states with every other proportion. Then the
-dashboard API, `save_log`, and `Store.history` are timed on it, and the
-report records each call's timings, the plan of every statement it ran, and
-the size of each table and index:
+dashboard API, `save_log`, and the estimate's history reads are timed on it:
+each key read for the busiest and the quietest repository and for the owner,
+then every figure of the busiest repository. The report records each call's
+timings, the plan of every statement it ran, and the size of each table and
+index:
 
     python scripts/store_scale.py build <workspace> [--pull-requests-per-day N]
         [--log-days N] [--history-days N] [--repositories N]
@@ -38,9 +40,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from wonka.dashboard.app import create_app
+from wonka.estimate.figures import SAMPLE, History
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.plan.document import encode_plan
-from wonka.store import DATABASE, history_rows, schema
+from wonka.store import DATABASE, HistoryKey, history_rows, schema
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.log import LOG_VERSION
 
@@ -532,9 +535,7 @@ def measure(workspace: Path, calls: int) -> dict[str, Any]:
             store.save_log(existing, log)
 
         timings["save_log existing issue"] = _timed(save_existing, calls, path)
-        timings["Store.history(owner)"] = _timed(
-            lambda: store.history(shape.owner), calls, path
-        )
+        timings.update(_history_reads(store, shape, calls, path))
     return {
         "shape": asdict(shape),
         "built_at": saved["now"],
@@ -545,6 +546,45 @@ def measure(workspace: Path, calls: int) -> dict[str, Any]:
         "sizes": _sizes(path),
         "timings": timings,
     }
+
+
+def _keys(shape: Shape) -> list[HistoryKey]:
+    """Every key the generated history holds: each size and model, in python."""
+    return [
+        HistoryKey(size, f"provider:model-{model}", "python")
+        for size, _ in SIZES
+        for model in range(shape.models)
+    ]
+
+
+def _history_reads(
+    store: SQLiteStore, shape: Shape, calls: int, path: Path
+) -> dict[str, object]:
+    """The estimate's read of each key, then all of its figures at once."""
+    busiest, quietest = (
+        f"{shape.owner}/repository-{index}" for index in (0, shape.repositories - 1)
+    )
+    timings: dict[str, object] = {}
+    for key in _keys(shape):
+        name = f"{key.size} {key.model} {key.toolchain}"
+        for slug in (busiest, quietest):
+            timings[f"Store.project_history {slug} {name}"] = _timed(
+                lambda slug=slug, key=key: store.project_history(slug, key, SAMPLE),
+                calls,
+                path,
+            )
+        timings[f"Store.owner_history {name}"] = _timed(
+            lambda key=key: store.owner_history(shape.owner, key, SAMPLE), calls, path
+        )
+
+    def figures() -> None:
+        history = History(store, busiest)
+        for key in _keys(shape):
+            history.tokens(key.size, key.model, key.toolchain)
+            history.time(key.size, key.model, key.toolchain)
+
+    timings[f"History figures {busiest}"] = _timed(figures, calls, path)
+    return timings
 
 
 def _new_log() -> dict[str, object]:

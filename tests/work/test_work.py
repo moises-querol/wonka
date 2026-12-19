@@ -156,8 +156,14 @@ def test_work_continues_after_a_finished_pull_request(
         "on GitHub to continue the work, or run `wonka clean --purge` and "
         "delete the branch to start over."
     )
-    assert terminal in output.out
-    assert printed(output.out)[:3] == [
+    # The pass notices a pull request that left the open list before its steps.
+    noticed = (
+        [f"Issue {ISSUE.url}", f"Pull request closed: {PULL_REQUEST_URL}"]
+        if state == "closed"
+        else []
+    )
+    assert printed(output.out)[: len(noticed) + 3] == [
+        *noticed,
         f"Issue {ISSUE.url}",
         terminal,
         f"Issue {following.url}",
@@ -171,7 +177,8 @@ def test_work_continues_after_a_finished_pull_request(
     assert (labelled.parent.parent / "43" / "repo").exists()
     assert len(github.created) == 2
     if state == "closed":
-        assert github.state_lookups == [("acme/widgets", 7)]
+        # The pass's read, then the step's, which looks for a reopen.
+        assert github.state_lookups == [("acme/widgets", 7)] * 2
     else:
         assert github.state_lookups == []
 

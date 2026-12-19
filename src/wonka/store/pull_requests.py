@@ -27,6 +27,19 @@ JOIN = (
     "LEFT JOIN pull_requests ON pull_requests.issue_id = issues.id "
     "AND pull_requests.number = issues.pull_request"
 )
+# The pull request each unfinished issue's log records, read through the
+# `issues_unfinished` index; only their logs are read, for the repository
+# each pull request is in.
+UNFINISHED = (
+    "SELECT repositories.owner, repositories.name, issues.number, "
+    "json_extract(issues.log, '$.repository'), issues.pull_request "
+    "FROM issues INDEXED BY issues_unfinished CROSS JOIN repositories "
+    "ON repositories.id = issues.repository_id "
+    "WHERE repositories.host = ? AND issues.finished_at IS NULL "
+    "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
+    "AND issues.pull_request IS NOT NULL "
+    "ORDER BY repositories.owner, repositories.name, issues.number"
+)
 _VALUES = {"checks": Checks, "review": Review, "mergeable": Mergeable}
 _SAVE = (
     f"INSERT INTO pull_requests (issue_id, number, {', '.join(COLUMNS)}, "  # noqa: S608

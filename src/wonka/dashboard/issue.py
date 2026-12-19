@@ -40,6 +40,7 @@ HIDDEN_FIELDS = {
     "AddressedComment.id": "a comment's id, to address it once",
     "HandledCommand.id": "a comment's id, to handle it once",
     "SettingsRecord.blob": "the settings file's git hash, to read it once",
+    "LogFields.history_recorded": "whether the history rows are written yet",
 }
 
 

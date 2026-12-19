@@ -72,6 +72,7 @@ _WORK_FIELDS = (
     "bot_runs",
     "bot_stop",
     "issue_closed",
+    "history_recorded",
 )
 MISPLACED = (
     "Commands go in the pull request's conversation, not in a comment on a "

@@ -286,4 +286,23 @@ history = sa.Table(
         "tokens >= 0 AND runs >= 0 AND working_seconds >= 0 AND review_rounds >= 0",
         name="counts",
     ),
+    # An estimate reads a key's newest merged rows: a repository's through
+    # the first, an owner's through the second, each already in `ended_at`
+    # order so the read stops at its limit.
+    # Only merged rows: a key whose rows all closed then reads none.
+    sa.Index(
+        "history_by_repository",
+        "repository_id",
+        "model",
+        "planned_size",
+        "ended_at",
+        sqlite_where=sa.text("outcome = 'merged'"),
+    ),
+    sa.Index(
+        "history_by_model",
+        "model",
+        "planned_size",
+        "ended_at",
+        sqlite_where=sa.text("outcome = 'merged'"),
+    ),
 )

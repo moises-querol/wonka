@@ -1,18 +1,16 @@
-"""Retention writes a finished issue's history rows before it forgets its records."""
+"""`clean` writes the history rows of an ending it records; retention writes none."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import StoredPlan, configure, issue_at, read_log, write_log
+from helpers import StoredPlan, configure, read_log, stored_history, write_log
 
 from wonka import cli
-from wonka.clean import retention
-from wonka.git import Comment, GitError, GitHub, PullRequestFile
+from wonka.git import Comment, GitError, PullRequestFile
 from wonka.store import HistoryRow
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.log import LOG_VERSION
@@ -117,23 +115,10 @@ def test_a_merge_keeps_one_row_per_model_after_the_purge(
 
     assert read_log(folder) is None
     store = SQLiteStore(tmp_path / "workspace" / "wonka.db")
-    assert store.history("acme") == ROWS
+    assert stored_history(store, "acme") == ROWS
 
 
-def test_an_issue_its_step_finished_keeps_its_history_under_zero_retention(
-    tmp_path: Path, github: FakeGitHub
-) -> None:
-    configure("[retention]\nrecord_days = 0\n")
-    folder = _finished_issue(tmp_path, "merged")
-    _merged(github)
-
-    retention.finish(issue_at(folder), cast(GitHub, github))
-
-    assert read_log(folder) is None
-    assert _store(tmp_path).history("acme") == ROWS
-
-
-def test_clean_keeps_the_history_of_an_issue_already_finished(
+def test_retention_forgets_a_finished_issue_without_writing_its_history(
     tmp_path: Path, github: FakeGitHub
 ) -> None:
     configure("[retention]\nrecord_days = 0\n")
@@ -143,7 +128,7 @@ def test_clean_keeps_the_history_of_an_issue_already_finished(
     assert cli.main(["clean"]) == 0
 
     assert read_log(folder) is None
-    assert _store(tmp_path).history("acme") == ROWS
+    assert stored_history(_store(tmp_path), "acme") == []
 
 
 def _store(tmp_path: Path) -> SQLiteStore:
@@ -169,6 +154,6 @@ def test_a_history_that_cannot_be_read_is_logged_and_the_records_still_go(
     assert read_log(folder) is None
     assert not folder.exists()
     output = capsys.readouterr().out
-    assert "retention: could not record the history" in output
+    assert "ending: could not record the history" in output
     assert "HTTP 502" in output
-    assert _store(tmp_path).history("acme") == []
+    assert stored_history(_store(tmp_path), "acme") == []

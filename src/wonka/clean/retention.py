@@ -2,9 +2,8 @@
 
 A finished issue's folder of clones goes `clone_days` after it finished, and
 its log and plan `record_days` after its log was last updated; 0 deletes
-either as the step that finishes the issue ends. Its history rows are written
-before its log and plan go, so `wonka estimate` keeps them. Unfinished issues
-are never expired, and every deletion happens while its caller holds the issue.
+either as the step that finishes the issue ends. Unfinished issues are never
+expired, and every deletion happens while its caller holds the issue.
 """
 
 from __future__ import annotations
@@ -16,8 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from wonka.config import RetentionSettings
-from wonka.estimate.history import finished_rows
-from wonka.git import AppError, GitError, GitHub, GitHubHost, IssueReference
+from wonka.git import GitHubHost, IssueReference
 from wonka.sandbox.caches import CACHE_DIRECTORIES
 from wonka.settings import retention
 from wonka.store import Store
@@ -110,15 +108,12 @@ def learned(workspace: IssueWorkspace, log: Log) -> bool:
     )
 
 
-def expire(
-    workspace: IssueWorkspace, log: Log, due: Expiry, github: GitHub
-) -> list[Path]:
+def expire(workspace: IssueWorkspace, due: Expiry) -> list[Path]:
     """Delete what is due of an issue the caller holds; return the folders.
 
     The folder goes first, and the repository's shared caches once no issue
     folder of it is left. Raises `OSError` when a folder cannot be deleted,
-    and keeps the records, so a later `clean` finds the folder again. The
-    issue's history rows are written before its records go.
+    and keeps the records, so a later `clean` finds the folder again.
     """
     deleted: list[Path] = []
     if due.clone and workspace.root.exists():
@@ -131,25 +126,8 @@ def expire(
             own=workspace.issue,
         )
     if due.records:
-        _record_history(workspace, log, github)
         workspace.store.forget(workspace.issue)
     return deleted
-
-
-def _record_history(workspace: IssueWorkspace, log: Log, github: GitHub) -> None:
-    """Write the issue's history rows from its log, which is about to go.
-
-    A failure is logged only, and never keeps the records: retention must
-    still delete them.
-    """
-    reference = workspace.issue
-    try:
-        rows = finished_rows(github, reference, log, workspace.store.plan(reference))
-        workspace.store.add_history(rows)
-    except (AppError, GitError, OSError, ValueError, KeyError, TypeError) as error:
-        logger.warning(
-            "retention: could not record the history of %s: %s", reference.url, error
-        )
 
 
 def drop_caches(
@@ -177,7 +155,7 @@ def drop_caches(
     return caches
 
 
-def finish(workspace: IssueWorkspace, github: GitHub) -> None:
+def finish(workspace: IssueWorkspace) -> None:
     """Delete what `[retention]` keeps for no time, as a finishing step ends.
 
     The caller holds the issue, and does nothing with it after. Only an issue
@@ -195,7 +173,7 @@ def finish(workspace: IssueWorkspace, github: GitHub) -> None:
     if not learned(workspace, log):
         return
     try:
-        deleted = expire(workspace, log, due, github)
+        deleted = expire(workspace, due)
     except OSError as error:
         logger.warning(
             "retention: could not delete %s, left to `wonka clean`: %s",

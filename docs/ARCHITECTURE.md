@@ -98,7 +98,8 @@ src/wonka/          # the package
     store.py        #   the `Store` interface: its operations, no SQL or transactions
     sqlite.py       #   its SQLite implementation of the operations
     runs.py         #   a log's runs split out into `runs` rows and joined back
-    history_rows.py #   the SQL of `history` and the rows it reads back
+    history_rows.py #   the SQL of `history`: rows written, and an estimate's reads
+    lesson_rows.py  #   the SQL of `lessons` and the lessons it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
     pull_requests.py #  the SQL of `pull_requests`: each pull request's state
     tables.py       #   the schema at the head, declared for Alembic to compare against
@@ -139,7 +140,7 @@ src/wonka/          # the package
     issue.js        #   the issue page's header, tabs, and folds
     inbox.js        #   the navbar's inbox icon, its count, and its panel
   estimate/         # the `estimate` command:
-    command.py      #   its three phases, from the CLI's arguments
+    command.py      #   its two phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
     sizing.py       #   each open issue's size, toolchain, and blockers
     figures.py      #   the figures of a size, model, and toolchain, and the built-in table
@@ -149,6 +150,7 @@ src/wonka/          # the package
   work/             # the `work` command:
     command.py      #   picking each labelled issue and taking its next step
     in_review.py    #   the open pull requests, and the places left under the limit
+    endings.py      #   the pull requests that ended since a pass saw them open
     output.py       #   the issue in front of each line when several run at once
     commands.py     #   the `/wonka` commands in an issue's comments
     credit.py       #   the pause while a model account is out of credit
@@ -403,8 +405,20 @@ the root of the workspace, through the standard library's `sqlite3`:
     each log.
 - `history` holds one row per finished issue and model, keyed by repository,
   issue number, and model label, with no link to `issues`, so `forget` leaves
-  it. It is derived data: `estimate` rebuilds a missing row from the log and
-  GitHub while the log is kept.
+  it. Its rows are written once, as the pull request's ending is recorded,
+  from the log and GitHub.
+  - An estimate reads a key's newest merged rows, at most a limit, by
+    `ended_at`: `Store.project_history` for one repository and
+    `Store.owner_history` for every repository of an owner.
+  - `history_by_repository` (repository, `model`, `planned_size`,
+    `ended_at`) serves a repository's read, and `history_by_model` (`model`,
+    `planned_size`, `ended_at`) an owner's. Each read walks its index range
+    already in `ended_at` order and stops at the limit, with no sort.
+  - Both name their index with `INDEXED BY`: an owner's repositories on the
+    leading column would lose the order and sort, and the owner's index
+    would read every row of a key for a small repository.
+  - A toolchain matches with `instr` on the comma-joined `toolchains`, not
+    `LIKE`, whose `_` and `%` match any character.
 - An issue's `title`, `status`, `branch`, `pull_request`, and `waiting` (the
   situation of `waiting` in its log) are generated columns read from its log,
   for queries; the log stays the one source.
@@ -1123,11 +1137,18 @@ which routes the stored deliveries again.
 
 The router works out which issues the event concerns, using as little of the
 payload as it can: a label, a comment, a pull request's branch, a finished
-check or status, or a push to the base branch. A sub-issue Wonka filed counts
-as labelled; its own deliveries, except comments, also queue its parent, so the
-parent's status follows. A sub-issue that is added starts, and one that closes
-queues its parent and the pieces its plan says wait for it. Comments are left
-out because a cancel in one would otherwise apply to the parent too.
+check or status, a closed pull request, or a push to the base branch. A
+sub-issue Wonka filed counts as labelled; its own deliveries, except comments
+and closed pull requests, also queue its parent, so the parent's status
+follows. A sub-issue that is added starts, and one that closes queues its
+parent and the pieces its plan says wait for it. Comments are left out because
+a cancel in one would otherwise apply to the parent too.
+
+A `pull_request` `closed` delivery from a branch under the prefix queues that
+branch's issue alone. Its step reaches `apply`, whose first check records the
+ending through `record_ending`, as **Pull request endings** says; a step that
+stops before `apply`, such as one for an issue whose label is gone or that
+waits for a blocker, leaves the ending to the next `work` pass.
 
 A completed check suite or a final commit status on the base branch concerns
 no issue at all, so it never reaches the queue. Before a delivery that concerns
@@ -1245,12 +1266,38 @@ on `127.0.0.1` only, with no authentication or TLS.
   becomes a page-wide error asking for a restart, since the process reads one
   schema.
 
+**Pull request endings.** `apply/ending.py`'s `record_ending` is the one way
+an issue's pull request is recorded merged or closed, always under the issue's
+hold; it imports no model SDK.
+
+- It reads the state from GitHub. A merge is recorded with its merged profile
+  once its unfinished work is learned from, or not at all, so a later call
+  tries again; a close is recorded once and read again, since a reopen
+  returns the issue to `pr_open`; an open one changes nothing.
+- As the ending is recorded, after the merge's lessons, it writes the issue's
+  history rows. A failure there is logged with the issue's URL and never
+  undoes the ending; rows are upserted on repository, number, and model.
+- A merge closes the issue when GitHub left it open, once per merge.
+- Wonka's own merge records its status and profile as it merges, then learns
+  and writes the rows through `record_merge` in the same call.
+- Callers: `apply`'s first check, so `serve`'s step for a `pull_request`
+  `closed` delivery; each `work` pass; and `clean`, as a last resort.
+- A `work` pass first reads `Store.unfinished_pull_requests`, the issues
+  whose log records a pull request but no ending, through the
+  `issues_unfinished` index. It groups them by the repository the pull
+  request is in, lists that repository's open pull requests once through
+  `InReview`, which the pass's steps reuse, and records the ending of those
+  no longer listed. A pull request still open costs no other call, and an
+  issue a step holds is left to that step or the next pass.
+- `clean` and a `work` pass record an ending they notice without moving the
+  log's `updated_at`: noticing it is no progress on the issue.
+
 **`clean`** records an issue as finished only when GitHub says its pull
-request is merged or closed, holding the issue's lock throughout, so a lookup
-failure never deletes anything. Before it walks the store's issues, it clears
-the sandbox containers that the Code under test section calls leftover. It
-learns from merged unfinished work first, and keeps the clone if that fails,
-so the next call can try again. It never looks at the issue's state.
+request is merged or closed, through `record_ending`, holding the issue's lock
+throughout, so a lookup failure never deletes anything. Before it walks the
+store's issues, it clears the sandbox containers that the Code under test
+section calls leftover. A merge whose lessons fail keeps the clone, so the
+next call can try again.
 
 **Retention.** `clean/retention.py` decides what of a finished issue is due
 under `[retention]` and deletes it, and nothing else does:
@@ -1260,11 +1307,8 @@ under `[retention]` and deletes it, and nothing else does:
 - `expire` runs under the caller's hold, and deletes the issue's folder before
   its records, so a folder that cannot be deleted keeps the records that let
   `clean` find it again.
-- Before `expire` forgets an issue's records, it writes the issue's history
-  rows from its log and its pull request on GitHub, so every way an issue's
-  records go, `record_days = 0` and `--purge` included, keeps them for
-  `estimate`. A failure there is logged and the records still go; rows are
-  upserted on their repository, number, and model.
+- `expire` writes no history: the rows were written as the ending was
+  recorded, so every way an issue's records go keeps them for `estimate`.
 - A repository's shared caches go once its folder holds nothing else and no
   other issue of it is held, as that issue's step may be about to install.
 - The finishing step: `apply` and `work`'s step, which `serve` runs too, call
@@ -1275,23 +1319,21 @@ under `[retention]` and deletes it, and nothing else does:
   through `Store` operations; no command deletes a row or opens the database.
 - `lessons = false` is read in `Lessons.section`, the one place lessons reach
   a prompt, and at the start of `learn` and `learn_merged`.
-**`estimate`** works in three phases:
+**`estimate`** writes nothing, and works in two phases on the history rows
+recorded with each ending, as **Pull request endings** says:
 
-1. **Gather history.** For each issue of the repository with a log and a pull
-   request but no history row, it reads the pull request's state and times,
-   the issue's opening time, and its reviews from GitHub, and the planned and
-   measured size, tokens per model, runs, working time, and toolchains from the
-   log, then adds one row per model.
-2. **Size.** Each open issue in scope takes its stored plan's size, or one
+1. **Size.** Each open issue in scope takes its stored plan's size, or one
    from a sizing-only call of the `plan` role's model on the issue's text,
    whose system prompt is `prompts/size.md` followed by `plan.md`'s
    `## Category` rules, so the planner's rules stay the one source. Nothing is
    kept, and the planner is unchanged. A split counts as its unfiled pieces.
    The toolchain comes from the folders the plan names, read from GitHub's
    tree, else from GitHub's main language.
-3. **Estimate.** Each figure comes from merged rows of the same planned size,
-   model, and toolchain: the project's when it has five, else the owner's,
-   else the built-in table in `figures.py`. Issues are scheduled over their
+2. **Estimate.** Each figure comes from the newest 1,000 merged rows of the
+   same planned size, model, and toolchain: the project's when they hold
+   five, else the owner's, else the built-in table in `figures.py`. `History`
+   reads each key and source once per estimate, the owner's only when the
+   project's fall short. Issues are scheduled over their
    open "blocked by" links, holding a worker only for Wonka's working time,
    once with median times and once with 80th percentiles.
 

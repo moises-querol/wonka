@@ -109,6 +109,36 @@ class HistoryRow:
 
 
 @dataclass(frozen=True)
+class HistoryKey:
+    """The rows an estimate's figure reads: merged issues of one planned size,
+    model label, and toolchain among the issue's."""
+
+    size: str
+    model: str
+    toolchain: str
+
+
+@dataclass(frozen=True)
+class MergedRow:
+    """What one model spent on one merged issue, as an estimate reads it."""
+
+    tokens: int
+    working_seconds: int
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True)
+class RecordedPullRequest:
+    """An issue's pull request as its log records it: `slug` is the
+    repository the pull request is in, which the issue changes."""
+
+    issue: IssueReference
+    slug: str
+    number: int
+
+
+@dataclass(frozen=True)
 class PullRequestCondition:
     """What Wonka last learned of an issue's pull request.
 
@@ -330,6 +360,11 @@ class Store(ABC):
         """
 
     @abstractmethod
+    def unfinished_pull_requests(self) -> list[RecordedPullRequest]:
+        """The pull request of each issue whose log records one but no
+        ending, neither merged nor closed, by issue slug and number."""
+
+    @abstractmethod
     def finished_at(self, issue: IssueReference) -> datetime | None:
         """When the issue's log was first saved merged or closed, in UTC.
 
@@ -458,8 +493,15 @@ class Store(ABC):
         """
 
     @abstractmethod
-    def history(self, owner: str) -> list[HistoryRow]:
-        """Every row of the owner's repositories, by slug, number, and model."""
+    def project_history(
+        self, slug: str, key: HistoryKey, limit: int
+    ) -> list[MergedRow]:
+        """The repository's newest `limit` merged rows of `key`, by `ended_at`."""
+
+    @abstractmethod
+    def owner_history(self, owner: str, key: HistoryKey, limit: int) -> list[MergedRow]:
+        """The newest `limit` merged rows of `key` over every repository of
+        the owner, by `ended_at`."""
 
     # The workspace.
 

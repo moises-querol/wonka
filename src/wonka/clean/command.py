@@ -9,18 +9,11 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from wonka import sandbox
+from wonka.apply.ending import record_ending
 from wonka.clean import retention as policy
-from wonka.clean.retention import (
-    drop_caches,
-    expire,
-    expiry,
-    is_finished,
-    learn_merged,
-    learned,
-)
+from wonka.clean.retention import drop_caches, expire, expiry, is_finished, learned
 from wonka.config import RetentionSettings
 from wonka.git import AppError, Check, Comment, GitError, GitHub, PullRequest
-from wonka.profiles import read_merged_profile
 from wonka.settings import (
     configured_images,
     github_account,
@@ -53,32 +46,25 @@ def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:
 def _record_ending(
     workspace: IssueWorkspace, log: Log, number: int, github: GitHub
 ) -> bool:
-    """Record how the issue's pull request ended; return whether it has.
+    """Record how the issue's pull request ended, as `record_ending` says;
+    return whether it has.
 
-    A merge is recorded with its merged profile, once its lessons are learned.
-    A state lookup that fails is printed, so the other issues are still cleaned.
+    An open one's condition is learned anew instead. A state lookup that fails
+    is printed, so the other issues are still cleaned.
     """
     try:
-        state = github.pull_request_state(log["repository"], number)
+        ending = record_ending(
+            github, workspace, IssueLog(workspace, log, progress=False)
+        )
     except (AppError, GitError) as error:
         print(
             f"{workspace.root}: could not read the pull request: {error}",
             file=sys.stderr,
         )
         return False
-    if state not in FINISHED:
+    if ending == "open":
         _learn_condition(workspace, log["repository"], number, github)
-        return False
-    if state == "merged":
-        profile = read_merged_profile(github, log["repository"], number, workspace.root)
-        if profile is None:
-            return False
-        log["merged"] = profile
-        if not learn_merged(workspace, IssueLog(workspace, log)):
-            return False
-    log["status"] = state
-    workspace.write_log(log, touch=False)
-    return True
+    return ending in FINISHED
 
 
 def _learn_condition(
@@ -185,8 +171,7 @@ def run(args: argparse.Namespace) -> int:
                 due = expiry(workspace, log, settings, now, purge=args.purge)
                 if not learned(workspace, log):
                     continue
-                github = github or GitHub(github_account())
-                removed = expire(workspace, log, due, github)
+                removed = expire(workspace, due)
         except IssueHeldError as error:
             print(f"{workspace.root} is in use: {error}")
             continue

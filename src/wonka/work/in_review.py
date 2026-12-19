@@ -45,9 +45,10 @@ class InReview:
     """The issues with an open pull request, per repository they change.
 
     Each repository's pull requests are listed once, the first time an issue
-    that changes it is taken. An issue without an open pull request reserves a
-    place under the limit before it starts and gives it back when it ends, so
-    issues taken at once share the limit instead of each seeing it as reached.
+    that changes it is taken or a pass looks for pull requests that ended. An
+    issue without an open pull request reserves a place under the limit
+    before it starts and gives it back when it ends, so issues taken at once
+    share the limit instead of each seeing it as reached.
     """
 
     def __init__(self, github: GitHub, limit: int | None) -> None:
@@ -60,7 +61,7 @@ class InReview:
     def take_place(self, reference: IssueReference) -> Place:
         """Take a place under the limit, or say the issue has to wait for one."""
         slug = self.slug_of(reference)
-        found = self._in_review(slug)
+        found = self.open_in(slug)
         with self.lock:
             if reference in found:
                 return Place(reference, "go", slug)
@@ -87,7 +88,7 @@ class InReview:
             return candidate_repositories(self.github.issue_details(reference))[0]
         return reference.slug
 
-    def _in_review(self, slug: str) -> set[IssueReference]:
+    def open_in(self, slug: str) -> set[IssueReference]:
         """The issues with an open pull request in `slug`, listed once."""
         with self.lock:
             found = self.found.get(slug)

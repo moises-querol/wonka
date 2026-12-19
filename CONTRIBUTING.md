@@ -98,7 +98,9 @@ revision follows are in `docs/ARCHITECTURE.md`.
 ## Measure the store at a team's volume
 
 `scripts/store_scale.py` builds a store at the head schema with generated
-issues, then times the dashboard API, `save_log`, and `Store.history` on it.
+issues, then times the dashboard API, `save_log`, and the estimate's history
+reads on it: each key's read for the busiest and the quietest repository and
+for the owner, then every figure of the busiest repository.
 Measure 4,000 pull requests a day with 365 days of logs and of history, the
 defaults:
 

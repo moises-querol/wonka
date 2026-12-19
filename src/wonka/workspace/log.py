@@ -376,6 +376,7 @@ class LogFields(TypedDict, total=False):
     reacted_mentions: list[ReactedComment]
     merged: MergedProfile
     issue_closed: bool
+    history_recorded: bool
     closed_as_done: str
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
