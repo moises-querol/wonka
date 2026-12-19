@@ -57,6 +57,7 @@ class InReview:
         self.lock = threading.Lock()
         self.found: dict[str, set[IssueReference]] = {}
         self.reserved: dict[str, int] = {}
+        self.at_budget: set[str] = set()
 
     def take_place(self, reference: IssueReference) -> Place:
         """Take a place under the limit, or say the issue has to wait for one."""
@@ -78,6 +79,13 @@ class InReview:
                 self.reserved[place.slug] -= 1
             if has_open_pr:
                 self.found.setdefault(place.slug, set()).add(place.reference)
+
+    def first_at_budget(self, slug: str) -> bool:
+        """Whether no issue of this pass waited for the budget of `slug` yet."""
+        with self.lock:
+            first = slug not in self.at_budget
+            self.at_budget.add(slug)
+            return first
 
     def slug_of(self, reference: IssueReference) -> str:
         """The repository `reference` changes, as its log or its labels say."""

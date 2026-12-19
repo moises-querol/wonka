@@ -30,10 +30,11 @@ from typing import Literal, cast
 
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
-from wonka.redact import redact
 from wonka.store import (
     history_rows,
     lesson_rows,
+    message_rows,
+    outage_rows,
     pull_requests,
     runs,
     schema,
@@ -49,7 +50,6 @@ from wonka.store.store import (
     Lesson,
     MergedRow,
     Outage,
-    OutageReason,
     PullRequestCondition,
     RecordedPullRequest,
     RepositoryCounts,
@@ -737,26 +737,23 @@ class SQLiteStore(Store):
 
     def outages(self) -> list[Outage]:
         with self._reading() as connection:
-            rows = connection.execute(
-                "SELECT model, since, reason, detail FROM outages ORDER BY since, model"
-            ).fetchall()
-        return [
-            Outage(model, since, cast(OutageReason, reason), detail)
-            for model, since, reason, detail in rows
-        ]
+            return outage_rows.read(connection)
 
     def record_outage(self, outage: Outage) -> None:
-        detail = None if outage.detail is None else redact(outage.detail)
         with self._writing() as connection:
-            connection.execute(
-                "INSERT INTO outages (model, reason, detail, since) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT (model) DO NOTHING",
-                (outage.model, outage.reason, detail, outage.since),
-            )
+            outage_rows.record(connection, outage)
 
     def end_outage(self, model: str) -> None:
         with self._writing() as connection:
-            connection.execute("DELETE FROM outages WHERE model = ?", (model,))
+            outage_rows.end(connection, model)
+
+    def record_message(self, subject: str, text: str) -> bool:
+        with self._writing() as connection:
+            return message_rows.record(connection, subject, text)
+
+    def forget_message(self, subject: str) -> None:
+        with self._writing() as connection:
+            message_rows.forget(connection, subject)
 
     def forget_backups(self, before: datetime | None = None) -> list[str]:
         return schema.forget_backups(self.path, before)

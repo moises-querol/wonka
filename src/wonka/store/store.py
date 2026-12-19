@@ -546,6 +546,15 @@ class Store(ABC):
         """Forget the model's outage, if any."""
 
     @abstractmethod
+    def record_message(self, subject: str, text: str) -> bool:
+        """Keep `text` as the last message printed on `subject`, such as an
+        issue's URL; return whether it differs from the one before."""
+
+    @abstractmethod
+    def forget_message(self, subject: str) -> None:
+        """Forget the last message printed on `subject`, if any."""
+
+    @abstractmethod
     def forget_backups(self, before: datetime | None = None) -> list[str]:
         """Delete the copies of the state taken before its schema changed.
 

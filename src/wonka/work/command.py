@@ -9,6 +9,7 @@ import os
 import queue
 import sys
 import threading
+from contextlib import nullcontext
 from functools import partial
 from itertools import groupby, takewhile
 
@@ -64,6 +65,7 @@ from wonka.work.sub_issues import (
     tracker_reason,
     with_sub_issues,
 )
+from wonka.work.unchanged import UnchangedMessages, only_changes
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -425,13 +427,50 @@ def _display_blocker(blocker: IssueReference, slug: str) -> str:
     return f"#{blocker.number}" if blocker.slug == slug else blocker.url
 
 
-def _take(github: GitHub, issue: LabelledIssue, in_review: InReview) -> bool:
+def _waits_for_budget(
+    reference: IssueReference, in_review: InReview, messages: UnchangedMessages | None
+) -> bool:
+    """Whether the issue's repository is at its daily budget.
+
+    The first issue of a pass that waits for a repository's budget prints it;
+    the others wait for the same thing.
+    """
+    daily = max_tokens_per_repository_per_day()
+    if daily is None:
+        return False
+    changed = in_review.slug_of(reference)
+    spent = daily_tokens_spent(workspace_store(), changed)
+    if spent < daily:
+        return False
+    if in_review.first_at_budget(changed):
+        if messages is not None:
+            messages.concerns(changed)
+        print(
+            f"Waiting: issues changing {changed} spent {spent} tokens "
+            "today, as many as [budget] max_tokens_per_repository_per_day "
+            "allows. They go on tomorrow, in UTC."
+        )
+    return True
+
+
+def _take(
+    github: GitHub,
+    issue: LabelledIssue,
+    in_review: InReview,
+    messages: UnchangedMessages | None = None,
+) -> bool:
     """Take one issue's next step unless it waits; return whether it failed.
 
     `in_review` holds the issues whose pull request is open and the places
     reserved under the limit; an issue that opens one takes its place.
     """
     reference = issue.reference
+    try:
+        if _waits_for_budget(reference, in_review, messages):
+            return False
+    except _ISSUE_FAILURES as error:
+        print(f"{reference.url}: {error or type(error).__name__}", file=sys.stderr)
+        return True
     print(f"Issue {reference.url}", flush=True)
     try:
         blockers = _open_blockers(github, issue)
@@ -441,17 +480,6 @@ def _take(github: GitHub, issue: LabelledIssue, in_review: InReview) -> bool:
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
             return False
-        daily = max_tokens_per_repository_per_day()
-        if daily is not None:
-            changed = in_review.slug_of(reference)
-            spent = daily_tokens_spent(workspace_store(), changed)
-            if spent >= daily:
-                print(
-                    f"Waiting: issues changing {changed} spent {spent} tokens "
-                    "today, as many as [budget] max_tokens_per_repository_per_day "
-                    "allows. They go on tomorrow, in UTC."
-                )
-                return False
         # An issue that lost its label only acts on its commands, so it must
         # not hold a place another issue could use meanwhile.
         if _lost_label(github, reference):
@@ -554,11 +582,17 @@ def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
         return None
 
 
-def _take_reported(github: GitHub, issue: LabelledIssue, in_review: InReview) -> bool:
+def _take_reported(
+    github: GitHub,
+    issue: LabelledIssue,
+    in_review: InReview,
+    messages: UnchangedMessages | None,
+) -> bool:
     """Take one issue's step, counting its own failure as one on stderr."""
     _set_current_issue(issue.reference)
     try:
-        return _take(github, issue, in_review)
+        with messages.on(issue.reference.url) if messages else nullcontext():
+            return _take(github, issue, in_review, messages)
     except _ISSUE_FAILURES as error:
         print(
             f"{issue.reference.slug}: {error or type(error).__name__}", file=sys.stderr
@@ -599,6 +633,7 @@ def _take_each_issue(
     issues: list[LabelledIssue],
     in_review: InReview,
     workers: int,
+    messages: UnchangedMessages | None,
 ) -> int:
     """Take each issue's next step on `workers` threads; return how many failed.
 
@@ -616,7 +651,7 @@ def _take_each_issue(
                 issue = _next_issue(pending)
                 if issue is None:
                     return
-                if _take_reported(github, issue, in_review):
+                if _take_reported(github, issue, in_review, messages):
                     tally.failed()
         except (Exception, KeyboardInterrupt) as error:
             tally.stop(error)
@@ -687,8 +722,12 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     workers = args.workers or default
     token = podman.set_workers(workers)
     try:
-        with _prefixed_by_issue(workers), recording_outage():
-            failures += _take_each_issue(github, issues, in_review, workers)
+        with (
+            _prefixed_by_issue(workers),
+            only_changes(workspace_store()) as messages,
+            recording_outage(),
+        ):
+            failures += _take_each_issue(github, issues, in_review, workers, messages)
     finally:
         podman.reset_workers(token)
     return 1 if failures else 0
