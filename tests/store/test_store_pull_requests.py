@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from wonka.git import IssueReference
-from wonka.store import PullRequestCondition, Store, SummaryFilter
+from wonka.store import PullRequestCondition, RecordedPullRequest, Store, SummaryFilter
 from wonka.store import sqlite as sqlite_store
 from wonka.store.sqlite import SQLiteStore
 
@@ -226,3 +226,59 @@ def test_paging_by_cursor_reads_past_the_condition(conditions: Store) -> None:
     )
 
     assert [summary.number for summary in second.summaries] == [3, 4]
+
+
+def test_the_unfinished_pull_requests_are_those_recorded_without_an_ending(
+    store: Store,
+) -> None:
+    gadget = IssueReference("acme", "gadgets", 3)
+    store.save_log(
+        gadget,
+        {
+            "repository": "acme/widgets",
+            "status": "pr_open",
+            "pull_request": {"number": 9},
+        },
+    )
+    _save(store, ISSUE, 12)
+    _save(store, IssueReference("acme", "widgets", 8), None)
+    for number, status in ((5, "merged"), (6, "closed")):
+        store.save_log(
+            IssueReference("acme", "widgets", number),
+            {"status": status, "pull_request": {"number": number}},
+        )
+    store.save_plan(IssueReference("acme", "widgets", 1), "## Summary\n")
+
+    assert store.unfinished_pull_requests() == [
+        RecordedPullRequest(gadget, "acme/widgets", 9),
+        RecordedPullRequest(ISSUE, "acme/widgets", 12),
+    ]
+
+
+def test_a_reopened_pull_request_is_unfinished_again(store: Store) -> None:
+    log = {
+        "repository": "acme/widgets",
+        "status": "closed",
+        "pull_request": {"number": 12},
+    }
+    store.save_log(ISSUE, log)
+    assert store.unfinished_pull_requests() == []
+
+    store.save_log(ISSUE, {**log, "status": "pr_open"})
+
+    assert [found.number for found in store.unfinished_pull_requests()] == [12]
+
+
+def test_the_unfinished_pull_requests_are_read_through_their_index(
+    tmp_path: Path,
+) -> None:
+    store = SQLiteStore(tmp_path / "wonka.db")
+    _save(store, ISSUE, 12)
+
+    with closing(sqlite3.connect(store.path)) as connection:
+        plan = connection.execute(
+            f"EXPLAIN QUERY PLAN {sqlite_store.pull_requests.UNFINISHED}",
+            ("github.com",),
+        ).fetchall()
+
+    assert any("issues_unfinished" in str(row) for row in plan), plan

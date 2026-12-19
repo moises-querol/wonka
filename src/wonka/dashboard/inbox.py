@@ -2,29 +2,23 @@
 
 An issue waits while its log records `waiting`, which `work` sets in a
 situation that asks for a person and clears once the issue goes on. Merged
-and closed issues never wait, whatever the page's scope. The store's
-summaries find the waiting issues, so only their logs are read, for what
-each entry shows. Like the rest of the API it only reads the store, and an
-issue whose log is missing or unreadable is left out, so it stops none of
-the others.
+and closed issues never wait, whatever the page's scope. One read of the
+store finds the waiting issues with every field an entry shows, from its
+columns, so no log is read whole. Like the rest of the API it only reads the
+store, and an issue whose log is missing or unreadable is left out, so it
+stops none of the others.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
 
 from pydantic import BaseModel
 
 from wonka.dashboard.api import restart
-from wonka.dashboard.groups import WAITING
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
-from wonka.store import SchemaChangedError, Store
-from wonka.workspace.log import FINISHED, UNREADABLE, unread_version
-
-# How many waiting issues the inbox reads at a time.
-PAGE = 200
+from wonka.store import SchemaChangedError, Store, WaitingIssue
+from wonka.workspace.log import UNREADABLE, unread_version
 
 
 class InboxEntry(BaseModel):
@@ -58,19 +52,13 @@ def inbox(store: Store, host: GitHubHost = GITHUB_COM) -> Inbox:
         return Inbox(entries=[])
     entries: list[tuple[datetime, InboxEntry]] = []
     try:
-        cursor: str | None = None
-        while True:
-            page = store.summaries(WAITING, "number", cursor=cursor, limit=PAGE)
-            for summary in page.summaries:
-                issue = IssueReference.from_slug(summary.slug, summary.number, host)
-                try:
-                    entry = _entry(issue, store.log(issue))
-                    if entry is not None:
-                        entries.append((_moment(entry.since), entry))
-                except UNREADABLE:
-                    continue
-            if (cursor := page.cursor) is None:
-                break
+        for issue in store.waiting_issues():
+            try:
+                entry = _entry(issue, host)
+                if entry is not None:
+                    entries.append((_moment(entry.since), entry))
+            except UNREADABLE:
+                continue
     except SchemaChangedError as error:
         return Inbox(entries=[], error=restart(error))
     entries.sort(key=lambda item: item[0])
@@ -83,24 +71,24 @@ def _moment(time: str) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-def _entry(issue: IssueReference, log: Mapping[str, Any] | None) -> InboxEntry | None:
-    """The issue's entry while its log says it waits; raises on a bad log."""
-    if log is None or unread_version(log) is not None:
+def _entry(issue: WaitingIssue, host: GitHubHost) -> InboxEntry | None:
+    """The issue's entry, unless its log is of a version this Wonka cannot
+    read or its `waiting` lacks a field the entry shows."""
+    if unread_version({"version": issue.log_version}) is not None:
         return None
-    waiting = log.get("waiting")
-    if waiting is None or log.get("status") in FINISHED:
+    if issue.phase is None or issue.next_step is None or issue.since is None:
         return None
-    details = log.get("issue") or {}
-    issue_url = details.get("url") or issue.url
-    pull_request = log.get("pull_request")
+    issue_url = (
+        issue.issue_url or IssueReference.from_slug(issue.slug, issue.number, host).url
+    )
     return InboxEntry(
         slug=issue.slug,
         number=issue.number,
-        title=details.get("title"),
+        title=issue.title,
         issue_url=issue_url,
-        url=pull_request["url"] if pull_request else issue_url,
-        situation=waiting["situation"],
-        phase=waiting["phase"],
-        next_step=waiting["next_step"],
-        since=waiting["since"],
+        url=issue.pull_request_url or issue_url,
+        situation=issue.situation,
+        phase=issue.phase,
+        next_step=issue.next_step,
+        since=issue.since,
     )

@@ -142,11 +142,23 @@ def test_the_report_times_every_read_and_plans_its_statements(
         report["shape"]
         == json.loads((workspace / store_scale.SHAPE_FILE).read_text())["shape"]
     )
+    busiest, quietest = "acme/repository-0", f"acme/repository-{SHAPE.repositories - 1}"
+    keys = [f"{key.size} {key.model} python" for key in store_scale._keys(SHAPE)]
+    history = [
+        *(
+            f"Store.project_history {slug} {key}"
+            for slug in (busiest, quietest)
+            for key in keys
+        ),
+        *(f"Store.owner_history {key}" for key in keys),
+        f"History figures {busiest}",
+    ]
+    assert len(keys) == 4 * SHAPE.models
     assert set(report["timings"]) == {
         *store_scale._routes(SHAPE),
         "save_log new issue",
         "save_log existing issue",
-        "Store.history(owner)",
+        *history,
     }
     for name, timing in report["timings"].items():
         assert timing["statements"], name
@@ -155,9 +167,26 @@ def test_the_report_times_every_read_and_plans_its_statements(
             if statement["sql"].startswith(("SELECT", "WITH")):
                 assert statement["plan"], statement["sql"]
             assert set(statement["scans"]) <= set(statement["plan"])
-    # The inbox reads each waiting issue's log by one query, listed once.
+    # Each history read walks its index and stops: no scan of it, no sort. An
+    # owner's read may scan `repositories`, all of whose rows are its own.
+    for name in history:
+        reads = [
+            statement
+            for statement in report["timings"][name]["statements"]
+            if "FROM history" in statement["sql"]
+        ]
+        assert reads, name
+        for statement in reads:
+            assert not any(
+                step.startswith("SCAN history") for step in statement["scans"]
+            ), name
+            assert not any("TEMP B-TREE" in step for step in statement["plan"]), name
+    # The inbox reads every waiting issue by one query of the unfinished
+    # ones, and no log.
     inbox = report["timings"]["/api/inbox"]["statements"]
-    assert len({each["sql"] for each in inbox}) == len(inbox)
-    assert max(each["per_call"] for each in inbox) >= int(40 * SHAPE.waiting_share)
+    (waiting,) = [each for each in inbox if "FROM issues" in each["sql"]]
+    assert waiting["per_call"] == 1
+    assert any("issues_unfinished" in step for step in waiting["plan"]), waiting
+    assert not any("FROM runs" in each["sql"] for each in inbox)
     assert report["rows"]["issues"] >= 240
     assert {"issues", "runs", "history"} <= set(report["sizes"])

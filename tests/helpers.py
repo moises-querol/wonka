@@ -6,13 +6,14 @@ import io
 import json
 import os
 import re
+import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import openai
@@ -24,6 +25,9 @@ from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
+from wonka.store import HistoryRow, Store
+from wonka.store.history_rows import COLUMNS
+from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.issue import IssueWorkspace
 
 ISSUE_URL = "https://github.com/acme/widgets/issues/42"
@@ -483,3 +487,32 @@ def spent(tools: object) -> str:
     error = spent_error()
     setattr(error, models._SPENT_MODEL, settings.model_settings()["implement"].label)
     raise error
+
+
+def stored_history(store: Store, owner: str) -> list[HistoryRow]:
+    """Every history row of the owner's repositories, by slug, number, and
+    model, read straight from the store's database."""
+    assert isinstance(store, SQLiteStore), store
+    if not store.path.exists():
+        return []
+    with closing(sqlite3.connect(store.path)) as connection:
+        rows = connection.execute(
+            "SELECT repositories.name, "  # noqa: S608
+            f"{', '.join(f'history.{column}' for column in COLUMNS)} FROM history "
+            "JOIN repositories ON repositories.id = history.repository_id "
+            "WHERE repositories.owner = ? "
+            "ORDER BY repositories.name, history.number, history.model",
+            (owner,),
+        ).fetchall()
+    found = []
+    for name, *row in rows:
+        values = dict(zip(COLUMNS, row, strict=True))
+        toolchains = str(values.pop("toolchains"))
+        found.append(
+            HistoryRow(
+                slug=f"{owner}/{name}",
+                toolchains=tuple(toolchains.split(",")) if toolchains else (),
+                **cast(dict[str, Any], values),
+            )
+        )
+    return found

@@ -53,6 +53,7 @@ from wonka.targets import (
 )
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
+from wonka.work.endings import record_endings
 from wonka.work.in_review import InReview, Place
 from wonka.work.output import _prefixed_by_issue, _set_current_issue
 from wonka.work.status import Situation, last_failure, publish
@@ -370,7 +371,7 @@ def _work_on(
             last_failure(log),
             found or None,
         )
-        finish(workspace, github)
+        finish(workspace)
         return code
 
 
@@ -668,7 +669,9 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     # Issues with an open pull request go on at the limit, as they bring it down.
     limit = None if yolo else max_open_pull_requests()
     in_review = InReview(github, limit)
-    listed, failures = _labelled_issues(github, args.repository)
+    failures = record_endings(github, workspace_store(), in_review)
+    listed, unlisted_repositories = _labelled_issues(github, args.repository)
+    failures += unlisted_repositories
     if not any(issues for _, issues in listed) and not failures:
         where = f" in {listed[0][0]}" if len(listed) == 1 else ""
         print(f"No open issues labelled '{label()}'{where}.")

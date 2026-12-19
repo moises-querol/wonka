@@ -1,19 +1,18 @@
 """The history of finished issues: what each model spent, and how long each took.
 
-A row is derived from the issue's log and its pull request on GitHub, so the
-store can lose it and an estimate rebuilds it, as long as the log is kept.
+A row is derived from the issue's log and its pull request on GitHub, and is
+written once, as the pull request's ending is recorded.
 """
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from wonka.git import AppError, Comment, GitError, GitHub, IssueReference
+from wonka.git import Comment, GitHub, IssueReference
 from wonka.plan import sections
-from wonka.store import HistoryRow, Outcome, Store
+from wonka.store import HistoryRow, Outcome
 from wonka.workspace.issue import tokens
 from wonka.workspace.log import Log
 
@@ -134,32 +133,3 @@ def finished_rows(
         )
         for model, count in model_tokens(log).items()
     ]
-
-
-def gather(github: GitHub, store: Store, slug: str) -> int:
-    """Add the rows of the repository's finished issues that have none yet.
-
-    The issues are those with a log in the store. Returns how many rows were
-    added; an issue whose pull request cannot be read is printed and skipped.
-    """
-    owner = slug.split("/", 1)[0]
-    known = {row.number for row in store.history(owner) if row.slug == slug}
-    added = 0
-    for _, number in store.issues(slug):
-        if number in known:
-            continue
-        reference = IssueReference.from_slug(slug, number, github.host)
-        log = cast(Log | None, store.log(reference))
-        if log is None or "pull_request" not in log:
-            continue
-        try:
-            rows = finished_rows(github, reference, log, store.plan(reference))
-        except (AppError, GitError) as error:
-            print(
-                f"{slug}#{number}: could not read its history: {error}",
-                file=sys.stderr,
-            )
-            continue
-        store.add_history(rows)
-        added += len(rows)
-    return added

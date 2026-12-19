@@ -161,13 +161,18 @@ class IssueLog:
     `touch` says whether saves move `updated_at`, the last progress on the
     issue. A call that may find nothing to do turns it off until it starts a
     run, so checking an issue is not progress; a change of `status` or of
-    the pull request's draft state turns it back on.
+    the pull request's draft state turns it back on, unless `progress` is
+    off: a command that only notices how the pull request ended, such as
+    `clean`, makes no progress on the issue.
     """
 
-    def __init__(self, workspace: IssueWorkspace, data: Log) -> None:
+    def __init__(
+        self, workspace: IssueWorkspace, data: Log, *, progress: bool = True
+    ) -> None:
         self.workspace = workspace
         self.data = data
-        self.touch = True
+        self.progress = progress
+        self.touch = progress
 
     @classmethod
     def load(cls, workspace: IssueWorkspace) -> IssueLog:
@@ -251,7 +256,9 @@ class IssueLog:
             cast(dict[str, object], fields),
             cast(dict[str, object], self.data),
         )
-        if any(key in given and given[key] != current.get(key) for key in _PROGRESS):
+        if self.progress and any(
+            key in given and given[key] != current.get(key) for key in _PROGRESS
+        ):
             self.touch = True
         # Every field of LogFields is a field of Log with the same type.
         self.data.update(cast(Log, fields))

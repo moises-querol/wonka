@@ -224,6 +224,21 @@ def test_a_labelled_issue_is_queued_and_answered_before_its_step(
             [],
         ),
         (
+            "pull_request",
+            {"action": "closed", "pull_request": {"head": {"ref": "wonka/42-x"}}},
+            [42],
+        ),
+        (
+            "pull_request",
+            {"action": "closed", "pull_request": {"head": {"ref": "feature/9"}}},
+            [],
+        ),
+        (
+            "pull_request",
+            {"action": "reopened", "pull_request": {"head": {"ref": "wonka/42-x"}}},
+            [],
+        ),
+        (
             "check_suite",
             {
                 "action": "completed",

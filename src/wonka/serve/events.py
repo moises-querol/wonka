@@ -80,12 +80,13 @@ class Router:
         """Return the issues an event concerns; none for any other event.
 
         A sub-issue Wonka filed counts as labelled. Its parent's step follows
-        each of its own but a comment's, so the parent's status comment shows
-        how it goes. The workspace's plans are read once for all of them.
+        each of its own but a comment's or a closed pull request's, so the
+        parent's status comment shows how it goes; the issue a merge closes
+        starts the parent. The workspace's plans are read once for all of them.
         """
         plans = WorkspacePlans()
         found = self._route(event, payload, plans)
-        if event == "issue_comment":
+        if event in ("issue_comment", "pull_request"):
             return found
         with_parents: list[IssueReference] = []
         for reference in found:
@@ -110,6 +111,11 @@ class Router:
             return self._comment(slug, action, payload["issue"], plans)
         if event in ("pull_request_review", "pull_request_review_comment"):
             if action == "deleted":
+                return []
+            return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
+        if event == "pull_request":
+            # The issue's step records how its pull request ended.
+            if action != "closed":
                 return []
             return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
         if event == "check_suite":

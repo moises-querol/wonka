@@ -87,6 +87,19 @@ def test_a_sub_issue_s_checks_start_it_and_then_its_parent(
     assert router.route("check_suite", payload) == [PARSER, ISSUE]
 
 
+def test_a_sub_issue_s_closed_pull_request_steps_only_the_sub_issue(
+    router: Router,
+) -> None:
+    payload = {
+        "repository": REPOSITORY,
+        "action": "closed",
+        "pull_request": {"head": {"ref": "wonka/100-x"}},
+    }
+
+    # Its step records the ending; the merge's issue close starts the parent.
+    assert router.route("pull_request", payload) == [PARSER]
+
+
 def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     router: Router, github: FakeGitHub
 ) -> None:

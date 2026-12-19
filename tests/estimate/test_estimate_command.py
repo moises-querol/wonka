@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
+from helpers import stored_history
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from wonka import cli
@@ -139,7 +140,7 @@ def test_a_young_project_borrows_its_owners_history_never_another_owners(
     assert row[-1] == "owner"
 
 
-def test_an_estimate_gathers_the_history_of_newly_finished_issues(
+def test_an_estimate_writes_no_history(
     github: FakeGitHub,
     store: SQLiteStore,
     model: str,
@@ -159,7 +160,7 @@ def test_an_estimate_gathers_the_history_of_newly_finished_issues(
 
     assert cli.main(["estimate", "acme/widgets"]) == 0
 
-    assert [row.number for row in store.history("acme")] == [5]
+    assert stored_history(store, "acme") == []
     assert capsys.readouterr().out == (
         "acme/widgets has no open issues labelled `wonka`.\n"
     )

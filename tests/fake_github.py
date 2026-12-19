@@ -517,6 +517,7 @@ class FakeGitHub:
         self.merges.append((number, title, head_commit))
         if self.merge_error:
             raise self.merge_error
+        self.pull_request_states[number] = "merged"
 
     def has_merge_queue(self, slug: str, branch: str) -> bool:
         if self.queue_lookup_error:

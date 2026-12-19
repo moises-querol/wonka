@@ -606,7 +606,10 @@ Each issue at once runs its own agent, so it spends tokens faster.
 ### What `work` does with each issue
 
 It takes the open issues labelled `wonka` (`[github]` `label`), oldest first
-within each repository, and takes the next action on each:
+within each repository, and takes the next action on each. First it records
+how each pull request it knows ended, merged or closed, once it is no longer
+among the repository's open pull requests, which it lists anyway; an issue a
+running step holds is left to the next call.
 
 - **A new issue** is planned and implemented in the same call, without a
   person reviewing the plan, so label an issue only when it is ready.
@@ -990,7 +993,8 @@ To set it up:
 | Issue comments, pull request reviews, and pull request review comments, on a pull request from a branch under `[github]` `branch_prefix` | The issue the branch belongs to |
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
-| Check runs, pull requests, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability for the dashboard |
+| Pull requests (`closed`), from a branch under `[github]` `branch_prefix` | The issue the branch belongs to, alone: its step records the merge or close and the issue's history |
+| Check runs, other pull request actions, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability for the dashboard |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 | Statuses (`success`, `failure`, `error`), for the base branch | No issue: Wonka reads the branch's own latest commit |
@@ -1112,7 +1116,7 @@ database for the repository the issue changed, in one of two kinds:
 
 | Kind | Learned from |
 | --- | --- |
-| `implement` | Rounds whose tests or review failed, and failed CI checks. Learned once the work publishes, or, for work that stopped unfinished, once `clean` or `apply` finds its pull request merged; a pull request closed without merging teaches nothing |
+| `implement` | Rounds whose tests or review failed, and failed CI checks. Learned once the work publishes, or, for work that stopped unfinished, once Wonka records its pull request merged; a pull request closed without merging teaches nothing |
 | `review` | Pull request comments that asked for a change |
 
 - At most three are added per run, each ending with its issue, such as
@@ -1276,8 +1280,8 @@ wonka estimate --milestone "v1" --workers 2 <owner>/<repository>
 - It needs the `plan` role's key: an issue with no plan yet is sized by one
   call of that model on the issue's text, by the planner's size rules. The
   answer is not kept, and the issue is planned as usual when its turn comes.
-- First it records the history of the repository's issues that finished
-  since the last estimate, read from their logs and their pull requests.
+- It only reads: an issue's history is recorded as its pull request's
+  merge or close is, by `serve`, `work`, `apply`, or `clean`.
 
 It prints one row per issue, then the totals:
 
@@ -1301,7 +1305,7 @@ Longest blocked chain: #1 -> #2
   estimate does not cover is assumed to finish first, and the totals name it.
 - **Tokens** has one column per model the roles run. A model's figure is the
   median of what it spent on merged issues of the same planned size and
-  toolchain.
+  toolchain, the newest 1,000 of them.
 - **Work** is Wonka's own working time and **Review wait** the rest of the
   time until the merge, both medians. **Finish** is when the pull request
   merges if every issue takes its median time, and **Finish (80%)** if every
@@ -1355,7 +1359,7 @@ Running the estimate again as issues merge moves rows towards `project`.
   - `budgets`: the tokens spent per repository and UTC day.
   - `outages`: each model whose provider refused, why, and since when.
   - `history`: one row per finished issue and model, which `wonka estimate`
-    reads; the logs and GitHub can rebuild it.
+    reads; written as the pull request's merge or close is recorded.
   - `alembic_version`: the revision of the schema.
 - An issue a lesson was learned on keeps an empty row after `clean --purge`,
   so the lesson still names it.
@@ -1403,8 +1407,9 @@ wonka db downgrade <rev>    # take it back to an older <rev>, or to base
   error naming both revisions and exits 1.
 
 **`status`** reads only the database, so it works offline. It knows a pull
-request was merged or closed only once `clean` has looked it up, so until then
-it lists the issue with its last status, such as `pr_open`.
+request was merged or closed once Wonka has recorded it: at once with `serve`'s
+webhook, else on the next `work` pass or `clean`. Until then it lists the
+issue with its last status, such as `pr_open`.
 
 **`dashboard`** serves a read-only web page of the same database at
 `http://127.0.0.1:8642/` until Ctrl+C; `--port N` picks another port:
@@ -1560,7 +1565,7 @@ merged or closed.
 | --- | --- | --- |
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
 | Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the issue last made progress |
-| History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the issue's log and plan are deleted, `--purge` included |
+| History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
 | Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` | With the repository's last issue folder |

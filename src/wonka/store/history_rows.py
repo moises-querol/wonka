@@ -1,11 +1,11 @@
-"""The SQL of the `history` table and the rows it reads back."""
+"""The SQL of the `history` table: the rows written, and an estimate's reads."""
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Sequence
-from typing import Any, cast
 
-from wonka.store.store import HistoryRow, Outcome
+from wonka.store.store import HistoryKey, HistoryRow, MergedRow
 
 # The columns of a history row after its repository, in `HistoryRow`'s order.
 COLUMNS = (
@@ -33,28 +33,41 @@ ADD = (
         f"{column} = excluded.{column}" for column in (*COLUMNS[2:], "recorded_at")
     )
 )
-READ = (
-    "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
-    f"{', '.join(f'history.{column}' for column in COLUMNS)} "
-    "FROM history JOIN repositories ON repositories.id = history.repository_id "
-    "WHERE repositories.host = ? AND repositories.owner = ? "
-    "ORDER BY repositories.name, history.number, history.model"
+# An estimate's read of one key, newest first: each walks its index range,
+# already in `ended_at` order, and stops at the limit. A repository's rows
+# lead with `repository_id`; an owner's lead with the model and size, since
+# a list of repositories on the leading column would lose the order.
+_MERGED = (
+    "SELECT tokens, working_seconds, started_at, ended_at "
+    "FROM history INDEXED BY {index} WHERE repository_id {repositories} "
+    "AND model = ? AND planned_size = ? AND outcome = 'merged' "
+    # `toolchains` is a sorted list joined by commas; LIKE would read `_`.
+    "AND instr(',' || toolchains || ',', ',' || ? || ',') > 0 "
+    "ORDER BY ended_at DESC LIMIT ?"
+)
+PROJECT = _MERGED.format(
+    index="history_by_repository",
+    repositories="= (SELECT id FROM repositories "
+    "WHERE host = ? AND owner = ? AND name = ?)",
+)
+OWNER = _MERGED.format(
+    index="history_by_model",
+    repositories="IN (SELECT id FROM repositories WHERE host = ? AND owner = ?)",
 )
 
 
-def read_row(row: Sequence[object]) -> HistoryRow:
-    """A history row as `READ` reads it: its slug, then `COLUMNS`."""
-    values = dict(zip(COLUMNS, row[1:], strict=True))
-    toolchains = str(values.pop("toolchains"))
-    return HistoryRow(
-        slug=str(row[0]),
-        number=int(cast(int, values.pop("number"))),
-        model=str(values.pop("model")),
-        tokens=int(cast(int, values.pop("tokens"))),
-        outcome=cast(Outcome, values.pop("outcome")),
-        toolchains=tuple(toolchains.split(",")) if toolchains else (),
-        **cast(dict[str, Any], values),
-    )
+def merged(
+    connection: sqlite3.Connection,
+    query: str,
+    repository: Sequence[str],
+    key: HistoryKey,
+    limit: int,
+) -> list[MergedRow]:
+    """The rows of `PROJECT` or `OWNER` for the repository's names and a key."""
+    rows = connection.execute(
+        query, (*repository, key.model, key.size, key.toolchain, limit)
+    ).fetchall()
+    return [MergedRow(*row) for row in rows]
 
 
 def check(rows: Sequence[HistoryRow]) -> None:

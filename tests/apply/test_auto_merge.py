@@ -19,6 +19,7 @@ from helpers import (
     printed,
     publish_first,
     read_log,
+    stored_history,
     verdict,
     write_log,
     writes,
@@ -29,6 +30,7 @@ from wonka.apply.command import plan_hash
 from wonka.git import Comment, GitError, PullRequestFile
 from wonka.plan.sections import AMENDED
 from wonka.profiles import merged_profile
+from wonka.settings import workspace_store
 
 
 def test_no_checks_in_a_repository_with_workflows_waits_for_ci(
@@ -237,6 +239,7 @@ feat, S
 """
 
 
+USAGE = {"input_tokens": 5, "output_tokens": 5}
 TITLE = "feat: add the feature (#42)"
 
 
@@ -277,6 +280,9 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
     mark_ready(plan)
     files = (PullRequestFile("feature.py", "added", 1, 0),)
     github.pull_request_file_list = files
+    spent = read_log(plan)
+    spent["planning"] = [{"model": "anthropic:opus", "usage": {"opus": USAGE}}]
+    write_log(plan, spent)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
@@ -288,6 +294,10 @@ def test_a_green_ready_pull_request_within_the_policy_is_squash_merged(
     output = printed(capsys.readouterr().out)
     assert f"Merged the pull request: {PULL_REQUEST_URL}" in output
     assert "Nothing to do" not in "\n".join(output)
+    # The merge is recorded at once: its history, and the issue closed.
+    history = stored_history(workspace_store(), "acme")
+    assert {(row.number, row.outcome) for row in history} == {(42, "merged")}
+    assert log["issue_closed"] is True
 
 
 def test_a_plan_a_comment_amended_is_left_to_a_person(

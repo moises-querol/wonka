@@ -1,15 +1,14 @@
 """The store kept in one SQLite database in the workspace.
 
-It, `history_rows`, `pull_requests`, `runs`, `summaries`, `schema`, and the
-revisions in
-`migrations/` are the only modules that import `sqlite3` or hold SQL. The
-schema stays portable to Postgres: a log and a plan are JSON text, the plan
-as `wonka.plan.document` encodes it, a log's runs are rows of `runs`, times
-are ISO 8601 UTC text, ids are plain integer keys, and conflicts use `ON
-CONFLICT`, never `INSERT OR`. Every value is bound with the type its column
-declares, so nothing relies on SQLite's type affinity. Holding an issue keeps
-a `flock` on a file beside the database, which the kernel releases when the
-holder dies.
+It, `history_rows`, `lesson_rows`, `pull_requests`, `runs`, `summaries`,
+`waiting_rows`, `schema`, and the revisions in `migrations/` are the only
+modules that import `sqlite3` or hold SQL. The schema stays portable to
+Postgres: a log and a plan are JSON text, the plan as `wonka.plan.document`
+encodes it, a log's runs are rows of `runs`, times are ISO 8601 UTC text,
+ids are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT
+OR`. Every value is bound with the type its column declares, so nothing
+relies on SQLite's type affinity. Holding an issue keeps a `flock` on a file
+beside the database, which the kernel releases when the holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name
@@ -32,21 +31,33 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.redact import redact
-from wonka.store import history_rows, pull_requests, runs, schema, summaries
+from wonka.store import (
+    history_rows,
+    lesson_rows,
+    pull_requests,
+    runs,
+    schema,
+    summaries,
+    waiting_rows,
+)
 from wonka.store.flock import holding, is_held, schema_shared
+from wonka.store.lesson_rows import LessonStatus
 from wonka.store.store import (
     EVERY_ISSUE,
+    HistoryKey,
     HistoryRow,
     Lesson,
-    LessonOrigin,
+    MergedRow,
     Outage,
     OutageReason,
     PullRequestCondition,
+    RecordedPullRequest,
     RepositoryCounts,
     Store,
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    WaitingIssue,
 )
 from wonka.workspace.log import FINISHED, LessonKind
 
@@ -81,26 +92,6 @@ _SAVE_ISSUE: dict[IssueText, str] = {
     )
     for column in ("log", "plan")
 }
-_LESSONS = (
-    "SELECT lessons.id, lessons.lesson, lessons.origin, sources.owner, "  # noqa: S608
-    "sources.name, source.number, lessons.source_url "
-    f"FROM {_BY_REPOSITORY['lessons']} "
-    "LEFT JOIN issues AS source ON source.id = lessons.source_issue_id "
-    "LEFT JOIN repositories AS sources ON sources.id = source.repository_id "
-    f"WHERE {_REPOSITORY} AND lessons.kind = ? AND lessons.status = ? "
-)
-_ACTIVE_LESSONS = _LESSONS + "ORDER BY lessons.position, lessons.id"
-# Archived lessons in the order they were archived, which sets `updated_at`.
-_ARCHIVED_LESSONS = (
-    _LESSONS + "ORDER BY lessons.updated_at, lessons.position, lessons.id"
-)
-_INSERT_LESSON = (
-    "INSERT INTO lessons (repository_id, kind, status, origin, position, lesson, "
-    "source_issue_id, source_url, created_at, updated_at) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-)
-# The status of the lessons a read or an append is about.
-LessonStatus = Literal["active", "archived"]
 # How many issues this process holds per locks folder, so a store never
 # upgrades the schema under a hold of its own process, which would wait on it.
 _holds: Counter[Path] = Counter()
@@ -109,11 +100,6 @@ _holds_guard = threading.Lock()
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _utc(moment: datetime) -> str:
-    """A time as the store writes them, to compare with the ones it holds."""
-    return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def _split(slug: str) -> tuple[str, str]:
@@ -375,6 +361,10 @@ class SQLiteStore(Store):
                 connection, self.host.hostname, names, counts, where
             )
 
+    def waiting_issues(self) -> list[WaitingIssue]:
+        with self._reading() as connection:
+            return waiting_rows.read(connection, self.host.hostname)
+
     def plan(self, issue: IssueReference) -> str | None:
         document = self._issue_value(issue, "plan")
         return None if document is None else decode_plan(document)
@@ -460,6 +450,21 @@ class SQLiteStore(Store):
                 connection, name, int(row[0]), number, change, _now()
             )
 
+    def unfinished_pull_requests(self) -> list[RecordedPullRequest]:
+        with self._reading() as connection:
+            rows = connection.execute(
+                pull_requests.UNFINISHED, (self.host.hostname,)
+            ).fetchall()
+        # A log that names no repository changes the issue's own.
+        return [
+            RecordedPullRequest(
+                IssueReference(owner, name, number, self.host),
+                slug or f"{owner}/{name}",
+                pull_request,
+            )
+            for owner, name, number, slug, pull_request in rows
+        ]
+
     def finished_at(self, issue: IssueReference) -> datetime | None:
         with self._reading() as connection:
             row = connection.execute(
@@ -493,17 +498,6 @@ class SQLiteStore(Store):
     def held(self, issue: IssueReference) -> bool:
         return is_held(self._lock_file(issue))
 
-    def _lesson(self, row: Sequence[object]) -> Lesson:
-        _, text, origin, owner, name, number, url = row
-        source = (
-            None
-            if number is None
-            else IssueReference(str(owner), str(name), cast(int, number), self.host)
-        )
-        return Lesson(
-            str(text), cast(LessonOrigin, origin), source, cast(str | None, url)
-        )
-
     def _read_lessons(
         self,
         connection: sqlite3.Connection,
@@ -511,9 +505,7 @@ class SQLiteStore(Store):
         kind: LessonKind,
         status: LessonStatus = "active",
     ) -> list[tuple[int, Lesson]]:
-        query = _ACTIVE_LESSONS if status == "active" else _ARCHIVED_LESSONS
-        rows = connection.execute(query, (*self._names(slug), kind, status)).fetchall()
-        return [(int(row[0]), self._lesson(row)) for row in rows]
+        return lesson_rows.read(connection, self._names(slug), kind, status, self.host)
 
     def lessons(self, slug: str, kind: LessonKind) -> list[Lesson]:
         with self._reading() as connection:
@@ -544,21 +536,8 @@ class SQLiteStore(Store):
             if lesson.source is None
             else self._issue_row(connection, lesson.source)
         )
-        now = _now()
-        connection.execute(
-            _INSERT_LESSON,
-            (
-                repository,
-                kind,
-                status,
-                lesson.origin,
-                position,
-                lesson.text,
-                source,
-                lesson.source_url,
-                now,
-                now,
-            ),
+        lesson_rows.insert(
+            connection, repository, kind, status, position, lesson, source, _now()
         )
 
     def _append_lessons(
@@ -684,7 +663,7 @@ class SQLiteStore(Store):
             return self._delete_lessons(
                 connection,
                 "lessons.status = 'archived' AND lessons.updated_at < ?",
-                _utc(before),
+                summaries.utc(before),
             )
 
     def baseline(self, slug: str) -> str | None:
@@ -741,12 +720,20 @@ class SQLiteStore(Store):
                     (repository, *history_rows.values(row), recorded),
                 )
 
-    def history(self, owner: str) -> list[HistoryRow]:
+    def project_history(
+        self, slug: str, key: HistoryKey, limit: int
+    ) -> list[MergedRow]:
         with self._reading() as connection:
-            rows = connection.execute(
-                history_rows.READ, (self.host.hostname, owner)
-            ).fetchall()
-        return [history_rows.read_row(row) for row in rows]
+            return history_rows.merged(
+                connection, history_rows.PROJECT, self._names(slug), key, limit
+            )
+
+    def owner_history(self, owner: str, key: HistoryKey, limit: int) -> list[MergedRow]:
+        names = (self.host.hostname, owner)
+        with self._reading() as connection:
+            return history_rows.merged(
+                connection, history_rows.OWNER, names, key, limit
+            )
 
     def outages(self) -> list[Outage]:
         with self._reading() as connection:

@@ -51,13 +51,21 @@ _REPOSITORY_ID = (
 
 
 _SUMMARIZED = "(issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
-# A page scans `issues` first, by `issues_summarized`, whose condition it
-# repeats: named, since the planner would sort the unfinished issues by
-# their own index whole, or a repository's by `number` from the table.
+# A page scans `issues` first, by the index it names, whose condition it
+# repeats. A filter that can match a finished issue scans `issues_summarized`,
+# in the page's order where its columns lead: unnamed, the planner would sort
+# the unfinished issues by their own index whole, or a repository's by
+# `number` from the table. One of only unfinished issues scans
+# `issues_unfinished` and sorts the few it holds, rather than every issue.
 _FROM = (
-    "FROM issues INDEXED BY issues_summarized CROSS JOIN repositories "
+    "FROM issues INDEXED BY {index} CROSS JOIN repositories "
     "ON repositories.id = issues.repository_id "
     f"{pull_requests.JOIN} WHERE repositories.host = ? AND {_SUMMARIZED}"
+    "{unfinished}"
+)
+_FROM_ANY = _FROM.format(index="issues_summarized", unfinished="")
+_FROM_UNFINISHED = _FROM.format(
+    index="issues_unfinished", unfinished=" AND issues.finished_at IS NULL"
 )
 
 _COLUMNS = (
@@ -78,7 +86,7 @@ _LAST_RUNS = (
 )
 
 
-def _utc(moment: datetime) -> str:
+def utc(moment: datetime) -> str:
     """A time as the store writes them, to compare with the ones it holds."""
     return moment.astimezone(UTC).isoformat(timespec="seconds")
 
@@ -132,14 +140,14 @@ def _where(
             values.extend(sorted(wanted))
     if where.updated_since is not None:
         clauses.append("issues.updated_at >= ? OR pull_requests.learned_at >= ?")
-        values.extend([_utc(where.updated_since)] * 2)
+        values.extend([utc(where.updated_since)] * 2)
     for clause, moment in (
         ("issues.updated_at < ?", where.updated_before),
         ("issues.finished_at >= ?", where.finished_since),
     ):
         if moment is not None:
             clauses.append(clause)
-            values.append(_utc(moment))
+            values.append(utc(moment))
     return " AND ".join(f"({clause})" for clause in clauses) or "1", values
 
 
@@ -188,7 +196,8 @@ def page(
         values.extend(key)
     direction = " DESC" if descending else ""
     rows = connection.execute(
-        f"SELECT {_COLUMNS}, {', '.join(keys[:-1])} {_FROM} "
+        f"SELECT {_COLUMNS}, {', '.join(keys[:-1])} "
+        f"{_FROM_UNFINISHED if where.finished is False else _FROM_ANY} "
         f"AND {condition}{after} "
         f"ORDER BY {', '.join(key + direction for key in keys)} LIMIT ?",
         (host, *values, limit + 1),
@@ -357,7 +366,7 @@ def counts(
             if each.finished_since is not None
         )
         finished = "issues.finished_at IS NOT NULL AND issues.finished_at >= ?"
-        others.append(("issues_by_finished", (finished, [_utc(since)]), "finished"))
+        others.append(("issues_by_finished", (finished, [utc(since)]), "finished"))
     for index, scope, part in others:
         if not parts[part]:
             continue

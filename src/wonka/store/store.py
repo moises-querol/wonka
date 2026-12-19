@@ -109,6 +109,36 @@ class HistoryRow:
 
 
 @dataclass(frozen=True)
+class HistoryKey:
+    """The rows an estimate's figure reads: merged issues of one planned size,
+    model label, and toolchain among the issue's."""
+
+    size: str
+    model: str
+    toolchain: str
+
+
+@dataclass(frozen=True)
+class MergedRow:
+    """What one model spent on one merged issue, as an estimate reads it."""
+
+    tokens: int
+    working_seconds: int
+    started_at: str | None
+    ended_at: str | None
+
+
+@dataclass(frozen=True)
+class RecordedPullRequest:
+    """An issue's pull request as its log records it: `slug` is the
+    repository the pull request is in, which the issue changes."""
+
+    issue: IssueReference
+    slug: str
+    number: int
+
+
+@dataclass(frozen=True)
 class PullRequestCondition:
     """What Wonka last learned of an issue's pull request.
 
@@ -234,6 +264,29 @@ class RepositoryCounts:
     updated_at: str | None
 
 
+@dataclass(frozen=True)
+class WaitingIssue:
+    """An unfinished issue that waits for a person, as its columns hold it.
+
+    `situation` is what it waits in; `phase`, `next_step`, and `since` (when
+    it began to wait, ISO 8601) are None where its `waiting` lacks them.
+    `issue_url` and `pull_request_url` are the URLs its log records, if any.
+    `log_version` is the log's `version`, by which a reader leaves out a log
+    it cannot read.
+    """
+
+    slug: str
+    number: int
+    title: str | None
+    situation: str
+    phase: str | None
+    next_step: str | None
+    since: str | None
+    issue_url: str | None
+    pull_request_url: str | None
+    log_version: object
+
+
 class Store(ABC):
     """Wonka's state, kept per issue, per repository, and for the workspace.
 
@@ -308,6 +361,11 @@ class Store(ABC):
         them each named filter of `counts` matches; no log is read."""
 
     @abstractmethod
+    def waiting_issues(self) -> list[WaitingIssue]:
+        """Every unfinished issue whose log says it waits for a person, by
+        number and then repository; no log is read whole."""
+
+    @abstractmethod
     def pull_request_condition(
         self, issue: IssueReference
     ) -> PullRequestCondition | None:
@@ -328,6 +386,11 @@ class Store(ABC):
         or it was of an earlier pull request; no other change comes between.
         Returns the condition kept.
         """
+
+    @abstractmethod
+    def unfinished_pull_requests(self) -> list[RecordedPullRequest]:
+        """The pull request of each issue whose log records one but no
+        ending, neither merged nor closed, by issue slug and number."""
 
     @abstractmethod
     def finished_at(self, issue: IssueReference) -> datetime | None:
@@ -458,8 +521,15 @@ class Store(ABC):
         """
 
     @abstractmethod
-    def history(self, owner: str) -> list[HistoryRow]:
-        """Every row of the owner's repositories, by slug, number, and model."""
+    def project_history(
+        self, slug: str, key: HistoryKey, limit: int
+    ) -> list[MergedRow]:
+        """The repository's newest `limit` merged rows of `key`, by `ended_at`."""
+
+    @abstractmethod
+    def owner_history(self, owner: str, key: HistoryKey, limit: int) -> list[MergedRow]:
+        """The newest `limit` merged rows of `key` over every repository of
+        the owner, by `ended_at`."""
 
     # The workspace.
 

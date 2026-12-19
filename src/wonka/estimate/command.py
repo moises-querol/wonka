@@ -1,8 +1,8 @@
 """`wonka estimate`: a milestone's tokens and timeline from the project's history.
 
-It works in three phases: it brings the repository's history up to date in
-the store, sizes every open issue in scope, and estimates each issue from
-the closest history, scheduling them over their "blocked by" links.
+It works in two phases, and writes nothing: it sizes every open issue in
+scope, and estimates each issue from the closest history, scheduling them
+over their "blocked by" links.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import argparse
 from datetime import UTC, datetime
 
 from wonka.config import ROLES
-from wonka.estimate import history, output, sizing
+from wonka.estimate import output, sizing
 from wonka.estimate.figures import History
 from wonka.estimate.forecast import forecast
 from wonka.git import GitHub, LabelledIssue, RepositoryReference
@@ -50,7 +50,6 @@ def run(args: argparse.Namespace) -> int:
     slug = RepositoryReference.from_slug(args.repository, github_host()).slug
     github = GitHub(github_account())
     store = workspace_store()
-    history.gather(github, store, slug)
     issues = list(github.labelled_issues(slug, label()))
     scope = f"open issues labelled `{label()}`"
     if args.milestone is not None:
@@ -71,8 +70,7 @@ def run(args: argparse.Namespace) -> int:
     implementing = roles["implement"].label
     models = [implementing, *sorted({s.label for s in roles.values()} - {implementing})]
     workers = args.workers or serve_workers()
-    owner = slug.split("/", 1)[0]
-    result = forecast(work, History(slug, store.history(owner)), models, workers)
+    result = forecast(work, History(store, slug), models, workers)
     title = f"Estimate of the {scope} of {slug}, {workers} at once"
     print(output.render(title, result, datetime.now(UTC), spent))
     return 0
