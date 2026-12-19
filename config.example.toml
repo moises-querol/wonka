@@ -111,8 +111,7 @@ lessons = true                   # false learns no lessons and forgets the kept 
 # What Wonka does when an issue needs a package, or a version of one, that the
 # base branch does not have. "auto" installs packages that all pass every check
 # and waits for `/wonka allow` otherwise, "ask" always waits, "never" adds none.
-# Python, Node, and Go packages only, for now; `wonka doctor` checks that this
-# host reaches OSV and their registries:
+# `wonka doctor` checks that this host reaches OSV and the registries:
 new_packages = "auto"
 min_age_days = 7                 # a version released less than this many days ago fails
 refuse_severity = "high"         # so do known vulnerabilities from "low", "moderate", "high", or "critical" up

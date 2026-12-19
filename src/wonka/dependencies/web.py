@@ -7,14 +7,18 @@ bounded here, redirects are not followed, and no error quotes it.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from time import monotonic, sleep
-from typing import Any, Self
+from typing import Any, Self, TypeVar
 
 import httpx2
 
 from wonka.retry import RETRIES, backoff
 
+logger = logging.getLogger(__name__)
+A = TypeVar("A")
+T = TypeVar("T")
 Json = dict[str, Any]
 # Called with the pairs of each JSON object, returns what to keep of it.
 Keep = Callable[[list[tuple[str, Any]]], Json]
@@ -27,6 +31,8 @@ _CONNECT_TIMEOUT = 10
 MAX_SECONDS = 600
 # Requests sent at once.
 WORKERS = 8
+# What an API answers on something it does not have, or no more.
+_MISSING = {httpx2.codes.NOT_FOUND, httpx2.codes.GONE}
 
 
 class ApiError(Exception):
@@ -80,10 +86,14 @@ class JsonApi:
     ) -> Json:
         return self._parse(self._answer(method, path, body), keep)
 
+    def data(self, path: str) -> bytes:
+        """Return an answer as it is."""
+        return self._answer("GET", path)
+
     def text(self, path: str) -> str:
         """Return an answer that is plain text."""
         try:
-            return self._answer("GET", path).decode("utf-8")
+            return self.data(path).decode("utf-8")
         except UnicodeDecodeError as error:
             raise self.unreadable("it is not text") from error
 
@@ -166,3 +176,26 @@ def _is_temporary(status: int) -> bool:
     return status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(
         status
     )
+
+
+def logged(ask: Callable[[A], T]) -> Callable[[A], T | None]:
+    """Turn a question that gets no usable answer into None, and log why."""
+
+    def answer(about: A) -> T | None:
+        try:
+            return ask(about)
+        except ApiError as error:
+            logger.warning("dependencies: %s", error)
+            return None
+
+    return answer
+
+
+def found(ask: Callable[[], T]) -> T | None:
+    """Return the answer, None when the API says it has none."""
+    try:
+        return ask()
+    except ApiError as error:
+        if error.status in _MISSING:
+            return None
+        raise

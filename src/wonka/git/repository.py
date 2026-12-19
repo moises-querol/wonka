@@ -13,7 +13,7 @@ from typing import Literal
 
 from wonka import confined
 from wonka.git import protected
-from wonka.git.committed import CommittedFile, read_file, read_text
+from wonka.git.committed import CommittedFile, read_file, read_path
 from wonka.git.conflicts import CONFLICT_MARKER, conflict_ranges
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 from wonka.git.protected import ProtectedChangeError
@@ -561,6 +561,8 @@ class Repository:
     def approved_files(self) -> tuple[Callable[[str], str | None], ...]:
         """Return readers of the commits whose packages an install may fetch.
 
+        A path with a final slash reads as the names of that folder's folders.
+
         Those are the fetched remote base branch and, until the branch is
         updated onto it, the commit of it that the branch left from: its lock
         files may hold packages the base branch has since changed. Afterwards
@@ -572,7 +574,7 @@ class Repository:
         base = self._git("rev-parse", reference).strip()
         fork = self._git("merge-base", base, "HEAD").strip()
         commits = dict.fromkeys((base, fork))
-        return tuple(partial(read_text, self._git, commit) for commit in commits)
+        return tuple(partial(read_path, self._git, commit) for commit in commits)
 
     def guidelines(self) -> list[tuple[str, str]]:
         """Return the repository's guideline files that exist, as path and text.

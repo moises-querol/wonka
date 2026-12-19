@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from wonka.dependencies import golang, node, python
+from wonka.dependencies import cargo, golang, node, python
 from wonka.dependencies.checks import Resolved
 from wonka.dependencies.resolution import Request, Resolver
 from wonka.lockfiles import rule
@@ -31,11 +31,12 @@ from wonka.toolchain import (
     Toolchain,
 )
 
-# By toolchain name. A language without one leaves new packages to a person.
+# By toolchain name.
 RESOLVERS: dict[str, Resolver] = {
     PYTHON: python.resolve,
     NODE: node.resolve,
     GO: golang.resolve,
+    RUST: cargo.resolve,
 }
 # Where a resolver works, in the issue's folder as the clone is.
 _FOLDER = "resolving"

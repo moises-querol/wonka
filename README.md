@@ -87,10 +87,10 @@ base branch, not on one of your issues.
   answers review comments and fixes failed CI checks and conflicts. Work it
   cannot finish becomes a draft that lists what is unmet. With `[github]
   auto_merge` set, it merges small work itself.
-- **Installs only what is approved.** Wonka adds the Python, Node, and Go packages
-  an issue needs, at once when each passes its checks for malware, vulnerabilities, and
+- **Installs only what is approved.** Wonka adds the Python, Node, Go, and Rust
+  packages an issue needs, at once when each passes its checks for malware, vulnerabilities, and
   age. Otherwise its status comment says what failed, and you comment
-  `/wonka allow <name>...` to accept it. Rust packages it lists for you to add.
+  `/wonka allow <name>...` to accept it.
 - **Splits large issues**, even across repositories, into sub-issues it works
   on, and files problems it cannot solve as `bug` or `question` issues.
 - **Follows your rules and learns your repository**, from `AGENTS.md`,

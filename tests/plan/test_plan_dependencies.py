@@ -169,11 +169,6 @@ def test_a_plan_without_the_section_asks_for_nothing() -> None:
     assert requested(f"# Plan\n{STEPS}", ()) == ()
 
 
-def _without_resolver(monkeypatch: pytest.MonkeyPatch) -> Toolchain:
-    monkeypatch.delitem(RESOLVERS, PYTHON)
-    return PYTHON_DEFAULTS
-
-
 def _never(monkeypatch: pytest.MonkeyPatch) -> Toolchain:
     configure('[dependencies]\nnew_packages = "never"\n')
     return PYTHON_DEFAULTS
@@ -190,7 +185,6 @@ def _own_install(monkeypatch: pytest.MonkeyPatch) -> Toolchain:
 @pytest.mark.parametrize(
     ("setting", "reason"),
     [
-        (_without_resolver, "cannot add python packages yet"),
         (_never, "leaves every new package to a person"),
         (_custom, "install commands of its own"),
         (_own_install, "install commands of its own"),
@@ -209,23 +203,25 @@ def test_a_request_wonka_cannot_carry_out_is_for_a_person(
     assert "`## For a person`" in told
 
 
-def test_the_instructions_name_only_the_folders_that_can_have_packages(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delitem(RESOLVERS, NODE)
+def test_the_instructions_name_only_the_folders_that_can_have_packages() -> None:
+    own = replace(NODE_DEFAULTS, folder="web", install="make deps")
 
-    told = instructions({"acme/widgets": TOOLCHAINS, "acme/empty": ()})
+    told = instructions(
+        {"acme/widgets": (PYTHON_DEFAULTS, own, *TOOLCHAINS[2:]), "acme/empty": ()}
+    )
 
     assert "- in acme/widgets, the folder `.`, for python packages" in told
+    assert "- in acme/widgets, the folder `core`, for rust packages" in told
     assert "`web`" not in told
     assert "Use: <runtime or development>" in told
 
 
-def test_the_languages_with_a_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The documents say so; change them with the next resolver."""
+def test_each_language_with_defaults_has_a_resolver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.undo()
 
-    assert set(RESOLVERS) == {PYTHON, NODE, GO}
+    assert set(RESOLVERS) == {PYTHON, NODE, GO, RUST}
 
 
 @pytest.mark.parametrize("version", ["^1.2", "~1.2", "=1.2"])
@@ -249,6 +245,12 @@ def test_a_range_of_another_language_makes_a_node_request_invalid(version: str) 
 def test_a_go_request_names_an_exact_version(version: str) -> None:
     with pytest.raises(ValueError, match="is no exact Go module version"):
         requested(plan(entry("example.com/x", version, folder="api")), TOOLCHAINS)
+
+
+@pytest.mark.parametrize("version", ["latest", "v1.2", "==1.2", "1.x", "1.2 1.3"])
+def test_a_range_of_another_language_makes_a_rust_request_invalid(version: str) -> None:
+    with pytest.raises(ValueError, match="is no cargo version range"):
+        requested(plan(entry("serde", version, folder="core")), TOOLCHAINS)
 
 
 def test_a_plan_with_a_refused_request_is_not_saved(

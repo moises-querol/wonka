@@ -128,12 +128,15 @@ src/wonka/          # the package
     npm.py          #   a release's facts, the only code that knows the npm registry's API
     golang.py       #   the one for Go: go get, which only downloads
     goproxy.py      #   a release's facts, the only code that knows Go's public services
+    cargo.py        #   the one for Rust: cargo add, which compiles nothing
+    crates.py       #   a crate's versions and facts, the only code that knows crates.io
+    semver.py       #   the order of versions, and cargo's version ranges
     working_copy.py #   the folder they work in, emptied before each use
     uv_files.py     #   edits to its files that keep uv from building, and their undoing
     pypi.py         #   a release's files, the only code that knows PyPI's API
     checks.py       #   what each package fails: pure checks over facts others fetch
     osv.py          #   its known reports, the only code that knows OSV's API
-    web.py          #   the limited requests osv.py, pypi.py, npm.py, and goproxy.py send
+    web.py          #   the limited requests that the modules of OSV and the registries send
     cvss.py         #   the base score of a CVSS v3 vector
     record.py       #   the list as the issue's log keeps it
     listing.py      #   the list as the issue and the pull request show it
@@ -900,13 +903,13 @@ to accept something about them.
 ### Approving new packages
 
 A plan may ask for packages under `## Dependencies`. `RESOLVERS` maps a
-toolchain to the function that resolves them. Python, Node, and Go have one,
-and a plan that asks for a Rust package is rejected.
+toolchain to the function that resolves them, and each toolchain Wonka has
+defaults for has one.
 
 - **The request.** `wonka.plan.dependencies` reads the section strictly, when
   the plan is written and again at each run. Only a plain registry name, or a
-  Go module path, with a version range, or for Go an exact version, passes. It also refuses a toolchain
-  without a resolver, one with install commands of its own, and any request
+  Go module path, with a version range, or for Go an exact version, passes. It also refuses a
+  toolchain with install commands of its own, and any request
   while `[dependencies]` `new_packages` is `never`. The planning prompt says the same,
   but nothing relies on it.
 - **The resolver** gets a reader of the base branch's files, the requests, and
@@ -985,6 +988,29 @@ and a plan that asks for a Rust package is rejected.
   one module.
 - **A retracted Go version** is one in a `retract` line of the `go.mod` of the
   module's newest version.
+- **Rust's resolver** copies `Cargo.lock` and the manifests of the folder, its
+  workspace's packages, and each local dependency. cargo refuses a package
+  without code, so each gets empty files at the places its manifest names. It runs
+  `cargo add --package=<name>`, then `cargo update --workspace`, then
+  `cargo update --precise` for a requested crate that is too new. None of
+  these compiles anything.
+- **A workspace's member patterns** need the names of folders. So the reader of
+  a commit answers a path that ends in `/` with the names of the folders in it.
+- **cargo's configuration** can name programs to run, logins, and other sources.
+  Only the addresses of other registries are passed on, in a file Wonka writes,
+  and what would change where crates come from is an error. `CARGO_HOME` is a
+  fresh folder of the container, not the shared one, which an issue's tests can
+  write to. `RUSTUP_AUTO_INSTALL=0` and the image's own toolchain keep rustup
+  from fetching another.
+- **What cargo prints** may hold a login from an address, so it is not logged,
+  and an error holds only reasons of a strict form.
+- **crates.io's facts** come from its index, which gives a version's date, SHA-256,
+  and whether it is yanked, and from its archives, its two hosts without a
+  limit on requests. A checksum counts as verified only when the lock file, the
+  index, and the archive itself agree.
+- **Whether a crate runs code** is read in that verified archive, in memory and
+  with limits on its size: a `build.rs` or `package.build`, or `proc-macro` in
+  `[lib]`. An archive that cannot be read leaves it unknown.
 - **What is new** is computed from the two lock files with the readers of the
   lock file rule, and facts that do not cover exactly those packages are an
   error.

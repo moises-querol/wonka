@@ -23,7 +23,7 @@ from wonka.lockfiles.model import (
 from wonka.toolchain import RUST, RUST_LOCK, RUST_MANIFEST
 
 LOCKS = (RUST_LOCK,)
-_CONFIGS = (".cargo/config.toml", ".cargo/config")
+CONFIGS = (".cargo/config.toml", ".cargo/config")
 # The tables of cargo's configuration that a fetch does not read.
 _HARMLESS = frozenset(
     {
@@ -47,7 +47,7 @@ def read(read_file: Reader, folder: str) -> Inputs:
     inputs = Inputs()
     above = places(folder)
     for place in above:
-        for name in _CONFIGS:
+        for name in CONFIGS:
             config = join(place, name)
             with reading(config):
                 inputs.set(config, _settings(parse_toml(read_file(config) or "")))
