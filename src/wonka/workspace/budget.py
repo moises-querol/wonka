@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 
 from wonka.store import Store
 from wonka.workspace.issue import tokens
@@ -11,6 +11,12 @@ from wonka.workspace.issue import tokens
 def _today() -> date:
     """The UTC day the shared daily spend is counted for."""
     return datetime.now(UTC).date()
+
+
+def daily_reset() -> str:
+    """When the daily spend starts again from zero, in the host's time zone."""
+    midnight = datetime.combine(_today() + timedelta(days=1), time(), UTC)
+    return midnight.astimezone().strftime("%Y-%m-%d %H:%M %Z")
 
 
 def spent_tokens(value: object) -> int:

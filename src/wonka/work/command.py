@@ -67,7 +67,7 @@ from wonka.work.sub_issues import (
 )
 from wonka.work.unchanged import UnchangedMessages, only_changes
 from wonka.workspace.audit import deciding_runs
-from wonka.workspace.budget import daily_tokens_spent
+from wonka.workspace.budget import daily_reset, daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import (
     BUDGET,
@@ -448,7 +448,7 @@ def _waits_for_budget(
         print(
             f"Waiting: issues changing {changed} spent {spent} tokens "
             "today, as many as [budget] max_tokens_per_repository_per_day "
-            "allows. They go on tomorrow, in UTC."
+            f"allows. They go on at {daily_reset()}, when the UTC day ends."
         )
     return True
 
