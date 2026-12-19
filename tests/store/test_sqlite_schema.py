@@ -11,7 +11,7 @@ import pytest
 
 from wonka.git import GitHubHost, IssueReference
 from wonka.lessons import Lessons
-from wonka.store import Lesson, Outage
+from wonka.store import Lesson, Outage, UsageRow
 from wonka.store import sqlite as sqlite_store
 from wonka.store.sqlite import SQLiteStore
 
@@ -266,12 +266,12 @@ def test_disabled_lessons_are_neither_followed_nor_compiled(
     ]
 
 
-def test_a_day_never_holds_negative_tokens(database: sqlite3.Connection) -> None:
+def test_usage_never_holds_a_negative_count(
+    store: SQLiteStore, database: sqlite3.Connection
+) -> None:
+    store.save_usage(ISSUE, SLUG, [UsageRow("2026-01-01T00", "plan", "m", "")])
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-        database.execute(
-            "INSERT INTO budgets (repository_id, day, tokens) "
-            "VALUES (1, '2026-01-01', -1)"
-        )
+        database.execute("UPDATE usage SET input = -1")
 
 
 def test_an_outage_has_a_known_reason(

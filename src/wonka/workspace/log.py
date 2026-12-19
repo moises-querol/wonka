@@ -364,7 +364,6 @@ class LogFields(TypedDict, total=False):
     planning: list[Planning]
     bot_runs: int
     bot_stop: Literal["stopped", "announced"]
-    budget_counted: int
     status_comment_id: int
     status_labels: list[str]
     retry_after_run: int

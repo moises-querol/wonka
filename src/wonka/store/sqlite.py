@@ -31,7 +31,6 @@ from typing import Literal, cast
 from wonka.git import GITHUB_COM, GitHubHost, IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.store import (
-    budget_rows,
     history_rows,
     lesson_rows,
     message_rows,
@@ -40,13 +39,13 @@ from wonka.store import (
     runs,
     schema,
     summaries,
+    usage_rows,
     waiting_rows,
 )
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.lesson_rows import LessonStatus
 from wonka.store.store import (
     EVERY_ISSUE,
-    DayTokens,
     HistoryKey,
     HistoryRow,
     Lesson,
@@ -59,6 +58,9 @@ from wonka.store.store import (
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    UsageGroup,
+    UsageRow,
+    UsageTotal,
     WaitingIssue,
 )
 from wonka.workspace.log import FINISHED, LessonKind
@@ -687,23 +689,23 @@ class SQLiteStore(Store):
                 (repository, tree, _now()),
             )
 
+    def save_usage(
+        self, issue: IssueReference, slug: str, rows: Sequence[UsageRow]
+    ) -> None:
+        if not rows:
+            return
+        with self._writing() as connection:
+            origin = self._repository(connection, issue.slug)
+            repository = self._repository(connection, slug)
+            usage_rows.save(connection, (origin, issue.number), repository, rows)
+
     def daily_tokens(self, slug: str, day: date) -> int:
         with self._reading() as connection:
-            return budget_rows.read(connection, self._names(slug), day)
+            return usage_rows.day_tokens(connection, self._names(slug), day)
 
-    def daily_tokens_since(self, first: date) -> list[DayTokens]:
+    def usage(self, first: date, group: UsageGroup) -> list[UsageTotal]:
         with self._reading() as connection:
-            return budget_rows.since(connection, self.host.hostname, first)
-
-    def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
-        if tokens < 0:
-            raise ValueError(
-                f"Cannot add {tokens} tokens to the budget of {slug} on "
-                f"{day.isoformat()}: the tokens spent are never negative."
-            )
-        with self._writing() as connection:
-            repository = self._repository(connection, slug)
-            budget_rows.add(connection, repository, day, tokens)
+            return usage_rows.totals(connection, self.host.hostname, first, group)
 
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
         history_rows.check(rows)

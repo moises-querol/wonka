@@ -77,13 +77,52 @@ class Outage:
     detail: str | None = None
 
 
+# What `Store.usage` adds rows up by, besides the repository they changed.
+UsageGroup = Literal["day", "hour", "model", "role", "issue"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class UsageCounts:
+    """What model calls used: their requests, seconds, and tokens by kind.
+
+    `input` leaves out the tokens read from and written to the provider's
+    cache, and `output` includes `reasoning`.
+    """
+
+    requests: int = 0
+    failed: int = 0
+    seconds: float = 0
+    input: int = 0
+    output: int = 0
+    reasoning: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+
+    @property
+    def tokens(self) -> int:
+        """Every token a provider bills."""
+        return self.input + self.output + self.cache_read + self.cache_write
+
+
 @dataclass(frozen=True)
-class DayTokens:
-    """The tokens issues changing a repository spent on one UTC day."""
+class UsageRow(UsageCounts):
+    """What one role used of one model at one effort on an issue in an hour.
+
+    `hour` is UTC, such as `2026-01-31T17`; `effort` is empty when none was sent.
+    """
+
+    hour: str
+    role: str
+    model: str
+    effort: str
+
+
+@dataclass(frozen=True)
+class UsageTotal(UsageCounts):
+    """What issues changing a repository used, for one `label` of a group."""
 
     repository: str
-    day: date
-    tokens: int
+    label: str
 
 
 @dataclass(frozen=True)
@@ -507,21 +546,20 @@ class Store(ABC):
         """Record the tree whose tests passed."""
 
     @abstractmethod
+    def save_usage(
+        self, issue: IssueReference, slug: str, rows: Sequence[UsageRow]
+    ) -> None:
+        """Set what the issue, which changes the repository `slug`, used in the
+        hours of `rows`. Other hours stay, also once the issue is forgotten."""
+
+    @abstractmethod
     def daily_tokens(self, slug: str, day: date) -> int:
         """The tokens issues changing the repository spent on a UTC day."""
 
     @abstractmethod
-    def daily_tokens_since(self, first: date) -> list[DayTokens]:
-        """Every repository's total of each UTC day from `first` on that has
-        tokens, the newest day first and then by repository."""
-
-    @abstractmethod
-    def add_daily_tokens(self, slug: str, day: date, tokens: int) -> None:
-        """Add tokens to the repository's total of a UTC day.
-
-        Raises `ValueError` naming the repository and day for a negative
-        number of tokens.
-        """
+    def usage(self, first: date, group: UsageGroup) -> list[UsageTotal]:
+        """What issues changing each repository used from the UTC day `first`
+        on, added up by `group`: days and hours newest first, others by tokens."""
 
     # History.
 

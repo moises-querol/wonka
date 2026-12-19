@@ -1,51 +1,109 @@
-"""Print the tokens spent per repository and UTC day, and what is left of today's."""
+"""Print what model calls used, and what is left of today's token limit."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import fields
 
 from wonka.settings import max_tokens_per_repository_per_day, workspace_store
+from wonka.store import UsageGroup, UsageTotal
+from wonka.store.store import UsageCounts
 from wonka.table import aligned, count
-from wonka.workspace.budget import DailyUsage, daily_usage, display_reset
+from wonka.workspace.budget import TodaysBudget, display_reset, todays_budgets, usage
 
-HEADER = ("REPOSITORY", "DAY (UTC)", "TOKENS", "LIMIT", "LEFT", "RESETS")
-NO_LIMIT = "none"
+# How many characters of an hour, such as `2026-01-31T17`, its day takes.
+_DAY_LENGTH = 10
+_COLUMNS = (
+    "REQUESTS",
+    "INPUT",
+    "CACHE READ",
+    "CACHE WRITE",
+    "OUTPUT",
+    "THINKING",
+    "CACHE HIT",
+    "TOTAL",
+)
+_LABELS = {"day": "DAY (UTC)", "hour": "HOUR (UTC)"}
 
 
-def _row(usage: DailyUsage) -> list[str]:
-    """The table's cells; a past day has none on the limit, as it is not known."""
-    cells = [usage.repository, usage.day.isoformat(), count(usage.tokens)]
-    if usage.resets_at is None:
-        return [*cells, "", "", ""]
-    if usage.limit is None or usage.left is None:
-        return [*cells, NO_LIMIT, "", ""]
-    left = count(usage.left)
-    return [*cells, count(usage.limit), left, display_reset(usage.resets_at)]
+def _label(group: str, label: str) -> str:
+    if group != "hour":
+        return label
+    return f"{label[:_DAY_LENGTH]} {label[_DAY_LENGTH + 1 :]}:00"
 
 
-def _record(usage: DailyUsage) -> dict[str, object]:
-    resets_at = None if usage.limit is None else usage.resets_at
+def _cache_hit(total: UsageCounts) -> str:
+    """The share of the input read from the cache; empty without any input."""
+    read = total.input + total.cache_read + total.cache_write
+    return f"{total.cache_read / read:.0%}" if read else ""
+
+
+def _row(group: str, total: UsageTotal) -> list[str]:
+    return [
+        total.repository,
+        _label(group, total.label),
+        str(total.requests),
+        count(total.input),
+        count(total.cache_read),
+        count(total.cache_write),
+        count(total.output),
+        count(total.reasoning),
+        _cache_hit(total),
+        count(total.tokens),
+    ]
+
+
+def _today(budget: TodaysBudget) -> str:
+    """Today's total against the limit, in a line."""
+    spent = f"Today {budget.repository} used {count(budget.tokens)}"
+    if budget.limit is None or budget.left is None:
+        return f"{spent} tokens; no daily limit is set."
+    return (
+        f"{spent} of {count(budget.limit)} tokens, {count(budget.left)} left; "
+        f"the count starts again at {display_reset(budget.resets_at)}."
+    )
+
+
+def _record(group: str, total: UsageTotal) -> dict[str, object]:
+    counts = {field.name: getattr(total, field.name) for field in fields(UsageCounts)}
     return {
-        "repository": usage.repository,
-        "day": usage.day.isoformat(),
-        "tokens": usage.tokens,
-        "limit": usage.limit,
-        "left": usage.left,
-        "resets_at": None if resets_at is None else resets_at.isoformat(),
+        "repository": total.repository,
+        group: total.label,
+        **counts,
+        "tokens": total.tokens,
+    }
+
+
+def _budget(budget: TodaysBudget) -> dict[str, object]:
+    return {
+        "repository": budget.repository,
+        "tokens": budget.tokens,
+        "limit": budget.limit,
+        "left": budget.left,
+        "resets_at": budget.resets_at.isoformat(),
     }
 
 
 def run(args: argparse.Namespace) -> int:
     """Print the usage of the last `--days` UTC days, as a table or JSON."""
-    found = daily_usage(
-        workspace_store(), args.days, max_tokens_per_repository_per_day()
-    )
+    store = workspace_store()
+    group: UsageGroup = args.by
+    found = usage(store, args.days, group)
+    today = todays_budgets(store, max_tokens_per_repository_per_day())
     if args.json:
-        print(json.dumps([_record(usage) for usage in found], indent=2))
-    elif found:
-        print("\n".join(aligned([HEADER, *map(_row, found)])))
-    else:
+        records = {
+            "usage": [_record(group, total) for total in found],
+            "today": [_budget(budget) for budget in today],
+        }
+        print(json.dumps(records, indent=2))
+        return 0
+    if not found:
         span = "today" if args.days == 1 else f"in the last {args.days} days"
-        print(f"No tokens counted {span}, in UTC.")
+        print(f"No tokens used {span}, in UTC.")
+        return 0
+    header = ("REPOSITORY", _LABELS.get(group, group.upper()), *_COLUMNS)
+    print("\n".join(aligned([header, *(_row(group, total) for total in found)])))
+    if today:
+        print("", *map(_today, today), sep="\n")
     return 0

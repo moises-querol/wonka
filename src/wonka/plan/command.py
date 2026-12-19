@@ -56,6 +56,7 @@ from wonka.tools import reading_tools
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.issue import IssueWorkspace, record_times
 from wonka.workspace.log import Log, Planning
+from wonka.workspace.usage import record_usage
 
 logger = logging.getLogger(__name__)
 # A plan is a few thousand characters; an answer far longer is a model that
@@ -209,7 +210,12 @@ def plan_issue(reference: IssueReference) -> str:
     github = GitHub(account)
     issue = github.issue(reference)
     with workspace_store().hold(reference), repository_scope():
-        return _write_plan(reference, issue, github, None)
+        try:
+            return _write_plan(reference, issue, github, None)
+        finally:
+            workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+            if (log := workspace.read_log()) is not None:
+                record_usage(workspace, log)
 
 
 def plan_held(reference: IssueReference, guidance: Comment | None = None) -> str:

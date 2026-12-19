@@ -96,8 +96,8 @@ base branch, not on one of your issues.
   issue used, estimate a milestone before it starts, and can set a daily token
   limit for each repository.
 - **Keeps little.** It deletes an issue's clone when the issue finishes and its
-  records 30 days later, and `[retention]` can shorten that. Only its lessons
-  and the history estimates read stay.
+  records 30 days later, and `[retention]` can shorten that. Only its lessons,
+  its token usage, and the history estimates read stay.
 
 ## Set up Wonka for your team
 
@@ -213,7 +213,7 @@ opens with it.
 | `wonka serve` | Acts on GitHub webhooks as they arrive |
 | `wonka estimate <owner>/<repository>` | Estimates the tokens and finish date of the open work |
 | `wonka status` | Lists the issues in progress, with their pull requests and tokens |
-| `wonka usage` | Shows the tokens each repository spent today, and what is left of its daily limit |
+| `wonka usage` | Shows the tokens used per day, hour, model, role, or issue, and what is left of the daily limit |
 | `wonka log <issue-url>` | Prints an issue's log as JSON |
 | `wonka lessons <owner>/<repository>` | Prints the lessons learned on a repository |
 | `wonka clean` | Deletes what finished issues leave behind |

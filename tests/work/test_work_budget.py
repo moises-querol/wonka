@@ -13,6 +13,7 @@ from helpers import (
     configure,
     printed,
     read_log,
+    spend,
     verdict,
     write_log,
     writes,
@@ -20,18 +21,25 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli
-from wonka.apply import work as apply_work
 from wonka.git import (
     GitHub,
     IssueReference,
     LabelledIssue,
 )
-from wonka.store import open_store
+from wonka.store import UsageRow, open_store
 from wonka.work import command as work_command
 from wonka.workspace import budget as budget_module
+from wonka.workspace import usage as usage_module
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
+from wonka.workspace.log import Planning
 
 ISSUE = IssueReference("acme", "widgets", 42)
+
+
+def _used(planning: Planning, started: datetime, tokens: int) -> Planning:
+    """The planning as one that started then and used that many tokens."""
+    usage: dict[str, object] = {"input_tokens": tokens, "output_tokens": 0}
+    return {**planning, "started_at": started.isoformat(), "usage": usage}
 
 
 def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
@@ -46,7 +54,7 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[ISSUE.number] = {"wonka"}
     today = datetime.now(UTC).date()
-    open_store(tmp_path / "workspace").add_daily_tokens("acme/widgets", today, 100)
+    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -77,7 +85,7 @@ def test_serve_steps_wait_for_the_daily_budget_too(
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     today = datetime.now(UTC).date()
-    open_store(tmp_path / "workspace").add_daily_tokens("acme/widgets", today, 100)
+    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
 
     assert work_command.step(cast(GitHub, github), ISSUE) is False
 
@@ -92,8 +100,9 @@ def test_a_plan_that_no_apply_follows_counts_toward_the_daily_budget(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    configure("[budget]\nmax_tokens_per_repository_per_day = 1000000\n")
-    monkeypatch.setattr(apply_work, "spent_tokens", lambda log: 42)
+    hour = f"{datetime.now(UTC).date()}T12"
+    row = UsageRow(hour, "plan", "m", "", input=42)
+    monkeypatch.setattr(usage_module, "usage_rows", lambda log: [row])
     agent_runs.script = [lambda tools: SPLIT_PLAN]
 
     cli.main(["work", "acme/widgets"])
@@ -121,7 +130,7 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
         writes("feature.py")(tools)
         # Another serve worker spends the rest of the day's budget mid-round.
         spent = daily_tokens_spent(store, "acme/widgets")
-        store.add_daily_tokens("acme/widgets", datetime.now(UTC).date(), 100 - spent)
+        spend(store, "acme/widgets", datetime.now(UTC).date(), 100 - spent)
         return "Changed files."
 
     agent_runs.script = [spends_the_day, verdict(met=False)]
@@ -138,47 +147,28 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
     assert "**Tokens counted:** 50 for this issue" in status
 
 
-def _stored_usage(plan: StoredPlan, counted: int | None) -> None:
-    """Give the issue's log 50 tokens, `counted` of them already; None if never."""
+def test_only_todays_tokens_of_an_issue_count_toward_the_limit(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+) -> None:
+    github.labelled = [LabelledIssue(ISSUE)]
+    github.issue_labels[ISSUE.number] = {"wonka"}
+    today = datetime.now(UTC)
+    earlier = today - timedelta(days=3)
     log = read_log(plan.parent)
-    log["planning"][-1]["usage"] = {"input_tokens": 40, "output_tokens": 10}
-    log.pop("budget_counted", None)
-    if counted is not None:
-        log["budget_counted"] = counted
+    (planning,) = log["planning"]
+    log["planning"] = [
+        _used(planning, earlier, 50_000),
+        _used(planning, today, 30),
+    ]
     write_log(plan.parent, log)
-
-
-def test_tokens_spent_before_counting_began_stay_out_of_todays_budget(
-    plan: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    tmp_path: Path,
-) -> None:
-    configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
-    github.labelled = [LabelledIssue(ISSUE)]
-    github.issue_labels[ISSUE.number] = {"wonka"}
-    _stored_usage(plan, counted=None)
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
 
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    store = open_store(tmp_path / "workspace")
-    assert daily_tokens_spent(store, "acme/widgets") == 0
-    assert read_log(plan)["budget_counted"] == 50
-
-
-def test_todays_tokens_are_counted_while_no_limit_is_set(
-    plan: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    tmp_path: Path,
-) -> None:
-    github.labelled = [LabelledIssue(ISSUE)]
-    github.issue_labels[ISSUE.number] = {"wonka"}
-    _stored_usage(plan, counted=20)
-    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
-
+    # Counted with no limit set, so one set later in the day counts all of it.
     assert cli.main(["work", "acme/widgets"]) == 0
 
     store = open_store(tmp_path / "workspace")
     assert daily_tokens_spent(store, "acme/widgets") == 30
+    assert store.daily_tokens("acme/widgets", earlier.date()) == 50_000

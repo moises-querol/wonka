@@ -31,12 +31,7 @@ from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
-from wonka.apply.work import (
-    DailyBudgetError,
-    Work,
-    settle_daily_spend,
-    start_daily_count,
-)
+from wonka.apply.work import DailyBudgetError, Work
 from wonka.clean.retention import finish
 from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
@@ -99,6 +94,7 @@ from wonka.workspace.log import (
     StepTimes,
     has_open_pull_request,
 )
+from wonka.workspace.usage import record_usage
 
 _MAX_BRANCH_SLUG_CHARS = 50
 _DAILY_BUDGET_STOPPED = (
@@ -469,12 +465,11 @@ def _amend_plan(
 
 
 def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
-    """Carry the issue as far as one call can, settling today's spend as it ends."""
-    start_daily_count(workspace, log.data)
+    """Carry the issue as far as one call can, saving what it used as it ends."""
     try:
         return _apply_run(workspace, log, plan, waiting)
     finally:
-        settle_daily_spend(workspace, log.data)
+        record_usage(workspace, log.data)
 
 
 def _apply_run(

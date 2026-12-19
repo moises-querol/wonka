@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from wonka.store import Store
+from wonka.store import Store, UsageGroup, UsageTotal
 from wonka.workspace.issue import tokens
 
 
@@ -41,50 +41,38 @@ def daily_tokens_spent(store: Store, slug: str) -> int:
     return store.daily_tokens(slug, _today())
 
 
-def record_daily_tokens(store: Store, slug: str, delta: int) -> None:
-    """Add `delta` tokens to today's total for issues changing `slug`.
-
-    The store adds them in one step, so spends of concurrent `serve` workers
-    all add up.
-    """
-    store.add_daily_tokens(slug, _today(), delta)
-
-
 @dataclass(frozen=True)
-class DailyUsage:
-    """What issues changing a repository spent on a UTC day.
+class TodaysBudget:
+    """What issues changing a repository spent today, in UTC, and may still.
 
-    Only today has a limit and a reset time: which limit a past day had is not
-    recorded. `limit` and `left` are None too while no limit is set.
+    `limit` and `left` are None while no daily limit is set.
     """
 
     repository: str
-    day: date
     tokens: int
-    limit: int | None = None
-    left: int | None = None
-    resets_at: datetime | None = None
+    limit: int | None
+    left: int | None
+    resets_at: datetime
 
 
-def daily_usage(store: Store, days: int, limit: int | None) -> list[DailyUsage]:
-    """The usage of the last `days` UTC days, today included and first.
-
-    A day or repository with no tokens counted is left out. `limit` is the
-    daily limit now set, if any.
-    """
+def todays_budgets(store: Store, limit: int | None) -> list[TodaysBudget]:
+    """Today's budget of every repository that used tokens today."""
     today = _today()
-    # No day comes before the first one a date can hold, however many are asked.
-    first = date.fromordinal(max(today.toordinal() - days + 1, 1))
     return [
-        DailyUsage(
+        TodaysBudget(
             total.repository,
-            total.day,
             total.tokens,
             limit,
             None if limit is None else max(limit - total.tokens, 0),
             _reset_after(today),
         )
-        if total.day == today
-        else DailyUsage(total.repository, total.day, total.tokens)
-        for total in store.daily_tokens_since(first)
+        for total in store.usage(today, "day")
+        if total.label == today.isoformat()
     ]
+
+
+def usage(store: Store, days: int, group: UsageGroup) -> list[UsageTotal]:
+    """What was used in the last `days` UTC days, today included, by `group`."""
+    # No day comes before the first one a date can hold, however many are asked.
+    first = date.fromordinal(max(_today().toordinal() - days + 1, 1))
+    return store.usage(first, group)

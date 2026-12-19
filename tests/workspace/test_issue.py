@@ -238,3 +238,21 @@ def test_a_step_a_call_died_in_keeps_its_start_and_no_finish() -> None:
         raise KeyboardInterrupt
 
     assert entry == {"started_at": "2026-01-01T00:00:00+00:00"}
+
+
+def test_cache_writes_reported_by_lifetime_count_as_cache_writes() -> None:
+    usage = {
+        "input_tokens": 1000,
+        "output_tokens": 1,
+        "input_token_details": {
+            "cache_read": 600,
+            # LangChain leaves the total at 0 when it has the split.
+            "cache_creation": 0,
+            "ephemeral_5m_input_tokens": 30,
+            "ephemeral_1h_input_tokens": 70,
+        },
+    }
+
+    assert tokens(usage) == Counter(
+        input=300, cache_read=600, cache_creation=100, output=1
+    )

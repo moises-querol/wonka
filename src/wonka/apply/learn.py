@@ -18,6 +18,7 @@ from wonka.settings import keeps_lessons, model_settings
 from wonka.workspace.audit import audit_log, deciding_runs
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import LearnedLesson, LessonKind, Log, Round, Run
+from wonka.workspace.usage import record_usage
 
 _KINDS: dict[LessonKind, str] = {
     "implement": (
@@ -226,5 +227,7 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
                 file=sys.stderr,
             )
             return False
+        finally:
+            record_usage(workspace, log.data)
     log.set(merged_lessons=learned)
     return True

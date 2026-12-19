@@ -18,7 +18,6 @@ from wonka.store import branch
 from wonka.store.sqlite import DATABASE, SQLiteStore
 from wonka.store.store import (
     Checks,
-    DayTokens,
     HistoryKey,
     HistoryRow,
     IssueHeldError,
@@ -40,12 +39,14 @@ from wonka.store.store import (
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    UsageGroup,
+    UsageRow,
+    UsageTotal,
     WaitingIssue,
 )
 
 __all__ = [
     "Checks",
-    "DayTokens",
     "HistoryKey",
     "HistoryRow",
     "IssueHeldError",
@@ -67,6 +68,9 @@ __all__ = [
     "SummaryFilter",
     "SummaryPage",
     "SummarySort",
+    "UsageGroup",
+    "UsageRow",
+    "UsageTotal",
     "WaitingIssue",
     "open_store",
     "substitute",

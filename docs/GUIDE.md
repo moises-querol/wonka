@@ -1267,23 +1267,27 @@ wonka status --all --json | jq '.[] | {issue, status, seconds, tokens}'
 `wonka clean` keeps the logs for `[retention]` `record_days`, so both work
 after merging.
 
-`wonka usage` shows the tokens that issues changing each repository spent
-today, in UTC:
+`wonka usage` shows what the model calls for each repository used today, in
+UTC: their requests and tokens by kind, and how much of the daily limit is
+left.
 
 ```bash
-wonka usage
+wonka usage --by model --days 7
 ```
 
-- With `[budget]` `max_tokens_per_repository_per_day` set, it also shows the
-  limit, the tokens left, and when the count starts again, in the host's time
-  zone.
-- `--days <n>` adds the earlier days of the last `n`, without a limit, as
-  Wonka does not record which one a past day had.
-- `--json` prints the same rows as a JSON list, for scripts: `repository`,
-  `day`, `tokens`, `limit`, `left`, and `resets_at`, null where the table has
-  no value.
-- A running step's tokens are added at its round boundaries, so the total can
-  lag behind it. Repositories with no tokens counted are left out.
+- `--by` adds the usage up by `day` (the default), `hour`, `model`, `role`, or
+  `issue`.
+- `--days <n>` shows the last `n` UTC days, today included.
+- `INPUT` leaves out the tokens read from and written to the provider's cache,
+  and `CACHE HIT` is the share of all input read from it. `OUTPUT` includes
+  `THINKING`.
+- `--json` prints the exact counts for scripts: `usage`, one object per row,
+  with the failed requests and seconds too, and `today`, one per repository,
+  with its `tokens`, `limit`, `left`, and `resets_at`.
+- A running step's usage is added at its round boundaries, so the totals can
+  lag behind it.
+- The usage is kept per hour, issue, role, model, and effort after the issue's
+  log is deleted. It holds no prices.
 
 A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
@@ -1382,7 +1386,7 @@ Running the estimate again as issues merge moves rows towards `project`.
     `disabled`), and where it came from: the issue it was learned on, a
     compilation, or a person.
   - `baselines`: the default-branch tree whose tests last passed.
-  - `budgets`: the tokens spent per repository and UTC day.
+  - `usage`: what model calls used per UTC hour, issue, role, model, and effort.
   - `outages`: each model whose provider refused, why, and since when.
   - `messages`: a digest of the last message `work` printed on each issue.
   - `history`: one row per finished issue and model, which `wonka estimate`
@@ -1518,6 +1522,7 @@ merged or closed.
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
 | Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the issue last made progress |
 | History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
+| Usage of model calls: requests, seconds, and tokens per hour, issue number, role, model, and effort, which `wonka usage` reads | `wonka.db` | Never |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
 | Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` | With the repository's last issue folder |

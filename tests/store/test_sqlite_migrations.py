@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from alembic.script import ScriptDirectory
+from helpers import spend
 from revisions import HEAD, NEXT, after_head
 
 from wonka.git import IssueReference
@@ -77,7 +78,7 @@ def _populated(path: Path) -> SQLiteStore:
         ],
     )
     store.save_baseline(SLUG, "abc123")
-    store.add_daily_tokens(SLUG, date(2026, 1, 1), 1000)
+    spend(store, SLUG, date(2026, 1, 1), 1000)
     store.record_outage(Outage("model", "2026-01-01T00:00:00+00:00", "unavailable"))
     return store
 
@@ -113,7 +114,7 @@ def test_an_older_database_is_backed_up_then_upgraded_keeping_every_row(
     assert store.baseline(SLUG) == "abc123"
     assert _revision(path) == NEXT
     after = _dump(path)
-    for table in ("repositories", "issues", "lessons", "budgets", "outages"):
+    for table in ("repositories", "issues", "lessons", "usage", "outages"):
         assert after[table] == before[table], table
     assert after["baselines"] == [(*row, "tree abc") for row in before["baselines"]]
     backup = store.backup_path(HEAD)

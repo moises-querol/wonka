@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Unpack, cast
 
 from wonka.git import GitHubHost, IssueReference
+from wonka.providers import CACHE_WRITES
 from wonka.redact import log_tail
 from wonka.store import Store, open_store
 from wonka.workspace.log import (
@@ -62,7 +63,7 @@ def tokens(value: object) -> Counter[str]:
     details = value.get("input_token_details")
     details = details if isinstance(details, dict) else {}
     cache_read = _number(details, "cache_read")
-    cache_creation = _number(details, "cache_creation")
+    cache_creation = sum(_number(details, kind) for kind in CACHE_WRITES)
     uncached = _number(value, "input_tokens") - cache_read - cache_creation
     return Counter(
         input=max(uncached, 0),

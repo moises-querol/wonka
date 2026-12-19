@@ -6,7 +6,6 @@ import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,7 @@ from alembic.script import ScriptDirectory
 from revisions import HEAD, NEXT, after_head
 
 from wonka.git import IssueReference
-from wonka.store import Lesson, Outage, SchemaChangedError, schema
+from wonka.store import Lesson, Outage, SchemaChangedError, UsageRow, schema
 from wonka.store.sqlite import SQLiteStore
 
 Move = Callable[[Path, str], None]
@@ -95,7 +94,15 @@ def _populated(path: Path) -> SQLiteStore:
     """A store at the head with rows in every table, markers among them."""
     store = SQLiteStore(path)
     store.save_log(ISSUE, _log("Fix it", 2))
-    store.save_log(CHILD, _log("Child", 1))
+    # Its usage is what the revision of the `usage` table fills its rows from.
+    planning = {
+        "model": "m",
+        "started_at": "2026-01-01T12:00:00+00:00",
+        "usage": {"input_tokens": 1000, "output_tokens": 0},
+    }
+    store.save_log(
+        CHILD, {**_log("Child", 1), "repository": SLUG, "planning": [planning]}
+    )
     store.save_log(IssueReference("acme", "widgets", 45), _log("Not started", 0))
     store.save_plan(CHILD, "child plan")
     store.set_parent(CHILD, ISSUE)
@@ -109,7 +116,8 @@ def _populated(path: Path) -> SQLiteStore:
         ],
     )
     store.save_baseline(SLUG, "abc123")
-    store.add_daily_tokens(SLUG, date(2026, 1, 1), 1000)
+    row = UsageRow("2026-01-01T12", "plan", "m", "", requests=1, input=1000)
+    store.save_usage(CHILD, SLUG, [row])
     store.record_outage(Outage("model", "2026-01-01T00:00:00+00:00", "unavailable"))
     return store
 

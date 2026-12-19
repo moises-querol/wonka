@@ -1,4 +1,4 @@
-"""The `usage` command: each repository's tokens per UTC day."""
+"""The `usage` command: what model calls used, and today's limit."""
 
 from __future__ import annotations
 
@@ -13,13 +13,24 @@ import pytest
 from helpers import configure
 
 from wonka import cli
-from wonka.store import Store, open_store
+from wonka.git import IssueReference
+from wonka.store import Store, UsageRow, open_store
 from wonka.workspace import budget as budget_module
 
 TODAY = date(2026, 1, 15)
-YESTERDAY = date(2026, 1, 14)
-LAST_WEEK = date(2026, 1, 8)
-HEADER = ["REPOSITORY", "DAY (UTC)", "TOKENS", "LIMIT", "LEFT", "RESETS"]
+SMALL = "ollama:small"
+LIMIT = "[budget]\nmax_tokens_per_repository_per_day = 80_000_000\n"
+COLUMNS = [
+    "REQUESTS",
+    "INPUT",
+    "CACHE READ",
+    "CACHE WRITE",
+    "OUTPUT",
+    "THINKING",
+    "CACHE HIT",
+    "TOTAL",
+]
+WIDGETS_TODAY = ["31", "1.0M", "8.0M", "1.0M", "500.0K", "200.0K", "80%", "10.5M"]
 
 
 @pytest.fixture(autouse=True)
@@ -35,32 +46,64 @@ def _host_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture
 def store(tmp_path: Path) -> Store:
-    """Two repositories with tokens today, one of them on earlier days too."""
+    """Two repositories used today, one of them on earlier days too."""
     store = open_store(tmp_path / "workspace")
-    store.add_daily_tokens("acme/widgets", TODAY, 57_547_858)
-    store.add_daily_tokens("acme/gadgets", TODAY, 950)
-    store.add_daily_tokens("acme/widgets", YESTERDAY, 12_300)
-    store.add_daily_tokens("acme/widgets", LAST_WEEK, 5)
+    store.save_usage(
+        IssueReference("acme", "widgets", 42),
+        "acme/widgets",
+        [
+            UsageRow(
+                "2026-01-15T09",
+                "implement",
+                "openai:big",
+                "high",
+                requests=30,
+                failed=1,
+                seconds=90.5,
+                input=999_000,
+                output=500_000,
+                reasoning=200_000,
+                cache_read=8_000_000,
+                cache_write=1_000_000,
+            ),
+            UsageRow("2026-01-15T08", "plan", SMALL, "", requests=1, input=1000),
+            UsageRow("2026-01-14T23", "plan", SMALL, "", requests=2, input=50),
+            UsageRow("2026-01-08T00", "plan", SMALL, "", requests=3, input=5),
+        ],
+    )
+    store.save_usage(
+        IssueReference("acme", "gadgets", 7),
+        "acme/gadgets",
+        [UsageRow("2026-01-15T09", "plan", "openai:big", "high", requests=1, output=9)],
+    )
     return store
 
 
-def _table(capsys: pytest.CaptureFixture[str], *options: str) -> list[list[str]]:
-    """The printed table, each row split into its filled cells."""
+def _output(capsys: pytest.CaptureFixture[str], *options: str) -> list[list[str]]:
+    """The printed lines, each table row split into its cells."""
     assert cli.main(["usage", *options]) == 0
     lines = capsys.readouterr().out.splitlines()
     return [re.split(r"\s{3,}", line) for line in lines]
 
 
-def test_usage_shows_todays_tokens_against_the_limit(
+def test_usage_shows_todays_tokens_by_kind_and_the_limit(
     store: Store, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure("[budget]\nmax_tokens_per_repository_per_day = 80_000_000\n")
-    resets = "2026-01-16 01:00 CET"
+    configure(LIMIT)
 
-    assert _table(capsys) == [
-        HEADER,
-        ["acme/gadgets", "2026-01-15", "950", "80.0M", "80.0M", resets],
-        ["acme/widgets", "2026-01-15", "57.5M", "80.0M", "22.5M", resets],
+    assert _output(capsys) == [
+        ["REPOSITORY", "DAY (UTC)", *COLUMNS],
+        ["acme/gadgets", "2026-01-15", "1", "0", "0", "0", "9", "0", "9"],
+        ["acme/widgets", "2026-01-15", *WIDGETS_TODAY],
+        [""],
+        [
+            "Today acme/gadgets used 9 of 80.0M tokens, 80.0M left; "
+            "the count starts again at 2026-01-16 01:00 CET."
+        ],
+        [
+            "Today acme/widgets used 10.5M of 80.0M tokens, 69.5M left; "
+            "the count starts again at 2026-01-16 01:00 CET."
+        ],
     ]
 
 
@@ -69,52 +112,58 @@ def test_nothing_is_left_once_the_limit_is_passed(
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 1000\n")
 
-    _, gadgets, widgets = _table(capsys)
+    (last,) = _output(capsys)[-1]
 
-    assert gadgets[3:5] == ["1.0K", "50"]
-    assert widgets[3:5] == ["1.0K", "0"]
+    assert last.startswith("Today acme/widgets used 10.5M of 1.0K tokens, 0 left;")
 
 
 def test_usage_says_when_there_is_no_limit(
     store: Store, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _table(capsys) == [
-        HEADER,
-        ["acme/gadgets", "2026-01-15", "950", "none"],
-        ["acme/widgets", "2026-01-15", "57.5M", "none"],
-    ]
+    (last,) = _output(capsys)[-1]
+
+    assert last == "Today acme/widgets used 10.5M tokens; no daily limit is set."
+
+
+@pytest.mark.parametrize(
+    ("group", "header", "labels"),
+    [
+        ("hour", "HOUR (UTC)", ["2026-01-15 09:00", "2026-01-15 08:00"]),
+        ("model", "MODEL", ["openai:big", SMALL]),
+        ("role", "ROLE", ["implement", "plan"]),
+        ("issue", "ISSUE", ["acme/widgets#42"]),
+    ],
+)
+def test_usage_is_shown_by_group(
+    store: Store,
+    capsys: pytest.CaptureFixture[str],
+    group: str,
+    header: str,
+    labels: list[str],
+) -> None:
+    first, *rows = _output(capsys, "--by", group)
+
+    assert first[1] == header
+    assert [row[1] for row in rows if row[0] == "acme/widgets"] == labels
 
 
 @pytest.mark.parametrize(
     ("days", "earlier"),
     [
-        ("2", [["acme/widgets", "2026-01-14", "12.3K"]]),
-        ("7", [["acme/widgets", "2026-01-14", "12.3K"]]),
-        (
-            "8",
-            [
-                ["acme/widgets", "2026-01-14", "12.3K"],
-                ["acme/widgets", "2026-01-08", "5"],
-            ],
-        ),
-        (
-            "999999999999",
-            [
-                ["acme/widgets", "2026-01-14", "12.3K"],
-                ["acme/widgets", "2026-01-08", "5"],
-            ],
-        ),
+        ("1", []),
+        ("2", ["2026-01-14"]),
+        ("7", ["2026-01-14"]),
+        ("8", ["2026-01-14", "2026-01-08"]),
+        ("999999999999", ["2026-01-14", "2026-01-08"]),
     ],
 )
-def test_days_adds_earlier_days_newest_first_without_a_limit(
-    store: Store,
-    capsys: pytest.CaptureFixture[str],
-    days: str,
-    earlier: list[list[str]],
+def test_days_adds_the_earlier_days_newest_first(
+    store: Store, capsys: pytest.CaptureFixture[str], days: str, earlier: list[str]
 ) -> None:
-    configure("[budget]\nmax_tokens_per_repository_per_day = 80_000_000\n")
+    table = _output(capsys, "--days", days)
 
-    assert _table(capsys, "--days", days)[3:] == earlier
+    shown = [row[1] for row in table[1:] if row[0] == "acme/widgets"]
+    assert shown == ["2026-01-15", *earlier]
 
 
 def test_fewer_days_than_one_are_refused(capsys: pytest.CaptureFixture[str]) -> None:
@@ -125,29 +174,33 @@ def test_fewer_days_than_one_are_refused(capsys: pytest.CaptureFixture[str]) -> 
     assert "--days: must be a positive integer" in capsys.readouterr().err
 
 
-def test_json_gives_exact_counts_and_null_for_what_is_empty(
+def test_json_gives_exact_counts(
     store: Store, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure("[budget]\nmax_tokens_per_repository_per_day = 80_000_000\n")
+    configure(LIMIT)
 
-    assert cli.main(["usage", "--json", "--days", "2"]) == 0
+    assert cli.main(["usage", "--json", "--by", "model"]) == 0
 
-    _, widgets, yesterday = json.loads(capsys.readouterr().out)
-    assert widgets == {
+    found = json.loads(capsys.readouterr().out)
+    assert found["usage"][1] == {
         "repository": "acme/widgets",
-        "day": "2026-01-15",
-        "tokens": 57_547_858,
-        "limit": 80_000_000,
-        "left": 22_452_142,
-        "resets_at": "2026-01-16T01:00:00+01:00",
+        "model": "openai:big",
+        "requests": 30,
+        "failed": 1,
+        "seconds": 90.5,
+        "input": 999_000,
+        "output": 500_000,
+        "reasoning": 200_000,
+        "cache_read": 8_000_000,
+        "cache_write": 1_000_000,
+        "tokens": 10_499_000,
     }
-    assert yesterday == {
+    assert found["today"][1] == {
         "repository": "acme/widgets",
-        "day": "2026-01-14",
-        "tokens": 12_300,
-        "limit": None,
-        "left": None,
-        "resets_at": None,
+        "tokens": 10_500_000,
+        "limit": 80_000_000,
+        "left": 69_500_000,
+        "resets_at": "2026-01-16T01:00:00+01:00",
     }
 
 
@@ -156,21 +209,22 @@ def test_json_has_no_limit_when_none_is_set(
 ) -> None:
     assert cli.main(["usage", "--json"]) == 0
 
-    for record in json.loads(capsys.readouterr().out):
-        assert (record["limit"], record["left"], record["resets_at"]) == (None,) * 3
+    for record in json.loads(capsys.readouterr().out)["today"]:
+        assert (record["limit"], record["left"]) == (None, None)
 
 
 @pytest.mark.parametrize(
     ("options", "printed"),
     [
-        ([], "No tokens counted today, in UTC.\n"),
-        (["--days", "7"], "No tokens counted in the last 7 days, in UTC.\n"),
-        (["--json"], "[]\n"),
+        ([], "No tokens used today, in UTC.\n"),
+        (["--days", "7"], "No tokens used in the last 7 days, in UTC.\n"),
     ],
 )
-def test_usage_with_no_tokens_counted(
+def test_usage_with_no_tokens_used(
     capsys: pytest.CaptureFixture[str], options: list[str], printed: str
 ) -> None:
     assert cli.main(["usage", *options]) == 0
-
     assert capsys.readouterr().out == printed
+
+    assert cli.main(["usage", "--json", *options]) == 0
+    assert json.loads(capsys.readouterr().out) == {"usage": [], "today": []}
