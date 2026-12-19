@@ -18,6 +18,8 @@ from functools import partial
 from pathlib import Path
 
 from wonka import install_record, sandbox
+from wonka.lockfiles import rule
+from wonka.lockfiles.model import Reader
 from wonka.redact import log_tail
 from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
 from wonka.workspace.log import CodeStep
@@ -74,15 +76,27 @@ def _recorded(
 
 
 def install_dependencies(
-    repository: Path, toolchains: Sequence[Toolchain], timeout: int
+    repository: Path,
+    toolchains: Sequence[Toolchain],
+    timeout: int,
+    approved: Sequence[Reader],
 ) -> None:
     """Run each toolchain's install command in its folder of a clone.
+
+    Each of `approved` reads the files of a commit, such as the base branch's,
+    whose packages an install may fetch. Any other package raises
+    `LockFileError` before the first install, and also before an install that
+    would be skipped. The check repeats before each later install, since the
+    ones before it ran code that could change the clone.
 
     An install is skipped while what it reads is unchanged since the folder's
     last one, as `install_record` decides. The lock file is installed as
     committed and never rewritten, so installing leaves no change in the clone.
     """
-    for toolchain in toolchains:
+    rule.check(repository, toolchains, approved)
+    for index, toolchain in enumerate(toolchains):
+        if index:
+            rule.check(repository, (toolchain,), approved)
         _install(repository, toolchain, timeout)
 
 

@@ -14,6 +14,7 @@ from helpers import (
     PYTHON_DEFAULTS,
     PYTHON_IMAGE,
     SANDBOX_IMAGE,
+    own_files,
 )
 
 from wonka import environment
@@ -83,7 +84,7 @@ def install(clone: Path, toolchain: Toolchain = PYTHON_DEFAULTS) -> list[str]:
         yield
 
     with recording(record):
-        install_dependencies(clone, (toolchain,), 60)
+        install_dependencies(clone, (toolchain,), 60, (own_files(clone),))
     return steps
 
 
@@ -102,7 +103,7 @@ def test_a_changed_file_the_install_reads_installs_again(
     clone: Path, installs: Installs, changed: str
 ) -> None:
     install(clone)
-    (clone / changed).write_text("changed\n", encoding="utf-8")
+    (clone / changed).write_text("# changed\n", encoding="utf-8")
 
     assert install(clone) == ["install"]
 
@@ -153,7 +154,9 @@ def test_a_node_folder_is_skipped_while_its_modules_are_there(
 ) -> None:
     web = replace(NODE_DEFAULTS, folder="web")
     (clone / "web").mkdir()
-    (clone / "web" / "package-lock.json").write_text("{}", encoding="utf-8")
+    (clone / "web" / "package-lock.json").write_text(
+        '{"lockfileVersion": 3, "packages": {}}', encoding="utf-8"
+    )
 
     install(clone, web)
     install(clone, web)

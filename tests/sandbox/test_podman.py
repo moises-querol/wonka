@@ -145,7 +145,7 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
     monkeypatch.setenv("GH_TOKEN", "secret")
     cache = tmp_path / "acme" / "widgets" / ".uv-cache"
 
-    install_dependencies(clone, (PYTHON,), 60)
+    install_dependencies(clone, (PYTHON,), 60, ())
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -178,7 +178,7 @@ def test_go_install_mounts_its_caches_and_sets_their_variables(
     clone.mkdir(parents=True)
     cache = tmp_path / "acme" / "widgets" / ".go-cache"
 
-    install_dependencies(clone, (GO,), 60)
+    install_dependencies(clone, (GO,), 60, ())
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -314,7 +314,7 @@ def test_node_install_runs_npm_ci_with_the_shared_npm_cache(
     clone.mkdir(parents=True)
     cache = tmp_path / "acme" / "widgets" / ".npm-cache"
 
-    install_dependencies(clone, (NODE,), 60)
+    install_dependencies(clone, (NODE,), 60, ())
 
     (call,) = podman_calls
     assert call["arguments"] == sandbox_arguments(
@@ -530,7 +530,7 @@ def test_the_sandboxed_tests_use_xdist_only_when_the_clone_has_it(
 @pytest.mark.parametrize(
     "run",
     [
-        lambda repository: install_dependencies(repository, (PYTHON,), 60),
+        lambda repository: install_dependencies(repository, (PYTHON,), 60, ()),
         lambda repository: environment.run_module(repository, PYTHON, ["pytest"], 30),
         lambda repository: environment.run_program(
             repository, PYTHON, ["make", "lint"], 30
@@ -558,7 +558,7 @@ def test_a_folders_toolchain_works_in_its_folder_with_its_tools_first(
     cache = tmp_path / "acme" / "widgets" / ".npm-cache"
     web = replace(NODE, folder="web")
 
-    install_dependencies(clone, (web,), 60)
+    install_dependencies(clone, (web,), 60, ())
     environment.run_tests(clone, web, "npm test", 30)
 
     install, test = podman_calls

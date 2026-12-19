@@ -226,12 +226,12 @@ def origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchains, timeout: None,
+        lambda repository, toolchains, timeout, approved: None,
     )
     monkeypatch.setattr(
         apply_work,
         "install_dependencies",
-        lambda repository, toolchains, timeout: None,
+        lambda repository, toolchains, timeout, approved: None,
     )
     return remote
 

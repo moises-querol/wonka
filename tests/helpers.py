@@ -249,6 +249,16 @@ def commit_file(repository: Path, name: str, content: str) -> None:
     git(repository, "commit", "--message", f"Add {name}")
 
 
+def own_files(clone: Path) -> Callable[[str], str | None]:
+    """Return a reader that approves every package the clone already has."""
+
+    def read(path: str) -> str | None:
+        file = clone / path
+        return file.read_text(encoding="utf-8") if file.is_file() else None
+
+    return read
+
+
 def writes(
     name: str, content: str = "VALUE = 1\n", report: str = "Changed files."
 ) -> Step:

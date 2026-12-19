@@ -86,7 +86,7 @@ def test_the_install_fetches_locked_with_the_network_and_the_shared_cargo_home(
     repository = clone(tmp_path)
     cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
 
-    install_dependencies(repository, (RUST,), 60)
+    install_dependencies(repository, (RUST,), 60, ())
 
     (run,) = fake.runs()
     assert run[-4:] == [RUST_IMAGE, "cargo", "fetch", "--locked"]

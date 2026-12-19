@@ -581,7 +581,9 @@ def _apply_run(
     toolchains = resolve_toolchain(repository.path, slug)
     record(log.data, loaded, toolchains)
     with log.step("install"):
-        install_dependencies(repository.path, toolchains, command_timeout())
+        install_dependencies(
+            repository.path, toolchains, command_timeout(), repository.approved_files()
+        )
         repository.check_protected(committed=False)
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference, issue):

@@ -51,7 +51,7 @@ def test_the_install_may_download_a_python_into_the_shared_uv_cache(
 ) -> None:
     cache = clone.parent.parent / ".uv-cache"
 
-    install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
 
     (install,) = podman_calls
     assert install[install.index(PYTHON_IMAGE) + 1 :] == ["uv", "sync", "--frozen"]
@@ -66,7 +66,7 @@ def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
     cache = clone.parent.parent / ".uv-cache"
     pythons = cache / "python"
 
-    install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
     environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
     environment.run_program(clone, PYTHON_DEFAULTS, ["uv", "run", "ruff"], 60)
 
