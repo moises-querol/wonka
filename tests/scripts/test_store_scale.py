@@ -181,9 +181,12 @@ def test_the_report_times_every_read_and_plans_its_statements(
                 step.startswith("SCAN history") for step in statement["scans"]
             ), name
             assert not any("TEMP B-TREE" in step for step in statement["plan"]), name
-    # The inbox reads each waiting issue's log by one query, listed once.
+    # The inbox reads every waiting issue by one query of the unfinished
+    # ones, and no log.
     inbox = report["timings"]["/api/inbox"]["statements"]
-    assert len({each["sql"] for each in inbox}) == len(inbox)
-    assert max(each["per_call"] for each in inbox) >= int(40 * SHAPE.waiting_share)
+    (waiting,) = [each for each in inbox if "FROM issues" in each["sql"]]
+    assert waiting["per_call"] == 1
+    assert any("issues_unfinished" in step for step in waiting["plan"]), waiting
+    assert not any("FROM runs" in each["sql"] for each in inbox)
     assert report["rows"]["issues"] >= 240
     assert {"issues", "runs", "history"} <= set(report["sizes"])

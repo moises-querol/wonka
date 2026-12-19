@@ -102,6 +102,17 @@ def test_an_entry_links_to_its_pull_request_or_else_to_its_issue(
     assert second.issue_url == "https://github.com/acme/widgets/issues/2"
 
 
+def test_an_issue_whose_log_has_no_url_links_to_its_github_page(
+    store: Store,
+) -> None:
+    save(store, 1, issue={"title": "Fix it"}, waiting=waiting("2026-12-01T10:00:00"))
+
+    (entry,) = inbox(store).entries
+
+    assert entry.url == entry.issue_url == "https://github.com/acme/widgets/issues/1"
+    assert entry.title == "Fix it"
+
+
 @pytest.mark.parametrize("status", ["merged", "closed"])
 def test_a_finished_issue_never_waits(store: Store, status: str) -> None:
     save(store, 1, status=status, waiting=waiting("2026-12-01T10:00:00+00:00"))
@@ -119,6 +130,20 @@ def test_a_finished_issue_never_waits(store: Store, status: str) -> None:
             "version": LOG_VERSION,
             "status": "planned",
             "waiting": waiting("yesterday"),
+        },
+        {
+            "version": LOG_VERSION + 1,
+            "status": "planned",
+            "waiting": waiting("2026-12-01T09:00:00+00:00"),
+        },
+        {
+            "status": "planned",
+            "waiting": waiting("2026-12-01T09:00:00+00:00"),
+        },
+        {
+            "version": LOG_VERSION,
+            "status": "planned",
+            "waiting": {"situation": "attention", "since": "2026-12-01T09:00:00"},
         },
     ],
 )
@@ -146,27 +171,26 @@ def test_a_schema_change_is_the_inbox_s_error(
     def changed(*_: object, **__: object) -> None:
         raise SchemaChangedError("wonka.db has schema revision 9.")
 
-    monkeypatch.setattr(store, "summaries", changed)
+    monkeypatch.setattr(store, "waiting_issues", changed)
 
     assert inbox(store) == Inbox(
         entries=[], error="wonka.db has schema revision 9. Restart the dashboard."
     )
 
 
-def test_only_the_logs_of_waiting_issues_are_read(
-    store: Store, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_no_log_is_read_whole(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The store's columns hold every field an entry shows."""
     save(store, 1, waiting=waiting("2026-12-01T10:00:00+00:00"))
     save(store, 2)
     save(store, 3, "acme/gadgets", waiting=waiting("2026-12-02T10:00:00+00:00"))
-    read: list[tuple[str, int]] = []
+    read: list[IssueReference] = []
     log = store.log
 
     def spy(issue: IssueReference) -> dict[str, object] | None:
-        read.append((issue.slug, issue.number))
+        read.append(issue)
         return log(issue)
 
     monkeypatch.setattr(store, "log", spy)
 
     assert [entry.number for entry in inbox(store).entries] == [1, 3]
-    assert sorted(read) == [("acme/gadgets", 3), ("acme/widgets", 1)]
+    assert read == []

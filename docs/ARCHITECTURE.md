@@ -101,6 +101,7 @@ src/wonka/          # the package
     history_rows.py #   the SQL of `history`: rows written, and an estimate's reads
     lesson_rows.py  #   the SQL of `lessons` and the lessons it reads back
     summaries.py    #   the SQL of issue summaries: keyset pages and grouped counts
+    waiting_rows.py #   the SQL of the inbox: the waiting issues' columns
     pull_requests.py #  the SQL of `pull_requests`: each pull request's state
     tables.py       #   the schema at the head, declared for Alembic to compare against
     schema.py       #   the schema's revision check, its upgrades and downgrades, and backups
@@ -425,6 +426,11 @@ the root of the workspace, through the standard library's `sqlite3`:
   - Since revision `0006`, all but `branch` are stored: computed as the log is
     saved, not as they are read, so summaries filter and count them without
     parsing a log. `branch` is computed as it is read.
+  - Revision `0010` adds `waiting_phase`, `waiting_next_step`,
+    `waiting_since`, `issue_url`, `pull_request_url`, and `log_version`
+    (the log's `version`), computed as they are read, for the inbox.
+  - Each column names a path in the log, so a log version that moves one
+    of those paths needs a revision that changes its column too.
   - Revision `0005` adds `waiting` by copying `issues`: a column SQLite adds
     in place lands on the last column's line of the table's SQL, which
     SQLAlchemy then reads as part of that column's expression.
@@ -512,6 +518,11 @@ the root of the workspace, through the standard library's `sqlite3`:
   - A page scans `issues_summarized` by name (`INDEXED BY`) and `CROSS JOIN`s
     `repositories` after `issues`: with a store's statistics, SQLite would
     sort a whole other index or read the table instead.
+  - A page of `finished=False` scans `issues_unfinished` instead, and sorts
+    the few issues it holds rather than walk every issue.
+- `Store.waiting_issues` reads every unfinished issue that waits, with each
+  field the inbox shows, in one query by `issues_unfinished`; SQLite parses
+  only those rows' logs, for their columns computed as they are read.
 - `Store.count_summaries` counts, per repository, the issues each named
   filter matches, with one `SUM(CASE ...)` per filter.
   - Each filter is counted over only the issues it can match: the
@@ -1228,7 +1239,8 @@ on `127.0.0.1` only, with no authentication or TLS.
   Unknown paths answer 404 and other methods 405, as JSON.
 - The sidebar, the overview, and the lists' counts read no log: they come
   from `Store.count_summaries`. A list reads the logs of its shown rows
-  alone, for their traces; the inbox reads those of waiting issues alone.
+  alone, for their traces; the inbox reads none, from
+  `Store.waiting_issues`.
 - The list routes, `/api/issues` and a repository's, take `status`,
   `repository`, `q` (a title part), `sort` (`-` first for descending),
   `cursor`, `limit` (50, at most 200), `since`, and `stale_after`.
@@ -1261,6 +1273,8 @@ on `127.0.0.1` only, with no authentication or TLS.
 - The inbox lists each issue whose log records `waiting` and whose status is
   not finished, oldest `since` first, linked to its pull request or else its
   issue. The page fetches it on every poll.
+  - It leaves out a log of another version, and a `waiting` without its
+    phase, next step, or a valid `since`.
 - A bad log becomes an error card for that issue alone, and leaves the issue
   out of the inbox. A `SchemaChangedError`
   becomes a page-wide error asking for a restart, since the process reads one

@@ -1,14 +1,14 @@
 """The store kept in one SQLite database in the workspace.
 
 It, `history_rows`, `lesson_rows`, `pull_requests`, `runs`, `summaries`,
-`schema`, and the revisions in `migrations/` are the only modules that import
-`sqlite3` or hold SQL. The schema stays portable to Postgres: a log and a
-plan are JSON text, the plan as `wonka.plan.document` encodes it, a log's
-runs are rows of `runs`, times are ISO 8601 UTC text, ids are plain integer
-keys, and conflicts use `ON CONFLICT`, never `INSERT OR`. Every value is
-bound with the type its column declares, so nothing relies on SQLite's type
-affinity. Holding an issue keeps a `flock` on a file beside the database,
-which the kernel releases when the holder dies.
+`waiting_rows`, `schema`, and the revisions in `migrations/` are the only
+modules that import `sqlite3` or hold SQL. The schema stays portable to
+Postgres: a log and a plan are JSON text, the plan as `wonka.plan.document`
+encodes it, a log's runs are rows of `runs`, times are ISO 8601 UTC text,
+ids are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT
+OR`. Every value is bound with the type its column declares, so nothing
+relies on SQLite's type affinity. Holding an issue keeps a `flock` on a file
+beside the database, which the kernel releases when the holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name
@@ -38,6 +38,7 @@ from wonka.store import (
     runs,
     schema,
     summaries,
+    waiting_rows,
 )
 from wonka.store.flock import holding, is_held, schema_shared
 from wonka.store.lesson_rows import LessonStatus
@@ -56,6 +57,7 @@ from wonka.store.store import (
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    WaitingIssue,
 )
 from wonka.workspace.log import FINISHED, LessonKind
 
@@ -98,11 +100,6 @@ _holds_guard = threading.Lock()
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _utc(moment: datetime) -> str:
-    """A time as the store writes them, to compare with the ones it holds."""
-    return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def _split(slug: str) -> tuple[str, str]:
@@ -363,6 +360,10 @@ class SQLiteStore(Store):
             return summaries.counts(
                 connection, self.host.hostname, names, counts, where
             )
+
+    def waiting_issues(self) -> list[WaitingIssue]:
+        with self._reading() as connection:
+            return waiting_rows.read(connection, self.host.hostname)
 
     def plan(self, issue: IssueReference) -> str | None:
         document = self._issue_value(issue, "plan")
@@ -662,7 +663,7 @@ class SQLiteStore(Store):
             return self._delete_lessons(
                 connection,
                 "lessons.status = 'archived' AND lessons.updated_at < ?",
-                _utc(before),
+                summaries.utc(before),
             )
 
     def baseline(self, slug: str) -> str | None:

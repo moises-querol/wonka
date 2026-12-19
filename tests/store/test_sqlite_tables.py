@@ -106,9 +106,18 @@ def test_no_index_covers_a_column_computed_as_it_is_read(
             str(row[1]): int(row[6])
             for row in connection.execute("PRAGMA table_xinfo(issues)")
         }
-    assert {name for name, hidden in kept.items() if hidden == 2} == {"branch"}
+    read = {name for name, hidden in kept.items() if hidden == 2}
+    assert read == {
+        "branch",
+        "waiting_phase",
+        "waiting_next_step",
+        "waiting_since",
+        "issue_url",
+        "pull_request_url",
+        "log_version",
+    }
     assert {"status", "updated_at", "waiting"} <= indexed
-    assert "branch" not in indexed
+    assert not read & indexed
 
 
 def test_the_waiting_column_follows_the_log_as_it_changes(tmp_path: Path) -> None:

@@ -39,6 +39,7 @@ from wonka.store.store import (
     SummaryFilter,
     SummaryPage,
     SummarySort,
+    WaitingIssue,
 )
 
 __all__ = [
@@ -64,6 +65,7 @@ __all__ = [
     "SummaryFilter",
     "SummaryPage",
     "SummarySort",
+    "WaitingIssue",
     "open_store",
     "substitute",
 ]

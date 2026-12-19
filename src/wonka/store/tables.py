@@ -75,6 +75,15 @@ issues = sa.Table(
     ),
     # The situation of an issue that waits for a person; NULL when none does.
     sa.Column("waiting", sa.Text, _from_log("$.waiting.situation", stored=True)),
+    # What the inbox shows of a waiting issue, computed as it is read: the
+    # inbox reads them for the few unfinished issues that wait, parsing no
+    # log in Python. `log_version` lets it leave out a log it cannot read.
+    sa.Column("waiting_phase", sa.Text, _from_log("$.waiting.phase")),
+    sa.Column("waiting_next_step", sa.Text, _from_log("$.waiting.next_step")),
+    sa.Column("waiting_since", sa.Text, _from_log("$.waiting.since")),
+    sa.Column("issue_url", sa.Text, _from_log("$.issue.url")),
+    sa.Column("pull_request_url", sa.Text, _from_log("$.pull_request.url")),
+    sa.Column("log_version", sa.Integer, _from_log("$.version")),
     sa.UniqueConstraint("repository_id", "number"),
     # The issues with a log or plan that finished, by when, so a count of
     # those finished since a moment reads only them.

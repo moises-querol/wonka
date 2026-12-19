@@ -459,10 +459,75 @@ def test_counts_and_pages_read_indexes_not_the_logs(filled: Store) -> None:
             "issues_by_repository",
             "issues_unfinished",
             "issues_by_finished",
-            "issues_summarized",
+            "issues_unfinished",
         ),
         strict=True,
     ):
         assert f"USING INDEX {index}" in plan or (
             f"USING COVERING INDEX {index}" in plan
         ), plan
+
+
+def _page_plan(store: Store, where: SummaryFilter, sort: SummarySort) -> str:
+    """The query plan of the first page `where` and `sort` read."""
+    assert isinstance(store, SQLiteStore)
+    statements: list[str] = []
+    connection = store._connection()
+    connection.set_trace_callback(statements.append)
+    try:
+        store.summaries(where, sort, limit=2)
+    finally:
+        connection.set_trace_callback(None)
+    (statement,) = [each for each in statements if "FROM issues" in each]
+    return " / ".join(
+        str(row[3]) for row in connection.execute(f"EXPLAIN QUERY PLAN {statement}")
+    )
+
+
+@pytest.mark.parametrize("sort", ["number", "updated", "repository"])
+def test_a_page_of_only_unfinished_issues_scans_their_index(
+    filled: Store, sort: SummarySort
+) -> None:
+    """The few unfinished issues, not every issue the store ever held."""
+    plan = _page_plan(filled, SummaryFilter(waiting=True, finished=False), sort)
+
+    assert "USING INDEX issues_unfinished" in plan, plan
+
+
+@pytest.mark.parametrize(
+    "where",
+    [SummaryFilter(), SummaryFilter(finished=True), SummaryFilter(waiting=True)],
+)
+def test_a_page_that_can_hold_finished_issues_scans_the_summaries_index(
+    filled: Store, where: SummaryFilter
+) -> None:
+    plan = _page_plan(filled, where, "number")
+
+    assert "issues_summarized" in plan, plan
+
+
+@pytest.mark.parametrize(
+    ("sort", "descending", "numbers"),
+    [
+        ("updated", True, [6, 4, 3, 2, 1]),
+        ("created", False, [1, 2, 3, 4, 6]),
+        ("number", False, [1, 2, 3, 4, 6]),
+        ("number", True, [6, 4, 3, 2, 1]),
+        ("title", False, [1, 2, 3, 4, 6]),
+        ("status", False, [2, 3, 6, 1, 4]),
+        ("repository", False, [6, 1, 2, 3, 4]),
+    ],
+)
+def test_unfinished_issues_page_by_cursor_in_every_order(
+    filled: Store, sort: SummarySort, descending: bool, numbers: list[int]
+) -> None:
+    unfinished = SummaryFilter(finished=False)
+    seen: list[int] = []
+    cursor = None
+    for _ in range(4):
+        page = filled.summaries(unfinished, sort, descending, cursor, limit=2)
+        seen.extend(summary.number for summary in page.summaries)
+        if (cursor := page.cursor) is None:
+            break
+
+    assert seen == numbers
