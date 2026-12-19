@@ -7,10 +7,10 @@ two could go on forever without a limit.
 from __future__ import annotations
 
 import logging
-import sys
 from collections.abc import Sequence
 
 from wonka.git import Comment
+from wonka.output import print_warning
 from wonka.workspace.issue import IssueLog
 
 logger = logging.getLogger(__name__)
@@ -43,21 +43,19 @@ def count_run(
         log.set(bot_runs=runs)
         return
     log.set(bot_runs=runs, bot_stop="stopped")
-    print(
+    print_warning(
         f"{runs} runs in a row were started only by comments from bots, as many "
         "as [github] max_bot_runs allows. Later comments from bots on the pull "
         "request are ignored until a person's comment is addressed or the plan "
-        "changes.",
-        file=sys.stderr,
+        "changes."
     )
 
 
 def report_ignored(log: IssueLog) -> None:
     """Say that bots' comments are being ignored, when they are."""
     if ignoring_bots(log):
-        print(
+        print_warning(
             f"Comments from bots are ignored: {log.data.get('bot_runs', 0)} runs "
             "in a row were started only by them. Comment as a person or change "
-            "the plan to resume them.",
-            file=sys.stderr,
+            "the plan to resume them."
         )

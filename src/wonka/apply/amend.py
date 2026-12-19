@@ -218,7 +218,9 @@ def amend_criteria(
             _post(github, slug, pull_request.number, kept)
         return Amendment(plan, [call], refused)
     if _too_large(changes, len(criteria)):
-        logger.info("plan: the changes are too large to amend its criteria")
+        logger.info(
+            "Kept the plan's acceptance criteria because the changes were too large"
+        )
         _post(
             github,
             slug,
@@ -234,7 +236,7 @@ def amend_criteria(
     if issue_body is not None:
         sources.append("the edited issue")
     amended, record = _amended(plan, criteria, changes, ", ".join(sources))
-    logger.info("plan: amended %d acceptance criteria", len(record))
+    logger.info("Amended the plan's acceptance criteria (changes: %d)", len(record))
     listing = "\n".join(f"- {line}" for line in record)
     cause = (
         "the edited issue and these comments"
@@ -272,7 +274,7 @@ def _edited_body(log: IssueLog, issue: Issue | None, trust: Trust) -> str | None
     if current == log.data["issue_sha256"]:
         return None
     if issue.association not in trust.associations:
-        logger.info("issue: edited, but its author is not trusted, so it is not read")
+        logger.info("Ignored the edit of the issue because its author is not trusted")
         log.set(issue_sha256=current)
         return None
     return issue.body

@@ -154,6 +154,6 @@ def test_a_history_that_cannot_be_read_is_logged_and_the_records_still_go(
     assert read_log(folder) is None
     assert not folder.exists()
     output = capsys.readouterr().out
-    assert "ending: could not record the history" in output
+    assert "Could not record the history" in output
     assert "HTTP 502" in output
     assert stored_history(_store(tmp_path), "acme") == []

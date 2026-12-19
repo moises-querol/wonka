@@ -151,9 +151,9 @@ def test_real_agent_calls_tools_and_reports_and_logs_them_without_file_content(
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "SECRET = 1\n"
     assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py", "turn": 1}]
     assert caplog.messages == [
-        "implementation agent: started, limit of 10 steps",
+        "Started the implementation agent with a limit of 10 steps",
         "implementation agent: write_file(path='app.py')",
-        "implementation agent: finished after 1 tool calls; token usage {}",
+        "Finished the implementation agent after 1 tool calls; token usage {}",
     ]
 
 

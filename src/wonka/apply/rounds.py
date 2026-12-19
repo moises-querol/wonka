@@ -439,10 +439,10 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         work.check_cancelled()
         work.check_budget()
         if trigger == "conflicts":
-            checked = work.log.begin_round(CONFLICTS_CHECK)
+            checked = work.log.begin_round(CONFLICTS_CHECK, by_agent=False)
             earlier = reviewed_update(work)
         else:
-            checked = work.log.begin_round(MERGE_QUEUE_CHECK)
+            checked = work.log.begin_round(MERGE_QUEUE_CHECK, by_agent=False)
             earlier = _earlier_review(work, work.repository.working_tree())
         reviewed, update = earlier or (None, None)
         tests, unmet = test_and_review(work, checked, reviewed, update)
@@ -454,7 +454,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
     unmet_rounds: Counter[str] = Counter()
     refused: set[str] = set()
     started = work.repository.working_tree()
-    for _ in range(max_rounds()):
+    for left in reversed(range(max_rounds())):
         work.check_cancelled()
         work.check_budget()
         before = work.repository.working_tree()
@@ -478,25 +478,28 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             tried & refused or max(unmet_rounds.values(), default=0) >= MAX_UNMET_ROUNDS
         ):
             logger.info(
-                "round %d: the same failure came back, so the rounds stop",
+                "Stopped after round %d because the same failure came back",
                 entry["round"],
             )
             return Unfinished(failure, stalled=True)
         refused |= tried
         if stalled and another_chance:
             another_chance = False
-            if cut_short:
+            if cut_short and left:
                 logger.info(
-                    "round %d: reached its step or time limit before changing a file; "
-                    "the next round starts from its report",
+                    "Round %d reached its step or time limit before it changed a "
+                    "file, so the next round will start from its report",
                     entry["round"],
                 )
-            else:
+            elif left:
                 reason = "no_change"
-                logger.info("round %d: changed no file; one more round", entry["round"])
+                logger.info(
+                    "Round %d changed no file, so one more round will run",
+                    entry["round"],
+                )
         elif stalled:
             logger.debug(
-                "round %d: changed no file, so the rounds stop", entry["round"]
+                "Stopped after round %d because it changed no file", entry["round"]
             )
             return Unfinished(failure, stalled=True)
     return Unfinished(failure)

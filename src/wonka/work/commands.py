@@ -228,7 +228,11 @@ class _Commander:
             self.reply(command, MISPLACED)
             _record(self.log, command, "refused")
             return
-        logger.info("command: /wonka %s from %s", command.name, command.comment.author)
+        logger.info(
+            "Received the command /wonka %s from %s",
+            command.name,
+            command.comment.author,
+        )
         refused = (
             "Superseded by a later `/wonka cancel`."
             if superseded

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import StoredPlan, configure, issue_at, printed, read_log, write_log
+from helpers import StoredPlan, configure, issue_at, messages, read_log, write_log
 
 from wonka import cli, settings
 from wonka.clean import retention
@@ -136,7 +136,9 @@ def test_records_are_forgotten_record_days_after_the_last_update(
     assert cli.main(["clean"]) == 0
     assert read_log(folder) is None
     assert not StoredPlan(folder).exists()
-    assert printed(capsys.readouterr().out) == [f"Forgot the log and plan of {URL}/42"]
+    assert messages(capsys.readouterr().out) == [
+        f"acme/widgets#42 Forgot the log and plan of {URL}/42"
+    ]
 
 
 def test_records_that_expire_take_the_clone_with_them(
@@ -184,7 +186,9 @@ def test_a_folder_that_cannot_be_deleted_keeps_its_records(
 
     assert folder.exists()
     assert read_log(folder)["status"] == "closed"
-    assert f"{folder}: could not delete: Permission denied" in capsys.readouterr().err
+    assert "ERROR acme/widgets#42 Could not delete: Permission denied" in (
+        capsys.readouterr().err
+    )
 
 
 def _caches(tmp_path: Path, repository: str = "widgets") -> list[Path]:
@@ -282,9 +286,9 @@ def test_without_lessons_clean_forgets_every_lesson(
     assert cli.main(["clean"]) == 0
 
     assert store.lesson_repositories() == []
-    assert printed(capsys.readouterr().out) == [
-        "Forgot the 3 lesson(s) of acme/gadgets",
-        "Forgot the 3 lesson(s) of acme/widgets",
+    assert messages(capsys.readouterr().out) == [
+        "acme/gadgets Forgot the 3 lesson(s) of acme/gadgets",
+        "acme/widgets Forgot the 3 lesson(s) of acme/widgets",
     ]
 
 
@@ -314,7 +318,7 @@ def test_clean_deletes_database_copies_older_than_record_days(
 
     assert not old.exists()
     assert new.exists() is not purge
-    assert str(old) in printed(capsys.readouterr().out)
+    assert f"Deleted database copy {old}" in messages(capsys.readouterr().out)
 
 
 def _finished_issue(tmp_path: Path, status: str = "closed") -> Path:
@@ -412,4 +416,6 @@ def test_a_failed_deletion_while_finishing_is_logged_and_left_to_clean(
 
     assert folder.exists()
     assert read_log(folder)["status"] == "closed"
-    assert "left to `wonka clean`" in caplog.text
+    assert (
+        f"Could not delete folder {folder} and left it to `wonka clean`" in caplog.text
+    )

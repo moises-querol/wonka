@@ -43,14 +43,21 @@ class Loaded:
     `file` is the validated file the step applies, or None when there is none
     or it failed; `name` and `blob` say which file was read. `problems` are
     the validation errors, each naming the file, key path, and reason, and
-    `notes` what else the log should say, such as a second file ignored.
+    `ignored` names a second file that is not read.
     """
 
     file: RepositoryFile | None = None
     name: str | None = None
     blob: str | None = None
     problems: tuple[str, ...] = ()
-    notes: tuple[str, ...] = ()
+    ignored: str | None = None
+
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What else the issue's log and `wonka doctor` say about the file."""
+        if self.ignored is None:
+            return ()
+        return (f"{self.ignored} was ignored: {self.name} is there too.",)
 
 
 def load(repository: Repository, slug: str, config: Config) -> Loaded:
@@ -96,13 +103,12 @@ def load_remote(github: GitHub, slug: str, branch: str, config: Config) -> Loade
             text = github.blob(slug, blob).decode("utf-8")
         except UnicodeDecodeError:
             refusal = "is not UTF-8 text"
-    notes = _ignored(found)
     return _validated(
         name,
         blob,
         text,
         refusal,
-        notes,
+        _ignored(found),
         config,
         lambda wanted: _has_branch(github, slug, wanted),
         slug,
@@ -128,10 +134,8 @@ def _refusal(mode: str, size: int) -> str | None:
     return None
 
 
-def _ignored(names: Sequence[str]) -> tuple[str, ...]:
-    if len(names) < 2:
-        return ()
-    return (f"{names[1]} was ignored: {names[0]} is there too.",)
+def _ignored(names: Sequence[str]) -> str | None:
+    return names[1] if len(names) > 1 else None
 
 
 def _validated(
@@ -139,26 +143,26 @@ def _validated(
     blob: str,
     text: str | None,
     refusal: str | None,
-    notes: tuple[str, ...],
+    ignored: str | None,
     config: Config,
     has_branch: Callable[[str], bool],
     slug: str,
 ) -> Loaded:
     if refusal is not None or text is None:
         problem = f"{name}: {refusal or 'could not be read'}"
-        return Loaded(name=name, blob=blob, problems=(problem,), notes=notes)
+        return Loaded(name=name, blob=blob, problems=(problem,), ignored=ignored)
     try:
         file = parse_file(name, blob, text, config)
     except RepositoryFileError as error:
         problems = tuple(f"{name}: {problem}" for problem in error.problems)
-        return Loaded(name=name, blob=blob, problems=problems, notes=notes)
+        return Loaded(name=name, blob=blob, problems=problems, ignored=ignored)
     if file.base_branch and not has_branch(file.base_branch):
         problem = (
             f"{name}: pull_requests.base_branch: {slug} has no branch "
             f"{file.base_branch!r}"
         )
-        return Loaded(name=name, blob=blob, problems=(problem,), notes=notes)
-    return Loaded(file=file, name=name, blob=blob, notes=notes)
+        return Loaded(name=name, blob=blob, problems=(problem,), ignored=ignored)
+    return Loaded(file=file, name=name, blob=blob, ignored=ignored)
 
 
 def configure(repository: Repository, slug: str) -> Loaded:
@@ -170,11 +174,15 @@ def configure(repository: Repository, slug: str) -> Loaded:
     loaded = load(repository, slug, settings.config())
     settings.use_repository(loaded.file)
     repository.base = settings.base_branch()
-    for note in loaded.notes:
-        logger.info("%s", note)
+    if loaded.ignored:
+        logger.warning(
+            "Ignored the settings file %s because %s is there too",
+            loaded.ignored,
+            loaded.name,
+        )
     if loaded.problems:
         logger.warning(
-            "%s is not used, so the operator's settings apply:\n%s",
+            "Ignored the settings file %s and kept the operator's settings:\n%s",
             loaded.name,
             "\n".join(loaded.problems),
         )
@@ -278,7 +286,11 @@ def report(
     try:
         github.add_comment(slug, number, comment(loaded))
     except GitError as error:
-        logger.warning("could not comment the errors of %s: %s", loaded.name, error)
+        logger.warning(
+            "Could not comment on the errors of the settings file %s: %s",
+            loaded.name,
+            error,
+        )
         return
     log["repository_file_reported"] = key
 

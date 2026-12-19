@@ -114,6 +114,22 @@ def test_with_both_names_yaml_wins_and_the_log_notes_yml(
     ]
 
 
+def test_the_log_says_which_settings_file_was_ignored(
+    seed: Path, clone: Callable[[], Repository], caplog: pytest.LogCaptureFixture
+) -> None:
+    push(seed, ".wonka.yaml", GOOD)
+    push(seed, ".wonka.yml", GOOD)
+
+    with settings.repository_scope():
+        configure_step(clone(), "acme/widgets")
+
+    (record,) = caplog.records
+    assert (record.levelname, record.getMessage()) == (
+        "WARNING",
+        "Ignored the settings file .wonka.yml because .wonka.yaml is there too",
+    )
+
+
 def test_a_symbolic_link_is_refused_unread(
     seed: Path, clone: Callable[[], Repository]
 ) -> None:

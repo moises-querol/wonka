@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fake_github import FakeGitHub
@@ -18,12 +19,11 @@ from helpers import (
     writes,
 )
 
-from wonka import cli
+from wonka import bot, cli, output
 from wonka.git import GitError, IssueReference, LabelledIssue
 from wonka.settings import workspace_store
 from wonka.store import open_store
 from wonka.work import command as work_command
-from wonka.work import output
 
 ISSUE = IssueReference("acme", "widgets", 42)
 OTHER = IssueReference("acme", "widgets", 43)
@@ -40,6 +40,10 @@ def _pass(capsys: pytest.CaptureFixture[str], *options: str) -> list[str]:
     """The lines one pass of `work` logs on stdout, without their time."""
     cli.main(["work", "acme/widgets", *options])
     return stamped(capsys.readouterr().out)
+
+
+def _refused() -> None:
+    raise GitError("HTTP 502")
 
 
 def _says(monkeypatch: pytest.MonkeyPatch, *messages: str) -> None:
@@ -162,6 +166,32 @@ def test_a_warning_is_logged_once_with_its_level(
     assert _pass(capsys) == []
 
 
+def test_a_problem_the_step_carries_on_from_is_a_warning_logged_once(
+    labelled_issue: FakeGitHub, capsys: pytest.CaptureFixture[str], monkeypatch: Any
+) -> None:
+    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+        bot.post("post a notice", _refused)
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+
+    assert _pass(capsys) == [f"WARNING {STEP} Could not post a notice: HTTP 502"]
+    assert _pass(capsys) == []
+
+
+def test_a_container_that_cannot_be_removed_is_logged_once(
+    blocked: FakeGitHub, capsys: pytest.CaptureFixture[str], monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(
+        work_command.sandbox,
+        "remove_leftover_containers",
+        lambda: output.print_warning("Could not remove the container abc"),
+    )
+
+    assert "WARNING Could not remove the container abc" in _pass(capsys)
+    assert _pass(capsys) == []
+
+
 def test_messages_are_left_out_with_several_workers_too(
     blocked: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -241,7 +271,7 @@ def test_a_step_that_works_logs_its_progress_with_its_issue(
 
     lines = _pass(capsys)
 
-    assert f"INFO {STEP} status: testing" in lines
+    assert f"INFO {STEP} Started running the tests" in lines
     assert all(line.startswith(f"INFO {STEP} ") for line in lines)
 
 

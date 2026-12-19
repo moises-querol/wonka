@@ -18,6 +18,7 @@ from wonka import completion
 from wonka.config import DRAFT_MODES, ROLES
 from wonka.db import command as db_command
 from wonka.git import AppError, GitError
+from wonka.output import is_stamped, print_warning, stamped_output
 from wonka.providers import ModelCallError, builtin_providers
 from wonka.settings import (
     config,
@@ -30,8 +31,9 @@ from wonka.setup import prompts
 from wonka.spinner import CLEAR_LINE
 from wonka.status import stored
 from wonka.store import SchemaChangedError, UsageGroup, branch
-from wonka.work.output import is_stamped, stamped_output
 
+# The commands a timer, cron, or a service manager runs, so their output is a log.
+_LOGGED = ("work", "serve", "clean")
 # The commands that need no model: they inspect, clean, set up, or edit.
 _LOCAL = (
     "status",
@@ -381,9 +383,8 @@ def _refresh_completion(parser: argparse.ArgumentParser) -> None:
     try:
         completion.refresh(parser)
     except OSError as error:
-        print(
-            f"{parser.prog}: warning: Tab completion not refreshed: {error}",
-            file=sys.stderr,
+        print_warning(
+            f"Tab completion not refreshed: {error}", f"{parser.prog}: warning"
         )
 
 
@@ -413,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser(dotenv)
     args = _parse(parser, sys.argv[1:] if argv is None else argv)
     _configure_logging(args.debug)
-    with stamped_output() if args.command == "work" else nullcontext():
+    with stamped_output() if args.command in _LOGGED else nullcontext():
         return _run_reporting(parser, args, dotenv)
 
 

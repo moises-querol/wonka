@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import signal
 import sys
 import threading
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -18,6 +20,7 @@ from typing import cast
 from wonka import sandbox
 from wonka.git import GitError, GitHub, IssueReference
 from wonka.model_errors import explained
+from wonka.output import about, print_at, print_warning
 from wonka.serve.base import base_delivery, marker_label
 from wonka.serve.conditions import observations
 from wonka.serve.events import Payload, Router, payload_slug, signed
@@ -172,17 +175,19 @@ class StepQueue:
             self.running.add(reference)
         ended = False  # an exit that ends the thread leaves its deliveries stored
         try:
-            take(reference)
+            with about(reference):
+                take(reference)
             ended = True
         except SchemaChangedError as error:
             self.schema_changed(error)
         except Exception as error:  # a failed step must not stop the server
             ended = True
-            print(
-                f"{reference.url}: the step failed: {error or type(error).__name__}",
-                file=sys.stderr,
-                flush=True,
-            )
+            with about(reference):
+                print_at(
+                    logging.ERROR,
+                    f"The step failed: {error or type(error).__name__}",
+                    reference.url,
+                )
         finally:
             with self.condition:
                 done = self._release(held) if ended else []
@@ -220,6 +225,14 @@ class StepQueue:
     def alive(self) -> bool:
         """Whether the workers started and every one of them still runs."""
         return bool(self.threads) and all(t.is_alive() for t in self.threads)
+
+
+def _repository(payload: object) -> str | None:
+    """The repository a delivery is about, for its log line, if it names one."""
+    try:
+        return payload_slug(cast(Payload, payload))
+    except (AttributeError, TypeError):
+        return None
 
 
 class Receiver:
@@ -265,20 +278,31 @@ class Receiver:
     ) -> HTTPStatus:
         """Store one delivery, answer it, and leave it to the routing thread."""
         if self.stopping.is_set():
-            self.report(event, "refused: the server is shutting down")
+            self.report(event, "refused: the server is shutting down", logging.WARNING)
             return HTTPStatus.SERVICE_UNAVAILABLE
         if not signed(self.secret, body, signature):
-            self.report(event, "refused: missing or wrong signature")
+            self.report(event, "refused: missing or wrong signature", logging.WARNING)
             return HTTPStatus.UNAUTHORIZED
         try:
             payload = json.loads(body)
         except ValueError as error:
-            self.report(event, f"ignored: unreadable payload ({error})")
+            self.report(
+                event, f"ignored: unreadable payload ({error})", logging.WARNING
+            )
             return HTTPStatus.BAD_REQUEST
+        with about(_repository(payload)):
+            return self._keep(event, payload, delivery)
+
+    def _keep(self, event: str, payload: Payload, delivery: str) -> HTTPStatus:
+        """Store a delivery for the routing thread, unless it came before."""
         try:
             stored = self.store.add(delivery, event, payload)
         except OSError as error:
-            self.report(event, f"refused: the delivery could not be stored ({error})")
+            self.report(
+                event,
+                f"refused: the delivery could not be stored ({error})",
+                logging.ERROR,
+            )
             return HTTPStatus.INTERNAL_SERVER_ERROR
         if stored is None:
             self.report(event, f"ignored: delivery {delivery_id(delivery)} came before")
@@ -292,11 +316,7 @@ class Receiver:
         for delivery in pending:
             self.deliveries.put(delivery)
         if pending:
-            print(
-                f"Routing {len(pending)} stored deliveries again",
-                file=sys.stderr,
-                flush=True,
-            )
+            print_at(logging.INFO, f"Routing {len(pending)} stored deliveries again")
         return len(pending)
 
     def route_next(self) -> str:
@@ -310,12 +330,18 @@ class Receiver:
         delivery = self.deliveries.get()
         if delivery is None or self.stopping.is_set():
             return "stopped"
+        with about(_repository(delivery.payload)):
+            return self._route_stored(delivery)
+
+    def _route_stored(self, delivery: Delivery) -> str:
         name = f"delivery {delivery.id}"
+        level = logging.ERROR  # a dropped delivery is lost until GitHub resends it
         attempt = 0
         while True:
             attempt += 1
             try:
                 outcome, held = self._route(delivery)
+                level = logging.INFO
             except SchemaChangedError as error:
                 self.schema_changed(error)
                 return "stopped"
@@ -327,6 +353,7 @@ class Receiver:
                     self.report(
                         delivery.event,
                         f"{name} not routed, trying again in {delay:g}s: {error}",
+                        logging.WARNING,
                     )
                     self.sleep(delay)
                     if self.stopping.is_set():
@@ -340,7 +367,7 @@ class Receiver:
             break
         if not held:
             self.store.complete([delivery.id])
-        self.report(delivery.event, outcome)
+        self.report(delivery.event, outcome, level)
         return outcome
 
     def route_forever(self) -> None:
@@ -364,7 +391,8 @@ class Receiver:
         """
         if self.schema_error is None:
             self.schema_error = error
-            print(f"Stopping: {error}", file=sys.stderr, flush=True)
+            with about(None):
+                print_warning(f"Stopping: {error}")
         self.on_stop()
 
     def alive(self) -> bool:
@@ -414,11 +442,11 @@ class Receiver:
                         lambda condition, seen=seen: seen.apply(condition, at),
                     )
                 except ValueError as error:
-                    self.report(event, f"not learned: {error}")
+                    self.report(event, f"not learned: {error}", logging.WARNING)
 
     @staticmethod
-    def report(event: str, outcome: str) -> None:
-        print(f"{event or 'unnamed event'}: {outcome}", file=sys.stderr, flush=True)
+    def report(event: str, outcome: str, level: int = logging.INFO) -> None:
+        print_at(level, f"{event or 'unnamed event'}: {outcome}")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -459,6 +487,13 @@ class Server(ThreadingHTTPServer):
         super().__init__(address, _Handler)
         self.receiver = receiver
 
+    def handle_error(self, request: object, client_address: tuple[str, int]) -> None:
+        """Print a request that broke, such as by a closed connection, at once."""
+        print_warning(
+            f"Could not answer a request from {client_address[0]}:\n"
+            f"{traceback.format_exc().rstrip()}"
+        )
+
 
 @explained
 def run(args: argparse.Namespace) -> int:
@@ -491,7 +526,8 @@ def run(args: argparse.Namespace) -> int:
         """Stop taking work, and end `serve_forever` from another thread."""
         if receiver.stopping.is_set():
             return
-        print("Shutting down", file=sys.stderr, flush=True)
+        with about(None):
+            print_at(logging.INFO, "Shutting down")
         receiver.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
@@ -504,7 +540,7 @@ def run(args: argparse.Namespace) -> int:
     queue.start(serve_workers())
     receiver.start()
     handlers = {name: signal.signal(name, stop) for name in _STOP_SIGNALS}
-    print(f"Listening on http://{host}:{port}{PATH}", file=sys.stderr, flush=True)
+    print_at(logging.INFO, f"Listening on http://{host}:{port}{PATH}")
     try:
         with server:
             server.serve_forever()
@@ -513,11 +549,9 @@ def run(args: argparse.Namespace) -> int:
             signal.signal(name, handler)
         receiver.stop()
     if not queue.drain(serve_shutdown_seconds()):
-        print(
+        print_warning(
             f"Stopped with {len(queue.running)} steps still running; the "
-            "deliveries they came from stay stored for the next start",
-            file=sys.stderr,
-            flush=True,
+            "deliveries they came from stay stored for the next start"
         )
     if receiver.schema_error is not None:
         # A service manager starts serve again, on the newer Wonka.

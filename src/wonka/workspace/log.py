@@ -32,6 +32,20 @@ Usage = dict[str, object]
 ToolCall = dict[str, object]
 # Lessons for the agents that write the code, or for the review agent.
 LessonKind = Literal["implement", "review"]
+Status = Literal[
+    "new",
+    "planned",
+    "implementing",
+    "testing",
+    "reviewing",
+    "refactoring",
+    "rebasing",
+    "publishing",
+    "pr_open",
+    "failed",
+    "merged",
+    "closed",
+]
 
 
 class StepTimes(TypedDict):
@@ -339,7 +353,7 @@ class LogFields(TypedDict, total=False):
     base: str
     # The `Base:` lines last reported as edited after the plan, one per line.
     base_reported: str
-    status: str
+    status: Status
     updated_at: str
     plan_sha256: str
     # The issue body's hash when it was planned or last amended for, so an

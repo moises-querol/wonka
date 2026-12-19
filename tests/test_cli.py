@@ -27,6 +27,10 @@ from wonka.cli import COMMANDS
 from wonka.doctor import command as doctor_command
 from wonka.plan import command as plan_command
 
+PLANNING_STARTED = (
+    "Started planning issue #42 'Add a feature' (comments: 2) in workspace"
+)
+
 
 def test_cli_names_the_missing_provider_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -311,8 +315,8 @@ def test_commands_log_only_their_steps_without_debug(
     assert output.err == ""
     assert "# Generated plan" in printed(output.out)
     logged = steps(output.out)
-    assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
-    assert logged[1:] == ["planning agent: started, limit of 40 steps"]
+    assert logged[0].startswith(PLANNING_STARTED)
+    assert logged[1:] == ["Started the planning agent with a limit of 40 steps"]
 
 
 def test_debug_logs_every_detail(
@@ -323,9 +327,9 @@ def test_debug_logs_every_detail(
     output = capsys.readouterr()
     assert "# Generated plan" in printed(output.out)
     logged = steps(output.out)
-    assert logged[0].startswith("issue #42 'Add a feature' with 2 comments; workspace")
+    assert logged[0].startswith(PLANNING_STARTED)
     assert any(step.startswith("$ git ") and " clone " in step for step in logged)
-    assert "planning agent: started, limit of 40 steps" in logged
+    assert "Started the planning agent with a limit of 40 steps" in logged
     assert any(
         step.startswith("plan: saved ") and step.endswith(" characters")
         for step in logged

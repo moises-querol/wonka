@@ -169,7 +169,7 @@ def test_a_spent_balance_pauses_serve_steps_until_it_is_topped_up(
     )
     queue.add(ISSUE)
     queue.run_next()
-    assert "the step failed" in capsys.readouterr().err
+    assert "The step failed" in capsys.readouterr().err
     agent_runs.model.probe_outcome = spent_error()
     lookups = len(github.blocking_lookups)
 

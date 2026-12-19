@@ -2,14 +2,22 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
-from typing import cast
+from typing import cast, get_args
 
 import pytest
 
+from wonka.apply import rounds
 from wonka.git import IssueReference
 from wonka.workspace.budget import spent_tokens
-from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times, tokens
-from wonka.workspace.log import LOG_VERSION, Log, PlannedProfile, StepTimes
+from wonka.workspace.issue import (
+    CAUSES,
+    STATUS_MESSAGES,
+    IssueLog,
+    IssueWorkspace,
+    record_times,
+    tokens,
+)
+from wonka.workspace.log import LOG_VERSION, Log, PlannedProfile, Status, StepTimes
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -187,6 +195,50 @@ def test_runs_and_rounds_are_numbered_in_order(tmp_path: Path) -> None:
     assert second_round["round"] == 2
     assert second_run["run"] == 2
     assert second_run["rounds"] == []
+
+
+def test_every_status_has_a_log_message() -> None:
+    assert set(STATUS_MESSAGES) == set(get_args(Status))
+
+
+def test_every_reason_for_a_run_or_round_has_plain_words() -> None:
+    reasons = {*rounds._REASONS, rounds.CONFLICTS_CHECK, rounds.MERGE_QUEUE_CHECK}
+
+    assert set(CAUSES) == reasons
+
+
+def test_steps_are_logged_as_sentences(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG", logger="wonka.workspace.issue")
+    log = _log(tmp_path)
+
+    log.begin_run("ci_failures")
+    log.begin_round("ci_failures")
+    log.finish_run("published", status="pr_open")
+
+    assert caplog.messages == [
+        "Started run 1 because of failed CI checks",
+        "Started round 1 because of failed CI checks",
+        "Started implementing the changes",
+        "Finished run 1 with the outcome published",
+        "Marked the issue as having an open pull request",
+    ]
+
+
+def test_a_round_no_agent_works_in_does_not_say_it_implements(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="wonka.workspace.issue")
+    log = _log(tmp_path)
+    log.begin_run("conflicts")
+    caplog.clear()
+
+    log.begin_round(rounds.CONFLICTS_CHECK, by_agent=False)
+
+    assert caplog.messages == ["Started round 1 because of resolved conflicts to check"]
+    assert log.data.get("status") == "implementing"
+    assert log.data.get("last_step", {}).get("step") == "implementing"
 
 
 def test_tokens_are_summed_by_kind_and_every_kind_is_spent() -> None:

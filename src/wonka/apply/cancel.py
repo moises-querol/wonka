@@ -56,7 +56,9 @@ def cancel_check(
                 and (comment.kind, comment.id, comment.updated_at, comment.body)
                 not in existing
             ):
-                logger.info("cancel: /wonka cancel from %s", comment.author)
+                logger.info(
+                    "Received the command /wonka cancel from %s", comment.author
+                )
                 return True
         return False
 

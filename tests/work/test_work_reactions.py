@@ -93,7 +93,7 @@ def test_a_failed_reaction_does_not_stop_the_command(
     (entry,) = read_log(labelled)["commands"]
     assert (entry["id"], entry["outcome"]) == (101, "done")
     assert any("| Command | Effect |" in body for _, body in github.replies)
-    assert "Could not react to a comment" in capsys.readouterr().err
+    assert "WARNING acme/widgets#42 Could not react" in capsys.readouterr().out
 
 
 def test_a_trusted_comment_mentioning_wonka_gets_one_thumbs_up(

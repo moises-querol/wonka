@@ -22,6 +22,7 @@ from pathlib import Path
 
 from wonka import confined
 from wonka.git import IssueReference
+from wonka.output import print_warning
 from wonka.sandbox import output
 from wonka.sandbox.caches import (
     NPM_VARIABLES,
@@ -741,10 +742,7 @@ def _remove_container(identifier: str) -> bool:
     except OSError as error:
         failure = str(error)
     if failure is not None:
-        print(
-            f"Could not remove the container {identifier}: {failure}",
-            file=sys.stderr,
-        )
+        print_warning(f"Could not remove the container {identifier}: {failure}")
         return False
     return True
 

@@ -427,8 +427,8 @@ def _repository_image(name: str, wanted: str, version: str | None) -> str | None
     """Return the repository file's image with its version, or None when refused."""
     if VERSION in wanted and version is None:
         logger.warning(
-            "toolchains.%s.image %r has %s, but the folder declares no version; "
-            "the operator's image runs",
+            "Ignored toolchains.%s.image %r and kept the operator's image, because "
+            "it has %s but the folder declares no version",
             name,
             wanted,
             VERSION,
@@ -438,8 +438,8 @@ def _repository_image(name: str, wanted: str, version: str | None) -> str | None
     patterns = settings.allowed_images()
     if not settings.is_allowed_image(image, patterns):
         logger.warning(
-            "toolchains.%s.image %r matches none of allowed_images (%s); the "
-            "operator's image runs",
+            "Ignored toolchains.%s.image %r and kept the operator's image, because "
+            "it matches none of allowed_images (%s)",
             name,
             image,
             ", ".join(patterns) or "none",

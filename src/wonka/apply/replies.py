@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -15,6 +14,7 @@ from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.issues import issue_list
 from wonka.git import Comment, GitError, GitHub, PullRequest
+from wonka.output import print_warning
 from wonka.settings import resolve_threads
 from wonka.workspace.log import RequestedIssue
 
@@ -177,7 +177,7 @@ def _resolve(github: GitHub, slug: str, number: int, changed: list[Reply]) -> No
     try:
         threads = github.review_threads(slug, number)
     except GitError as error:
-        print(f"Could not read the review threads: {error}", file=sys.stderr)
+        print_warning(f"Could not read the review threads: {error}")
         return
     for reply in changed:
         thread = next(

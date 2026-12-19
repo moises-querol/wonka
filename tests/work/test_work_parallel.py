@@ -180,11 +180,11 @@ def test_work_names_the_issue_of_each_line_once_when_parallel(
     assert cli.main(["work", "acme/widgets", "--workers", "2", "--debug"]) == 0
 
     output = capsys.readouterr().out
-    assert sorted(messages(output)) == [
-        "acme/widgets#42 Skipped 42.",
-        "acme/widgets#43 Skipped 43.",
-    ]
     lines = stamped(output)
+    assert sorted(line for line in lines if line.startswith("INFO ")) == [
+        "INFO acme/widgets#42 Skipped 42.",
+        "INFO acme/widgets#43 Skipped 43.",
+    ]
     assert "DEBUG acme/widgets#42 issue #42: open blockers: []" in lines
     assert "DEBUG acme/widgets#43 issue #43: open blockers: []" in lines
     assert "acme/widgets#42:" not in output

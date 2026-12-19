@@ -671,7 +671,7 @@ class Repository:
         dropped = self._git("log", "--format=%h %s", f"{remote}..HEAD").strip()
         if dropped:
             logger.info(
-                "branch: dropped commits only the clone held, to match %s:\n%s",
+                "Dropped commits that only the clone held, to match branch %s:\n%s",
                 remote,
                 dropped,
             )

@@ -312,7 +312,7 @@ def run_agent(
         system_prompt=f"{system_prompt}\n\n{step_budget(max_steps)}",
         middleware=[ClearOldToolResults()],
     )
-    logger.info("%s agent: started, limit of %d steps", name, max_steps)
+    logger.info("Started the %s agent with a limit of %d steps", name, max_steps)
     state: object = None
     logged = 0
     # The stream yields the request first, then the state after each step.
@@ -390,7 +390,7 @@ def run_agent(
                 )
             )
     logger.debug(
-        "%s agent: finished after %d tool calls; token usage %s",
+        "Finished the %s agent after %d tool calls; token usage %s",
         name,
         logged,
         dict(usage.usage_metadata),

@@ -141,7 +141,7 @@ def test_a_call_with_nothing_to_do_leaves_the_branch_at_its_remote(
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="wonka"):
         assert cli.main(["apply", str(plan)]) == 0
-    assert "dropped commits" not in caplog.text
+    assert "Dropped commits" not in caplog.text
     assert agent_runs.requests == []
 
 

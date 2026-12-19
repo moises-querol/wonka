@@ -24,6 +24,7 @@ from wonka.workspace.log import (
     PlannedProfile,
     Round,
     Run,
+    Status,
     StepTimes,
     unread_version,
 )
@@ -34,6 +35,36 @@ RESTING_STATUSES = {"new", "planned", "pr_open", "failed", "merged", "closed"}
 CLEAN_OUTCOMES = {"published", UPDATED}
 # Changes that are progress on the issue even in a call that finds no work.
 _PROGRESS = ("status", "draft_state")
+# What the command's log says when an issue reaches a status.
+STATUS_MESSAGES: dict[Status, str] = {
+    "new": "Marked the issue as new",
+    "planned": "Marked the issue as planned",
+    "implementing": "Started implementing the changes",
+    "testing": "Started running the tests",
+    "reviewing": "Started reviewing the changes",
+    "refactoring": "Started refactoring the changes",
+    "rebasing": "Started updating the branch with the base branch",
+    "publishing": "Started publishing the changes",
+    "pr_open": "Marked the issue as having an open pull request",
+    "failed": "Marked the issue as failed",
+    "merged": "Marked the issue as merged",
+    "closed": "Marked the issue as closed without a merge",
+}
+# How the command's log names a run's `trigger` and a round's `input`.
+CAUSES = {
+    "plan": "the plan",
+    "resume": "earlier work to resume",
+    "plan_updated": "the updated plan",
+    "pr_comments": "comments on the pull request",
+    "ci_failures": "failed CI checks",
+    "conflicts": "conflicts with the base branch",
+    "merge_queue": "the pull request's removal from the merge queue",
+    "test_failures": "failed tests",
+    "review_failures": "unmet acceptance criteria",
+    "no_change": "a round that changed no file",
+    "conflicts_check": "resolved conflicts to check",
+    "merge_queue_check": "an update to check after the merge queue's removal",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -200,7 +231,7 @@ class IssueLog:
     def save(self) -> None:
         self.workspace.write_log(self.data, touch=self.touch)
 
-    def _reach_status(self, status: str) -> None:
+    def _reach_status(self, status: Status) -> None:
         """Make a new status the last step, unless a step's failure explains it."""
         if "error" not in self.data.get("last_step", {}):
             entry: LastStep = {"step": status, "started_at": _now()}
@@ -251,7 +282,11 @@ class IssueLog:
     def set(self, **fields: Unpack[LogFields]) -> None:
         """Change top-level state, such as `status` or `branch`."""
         if "status" in fields:
-            logger.info("status: %s", fields["status"])
+            logger.info(STATUS_MESSAGES[fields["status"]])
+        self._change(**fields)
+
+    def _change(self, **fields: Unpack[LogFields]) -> None:
+        if "status" in fields:
             self._reach_status(fields["status"])
         given, current = (
             cast(dict[str, object], fields),
@@ -289,11 +324,12 @@ class IssueLog:
         if planned is not None:
             run["planned"] = planned
         runs.append(run)
-        logger.info("run %d: started because of %s", run["run"], trigger)
+        logger.info("Started run %d because of %s", run["run"], CAUSES[trigger])
         self.save()
         return run
 
-    def begin_round(self, reason: str) -> Round:
+    def begin_round(self, reason: str, *, by_agent: bool = True) -> Round:
+        """Start a round; `by_agent` is false for one that only checks the work."""
         rounds = self.data["runs"][-1]["rounds"]
         entry: Round = {
             "round": len(rounds) + 1,
@@ -304,15 +340,16 @@ class IssueLog:
             "review": None,
         }
         rounds.append(entry)
-        logger.info("round %d: started because of %s", entry["round"], reason)
-        self.set(status="implementing")
+        logger.info("Started round %d because of %s", entry["round"], CAUSES[reason])
+        begin = self.set if by_agent else self._change
+        begin(status="implementing")
         return entry
 
     def finish_run(self, outcome: str, **fields: Unpack[LogFields]) -> None:
         run = self.data["runs"][-1]
         run["finished_at"] = _now()
         run["outcome"] = outcome
-        logger.debug("run %d: finished, outcome %s", run["run"], outcome)
+        logger.debug("Finished run %d with the outcome %s", run["run"], outcome)
         step = self.data.get("last_step")
         if step is not None and outcome not in CLEAN_OUTCOMES:
             reason = run.get("error") or run.get("failure") or outcome

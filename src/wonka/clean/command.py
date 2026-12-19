@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from wonka import sandbox
 from wonka.apply.ending import record_ending
@@ -14,6 +14,7 @@ from wonka.clean import retention as policy
 from wonka.clean.retention import drop_caches, expire, expiry, is_finished, learned
 from wonka.config import RetentionSettings
 from wonka.git import AppError, Check, Comment, GitError, GitHub, PullRequest
+from wonka.output import about, is_stamped, print_at, print_warning
 from wonka.settings import (
     configured_images,
     github_account,
@@ -57,10 +58,7 @@ def _record_ending(
             github, workspace, IssueLog(workspace, log, progress=False)
         )
     except (AppError, GitError) as error:
-        print(
-            f"{workspace.root}: could not read the pull request: {error}",
-            file=sys.stderr,
-        )
+        print_warning(f"Could not read the pull request: {error}", workspace.root)
         return False
     if ending == "open":
         _learn_condition(workspace, log["repository"], number, github)
@@ -80,9 +78,8 @@ def _learn_condition(
         checks = github.checks(slug, pull_request.head_commit)
         reviews = github.reviews(slug, number)
     except (AppError, GitError) as error:
-        print(
-            f"{workspace.root}: could not read the pull request's condition: {error}",
-            file=sys.stderr,
+        print_warning(
+            f"Could not read the pull request's condition: {error}", workspace.root
         )
         return
     at = datetime.now(UTC).isoformat(timespec="seconds")
@@ -147,66 +144,75 @@ def run(args: argparse.Namespace) -> int:
     deleted = 0
     github: GitHub | None = None
     for workspace in IssueWorkspace.all(workspace_root(), github_host()):
-        found = _recorded_pull_request(workspace)
-        if found is None:
-            continue
-        log, number = found
-        due = expiry(workspace, log, settings, now, purge=args.purge)
-        # A finished issue with nothing due is not held, so it never shows in use.
-        if is_finished(log) and not (
-            due.records or (due.clone and workspace.root.exists())
-        ):
-            continue
-        try:
-            with workspace.store.hold(workspace.issue):
-                # Read again under the hold: another process may have reopened it.
-                found = _recorded_pull_request(workspace)
-                if found is None:
-                    continue
-                log, number = found
-                if not is_finished(log):
-                    github = github or GitHub(github_account())
-                    if not _record_ending(workspace, log, number, github):
+        with about(workspace.issue):
+            found = _recorded_pull_request(workspace)
+            if found is None:
+                continue
+            log, number = found
+            due = expiry(workspace, log, settings, now, purge=args.purge)
+            # A finished issue with nothing due is not held, so it never shows
+            # in use.
+            if is_finished(log) and not (
+                due.records or (due.clone and workspace.root.exists())
+            ):
+                continue
+            try:
+                with workspace.store.hold(workspace.issue):
+                    # Read again under the hold: another process may have
+                    # reopened it.
+                    found = _recorded_pull_request(workspace)
+                    if found is None:
                         continue
-                due = expiry(workspace, log, settings, now, purge=args.purge)
-                if not learned(workspace, log):
-                    continue
-                removed = expire(workspace, due)
-        except IssueHeldError as error:
-            print(f"{workspace.root} is in use: {error}")
-            continue
-        except OSError as error:
-            print(f"{workspace.root}: could not delete: {error}", file=sys.stderr)
-            continue
-        except ValueError as error:
-            # One issue that cannot be cleaned does not stop the others.
-            print(f"{workspace.root}: {error}", file=sys.stderr)
-            continue
-        for path in removed:
-            print(path)
-        if due.records:
-            print(f"Forgot the log and plan of {workspace.issue.url}")
-        if removed or due.records:
-            deleted += 1
+                    log, number = found
+                    if not is_finished(log):
+                        github = github or GitHub(github_account())
+                        if not _record_ending(workspace, log, number, github):
+                            continue
+                    due = expiry(workspace, log, settings, now, purge=args.purge)
+                    if not learned(workspace, log):
+                        continue
+                    removed = expire(workspace, due)
+            except IssueHeldError as error:
+                print(f"{workspace.root} is in use: {error}")
+                continue
+            except OSError as error:
+                print_at(logging.ERROR, f"Could not delete: {error}", workspace.root)
+                continue
+            except ValueError as error:
+                # One issue that cannot be cleaned does not stop the others.
+                print_at(logging.ERROR, str(error), workspace.root)
+                continue
+            for path in removed:
+                _print_deleted("folder", path)
+            if due.records:
+                print(f"Forgot the log and plan of {workspace.issue.url}")
+            if removed or due.records:
+                deleted += 1
     store = workspace_store()
     deleted += _forget_lessons(store, settings, now)
     before = None if args.purge else now - timedelta(days=settings.record_days)
     for backup in store.forget_backups(before):
-        print(backup)
+        _print_deleted("database copy", backup)
         deleted += 1
     for folder in sorted(workspace_root().glob("*/*")):
         if folder.is_dir():
-            for cache in drop_caches(folder, store, github_host()):
-                print(cache)
-                deleted += 1
+            with about(f"{folder.parent.name}/{folder.name}"):
+                for cache in drop_caches(folder, store, github_host()):
+                    _print_deleted("folder", cache)
+                    deleted += 1
     if not deleted:
         print("Nothing to delete.")
     try:
         store.optimize()
     except (OSError, ValueError) as error:
-        logger.warning("clean: could not optimize the store: %s", error)
+        logger.warning("Could not optimize the store: %s", error)
     sandbox.refresh(configured_images())
     return 0
+
+
+def _print_deleted(kind: str, path: Path | str) -> None:
+    """Print what was deleted: a path, which a log's line says more about."""
+    print(f"Deleted {kind} {path}" if is_stamped() else path)
 
 
 def _forget_lessons(store: Store, settings: RetentionSettings, now: datetime) -> int:
@@ -216,7 +222,8 @@ def _forget_lessons(store: Store, settings: RetentionSettings, now: datetime) ->
         forgotten = 0
         for slug in store.lesson_repositories():
             count = store.forget_lessons(slug)
-            print(f"Forgot the {count} lesson(s) of {slug}")
+            with about(slug):
+                print(f"Forgot the {count} lesson(s) of {slug}")
             forgotten += 1
         return forgotten
     count = store.forget_archived_lessons(now - timedelta(days=settings.record_days))
