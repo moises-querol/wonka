@@ -641,7 +641,10 @@ releases when the connection drops. The file records the holder's pid, for
 the refusal message only.
 
 **The daily budget.** The store keeps the tokens issues changing one
-repository spent on each UTC day; a spend is added in one step.
+repository spent on each UTC day; a spend is added in one step, with or
+without a limit set, so a limit set during the day counts all of it. What an
+issue spent before its tokens were first counted is left out, as its day is
+unknown.
 
 **An outage.** The store keeps each model whose provider refused a `work`
 call or `serve` action for lack of credit, and since when; a second refusal

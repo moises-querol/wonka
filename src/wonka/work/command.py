@@ -17,7 +17,7 @@ from langchain_core.exceptions import ModelTimeoutError
 from wonka import bot, sandbox
 from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
-from wonka.apply.work import settle_daily_spend
+from wonka.apply.work import settle_daily_spend, start_daily_count
 from wonka.clean.retention import finish
 from wonka.config import YOLO
 from wonka.git import (
@@ -321,6 +321,7 @@ def _work_on(
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     with workspace.store.hold(reference):
         log = _open_log(github, reference, workspace)
+        start_daily_count(workspace, log.data)
         replan = partial(plan_held, reference)
         trusted = trust()
         take_commands(github, reference, workspace, log, trusted, replan)

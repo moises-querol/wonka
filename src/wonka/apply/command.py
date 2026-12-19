@@ -31,7 +31,12 @@ from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
-from wonka.apply.work import DailyBudgetError, Work, settle_daily_spend
+from wonka.apply.work import (
+    DailyBudgetError,
+    Work,
+    settle_daily_spend,
+    start_daily_count,
+)
 from wonka.clean.retention import finish
 from wonka.environment import check_baseline, install_dependencies, recording
 from wonka.git import (
@@ -464,6 +469,7 @@ def _amend_plan(
 
 def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -> int:
     """Carry the issue as far as one call can, settling today's spend as it ends."""
+    start_daily_count(workspace, log.data)
     try:
         return _apply_run(workspace, log, plan, waiting)
     finally:

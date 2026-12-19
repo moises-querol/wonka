@@ -135,3 +135,49 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
     status = github.status()
     assert "### Wonka: Stopped: the repository reached its daily token budget" in status
     assert "**Tokens counted:** 50 for this issue" in status
+
+
+def _stored_usage(plan: StoredPlan, counted: int | None) -> None:
+    """Give the issue's log 50 tokens, `counted` of them already; None if never."""
+    log = read_log(plan.parent)
+    log["planning"][-1]["usage"] = {"input_tokens": 40, "output_tokens": 10}
+    log.pop("budget_counted", None)
+    if counted is not None:
+        log["budget_counted"] = counted
+    write_log(plan.parent, log)
+
+
+def test_tokens_spent_before_counting_began_stay_out_of_todays_budget(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+) -> None:
+    configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
+    github.labelled = [LabelledIssue(ISSUE)]
+    github.issue_labels[ISSUE.number] = {"wonka"}
+    _stored_usage(plan, counted=None)
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    store = open_store(tmp_path / "workspace")
+    assert daily_tokens_spent(store, "acme/widgets") == 0
+    assert read_log(plan)["budget_counted"] == 50
+
+
+def test_todays_tokens_are_counted_while_no_limit_is_set(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    tmp_path: Path,
+) -> None:
+    github.labelled = [LabelledIssue(ISSUE)]
+    github.issue_labels[ISSUE.number] = {"wonka"}
+    _stored_usage(plan, counted=20)
+    agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    store = open_store(tmp_path / "workspace")
+    assert daily_tokens_spent(store, "acme/widgets") == 30
