@@ -38,3 +38,18 @@ How to apply it:
   delegate it to Opus.
 - The scoping session reviews the diff and runs the tests and lint from
   `AGENTS.md` before reporting the task done, whoever wrote it.
+
+# Manage Wonka
+Wonka has no UI: manage it with the `wonka` CLI on its host, or with `gh`
+from anywhere. `docs/GUIDE.md` holds the details: search it for the command
+or label.
+
+- Read its state: `wonka status --json` (`--all` adds finished issues),
+  `wonka log <issue-url>`, `wonka lessons <owner>/<repository>`,
+  `wonka doctor [<url>]`, `wonka estimate [--milestone <name>] <owner>/<repository>`.
+- Hand over an issue: add the `wonka` label.
+- Steer it: a comment whose first line is `/wonka apply`, `/wonka plan
+  <guidance>`, `/wonka cancel` or `/wonka help`.
+- Follow it: the issue's status comment and its `wk-` labels; `wk-stuck`
+  waits for a person.
+- Ask before you label or comment: each one acts on the live instance.
