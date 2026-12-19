@@ -209,8 +209,9 @@ see which version is installed.
 ## Use Wonka's skills in your own agent
 
 Wonka's skills, such as filing a bug for later, starting a project in a
-repository Wonka can reach, or turning a project idea into milestones of
-issues for Wonka, work in Claude Code, Codex, Gemini CLI, Kimi
+repository Wonka can reach, turning a project idea into milestones of
+issues for Wonka, or handing issues to Wonka, steering and following its work,
+work in Claude Code, Codex, Gemini CLI, Kimi
 Code CLI, and other agents that read the open Agent Skills format. Install them with any POSIX shell:
 
 ```bash

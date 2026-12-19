@@ -196,7 +196,8 @@ any agent can follow:
 - Say what to do when the agent cannot run commands, such as giving the user
   the text and a link.
 - Keep them standalone: no Wonka, uv, or packages. A script may use `python3`
-  with its standard library only.
+  with its standard library only. A skill may use a `wonka` command when one
+  is reachable, as `manage-wonka` does, but must work without it.
 
 ## Issues, commits, and pull requests
 
