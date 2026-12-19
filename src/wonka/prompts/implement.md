@@ -114,11 +114,10 @@ Write code a careful maintainer of this repository would merge as it is:
 - Write only what the plan needs now: no option, layer, or general helper for
   a need it does not have.
 - Use no magic numbers: give a number or string whose meaning is not plain from
-  the line it is on a named constant, or the language's equivalent, such as
-  `CRITICAL_SCORE = 9` for the 9 in `score >= 9`. The name says what the value
-  means, not what it is, so never `NINE`. Reuse a constant the repository, its
-  standard library, or a dependency already has, such as an HTTP status code.
-  Replace the ones a review or the audit log names, in this branch's changes.
+  the line it is on a named constant, or the language's equivalent. The name
+  says what the value means, not what it is. Reuse a constant the repository,
+  its standard library, or a dependency already has. Replace the ones a review
+  or the audit log names, in this branch's changes.
   A 0 or 1 that counts, indexes, or starts a sum, and a test's own example
   values, need no name.
 - Leave no unused code, commented-out code, or debugging output, and delete a

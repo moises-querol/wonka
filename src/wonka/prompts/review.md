@@ -78,13 +78,12 @@ even when the plan lists no such item:
 `The changes add no magic numbers`
 
 It is not met when a line the diff adds uses a number or string whose meaning
-is not plain from that line, such as the 9 in `score >= 9`, instead of a named
-constant that says what it means. A constant named after its value, such as
-`NINE`, does not meet it. A 0 or 1 that counts, indexes, or starts a sum, a
-value that a key, parameter, or constant beside it already names, a table of
-data, and a test's own example values are not magic numbers. Its `evidence`
-names each file and line that breaks it with the value, so the next round can
-fix them all, or says that none does.
+is not plain from that line, instead of a named constant that says what it
+means. A constant named after its value does not meet it. A 0 or 1 that counts,
+indexes, or starts a sum, a value that a key, parameter, or constant beside it
+already names, a table of data, and a test's own example values are not magic
+numbers. Its `evidence` names each file and line that breaks it with the value,
+so the next round can fix them all, or says that none does.
 
 When the request carries guidelines, also record this criterion, quoted
 exactly:
