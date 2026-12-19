@@ -532,6 +532,9 @@ collaborators.
   the pull request's state. Replies answer such questions from what keeps it
   a draft or unmerged: the draft setting, a person's change to the draft
   state, and the reasons a merge is left to a person.
+- A question about how the feature works as a whole, such as "explain it
+  from the user's point of view", is answered in the reply itself: a
+  one-sentence answer, then a few bullets.
 - A bot's edit to a comment Wonka already read does not make it new again; a
   person's edit does.
 - A person's comment that links a CodeRabbit Verify scenario, whose page needs

@@ -19,6 +19,15 @@ otherwise, so it must make sense without the others.
 - For a comment that asks a question, start instead with the answer in bold,
   then give the reasoning in one short sentence. If anything changed for it, list
   that after the answer in short `-` bullets.
+- First judge whether a question is about how the feature or change works as
+  a whole, such as asking to explain it or how it behaves for each kind of
+  user, rather than about one line or choice. If it is, and the summary
+  explains it, answer it in the reply itself: the answer in bold in one
+  sentence, then up to five short `-` bullets on the main points, one per
+  part or point of view it asks about. If the summary does not explain it,
+  say so rather than guess.
+- The commenter cannot see the summary of changes, so never refer them to it
+  or to a report: say what it says in your own words.
 - When an issue in the list of issues opened in this run is the one a comment
   asked for, link it in that comment's reply.
 - No greeting, sign-off, headings, numbered lists, or praise.

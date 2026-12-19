@@ -332,6 +332,15 @@ def test_reply_prompt_answers_a_thread_once_and_claims_only_this_runs_changes() 
     assert "No code changed in this run" in reply
 
 
+def test_reply_prompt_answers_a_question_about_the_feature_in_the_reply() -> None:
+    reply = " ".join(PACKAGED["reply.md"].split())
+
+    assert "how the feature or change works" in reply
+    assert "answer it in the reply itself" in reply
+    assert "up to five short `-` bullets" in reply
+    assert "The commenter cannot see the summary" in reply
+
+
 def test_amend_prompt_keeps_security_criteria_even_when_a_person_asks() -> None:
     amend = " ".join(PACKAGED["amend.md"].split())
 
