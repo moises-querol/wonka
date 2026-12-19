@@ -156,7 +156,8 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
 
     for _ in range(3):
         assert cli.main(["work", "acme/widgets"]) == 0
-        assert "Paused: the provider account of" in capsys.readouterr().out
+    # The passes after the first say nothing new.
+    assert capsys.readouterr().out.count("Paused: the provider account of") == 1
 
     log = read_log(labelled)
     assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"]

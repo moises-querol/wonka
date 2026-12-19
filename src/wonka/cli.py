@@ -7,6 +7,7 @@ import importlib
 import logging
 import os
 import sys
+from contextlib import nullcontext
 from importlib.metadata import version
 from types import ModuleType
 from typing import NoReturn, get_args
@@ -29,6 +30,7 @@ from wonka.setup import prompts
 from wonka.spinner import CLEAR_LINE
 from wonka.status import stored
 from wonka.store import SchemaChangedError, UsageGroup, branch
+from wonka.work.output import is_stamped, stamped_output
 
 # The commands that need no model: they inspect, clean, set up, or edit.
 _LOCAL = (
@@ -118,7 +120,12 @@ def _configure_logging(debug: bool) -> None:
 
 def _fail(parser: argparse.ArgumentParser, message: str) -> NoReturn:
     """Stop with an error that is not about the arguments, so without usage."""
-    parser.exit(2, f"{parser.prog}: error: {message}\n")
+    parser.exit(2, _error_line(parser, message))
+
+
+def _error_line(parser: argparse.ArgumentParser, message: str) -> str:
+    """The error as a line of its own; a log's header already says it is one."""
+    return f"{message}\n" if is_stamped() else f"{parser.prog}: error: {message}\n"
 
 
 def _positive_integer(value: str) -> int:
@@ -404,9 +411,17 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv(dotenv)
     load_home_env()
     parser = _parser(dotenv)
+    args = _parse(parser, sys.argv[1:] if argv is None else argv)
+    _configure_logging(args.debug)
+    with stamped_output() if args.command == "work" else nullcontext():
+        return _run_reporting(parser, args, dotenv)
+
+
+def _run_reporting(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, dotenv: str
+) -> int:
+    """Run the command, ending in one line when it fails in a known way."""
     try:
-        args = _parse(parser, sys.argv[1:] if argv is None else argv)
-        _configure_logging(args.debug)
         _refresh_completion(parser)
         branch.use_branch_copies(branch.dev_mode(os.environ.get(branch.DEV)))
         return _run(parser, args, dotenv)
@@ -415,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     except SchemaChangedError as error:
         # A newer Wonka upgraded the database: this process stops, and a
         # service manager starts it again on the new version.
-        print(f"{parser.prog}: error: {error}", file=sys.stderr)
+        print(_error_line(parser, str(error)), end="", file=sys.stderr)
         return 1
     except (AppError, GitError, OSError, ValueError) as error:
         _fail(parser, str(error))

@@ -4,7 +4,7 @@ import threading
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakeAgentRuns, StoredPlan, printed, steps
+from helpers import FakeAgentRuns, StoredPlan, messages, stamped
 from langchain_core.exceptions import ModelAuthenticationError
 
 from wonka import cli
@@ -114,7 +114,8 @@ def test_a_fatal_failure_stops_further_issues(
     assert stopped.value.code == 2
     output = capsys.readouterr()
     assert "rejected the API key" in output.err
-    assert printed(output.out) == [f"Issue {ISSUE.url}"]
+    assert "wonka: error:" not in output.err
+    assert messages(output.out) == []
 
 
 def test_a_schema_upgraded_by_a_newer_wonka_stops_the_pass(
@@ -137,7 +138,8 @@ def test_a_schema_upgraded_by_a_newer_wonka_stops_the_pass(
     assert cli.main(["work", "acme/widgets", "--workers", "1"]) == 1
 
     assert taken == [ISSUE]
-    assert "error: wonka.db has schema version 2" in capsys.readouterr().err
+    (line,) = stamped(capsys.readouterr().err)
+    assert line == "ERROR wonka.db has schema version 2. Upgrade Wonka."
 
 
 @pytest.mark.parametrize("workers", ["0", "x"])
@@ -159,27 +161,30 @@ def test_workers_rejects_a_non_positive_integer(
     assert github.listed == []
 
 
-def test_work_prefixes_output_when_parallel(
+def test_work_names_the_issue_of_each_line_once_when_parallel(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
-    # Startup's own podman listing is logged before any issue, without a prefix.
+
+    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+        print(f"Skipped {reference.number}.")
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+    # Startup's own podman listing is logged before any issue, without a name.
     monkeypatch.setattr(work_command.sandbox, "remove_leftover_containers", lambda: 0)
 
     assert cli.main(["work", "acme/widgets", "--workers", "2", "--debug"]) == 0
 
     output = capsys.readouterr().out
-    printed_lines = printed(output)
-    assert sorted(printed_lines) == [
-        f"acme/widgets#42: Issue {ISSUE.url}",
-        f"acme/widgets#43: Issue {later.url}",
+    assert sorted(messages(output)) == [
+        "acme/widgets#42 Skipped 42.",
+        "acme/widgets#43 Skipped 43.",
     ]
-    logged = steps(output)
-    assert "acme/widgets#42: issue #42: open blockers: []" in logged
-    assert "acme/widgets#43: issue #43: open blockers: []" in logged
-    for line in [*printed_lines, *logged]:
-        assert line.startswith(("acme/widgets#42:", "acme/widgets#43:"))
+    lines = stamped(output)
+    assert "DEBUG acme/widgets#42 issue #42: open blockers: []" in lines
+    assert "DEBUG acme/widgets#43 issue #43: open blockers: []" in lines
+    assert "acme/widgets#42:" not in output

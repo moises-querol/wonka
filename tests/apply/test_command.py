@@ -184,7 +184,7 @@ def test_calling_again_without_news_starts_no_run_but_marks_the_draft_ready(
 
     assert capsys.readouterr().out.strip() == (
         "Its last run was clean; marked the pull request ready for review.\n"
-        f"Nothing to do. Pull request: {PULL_REQUEST_URL}"
+        f"Waiting for review: {PULL_REQUEST_URL}"
     )
     assert agent_runs.requests == []
     assert [name for name, _ in agent_runs.model.calls] == ["pull_request.md"]

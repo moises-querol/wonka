@@ -9,7 +9,6 @@ issues `work` lists, so nothing else would notice it until `clean`.
 from __future__ import annotations
 
 import logging
-import sys
 from itertools import groupby
 
 from wonka.apply.ending import record_ending
@@ -18,6 +17,7 @@ from wonka.git import AppError, GitError, GitHub
 from wonka.settings import workspace_root
 from wonka.store import IssueHeldError, RecordedPullRequest, Store
 from wonka.work.in_review import InReview
+from wonka.work.output import about, print_error, print_issue
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import FINISHED
 
@@ -40,7 +40,7 @@ def record_endings(github: GitHub, store: Store, in_review: InReview) -> int:
         try:
             still_open = in_review.open_in(slug)
         except _FAILURES as error:
-            print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
+            print_error(slug, error)
             failures += 1
             continue
         for pull_request in found:
@@ -54,13 +54,13 @@ def _record(github: GitHub, pull_request: RecordedPullRequest) -> int:
     reference = pull_request.issue
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     try:
-        with workspace.store.hold(reference):
+        with workspace.store.hold(reference), about(reference):
             # Read again under the hold: a step may have recorded it meanwhile.
             data = workspace.read_log()
             recorded = data and data.get("pull_request")
             if not data or not recorded or data.get("status") in FINISHED:
                 return 0
-            print(f"Issue {reference.url}", flush=True)
+            print_issue(reference)
             log = IssueLog(workspace, data, progress=False)
             ending = record_ending(github, workspace, log)
             url = recorded["url"]
@@ -70,6 +70,6 @@ def _record(github: GitHub, pull_request: RecordedPullRequest) -> int:
     except IssueHeldError:
         logger.debug("endings: %s is held; a later pass records it", reference.url)
     except _FAILURES as error:
-        print(f"{reference.url}: {error or type(error).__name__}", file=sys.stderr)
+        print_error(reference, error)
         return 1
     return 0

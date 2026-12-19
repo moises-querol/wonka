@@ -10,7 +10,7 @@ from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
     StoredPlan,
-    printed,
+    messages,
     publish_first,
     read_log,
     stored_history,
@@ -67,12 +67,11 @@ def test_a_pass_records_a_merge_that_left_the_open_list(
     assert [(row.number, row.outcome, row.tokens) for row in history] == [
         (42, "merged", 9)
     ]
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        "Closed the issue, which the merge left open: "
+    assert messages(capsys.readouterr().out) == [
+        "acme/widgets#42 Closed the issue, which the merge left open: "
         "https://github.com/acme/widgets/issues/42",
-        f"Pull request merged: {URL}",
-        "No open issues labelled 'wonka' in acme/widgets.",
+        f"acme/widgets#42 Pull request merged: {URL}",
+        "acme/widgets No open issues labelled 'wonka' in acme/widgets.",
     ]
 
 
@@ -110,7 +109,7 @@ def test_a_repository_that_cannot_be_listed_fails_the_pass(
 
     assert cli.main(["work", "acme/widgets"]) == 1
 
-    assert "acme/widgets: HTTP 502" in capsys.readouterr().err
+    assert "ERROR acme/widgets HTTP 502" in capsys.readouterr().err
     assert github.state_lookups == []
 
 

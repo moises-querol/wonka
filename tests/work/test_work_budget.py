@@ -11,7 +11,7 @@ from helpers import (
     FakeAgentRuns,
     StoredPlan,
     configure,
-    printed,
+    messages,
     read_log,
     spend,
     verdict,
@@ -59,9 +59,7 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert agent_runs.requests == []
-    waiting = [
-        line for line in printed(capsys.readouterr().out) if line.startswith("Waiting:")
-    ]
+    waiting = [line for line in messages(capsys.readouterr().out) if "Waiting:" in line]
     assert len(waiting) == 1
     assert "acme/widgets" in waiting[0]
     assert "max_tokens_per_repository_per_day" in waiting[0]
@@ -140,7 +138,7 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
     # The first round finished; the check that precedes the second stopped it.
     assert len(agent_runs.requests) == 2
     assert read_log(plan)["runs"][-1]["outcome"] == "budget"
-    output = printed(capsys.readouterr().out)
+    output = messages(capsys.readouterr().out)
     assert any("daily token budget" in line for line in output)
     status = github.status()
     assert "### Wonka: Stopped: the repository reached its daily token budget" in status

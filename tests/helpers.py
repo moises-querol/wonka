@@ -54,6 +54,10 @@ RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE)
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")
+# A line of `work` off a terminal: its time, level, and the rest, which is a
+# logged step when it starts in lower case after the subject.
+_STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d ([A-Z]+) (.*)")
+_STAMPED_STEP = re.compile(r"(?:\S+/\S+ )?+(?!https:)[a-z].*")
 
 
 Step = Callable[[dict[str, BaseTool]], str | AIMessage | None]
@@ -303,6 +307,25 @@ def check_lines(output: str, name: str) -> list[str]:
 def printed(output: str) -> list[str]:
     """Return the lines of a command's stdout that are not logged steps."""
     return [line for line in output.splitlines() if not _STEP.fullmatch(line)]
+
+
+def stamped(output: str) -> list[str]:
+    """Return each line `work` logged, as its level and the rest, without its
+    time; a line without a header is returned as it is."""
+    return [
+        f"{match[1]} {match[2]}" if (match := _STAMPED.fullmatch(line)) else line
+        for line in output.splitlines()
+    ]
+
+
+def messages(output: str) -> list[str]:
+    """Return the messages `work` printed off a terminal, each after the issue
+    it names, without the logged steps."""
+    return [
+        match[2]
+        for line in output.splitlines()
+        if (match := _STAMPED.fullmatch(line)) and not _STAMPED_STEP.fullmatch(match[2])
+    ]
 
 
 def issue_at(folder: Path) -> IssueWorkspace:

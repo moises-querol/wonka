@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
-from helpers import FakePodman, configure, container, printed
+from helpers import FakePodman, configure, container, messages, stamped
 
 from wonka import cli
 from wonka.git import (
@@ -41,7 +41,7 @@ def test_work_removes_a_leftover_container_before_it_lists_issues(
 
     assert len(fake_podman.listings) == 1
     assert fake_podman.removed == ["abc"]
-    assert "Removed leftover container abc of issue acme/widgets/42" in printed(
+    assert "Removed leftover container abc of issue acme/widgets/42" in messages(
         capsys.readouterr().out
     )
 
@@ -100,15 +100,27 @@ def test_no_issue_in_any_selected_repository_prints_one_message(
 
     assert cli.main(["work"]) == 0
 
-    assert printed(capsys.readouterr().out) == ["No open issues labelled 'wonka'."]
+    assert messages(capsys.readouterr().out) == ["No open issues labelled 'wonka'."]
+
+
+@pytest.fixture
+def taken(monkeypatch: pytest.MonkeyPatch) -> list[IssueReference]:
+    """The issues a pass takes, in order, with nothing done on them."""
+    references: list[IssueReference] = []
+
+    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+        references.append(reference)
+        return 0
+
+    monkeypatch.setattr(work_command, "_work_on", work_on)
+    return references
 
 
 def test_organisation_search_groups_sorts_and_keeps_blockers_lazy(
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    taken: list[IssueReference],
 ) -> None:
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
     configure('[github]\norg = "acme"\n')
     older = IssueReference("acme", "widgets", 8)
     same_time_lower = IssueReference("acme", "widgets", 2)
@@ -124,20 +136,15 @@ def test_organisation_search_groups_sorts_and_keeps_blockers_lazy(
     assert github.searched == [("acme", "wonka")]
     assert github.listed == []
     assert github.blocking_lookups == []
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {IssueReference('acme', 'gadgets', 5).url}",
-        f"Issue {same_time_lower.url}",
-        f"Issue {older.url}",
-        f"Issue {ISSUE.url}",
-    ]
+    gadget = IssueReference("acme", "gadgets", 5)
+    assert taken == [gadget, same_time_lower, older, ISSUE]
 
 
 def test_repository_listing_failure_does_not_stop_later_work(
     github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
+    taken: list[IssueReference],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(work_command, "_work_on", lambda github, reference: 0)
     configure('[github]\nrepositories = ["acme/broken", "acme/widgets"]\n')
     github.listing_errors["acme/broken"] = GitError("listing failed")
     github.by_repository["acme/widgets"] = [LabelledIssue(ISSUE)]
@@ -145,9 +152,9 @@ def test_repository_listing_failure_does_not_stop_later_work(
     assert cli.main(["work"]) == 1
 
     output = capsys.readouterr()
-    assert "listing failed" in output.err
+    assert stamped(output.err) == ["ERROR acme/broken listing failed"]
     assert github.listed == [("acme/broken", "wonka"), ("acme/widgets", "wonka")]
-    assert printed(output.out) == [f"Issue {ISSUE.url}"]
+    assert taken == [ISSUE]
 
 
 def test_organisation_search_failure_is_reported(

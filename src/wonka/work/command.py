@@ -10,6 +10,7 @@ import queue
 import sys
 import threading
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from functools import partial
 from itertools import groupby, takewhile
 
@@ -55,7 +56,7 @@ from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
 from wonka.work.endings import record_endings
 from wonka.work.in_review import InReview, Place
-from wonka.work.output import _prefixed_by_issue, _set_current_issue
+from wonka.work.output import about, prefixed_by_issue, print_error, print_issue
 from wonka.work.status import Situation, last_failure, publish
 from wonka.work.sub_issues import (
     SubIssue,
@@ -64,7 +65,7 @@ from wonka.work.sub_issues import (
     tracker_reason,
     with_sub_issues,
 )
-from wonka.work.unchanged import UnchangedMessages, only_changes
+from wonka.work.unchanged import WHOLE_RUN, UnchangedMessages, only_changes
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -468,9 +469,9 @@ def _take(
         if _waits_for_budget(reference, in_review, messages):
             return False
     except _ISSUE_FAILURES as error:
-        print(f"{reference.url}: {error or type(error).__name__}", file=sys.stderr)
+        print_error(reference, error)
         return True
-    print(f"Issue {reference.url}", flush=True)
+    print_issue(reference)
     try:
         blockers = _open_blockers(github, issue)
         if blockers:
@@ -568,7 +569,7 @@ def _labelled_issues(
         try:
             listed.append((slug, list(github.labelled_issues(slug, label()))))
         except _ISSUE_FAILURES as error:
-            print(f"{slug}: {error or type(error).__name__}", file=sys.stderr)
+            print_error(slug, error)
             failures += 1
     return listed, failures
 
@@ -588,17 +589,14 @@ def _take_reported(
     messages: UnchangedMessages | None,
 ) -> bool:
     """Take one issue's step, counting its own failure as one on stderr."""
-    _set_current_issue(issue.reference)
-    try:
-        with messages.on(issue.reference.url) if messages else nullcontext():
-            return _take(github, issue, in_review, messages)
-    except _ISSUE_FAILURES as error:
-        print(
-            f"{issue.reference.slug}: {error or type(error).__name__}", file=sys.stderr
-        )
-        return True
-    finally:
-        _set_current_issue(None)
+    reference = issue.reference
+    with about(reference):
+        try:
+            with messages.on(reference.url) if messages else nullcontext():
+                return _take(github, issue, in_review, messages)
+        except _ISSUE_FAILURES as error:
+            print_error(reference, error)
+            return True
 
 
 class _Tally:
@@ -695,9 +693,28 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
             file=sys.stderr,
         )
         return 1
+    store = workspace_store()
+    with only_changes(store) as messages:
+        failures = _pass(args, yolo, messages)
+    store.record_pass(datetime.now(UTC))
+    return 1 if failures else 0
+
+
+def _print_on_pass(
+    messages: UnchangedMessages | None, text: str, slug: str | None = None
+) -> None:
+    """Print why the pass takes no issue, about the repository `slug` if given."""
+    with about(slug), messages.on(WHOLE_RUN) if messages else nullcontext():
+        print(text)
+
+
+def _pass(
+    args: argparse.Namespace, yolo: bool, messages: UnchangedMessages | None
+) -> int:
+    """Take each labelled issue's next step; return how many failures it had."""
     reason = pause_reason()
     if reason is not None:
-        print(reason)
+        _print_on_pass(messages, reason)
         return 0
     sandbox.remove_leftover_containers()
     github = GitHub(github_account())
@@ -708,25 +725,26 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
     listed, unlisted_repositories = _labelled_issues(github, args.repository)
     failures += unlisted_repositories
     if not any(issues for _, issues in listed) and not failures:
-        where = f" in {listed[0][0]}" if len(listed) == 1 else ""
-        print(f"No open issues labelled '{label()}'{where}.")
+        slug = listed[0][0] if len(listed) == 1 else None
+        where = f" in {slug}" if slug else ""
+        _print_on_pass(messages, f"No open issues labelled '{label()}'{where}.", slug)
         return 0
+    if messages is not None:
+        messages.forget(WHOLE_RUN)
     issues, unlisted = with_sub_issues(
         github, [issue for _, issues in listed for issue in issues]
     )
-    for reason in unlisted:
-        print(f"Sub-issues of {reason}", file=sys.stderr)
+    for parent, error in unlisted:
+        with about(parent):
+            text = f"{parent.url}: {error or type(error).__name__}"
+            print(f"Sub-issues of {text}", file=sys.stderr)
     failures += len(unlisted)
     default = min(os.cpu_count() or 1, MAX_YOLO_WORKERS) if yolo else 1
     workers = args.workers or default
     token = podman.set_workers(workers)
     try:
-        with (
-            _prefixed_by_issue(workers),
-            only_changes(workspace_store()) as messages,
-            recording_outage(),
-        ):
+        with prefixed_by_issue(workers), recording_outage():
             failures += _take_each_issue(github, issues, in_review, workers, messages)
     finally:
         podman.reset_workers(token)
-    return 1 if failures else 0
+    return failures

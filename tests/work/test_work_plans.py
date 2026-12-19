@@ -9,7 +9,7 @@ from helpers import (
     SPLIT_PLAN,
     FakeAgentRuns,
     StoredPlan,
-    printed,
+    messages,
     read_log,
     verdict,
     writes,
@@ -37,11 +37,8 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert len(agent_runs.requests) == 1
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        refused,
-        f"Issue {ISSUE.url}",
-        refused,
+    assert messages(capsys.readouterr().out) == [
+        f"acme/widgets#42 {refused}",
     ]
     assert github.created == []
 

@@ -11,7 +11,7 @@ from helpers import (
     FakeAgentRuns,
     StoredPlan,
     configure,
-    printed,
+    messages,
     publish_first,
     verdict,
     writes,
@@ -52,7 +52,7 @@ def test_work_starts_no_issue_while_the_open_pull_requests_are_at_the_limit(
 
     assert agent_runs.requests == []
     assert not labelled.exists()
-    assert printed(capsys.readouterr().out) == [f"Issue {ISSUE.url}", WAITING]
+    assert messages(capsys.readouterr().out) == [f"acme/widgets#42 {WAITING}"]
 
 
 def test_yolo_needs_drafts_until_green(
@@ -184,10 +184,8 @@ def test_the_limit_counts_each_repositorys_own_pull_requests(
     assert cli.main(["work"]) == 0
 
     assert worked == [gadget]
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        WAITING,
-        f"Issue {gadget.url}",
+    assert messages(capsys.readouterr().out) == [
+        f"acme/widgets#42 {WAITING}",
     ]
 
 
@@ -210,11 +208,9 @@ def test_a_pull_request_opened_by_work_counts_toward_the_limit(
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        PULL_REQUEST_URL,
-        f"Issue {later.url}",
-        WAITING,
+    assert messages(capsys.readouterr().out) == [
+        f"acme/widgets#42 {PULL_REQUEST_URL}",
+        f"acme/widgets#43 {WAITING}",
     ]
 
 
@@ -285,7 +281,7 @@ def test_work_reserves_the_pull_request_limit(
     assert len(github.created) == 1
     plans = [labelled, StoredPlan(labelled.parent.parent / "43")]
     assert sum(plan.exists() for plan in plans) == 1
-    assert any("Waiting:" in line for line in printed(capsys.readouterr().out))
+    assert any("Waiting:" in line for line in messages(capsys.readouterr().out))
 
 
 def test_work_gives_back_a_reserved_place_when_no_pull_request_opens(

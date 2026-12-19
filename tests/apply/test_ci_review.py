@@ -90,8 +90,7 @@ def test_checks_that_are_still_running_start_no_run(
     assert cli.main(["apply", str(published)]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "1 CI check(s) are still running: lint",
-        f"Nothing to do. Pull request: {PULL_REQUEST_URL}",
+        f"Waiting for 1 CI check(s): lint. Pull request: {PULL_REQUEST_URL}",
     ]
     assert agent_runs.requests == []
 

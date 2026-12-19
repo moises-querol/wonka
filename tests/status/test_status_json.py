@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from helpers import PULL_REQUEST_URL, StoredPlan, write_log
 
 from wonka import cli
+from wonka.settings import workspace_store
 from wonka.table import count as short_count
 from wonka.workspace.log import LOG_VERSION
 
@@ -91,7 +93,7 @@ def _merged_log() -> dict[str, object]:
 
 
 def printed(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
-    return json.loads(capsys.readouterr().out)
+    return json.loads(capsys.readouterr().out)["issues"]
 
 
 def test_json_sums_up_a_finished_issue(
@@ -121,6 +123,19 @@ def test_json_sums_up_a_finished_issue(
             "profiles": ["cheap", "default"],
         }
     ]
+
+
+def test_json_says_when_the_last_pass_finished(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"last_pass": None, "issues": []}
+    workspace_store().record_pass(datetime(2026, 12, 19, 17, 5, tzinfo=UTC))
+
+    assert cli.main(["status", "--json"]) == 0
+
+    said = json.loads(capsys.readouterr().out)
+    assert said["last_pass"] == "2026-12-19T17:05:00+00:00"
 
 
 def test_json_counts_the_tokens_the_table_shows(

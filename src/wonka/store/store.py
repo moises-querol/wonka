@@ -598,13 +598,17 @@ class Store(ABC):
         """Forget the model's outage, if any."""
 
     @abstractmethod
-    def record_message(self, subject: str, text: str) -> bool:
-        """Keep `text` as the last message printed on `subject`, such as an
-        issue's URL; return whether it differs from the one before."""
+    def record_messages(self, subject: str, texts: Sequence[str]) -> set[str]:
+        """Keep `texts` as the last messages on `subject`, such as an issue's
+        URL; return those that were not among the ones before."""
 
     @abstractmethod
-    def forget_message(self, subject: str) -> None:
-        """Forget the last message printed on `subject`, if any."""
+    def record_pass(self, finished_at: datetime) -> None:
+        """Keep when the last `work` pass finished. No issue changes."""
+
+    @abstractmethod
+    def last_pass(self) -> str | None:
+        """When the last `work` pass finished, as ISO 8601 in UTC, if one has."""
 
     @abstractmethod
     def forget_backups(self, before: datetime | None = None) -> list[str]:

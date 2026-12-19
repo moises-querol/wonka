@@ -1,9 +1,9 @@
-"""Leave out of a pass's output what an earlier pass already said.
+"""Leave out of a pass's log what the pass before already said.
 
 A timer or cron runs `work` every few minutes, and most issues then wait for
-the same thing as before. What a thread prints on an issue is held until the
-issue's step logs something, writes an error, or ends. A step that only ended
-prints its message when it differs from the last one on that subject.
+the same thing as before. What a step prints on an issue is held until the
+step logs progress or ends. A step that only ended prints the messages the
+last one on that subject did not.
 """
 
 from __future__ import annotations
@@ -11,130 +11,142 @@ from __future__ import annotations
 import logging
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TextIO
+from contextvars import ContextVar
 
 from wonka.store import Store
-from wonka.work.output import stdout_handler
+from wonka.work.output import MessageStream, set_subject, stdout_handler
+
+logger = logging.getLogger(__name__)
+# The subject of the messages about the whole pass, such as why it is paused.
+WHOLE_RUN = "pass"
 
 
 class _Held:
-    """What one thread has printed on its subject and not shown yet."""
+    """What one step has said on its subject, and what of it is not shown yet."""
 
     def __init__(self, subject: str) -> None:
         self.subject = subject
-        self.text = ""
+        self.said: list[str] = []
+        self.waiting: list[tuple[int, str]] = []
         self.shown = False
 
 
-class _Stream:
-    """Pass each write to `write`, and everything else to the stream."""
-
-    def __init__(self, stream: TextIO, write: Callable[[str], None]) -> None:
-        self.stream = stream
-        self._write = write
-
-    def write(self, text: str) -> int:
-        self._write(text)
-        return len(text)
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self.stream, name)
+# The threads an agent runs its tools on share the step's messages.
+_held: ContextVar[_Held | None] = ContextVar("held", default=None)
 
 
 class UnchangedMessages(logging.Filter):
-    """Hold each issue's output, and drop a message that says nothing new."""
+    """Hold each subject's messages, and drop those that say nothing new."""
 
-    def __init__(self, store: Store, stdout: TextIO, stderr: TextIO) -> None:
+    def __init__(
+        self, store: Store, stdout: MessageStream, stderr: MessageStream
+    ) -> None:
         super().__init__()
         self.store = store
         self.stdout = stdout
         self.stderr = stderr
         self.dropped = 0
-        self._lock = threading.Lock()
-        self._thread = threading.local()
-
-    @property
-    def _held(self) -> _Held | None:
-        """What this thread holds back, or None once it prints as it goes."""
-        held = getattr(self._thread, "held", None)
-        return None if held is None or held.shown else held
+        self._lock = threading.RLock()
 
     @contextmanager
     def on(self, subject: str) -> Iterator[None]:
-        """Hold what this thread prints in the block, which is about `subject`."""
-        held = self._thread.held = _Held(subject)
+        """Hold what the block prints, which is about `subject`."""
+        held = _Held(subject)
+        token = _held.set(held)
         try:
             yield
         except BaseException:
-            self._show()
+            self._show(held)
             raise
         finally:
-            self._thread.held = None
-        if held.shown:
-            # Something happened, so the next message is news even if it is
-            # the same as before.
-            self.store.forget_message(held.subject)
-        elif not held.text:
+            _held.reset(token)
+        if not held.said and not held.shown:
             return
-        elif self.store.record_message(held.subject, held.text):
-            self.stdout.write(held.text)
-            self.stdout.flush()
-        else:
-            with self._lock:
-                self.dropped += 1
+        new = self.store.record_messages(held.subject, held.said)
+        for level, message in held.waiting:
+            if message in new:
+                self.stdout.emit(level, message)
+            else:
+                with self._lock:
+                    self.dropped += 1
 
-    def concerns(self, subject: str) -> None:
-        """Make the held message one about `subject` instead."""
-        if self._held is not None:
-            self._held.subject = subject
+    def concerns(self, slug: str) -> None:
+        """Make the held messages ones about the repository `slug` instead."""
+        held = _held.get()
+        if held is not None:
+            held.subject = slug
+            set_subject(slug)
 
-    def _show(self) -> None:
+    def forget(self, subject: str) -> None:
+        """Make the next message on `subject` a new one, whatever it says."""
+        self.store.record_messages(subject, [])
+
+    def _show(self, held: _Held) -> None:
         """Print what is held, and the rest of the block as it is written."""
-        held = self._held
+        with self._lock:
+            held.shown = True
+            waiting, held.waiting = held.waiting, []
+            for level, message in waiting:
+                self.stdout.emit(level, message)
+
+    def _hold(self, level: int, message: str) -> bool:
+        """Keep the message until the step ends; return whether it waits."""
+        held = _held.get()
         if held is None:
-            return
-        held.shown = True
-        self.stdout.write(held.text)
-        self.stdout.flush()
+            return False
+        with self._lock:
+            held.said.append(message)
+            if held.shown:
+                return False
+            held.waiting.append((level, message))
+            return True
 
-    def write_out(self, text: str) -> None:
-        if self._held is not None:
-            self._held.text += text
-        else:
-            self.stdout.write(text)
+    def write_out(self, level: int, message: str) -> None:
+        if not self._hold(level, message):
+            self.stdout.emit(level, message)
 
-    def write_error(self, text: str) -> None:
-        self._show()
-        self.stderr.write(text)
+    def write_error(self, level: int, message: str) -> None:
+        """Print an error at once, and count it as said: its end is news."""
+        held = _held.get()
+        if held is not None:
+            with self._lock:
+                held.said.append(message)
+        self.stderr.emit(level, message)
 
     def filter(self, record: logging.LogRecord) -> bool:
-        self._show()
+        """Hold a warning like a message; progress shows what is held."""
+        if record.levelno == logging.INFO:
+            held = _held.get()
+            if held is not None:
+                self._show(held)
+        elif record.levelno > logging.INFO:
+            return not self._hold(record.levelno, record.getMessage())
         return True
 
 
 @contextmanager
 def only_changes(store: Store) -> Iterator[UnchangedMessages | None]:
-    """Hold and drop unchanged messages in the block; a terminal shows them all."""
+    """Drop unchanged messages in the block; a terminal shows them all."""
     stdout, stderr = sys.stdout, sys.stderr
-    if stdout.isatty():
+    if not isinstance(stdout, MessageStream) or not isinstance(stderr, MessageStream):
         yield None
         return
     messages = UnchangedMessages(store, stdout, stderr)
     handler = stdout_handler()
-    sys.stdout = _Stream(stdout, messages.write_out)
-    sys.stderr = _Stream(stderr, messages.write_error)
+    stdout.deliver, stderr.deliver = messages.write_out, messages.write_error
     if handler is not None:
         handler.addFilter(messages)
     try:
         yield messages
     finally:
-        sys.stdout, sys.stderr = stdout, stderr
+        stdout.deliver, stderr.deliver = stdout.emit, stderr.emit
         if handler is not None:
             handler.removeFilter(messages)
         if messages.dropped:
-            print(
-                f"Messages unchanged since an earlier pass: {messages.dropped}. "
-                "`wonka status` shows every issue."
+            logger.debug(
+                "Messages unchanged since an earlier pass: %d. "
+                "`wonka status` shows every issue.",
+                messages.dropped,
             )
