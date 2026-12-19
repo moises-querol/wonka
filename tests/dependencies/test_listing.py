@@ -39,6 +39,8 @@ def entry(item: Package, **fields: object) -> PackageRecord:
         "hash_verified": True,
         "has_wheel": True,
         "runs_code": False,
+        "withdrawn": False,
+        "needs_build": False,
     }
     return record | fields  # type: ignore[return-value]
 

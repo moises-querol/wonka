@@ -31,9 +31,11 @@ class Check(StrEnum):
     HASH = "no_hash"
     SOURCE = "other_source"
     CODE = "unknown_code"
+    BUILD = "needs_build"
     WHEEL = "no_wheel"
     DATE = "bad_date"
     AGE = "too_new"
+    WITHDRAWN = "withdrawn"
     OSV = "no_osv"
     VULNERABILITY = "vulnerability"
 
@@ -47,6 +49,9 @@ class Resolved:
     lock file pins a hash of every file, for Go one that the public checksum
     database confirms. `has_wheel` matters for Python only. `runs_code` says
     whether installing or building the package runs code of its own.
+    `withdrawn` says its publisher took the release back, as when one is yanked.
+    `needs_build` says what it needs is unknown until it is built, so the list of
+    packages is not complete.
     """
 
     package: Package
@@ -55,6 +60,8 @@ class Resolved:
     hash_verified: bool | None = None
     has_wheel: bool | None = None
     runs_code: bool | None = None
+    withdrawn: bool = False
+    needs_build: bool = False
 
 
 class Exemption(NamedTuple):
@@ -152,8 +159,18 @@ def _fact_failures(
         )
     elif resolved.hash_verified is not True or not package.hashes:
         yield Failure(Check.HASH, "The lock file has no verified hash of it.")
+    if resolved.needs_build:
+        yield Failure(
+            Check.BUILD,
+            "Only building it tells which packages it needs, so this list may lack "
+            "some.",
+        )
     if package.ecosystem == PYTHON and resolved.has_wheel is not True:
-        yield Failure(Check.WHEEL, "It is not known to have a wheel.")
+        yield Failure(
+            Check.WHEEL, "It is not known to have a wheel that fits the sandbox."
+        )
+    if resolved.withdrawn:
+        yield Failure(Check.WITHDRAWN, "Its publisher withdrew this release.")
     if resolved.runs_code is None:
         yield Failure(Check.CODE, "It is not known whether it runs code of its own.")
 

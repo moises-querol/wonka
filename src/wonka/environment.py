@@ -138,6 +138,20 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
     install_record.remember(repository, toolchain, fingerprint)
 
 
+def resolve_packages(
+    folder: Path, toolchain: Toolchain, command: list[str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run a package manager on a copy of the manifests, as an install runs."""
+    run = partial(sandbox.install, folder, toolchain.image, command, toolchain, timeout)
+    try:
+        return _recorded("install", command, toolchain.image, run)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(
+            f"{shlex.join(command[:2])}{toolchain.place} did not finish within "
+            f"{timeout} seconds."
+        ) from error
+
+
 def run_module(
     repository: Path, toolchain: Toolchain, arguments: list[str], timeout: int
 ) -> subprocess.CompletedProcess[str]:

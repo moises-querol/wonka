@@ -34,6 +34,8 @@ _CONFIG = "uv.toml"
 # The sources a package can have: in the repository, or from elsewhere.
 _LOCAL = ("editable", "virtual", "directory")
 _SOURCES = (*_LOCAL, "registry", "git", "url", "path")
+# Ends the source of a package that the lock file has no wheel of.
+BUILT_FROM_SOURCE = " built from source"
 # What uv builds a project without a [build-system] with.
 _DEFAULT_BUILD = ["setuptools>=40.8.0"]
 # The settings an install from a lock file does not read, or that only name
@@ -113,7 +115,7 @@ def parse_lock(data: Table) -> tuple[set[Package], set[tuple[str, bool]]]:
         where = canonical(source)
         if sdist and not wheels:
             # uv then runs the package's build, with requirements of its own.
-            where += " built from source"
+            where += BUILT_FROM_SOURCE
         files = [*wheels, *([sdist] if sdist else [])]
         hashes = frozenset(_file(file) for file in files)
         version = string(entry, "version")
@@ -144,7 +146,7 @@ def _project(read_file: Reader, folder: str, inputs: Inputs) -> tuple[list[str],
         ):
             raise ValueError("build-system.requires is not a list of strings")
         sources = table(uv, "sources")
-        return requires, {_normal(name): sources[name] for name in sources}
+        return requires, {normal(name): sources[name] for name in sources}
 
 
 def _settings(uv: Table) -> Table:
@@ -159,14 +161,14 @@ def build_requirements(requires: list[str], sources: Table) -> set[Package]:
         name, rest = (found[1], found[2]) if found else (requirement, "")
         rest = "".join(rest.split())
         version, where = ("", rest) if "@" in rest else (rest, "")
-        redirect = sources.get(_normal(name))
+        redirect = sources.get(normal(name))
         if redirect is not None:
             where += canonical(redirect)
         packages.add(
-            Package(PYTHON, _normal(name), version, f"{BUILD_REQUIREMENT} {where}")
+            Package(PYTHON, normal(name), version, f"{BUILD_REQUIREMENT} {where}")
         )
     return packages
 
 
-def _normal(name: str) -> str:
+def normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()

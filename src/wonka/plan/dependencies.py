@@ -12,7 +12,9 @@ import re
 from collections.abc import Mapping, Sequence
 
 from wonka import settings
-from wonka.dependencies.resolver import RESOLVERS, Request
+from wonka.dependencies.python import specifier
+from wonka.dependencies.resolution import Request
+from wonka.dependencies.resolver import RESOLVERS
 from wonka.lockfiles.model import shown
 from wonka.plan.document import parse_plan
 from wonka.plan.sections import DEPENDENCIES, FOR_A_PERSON, carried_out
@@ -141,6 +143,8 @@ def _request(
         len(version) > _MAX_VERSION_CHARS or not _VERSION.fullmatch(version)
     ):
         raise ValueError(f"{label} has {shown(version)}, which is no version range")
+    if toolchain.name == PYTHON:
+        specifier(version)
     use = fields["use"].lower()
     if use not in _USES:
         raise ValueError(f"{label} is for neither {' nor '.join(_USES)} use")
@@ -203,7 +207,7 @@ leaving it out when there are none, with this form and nothing else in it:
 {DEPENDENCIES}
 
 ### <the registry's name, or the module path for Go>
-Version: <a version range; leave the line out for any version>
+Version: <a version range such as `>=1.2,<2`; leave the line out for any version>
 Folder: <one of the folders above>
 Use: <{{names}}>
 Reason: <one line: why what the repository has is not enough>

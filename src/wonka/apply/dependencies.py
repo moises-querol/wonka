@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import cast
@@ -25,12 +25,14 @@ from wonka.dependencies.record import (
     automatic,
     check,
     facts,
+    incomplete,
     refusing,
     report_records,
     same_packages,
     waits,
 )
-from wonka.dependencies.resolver import Outcome, Request, digest, resolve
+from wonka.dependencies.resolution import Request
+from wonka.dependencies.resolver import Outcome, digest, resolve
 from wonka.environment import install_dependencies
 from wonka.git import Issue, Repository
 from wonka.lockfiles.model import Reader, canonical, shown
@@ -38,7 +40,12 @@ from wonka.lockfiles.rule import Addition
 from wonka.plan.dependencies import requested
 from wonka.toolchain import PYTHON, Toolchain
 from wonka.workspace.issue import IssueLog, IssueWorkspace
-from wonka.workspace.log import DependencyRecord, PackageRecord, ReportRecord
+from wonka.workspace.log import (
+    DependencyRecord,
+    LogFields,
+    PackageRecord,
+    ReportRecord,
+)
 
 logger = logging.getLogger(__name__)
 # The resolved files' texts, beside the clone, where no sandbox can write. The
@@ -75,7 +82,12 @@ def settle(
     waited = waits(data)
     record = data.get("dependencies")
     if requests:
-        if record is None or not _stands(workspace, repository, record, requests):
+        if (
+            record is None
+            or (waited and _lacks_facts(record))
+            or (waited and _buildable(data, record))
+            or not _stands(workspace, repository, record, requests)
+        ):
             _renew(workspace, repository, log, requests, toolchains, issue)
     elif record is not None and not record.get("written"):
         data.pop("dependencies")
@@ -137,6 +149,11 @@ def _stands(
     )
 
 
+def _lacks_facts(record: DependencyRecord) -> bool:
+    """Whether the registry did not answer on a package, so it is asked again."""
+    return any(item["hash_verified"] is None for item in record["packages"])
+
+
 def _base(repository: Repository) -> Reader:
     """Read the files of the base branch, the first commit an install accepts."""
     return repository.approved_files()[0]
@@ -156,9 +173,50 @@ def _renew(
 ) -> None:
     """Resolve the requests and record the result, keeping an approval of the same."""
     logger.info("dependencies: resolving %d requested package(s)", len(requests))
+    base = _base(repository)
     with log.step("dependencies"):
-        outcome = resolve(_base(repository), toolchains, requests)
-    record: DependencyRecord = {
+        outcome = resolve(base, toolchains, requests, workspace.root)
+        record = _record(outcome, requests, issue)
+        builds: set[str] = set()
+        # Every run starts over without a build, so that each one follows a
+        # fresh answer from OSV on the package it builds.
+        while incomplete(record):
+            _note_reports(record)
+            if not (more := _buildable(log.data, record) - builds):
+                break
+            builds |= more
+            outcome = resolve(base, toolchains, requests, workspace.root, builds)
+            record = _record(outcome, requests, issue)
+    earlier = log.data.get("dependencies")
+    # The same packages keep nothing of an approval that covered what they need,
+    # now that this is unknown again.
+    lost = incomplete(record) and earlier is not None and "approved" in earlier
+    if earlier is not None and not lost and same_packages(earlier, record):
+        record["reports"] = earlier["reports"]
+        record["osv_error"] = earlier["osv_error"]
+        kept = {name: value for name, value in earlier.items() if name in _CARRIED}
+        cast(dict[str, object], record).update(kept)
+    _cache(workspace).write_text(json.dumps(outcome.files), encoding="utf-8")
+    log.set(dependencies=record)
+
+
+def _buildable(data: LogFields, record: DependencyRecord) -> Set[str]:
+    """Return the packages to build for the list: nothing they fail is refused.
+
+    So a person accepted the build, and every other failure of the package too.
+    """
+    results = check(data, record, settings.dependencies(), datetime.now(UTC))
+    return {
+        result.resolved.package.digest
+        for result in results
+        if result.resolved.needs_build and not result.failures
+    }
+
+
+def _record(
+    outcome: Outcome, requests: Sequence[Request], issue: Issue | None
+) -> DependencyRecord:
+    return {
         "requests": _requests_key(requests),
         "inputs": outcome.inputs,
         "files": {path: digest(text) for path, text in outcome.files.items()},
@@ -169,14 +227,6 @@ def _renew(
         "reports": [],
         "osv_error": _NOT_ASKED,
     }
-    earlier = log.data.get("dependencies")
-    if earlier is not None and same_packages(earlier, record):
-        record["reports"] = earlier["reports"]
-        record["osv_error"] = earlier["osv_error"]
-        kept = {name: value for name, value in earlier.items() if name in _CARRIED}
-        cast(dict[str, object], record).update(kept)
-    _cache(workspace).write_text(json.dumps(outcome.files), encoding="utf-8")
-    log.set(dependencies=record)
 
 
 def _package_record(
@@ -209,6 +259,8 @@ def _package_record(
         "hash_verified": known.hash_verified,
         "has_wheel": known.has_wheel,
         "runs_code": known.runs_code,
+        "withdrawn": known.withdrawn,
+        "needs_build": known.needs_build,
     }
 
 
@@ -321,6 +373,15 @@ def install(
     repository.check_protected(committed=False)
 
 
+def _note_reports(record: DependencyRecord) -> None:
+    """Keep what OSV now says of the packages, or why it did not answer."""
+    try:
+        record["reports"] = _reports(record)
+        record["osv_error"] = None
+    except OsvError as error:
+        record["osv_error"] = str(error)
+
+
 def _recheck(log: IssueLog) -> None:
     """Ask OSV again about the approved packages, when the issue has any.
 
@@ -331,11 +392,7 @@ def _recheck(log: IssueLog) -> None:
     record = log.data.get("dependencies")
     if record is None or "approved" not in record:
         return
-    try:
-        record["reports"] = _reports(record)
-        record["osv_error"] = None
-    except OsvError as error:
-        record["osv_error"] = str(error)
+    _note_reports(record)
     results = check(log.data, record, settings.dependencies(), datetime.now(UTC))
     refused = refusing(results)
     unanswered = record["osv_error"] is not None and all(

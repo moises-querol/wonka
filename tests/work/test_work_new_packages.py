@@ -64,6 +64,7 @@ CASES = [
         {"has_wheel": False},
         H11_ENTRY.replace("wheels = [{", "sdist = {").replace("}]", "}"),
     ),
+    Case("withdrawn", "took the release back", {"withdrawn": True}),
     Case("unknown_code", "may run code of its own", {"runs_code": None}),
     Case(
         "no_hash",
@@ -355,6 +356,25 @@ def test_osv_not_answering_is_no_pass_and_is_tried_again(
     assert installs == [BASE, APPROVED]
 
 
+def test_a_registry_that_did_not_answer_is_asked_again(
+    asking: StoredPlan,
+    registry: FakeRegistry,
+    installs: list[str],
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+) -> None:
+    registry.facts["h11"] = {"released": None, "hash_verified": None}
+    work()
+    assert command(github) == "/wonka allow no_hash bad_date"
+    registry.facts = {}
+    implements(agent_runs)
+
+    assert work() == 0
+
+    assert len(registry.resolved) == 2
+    assert installs == [BASE, APPROVED]
+
+
 def test_an_old_answer_of_osv_approves_nothing_during_an_outage(
     asking: StoredPlan,
     registry: FakeRegistry,
@@ -572,5 +592,5 @@ def test_a_failure_that_was_not_shown_cannot_be_accepted(
 def test_no_report_id_can_be_mistaken_for_a_word() -> None:
     words = {case.name for case in CASES} - {GHSA, MALWARE}
 
-    assert len(words) == 7
+    assert len(words) == 8
     assert not [word for word in words if REPORT_ID.fullmatch(word)]

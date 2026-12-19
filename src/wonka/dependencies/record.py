@@ -62,6 +62,8 @@ def facts(record: DependencyRecord) -> list[Resolved]:
             item["hash_verified"],
             item["has_wheel"],
             item["runs_code"],
+            item["withdrawn"],
+            item["needs_build"],
         )
         found.setdefault(resolved.package, resolved)
     return list(found.values())
@@ -158,6 +160,11 @@ def check(
         exemptions(log),
         now,
     )
+
+
+def incomplete(record: DependencyRecord) -> bool:
+    """Whether a package must be built before the list is known in full."""
+    return any(item["needs_build"] for item in record["packages"])
 
 
 def waits(log: LogFields) -> bool:

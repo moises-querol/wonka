@@ -121,9 +121,14 @@ src/wonka/          # the package
     model.py        #   a package, and strict reading of a file
     python.py node.py go.py rust.py  # what each toolchain's files fetch, with no I/O of their own
   dependencies/     # the packages new to a repository, until they are approved:
-    resolver.py     #   what each language must resolve, and the check of its answer
+    resolution.py   #   what is asked of a language's resolver, and what it answers
+    resolver.py     #   the resolver of each language, and the check of its answer
+    python.py       #   the one for Python: uv, which builds only what a person accepted
+    uv_files.py     #   edits to its files that keep uv from building, and their undoing
+    pypi.py         #   a release's files, the only code that knows PyPI's API
     checks.py       #   what each package fails: pure checks over facts others fetch
     osv.py          #   its known reports, the only code that knows OSV's API
+    web.py          #   the limited JSON requests osv.py and pypi.py send
     cvss.py         #   the base score of a CVSS v3 vector
     record.py       #   the list as the issue's log keeps it
     listing.py      #   the list as the issue and the pull request show it
@@ -890,8 +895,8 @@ to accept something about them.
 ### Approving new packages
 
 A plan may ask for packages under `## Dependencies`. `RESOLVERS` maps a
-toolchain to the function that resolves them, and is empty: no language is
-supported yet, so every such plan is rejected.
+toolchain to the function that resolves them. Only Python has one, so a plan
+that asks for a package of another language is rejected.
 
 - **The request.** `wonka.plan.dependencies` reads the section strictly, when
   the plan is written and again at each run. Only a plain registry name, or a
@@ -899,9 +904,46 @@ supported yet, so every such plan is rejected.
   without a resolver, one with install commands of its own, and any request
   while `[dependencies]` `new_packages` is `never`. The planning prompt says the same,
   but nothing relies on it.
-- **The resolver** gets a reader of the base branch's files and the requests,
-  and returns new texts of the manifest and lock file with the registry's facts
+- **The resolver** gets a reader of the base branch's files, the requests, and
+  an empty folder beside the clone that is removed afterwards, also after an
+  error. It returns new texts of the manifest and lock file with the registry's facts
   on each new package. It may change no other file and no setting.
+- **Python's resolver** copies the manifests, lock files, and uv settings of
+  the base branch into that folder, never anything from the clone, and runs
+  `uv add --no-sync --no-build` there with the image, network, limits, and lack
+  of credentials of an install. `--no-build` also refuses the repository's own
+  projects. Only names and ranges of a strict form follow `--`.
+- **A computed version.** uv would build a project whose `dynamic` holds
+  `version`. So the copy of each such project gets a fixed placeholder version,
+  in its manifest and in `uv.lock`, and both are put back before anything is
+  compared. A placeholder that is left is an error.
+- **A package without a wheel** cannot be locked under `--no-build`, even when
+  uv knows what it needs. `--no-binary-package` lifts that for its name, and a
+  `dependency-metadata` entry for every version of it answers what uv would
+  build it for, so nothing is built. For one the base branch locks, a second
+  entry gives what the lock file says it needs, at the locked versions. For a
+  new one the entry says it needs nothing, the package has `needs_build` set,
+  and nothing can approve the incomplete list. The entries are then removed
+  from the copy and from what uv noted in the lock file, and `uv lock --check`
+  must still pass.
+- **An accepted build** runs apart from that, as `uv pip install --no-deps
+  --require-hashes --only-binary=:all: --no-binary=<name>` in an emptied
+  folder: that version and hash alone is built, and a build requirement without
+  a wheel fails. Only the metadata it leaves is read, and the list is resolved
+  again with it. `settle` allows it for a `Package.digest` only when a person
+  accepted every check the package fails, OSV's answer of that same run
+  included.
+- **Age while resolving.** `--exclude-newer` keeps uv to versions old enough,
+  with the locked packages that are newer exempt, since uv would downgrade
+  them. A second `uv lock` removes the cutoff uv records, so the project's own
+  `uv lock --check` passes. When the cutoff leaves no answer, uv runs again
+  without it, and the age check decides.
+- **Whether a package has a wheel** is uv's answer for the image, from `uv sync
+  --dry-run --no-build` with the new lock file, which installs nothing.
+- **PyPI's facts** are asked by Wonka's own process, like OSV's, and never
+  taken from the lock file: a package's hash counts as verified only when PyPI
+  lists each pinned file with that hash, and its date is that of its newest
+  pinned file. No answer is an unknown fact, which fails its check.
 - **What is new** is computed from the two lock files with the readers of the
   lock file rule, and facts that do not cover exactly those packages are an
   error.
@@ -916,8 +958,9 @@ supported yet, so every such plan is rejected.
   are in `dependencies.json` beside the clone, and one that does not match its
   digest is resolved again.
 - **A rerun while waiting** asks OSV again but resolves again only when the
-  requests or the base files changed. The same packages keep their approval;
-  any other list has none.
+  requests or the base files changed, a registry had not answered, or a person
+  accepted a build. The same packages keep their approval; any other list has
+  none.
 - **Approval without a person.** With `new_packages` as `auto`, `settle` approves
   a list in which nothing fails that a person has not accepted, and goes on in
   the same run. It needs OSV's answer from that same moment. The approval binds

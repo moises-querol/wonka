@@ -17,7 +17,8 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.dependencies.resolver import RESOLVERS, Request
+from wonka.dependencies.resolution import Request
+from wonka.dependencies.resolver import RESOLVERS
 from wonka.plan.dependencies import instructions, requested
 from wonka.toolchain import CUSTOM, GO, NODE, PYTHON, RUST, Toolchain
 
@@ -220,11 +221,21 @@ def test_the_instructions_name_only_the_folders_that_can_have_packages(
     assert "Use: <runtime or development>" in told
 
 
-def test_no_language_has_a_resolver_yet(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The documents say so; change them with the first resolver."""
+def test_only_python_has_a_resolver_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The documents say so; change them with the next resolver."""
     monkeypatch.undo()
 
-    assert RESOLVERS == {}
+    assert set(RESOLVERS) == {PYTHON}
+
+
+@pytest.mark.parametrize("version", ["^1.2", "~1.2", "=1.2"])
+def test_a_range_of_another_language_makes_a_python_request_invalid(
+    version: str,
+) -> None:
+    with pytest.raises(ValueError, match="is no Python version range"):
+        requested(plan(entry("httpx", version)), TOOLCHAINS)
+
+    assert requested(plan(entry("left-pad", version, folder="web")), TOOLCHAINS)
 
 
 def test_a_plan_with_a_refused_request_is_not_saved(

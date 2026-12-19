@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fake_github import FakeGitHub
@@ -22,7 +23,8 @@ from helpers import (
 from wonka import cli
 from wonka.dependencies.checks import Resolved
 from wonka.dependencies.osv import OsvError, Report
-from wonka.dependencies.resolver import RESOLVERS, Request, Resolution
+from wonka.dependencies.resolution import Request, Resolution
+from wonka.dependencies.resolver import RESOLVERS
 from wonka.git import Comment
 from wonka.lockfiles.model import Package, Reader, parse_toml
 from wonka.lockfiles.python import parse_lock
@@ -80,7 +82,12 @@ class FakeRegistry:
     asked: list[list[str]] = field(default_factory=list)
 
     def resolve(
-        self, base: Reader, toolchain: Toolchain, requests: Sequence[Request]
+        self,
+        base: Reader,
+        toolchain: Toolchain,
+        requests: Sequence[Request],
+        folder: Path,
+        builds: Set[str] = frozenset(),
     ) -> Resolution:
         self.resolved.append(list(requests))
         path = "uv.lock" if toolchain.folder == "." else f"{toolchain.folder}/uv.lock"

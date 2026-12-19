@@ -92,6 +92,7 @@ def test_a_package_that_runs_code_passes_and_says_so() -> None:
             Check.WHEEL,
         ),
         ({"runs_code": None}, Check.CODE),
+        ({"withdrawn": True}, Check.WITHDRAWN),
     ],
 )
 def test_a_failed_or_unknown_fact_fails_its_check(
