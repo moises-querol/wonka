@@ -21,7 +21,7 @@ _GO_CACHE_DIRECTORY = ".go-cache"
 _GO_MODULE_CACHE = "mod"
 _GO_BUILD_CACHE = "build"
 # The cargo home of a repository, which holds the registry and git caches its
-# install fills, shared the same way and writable after install.
+# install fills, shared the same way and read-only after install.
 _CARGO_CACHE_DIRECTORY = ".cargo-cache"
 # The npm cache of a repository, shared the same way.
 _NPM_CACHE_DIRECTORY = ".npm-cache"

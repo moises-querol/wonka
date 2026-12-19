@@ -1818,7 +1818,10 @@ container, never on the host. What bounds that code:
   exists, and fails the sandbox check there without `CONTAINER_HOST`.
 - **Cargo.** A Rust install mounts a shared cargo home for `CARGO_HOME`, which
   holds the registry and git caches, while the image's
-  `/usr/local/cargo/bin` stays on `PATH`. Later commands get that cache with
+  `/usr/local/cargo/bin` stays on `PATH`. Later commands get that cache
+  read-only, since a `config.toml` that the clone's code wrote there could have
+  the next install run a program with a network. cargo reads what the install
+  unpacked and needs no lock on a read-only home. They also get
   `CARGO_NET_OFFLINE=true`, and every command `RUSTUP_TOOLCHAIN` set to the
   `RUST_VERSION` the image's configuration names, read with
   `podman image inspect` (pulling a missing image first), since the official

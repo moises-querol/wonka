@@ -112,7 +112,7 @@ def test_tests_run_offline_on_the_cache_and_the_images_toolchain(
     (run,) = fake.runs()
     assert run[-5:] == [RUST_IMAGE, "cargo", "test", "--workspace", "--locked"]
     assert "--network=none" in run
-    assert f"{cache}:{cache}:rw" in volumes(run)
+    assert f"{cache}:{cache}:ro" in volumes(run)
     passed = variables(run)
     assert {
         name: passed[name]
@@ -136,10 +136,14 @@ def test_a_guideline_command_gets_the_same_offline_cargo_home(
     tmp_path: Path, fake: FakePodman
 ) -> None:
     repository = clone(tmp_path)
+    cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
 
     environment.run_program(repository, RUST, ["make", "check"], 30)
 
     (run,) = fake.runs()
+    # Code that could write there could have the next install run a program.
+    assert f"{cache}:{cache}:ro" in volumes(run)
+    assert f"{cache}:{cache}:rw" not in volumes(run)
     passed = variables(run)
     assert passed["CARGO_NET_OFFLINE"] == "true"
     assert passed["RUSTUP_TOOLCHAIN"] == "1.100.0"
