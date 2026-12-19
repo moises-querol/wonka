@@ -123,27 +123,6 @@ uv run python scripts/store_scale.py measure reports/store-scale-workspace
   for that volume. Timings varied up to 1.7x between two runs, so compare
   plans and orders of magnitude, not milliseconds.
 
-## Import a workspace from before the store
-
-Once, after upgrading from a Wonka that kept its state in files, import a
-workspace's logs, plans, lessons, baselines, daily token counts, and outage
-into its store. Run it from a checkout while no Wonka command runs:
-
-```bash
-uv run python scripts/migrate_workspace.py --dry-run  # count what would be imported
-uv run python scripts/migrate_workspace.py            # import it
-```
-
-`--workspace PATH` names another workspace than the configured one. The
-script prints how many of each it imported, names each file it skipped and
-why, and leaves every file as it was. Each lesson keeps the source its line
-names: `(#N)` or `(owner/repository#N)` an issue on the configured GitHub
-host, `(compiled)` a compilation, and none a person. A `report.md` is skipped,
-as the store keeps no report. What the store holds already is kept, so running
-it again imports nothing. It exits 1 when a file cannot be imported,
-such as a `log.json` that is not valid JSON or a folder that is not an issue;
-fix or remove that file and run it again.
-
 ## Release a version
 
 Wonka is published to PyPI as `wonka-factory`; the import package and the

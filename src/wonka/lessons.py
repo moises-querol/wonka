@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from wonka import prompts
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import IssueReference
 from wonka.settings import keeps_lessons
 from wonka.store import Lesson, Store
 from wonka.workspace.log import LessonKind
@@ -21,9 +21,7 @@ _LESSON = re.compile(r"- (?:Always|Never) \S.*")
 # Where a lesson came from, as Wonka shows it after the lesson: the issue it
 # was learned on, or a compilation of older lessons. A model may copy one into
 # its answer, so it is taken off what the model writes.
-_SOURCE = re.compile(
-    r"\s*\((?:(?:(?P<slug>[\w.-]+/[\w.-]+))?#(?P<number>\d+)|compiled)\)$"
-)
+_SOURCE = re.compile(r"\s*\((?:(?:[\w.-]+/[\w.-]+)?#\d+|compiled)\)$")
 
 
 def rule_words(lesson: str) -> str:
@@ -49,30 +47,6 @@ def render(lesson: Lesson, slug: str) -> str:
         else (f"{source.slug}#{source.number}")
     )
     return f"{lesson.text} ({mention})"
-
-
-def parse(line: str, slug: str, host: GitHubHost) -> Lesson:
-    """The lesson `render` shows as `line` for `slug`, its source taken off.
-
-    `(#N)` names issue N of `slug` and `(owner/repository#N)` one of another
-    repository, both on `host`, as the issue the lesson was learned on;
-    `(compiled)` makes a compiled lesson, and no source a person's.
-    """
-    match = _SOURCE.search(line)
-    if match is None:
-        return Lesson(line, "person")
-    text = line[: match.start()]
-    if match["number"] is None:
-        return Lesson(text, "compiled")
-    source = IssueReference.from_slug(match["slug"] or slug, int(match["number"]), host)
-    return Lesson(text, "learned", source)
-
-
-def lesson_lines(text: str, slug: str, host: GitHubHost) -> list[Lesson]:
-    """The lessons among the lines of a text, such as a lessons file of a
-    Wonka before the store, read with `parse`; its other lines are ignored."""
-    lines = (line.strip() for line in text.splitlines())
-    return [parse(line, slug, host) for line in lines if _LESSON.fullmatch(line)]
 
 
 def _well_formed(lesson: str) -> bool:
