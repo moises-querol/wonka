@@ -77,6 +77,43 @@ def test_a_stopped_queue_takes_no_new_step_and_lets_a_running_one_finish() -> No
     assert queue.waiting == [IssueReference("acme", "widgets", 43)]
 
 
+def test_a_drained_queue_has_recorded_the_deliveries_of_its_finished_steps() -> None:
+    recording, release = threading.Event(), threading.Event()
+    recorded: list[str] = []
+
+    def record(deliveries: list[str]) -> None:
+        recording.set()
+        assert release.wait(5)
+        recorded.extend(deliveries)
+
+    queue = StepQueue(_ignore, _ignore)
+    queue.finished = record
+    queue.add(ISSUE, DELIVERY)
+    queue.start(1)
+    assert recording.wait(5)
+
+    queue.stop()
+    assert queue.drain(0) is False
+    release.set()
+
+    assert queue.drain(5) is True
+    assert recorded == [DELIVERY]
+
+
+def test_a_step_whose_delivery_cannot_be_recorded_does_not_stay_running() -> None:
+    def fail(deliveries: list[str]) -> None:
+        raise OSError("disk full")
+
+    queue = StepQueue(_ignore, _ignore)
+    queue.finished = fail
+    queue.add(ISSUE, DELIVERY)
+
+    with pytest.raises(OSError, match="disk full"):
+        queue.run_next()
+
+    assert queue.drain(0) is True
+
+
 class SignalledServer:
     """Serves until `shutdown`, after sending serve the signal once its step runs."""
 
