@@ -15,6 +15,21 @@ _WEIGHTS = {
 }
 # Privileges weigh more when the scope changes.
 _CHANGED_PRIVILEGES = {"N": 0.85, "L": 0.68, "H": 0.5}
+# The coefficients of the specification's equations, section 7.1.
+_IMPACT = 6.42
+_CHANGED_IMPACT = 7.52
+_CHANGED_IMPACT_OFFSET = 0.029
+_CHANGED_IMPACT_PENALTY = 3.25
+_CHANGED_IMPACT_PENALTY_OFFSET = 0.02
+_CHANGED_IMPACT_PENALTY_POWER = 15
+_EXPLOITABILITY = 8.22
+_CHANGED_SCOPE = 1.08
+_MAX_SCORE = 10.0
+# Rounding works on integers of this many parts to a point, as the
+# specification's appendix A does, so that no float error adds a tenth.
+_PARTS_PER_POINT = 100_000
+_TENTHS_PER_POINT = 10
+_PARTS_PER_TENTH = _PARTS_PER_POINT // _TENTHS_PER_POINT
 
 
 def base_score(vector: str) -> float:
@@ -37,17 +52,25 @@ def base_score(vector: str) -> float:
         weights["PR"] = _CHANGED_PRIVILEGES[metrics["PR"]]
     lost = 1 - prod(1 - weights[name] for name in ("C", "I", "A"))
     if changed:
-        impact = 7.52 * (lost - 0.029) - 3.25 * (lost - 0.02) ** 15
+        penalty = (lost - _CHANGED_IMPACT_PENALTY_OFFSET) ** (
+            _CHANGED_IMPACT_PENALTY_POWER
+        )
+        impact = (
+            _CHANGED_IMPACT * (lost - _CHANGED_IMPACT_OFFSET)
+            - _CHANGED_IMPACT_PENALTY * penalty
+        )
     else:
-        impact = 6.42 * lost
+        impact = _IMPACT * lost
     if impact <= 0:
         return 0.0
-    exploitability = 8.22 * prod(weights[name] for name in ("AV", "AC", "PR", "UI"))
+    exploitability = _EXPLOITABILITY * prod(
+        weights[name] for name in ("AV", "AC", "PR", "UI")
+    )
     total = impact + exploitability
-    return _round_up(min(total * 1.08 if changed else total, 10))
+    return _round_up(min(total * _CHANGED_SCOPE if changed else total, _MAX_SCORE))
 
 
 def _round_up(score: float) -> float:
-    """Round up to one decimal, on integers so that no float error adds 0.1."""
-    scaled = round(score * 100_000)
-    return -(-scaled // 10_000) / 10
+    """Round up to one decimal."""
+    parts = round(score * _PARTS_PER_POINT)
+    return -(-parts // _PARTS_PER_TENTH) / _TENTHS_PER_POINT

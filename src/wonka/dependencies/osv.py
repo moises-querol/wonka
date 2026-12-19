@@ -36,7 +36,12 @@ _TIMEOUT = 60
 # The whole check ends by then, however slowly OSV answers.
 _MAX_SECONDS = 600
 _WORKERS = 8
-_RATE_LIMITED = 429
+# The lowest score of each severity in CVSS v3, whose medium is our moderate.
+_LOWEST_SCORES: tuple[tuple[Severity, float], ...] = (
+    ("critical", 9.0),
+    ("high", 7.0),
+    ("moderate", 4.0),
+)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 _MALWARE_ID = "MAL-"
 _MALWARE_CWE = "CWE-506"
@@ -165,7 +170,7 @@ class _Osv:
                 if status == httpx2.codes.OK:
                     return _parse(content)
                 problem = f"it answered {status}"
-                if status != _RATE_LIMITED and status < 500:
+                if not _is_temporary(status):
                     break
             if retry <= RETRIES:
                 sleep(backoff(retry))
@@ -187,6 +192,13 @@ class _Osv:
     def _check_time(self) -> None:
         if monotonic() > self._ends:
             raise OsvError(f"OSV took more than {_MAX_SECONDS} seconds.")
+
+
+def _is_temporary(status: int) -> bool:
+    """Whether the same request may succeed later."""
+    return status == httpx2.codes.TOO_MANY_REQUESTS or httpx2.codes.is_server_error(
+        status
+    )
 
 
 def _query(version: PackageVersion, token: str) -> _Json:
@@ -282,12 +294,11 @@ def _scores(data: _Json) -> Iterator[Severity | None]:
 
 
 def _level(score: float) -> Severity:
-    """Rate a score by the bounds of CVSS v3, whose medium is our moderate."""
-    if score >= 9:
-        return "critical"
-    if score >= 7:
-        return "high"
-    return "moderate" if score >= 4 else "low"
+    """Rate a CVSS v3 score."""
+    for severity, lowest in _LOWEST_SCORES:
+        if score >= lowest:
+            return severity
+    return "low"
 
 
 def _groups(records: list[_Record]) -> list[list[_Record]]:
