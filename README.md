@@ -252,3 +252,5 @@ are.
 ## License
 
 Wonka is released under the [Apache License 2.0](https://github.com/moises-querol/wonka/blob/main/LICENSE).
+The dashboard bundles the Inter and JetBrains Mono fonts under the SIL Open
+Font License 1.1; their license texts ship beside them.

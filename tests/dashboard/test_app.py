@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,17 @@ def test_page_and_its_assets_make_no_external_request(client: TestClient) -> Non
     assert "/api/sidebar" in client.get("/assets/list.js").text
     assert "/api/overview" in client.get("/assets/list.js").text
     assert "/api/inbox" in client.get("/assets/inbox.js").text
+
+
+@pytest.mark.parametrize("name", ["inter.woff2", "jetbrains-mono.woff2"])
+def test_page_css_loads_the_bundled_fonts(client: TestClient, name: str) -> None:
+    font = client.get(f"/assets/{name}")
+
+    assert f'url("/assets/{name}")' in client.get("/assets/page.css").text
+    assert font.status_code == 200
+    assert font.headers["content-type"] == "font/woff2"
+    assert font.content == files("wonka.dashboard").joinpath(name).read_bytes()
+    assert font.content.startswith(b"wOF2")
 
 
 @pytest.mark.parametrize("name", ["page.html", "app.py", "..%2Fapp.py", "missing.js"])
