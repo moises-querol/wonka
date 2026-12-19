@@ -997,7 +997,7 @@ To set it up:
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
 | Pull requests (`closed`), from a branch under `[github]` `branch_prefix` | The issue the branch belongs to, alone: its step records the merge or close and the issue's history |
-| Check runs, other pull request actions, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability for the dashboard |
+| Check runs, other pull request actions, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |
 | Statuses (`success`, `failure`, `error`), for the base branch | No issue: Wonka reads the branch's own latest commit |
@@ -1006,7 +1006,7 @@ How deliveries are handled:
 
 - Every other delivery does nothing.
 - Before it is routed, a delivery about a pull request of an issue in the
-  database records that pull request's state, which the dashboard shows:
+  database records that pull request's state:
   - Checks: passing, failing, or pending, from check runs, check suites,
     and statuses. A passing check never clears a failing one; only a check
     that starts again, or a new push to the branch, does.
@@ -1414,85 +1414,10 @@ request was merged or closed once Wonka has recorded it: at once with `serve`'s
 webhook, else on the next `work` pass or `clean`. Until then it lists the
 issue with its last status, such as `pr_open`.
 
-**`dashboard`** serves a read-only web page of the same database at
-`http://127.0.0.1:8642/` until Ctrl+C; `--port N` picks another port:
-
-```bash
-wonka dashboard --port 9000
-```
-
-- It listens on `127.0.0.1` only, so open it on the machine Wonka runs on, or
-  through an SSH tunnel such as `ssh -L 8642:127.0.0.1:8642 <host>`.
-- The page opens on the overview of every repository: how many issues run,
-  failed, wait for a person, have an open pull request, merged today and
-  this week (from midnight and Monday, UTC), and went stale; and how many
-  open ones have failing checks, changes requested, a conflict, or are ready
-  to merge, with checks passing, approved, and no conflict. Below are the
-  oldest failed and stale issues and a table of repositories with the same
-  counts; choose a column heading to sort it. Each count opens the list of
-  the issues it counts.
-- A stale issue is a running one with no update for 2 hours. Open the page as
-  `http://127.0.0.1:8642/?stale_after=3600` to set another limit, in seconds.
-- The sidebar's Overview opens the overview again. Below it, each repository:
-  yellow while an issue is being worked on, red when one failed, green
-  otherwise, with its issue count and last update. Search it with `/`; its
-  Running tab keeps only the yellow ones.
-- A list, one repository's or every repository's, shows 50 issues a page,
-  with Previous and Next to turn pages. Its counts filter it; the box above
-  it filters by title, and the menu beside it sorts by update, creation,
-  title, repository, or number. The Pull request menu keeps the issues whose
-  pull request has checks failing, pending, or passing, changes requested,
-  an approval, a conflict, or none. Its address keeps the filters, such as
-  `#acme/widgets?status=failed`, `#issues?status=stale`, or
-  `#issues?checks=failing`.
-- Each issue's row shows its status, step, and links to the issue and its
-  pull request, then its trace: planning, each run with its rounds (each
-  round's two marks are its tests and its review), refactor, and pull request.
-- Under the links, a row shows its pull request's checks, review, and
-  mergeability, each with how long ago it changed, as `serve` and `clean`
-  last recorded them; the dashboard asks GitHub nothing. The issue page shows
-  them under its header.
-- Choose an issue's row to open its page, at `#<owner>/<repository>/issues/<n>`;
-  the browser's back button returns to the list.
-- The issue page's header shows its status, step and error, links, branch,
-  tokens, and time worked. Its tabs:
-  - **Timeline:** planning, setup steps, then each run with its model calls,
-    planned change, rounds, refactor and rebase steps, then the pull request
-    and merge queue. A round opens to its input, report, tests (exit code and
-    output tail), review criteria with their evidence, tool calls, and model
-    requests with their tokens, seconds, retries, and the limit that stopped
-    it.
-  - **Plan:** the plan by section, or why the planning agent refused.
-  - **Outcome:** acceptance criteria and the reviewed tree, planned against
-    merged size and modules, lessons learned, and the issues it filed.
-  - **Conversation:** why the issue waits for a person, if it does,
-    `/wonka` commands handled, review comments addressed, status labels, the
-    notice, and cancellation.
-  - **Settings:** the settings the issue ran with and where each came from,
-    its toolchains, and its branch and base.
-  - **Earlier attempt:** the work a fresh start superseded, shown the same
-    way, when there is one.
-  - **Raw log:** the whole log as folding JSON.
-- Log and plan text shows as plain text, and long parts stay folded until
-  opened. A missing plan or unreadable log is named at the top; the rest of
-  the page still shows.
-- The inbox icon at the top right counts the issues of every repository that
-  wait for a person, those labelled `wk-stuck`; with none it shows no count.
-  Choose it to list them, the one waiting longest first, each with its
-  repository, number, title, why it waits, what to do next, and how long it
-  has waited. Each links to its pull request, or to the issue when there is
-  none, which is where you answer. An issue leaves the inbox once Wonka goes
-  on with it, and a merged or closed one never shows.
-- The page and the inbox refresh themselves every 5 seconds; a list reads its
-  page again only when an issue changed. All, at the top right, adds merged
-  and closed issues to the lists.
-- An issue whose log cannot be read shows as an error row. If a newer Wonka
-  upgrades the database meanwhile, the page asks you to restart the dashboard.
-
 **`clean`** looks up the pull request of each issue not yet finished, and
 deletes what [Data Wonka keeps](#data-wonka-keeps) says is due. For a pull
 request still open, it also reads its checks, reviews, and mergeability from
-GitHub, which replace what `serve` recorded for the dashboard. It leaves open
+GitHub, which replace what `serve` recorded. It leaves open
 pull requests, issues without one, folders in use, and GitHub branches alone.
 It also clears the leftover sandbox containers and pulls the toolchain images
 again, as [Safety](#safety) describes, and refreshes the database's query
@@ -1826,7 +1751,7 @@ Each agent has a role, named after its prompt:
   for an unfinished review only when that one leaves some without a verdict
   too.
 - `plan` checks the plan role's key at start, and `apply`, `work`, and `serve`
-  check every role's key; `status`, `dashboard`, and `clean` check none.
+  check every role's key; `status` and `clean` check none.
 - `wonka doctor` lists each role with its profile, model, effort, and step
   limit.
 

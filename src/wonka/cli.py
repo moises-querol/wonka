@@ -15,7 +15,6 @@ from dotenv import find_dotenv, load_dotenv
 
 from wonka import completion
 from wonka.config import DRAFT_MODES, ROLES
-from wonka.dashboard import DEFAULT_PORT, HOST
 from wonka.db import command as db_command
 from wonka.git import AppError, GitError
 from wonka.providers import ModelCallError, builtin_providers
@@ -34,7 +33,6 @@ from wonka.store import SchemaChangedError, branch
 # The commands that need no model: they inspect, clean, set up, or edit.
 _LOCAL = (
     "status",
-    "dashboard",
     "log",
     "lessons",
     "clean",
@@ -55,7 +53,6 @@ _MODULES = {
     "serve": "wonka.serve.command",
     "estimate": "wonka.estimate.command",
     "status": "wonka.status.command",
-    "dashboard": "wonka.dashboard.command",
     "clean": "wonka.clean.command",
     "sandbox": "wonka.sandbox.command",
 }
@@ -68,7 +65,6 @@ COMMANDS = {
     "serve": "Act on GitHub webhook deliveries as they arrive",
     "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
-    "dashboard": "Serve a read-only web page of the issues on this machine",
     "log": "Print an issue's log as JSON",
     "lessons": "Print the lessons Wonka learned on a repository",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
@@ -257,16 +253,6 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="print a JSON list with exact totals per issue, for scripts",
-    )
-    dashboard = commands.add_parser(
-        "dashboard", parents=[debug], help=COMMANDS["dashboard"]
-    )
-    dashboard.add_argument(
-        "--port",
-        type=int,
-        default=DEFAULT_PORT,
-        metavar="N",
-        help=f"port to serve on at {HOST} (default: {DEFAULT_PORT})",
     )
     log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
     log.add_argument("issue", help="URL of the GitHub issue")
