@@ -135,6 +135,7 @@ src/wonka/          # the package
     app.py          #   the FastAPI app: the page, its assets and JSON routes
     command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
     page.html       #   the page's markup; page.css its styles
+    *.woff2         #   Inter and JetBrains Mono, each beside its OFL text
     util.js         #   helpers the page's scripts share
     list.js         #   the lists, the sidebar, the URL fragment, and polling
     overview.js     #   the overview the page opens on
@@ -1231,12 +1232,14 @@ on `127.0.0.1` only, with no authentication or TLS.
   the synchronous store needs no async code.
 - `api.py`, `issue.py`, `inbox.py`, `lists.py`, and `overview.py` build
   every answer; `app.py` only maps routes to them.
-- Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS and
-  scripts only), `GET /api/sidebar` (`?all=1` counts finished issues),
+- Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS,
+  scripts, and fonts only), `GET /api/sidebar` (`?all=1` counts finished issues),
   `GET /api/overview`, `GET /api/issues`,
   `GET /api/repositories/<owner>/<repository>`,
   `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`.
   Unknown paths answer 404 and other methods 405, as JSON.
+- The page loads nothing from another host: it bundles the docs site's
+  typefaces, Inter and JetBrains Mono, rather than ask a font service.
 - The sidebar, the overview, and the lists' counts read no log: they come
   from `Store.count_summaries`. A list reads the logs of its shown rows
   alone, for their traces; the inbox reads none, from

@@ -41,6 +41,9 @@ _ASSETS = {
     "list.js": "text/javascript",
     "inbox.js": "text/javascript",
     "overview.js": "text/javascript",
+    # Bundled so the page needs no font service; their OFL texts sit beside them.
+    "inter.woff2": "font/woff2",
+    "jetbrains-mono.woff2": "font/woff2",
 }
 
 
@@ -48,9 +51,7 @@ def create_app(store: Callable[[], Store], host: GitHubHost = GITHUB_COM) -> Fas
     """The app over the store `store()` returns; `host` makes the issue links."""
     package = files("wonka.dashboard")
     page = package.joinpath("page.html").read_text(encoding="utf-8")
-    assets = {
-        name: package.joinpath(name).read_text(encoding="utf-8") for name in _ASSETS
-    }
+    assets = {name: package.joinpath(name).read_bytes() for name in _ASSETS}
     app = FastAPI(
         title="Wonka dashboard",
         summary="The issues in Wonka's store, read only.",
