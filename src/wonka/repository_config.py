@@ -112,6 +112,7 @@ IMAGE = Key(
 # Wonka trusts, or name the operator's paths and credentials.
 OPERATOR_KEYS = frozenset(
     {
+        "add",
         "agent_timeout_seconds",
         "allowed_images",
         "api_key",
@@ -127,6 +128,7 @@ OPERATOR_KEYS = frozenset(
         "commit_email_domain",
         "default",
         "default_version",
+        "dependencies",
         "folders",
         "github",
         "install",
@@ -138,6 +140,7 @@ OPERATOR_KEYS = frozenset(
         "max_opened_issues",
         "max_rounds",
         "max_tokens_per_repository_per_day",
+        "min_age_days",
         "model",
         "org",
         "paths",
@@ -145,6 +148,7 @@ OPERATOR_KEYS = frozenset(
         "prompts",
         "provider",
         "providers",
+        "refuse_severity",
         "repositories",
         "serve",
         "status_label_prefix",

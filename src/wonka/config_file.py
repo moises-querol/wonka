@@ -17,11 +17,13 @@ from typing import TypeVar, cast, get_args
 from wonka.config import (
     ROLES,
     SINGLE_CALL_ROLES,
+    AddDependencies,
     AppCredentials,
     ApplySettings,
     AutoMerge,
     BudgetSettings,
     Config,
+    DependencySettings,
     DraftMode,
     GitHubSettings,
     Paths,
@@ -31,6 +33,7 @@ from wonka.config import (
     RetentionSettings,
     SandboxSettings,
     ServeSettings,
+    Severity,
     ToolchainImage,
 )
 from wonka.git import ASSOCIATIONS, GitHubHost, UpdateMethod, is_slug
@@ -51,6 +54,7 @@ _SECTIONS = {
     "repositories",
     "toolchains",
     "retention",
+    "dependencies",
 }
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
@@ -100,6 +104,7 @@ _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
 _RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
 _SANDBOX_FIELDS = {"runtime"}
+_DEPENDENCY_FIELDS = {"add", "min_age_days", "refuse_severity"}
 # The config Wonka ships: its `[retention]` table, and its `[toolchains.<name>]`
 # tables, which name each detected toolchain's image. The file's own tables
 # replace the keys they set.
@@ -113,6 +118,8 @@ _CHOICES = {
     "branch_update": UpdateMethod,
     "resolve_threads": ResolveThreads,
     "auto_merge": AutoMerge,
+    "add": AddDependencies,
+    "refuse_severity": Severity,
 }
 _Choice = TypeVar("_Choice", bound=str)
 
@@ -206,6 +213,7 @@ class _Parser:
             serve=self.serve(self.section("serve", data)),
             retention=self.retention(self.section("retention", data)),
             sandbox=self.sandbox(self.section("sandbox", data)),
+            dependencies=self.dependencies(self.section("dependencies", data)),
             repositories=self.repositories(data),
             toolchains=self.toolchains(data),
             allowed_images=self.allowed_images(data),
@@ -432,13 +440,19 @@ class _Parser:
                 )
         return entries
 
-    def choice(self, name: str, table: dict[str, object], default: _Choice) -> _Choice:
-        """Read a `[github]` field that takes one of the values of its Literal."""
+    def choice(
+        self,
+        name: str,
+        table: dict[str, object],
+        default: _Choice,
+        section: str = "[github]",
+    ) -> _Choice:
+        """Read a field that takes one of the values of its Literal."""
         options = get_args(_CHOICES[name])
         given = table.get(name, default)
         if given not in options:
             raise self.fail(
-                f"[github] has {name} {given!r}; use one of {', '.join(options)}."
+                f"{section} has {name} {given!r}; use one of {', '.join(options)}."
             )
         return cast(_Choice, given)
 
@@ -527,6 +541,20 @@ class _Parser:
         """Read the OCI runtime, a name podman knows or a path, such as runsc."""
         self.fields("[sandbox]", table, _SANDBOX_FIELDS)
         return SandboxSettings(runtime=self.string("[sandbox]", "runtime", table))
+
+    def dependencies(self, table: dict[str, object]) -> DependencySettings:
+        where = "[dependencies]"
+        self.fields(where, table, _DEPENDENCY_FIELDS)
+        defaults = DependencySettings()
+        return DependencySettings(
+            add=self.choice("add", table, defaults.add, where),
+            min_age_days=self.days(
+                where, "min_age_days", {"min_age_days": defaults.min_age_days, **table}
+            ),
+            refuse_severity=self.choice(
+                "refuse_severity", table, defaults.refuse_severity, where
+            ),
+        )
 
     def paths(self, table: dict[str, object]) -> Paths:
         self.fields("[paths]", table, _PATH_FIELDS)

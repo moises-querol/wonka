@@ -13,7 +13,7 @@ import tomllib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 # A file's text by its path from the repository's root, or None when missing.
 Reader = Callable[[str], str | None]
@@ -25,6 +25,14 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9@._/+:~=<>!,;*^-]")
 
 class LockFileError(ValueError):
     """What an install would fetch is not approved, or cannot be read."""
+
+
+class PackageVersion(NamedTuple):
+    """A package version, wherever an install fetches it from."""
+
+    ecosystem: str
+    name: str
+    version: str
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,10 @@ class Package:
     @property
     def identity(self) -> tuple[str, str, str, str]:
         return (self.ecosystem, self.name, self.version, self.source)
+
+    @property
+    def package_version(self) -> PackageVersion:
+        return PackageVersion(self.ecosystem, self.name, self.version)
 
 
 @dataclass

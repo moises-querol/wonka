@@ -29,6 +29,7 @@ from wonka.apply import rounds
 from wonka.apply import work as apply_work
 from wonka.clean import command as clean_command
 from wonka.clean import retention
+from wonka.dependencies import osv
 from wonka.doctor import command as doctor_command
 from wonka.doctor import repository as doctor_repository
 from wonka.estimate import command as estimate_command
@@ -71,9 +72,10 @@ def quiet_logging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Retry GitHub requests at once instead of waiting between attempts."""
+    """Retry GitHub and OSV requests at once instead of waiting between attempts."""
     monkeypatch.setattr(process, "sleep", lambda seconds: None)
     monkeypatch.setattr(account, "sleep", lambda seconds: None)
+    monkeypatch.setattr(osv, "sleep", lambda seconds: None)
 
 
 @pytest.fixture(autouse=True)

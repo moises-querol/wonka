@@ -127,6 +127,10 @@ def test_invalid_yaml_is_an_error_naming_the_file(operator: Config) -> None:
         ("toolchains:\n  go:\n    install: curl evil\n", "toolchains.go.install"),
         ("toolchains:\n  go:\n    test: 'true'\n", "toolchains.go.test"),
         ("roles:\n  default: opus-high\n", "roles.default"),
+        ("dependencies:\n  add: ask\n", "dependencies"),
+        ("add: ask\n", "add"),
+        ("merging:\n  min_age_days: 0\n", "merging.min_age_days"),
+        ("merging:\n  refuse_severity: critical\n", "merging.refuse_severity"),
     ],
 )
 def test_operator_only_keys_are_errors(operator: Config, text: str, path: str) -> None:
