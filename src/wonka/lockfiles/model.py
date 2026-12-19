@@ -19,6 +19,7 @@ from typing import Any
 Reader = Callable[[str], str | None]
 Table = dict[str, Any]
 _MAX_SHOWN_CHARS = 80
+_MAX_REASON_CHARS = 200
 _UNSAFE = re.compile(r"[^A-Za-z0-9@._/+:~=<>!,;*^-]")
 
 
@@ -106,9 +107,10 @@ def reading(file: str) -> Iterator[None]:
     except LockFileError:
         raise
     except (ValueError, RecursionError) as error:
+        reason = _UNSAFE_REASON.sub("?", str(error))[:_MAX_REASON_CHARS]
         raise LockFileError(
             f"{shown(file)} cannot be read, so nothing is installed from it: "
-            f"{type(error).__name__} {_UNSAFE_REASON.sub('?', str(error))[:200]}"
+            f"{type(error).__name__} {reason}"
         ) from error
 
 

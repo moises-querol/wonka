@@ -32,6 +32,8 @@ LOCKS = (NODE_LOCK, "npm-shrinkwrap.json")
 _CONFIG = ".npmrc"
 _MODULES = "node_modules"
 _BUNDLED = "bundled in its parent"
+# The only lock file version that leaves out an empty list of packages.
+_OLDEST_LOCK_VERSION = 1
 _DEPENDENCIES = (
     "dependencies",
     "devDependencies",
@@ -90,7 +92,7 @@ def parse_lock(text: str) -> tuple[set[Package], set[str]]:
     """
     data = parse_json(text)
     listed = "packages" in data or "dependencies" in data
-    if not listed and data.get("lockfileVersion") != 1:
+    if not listed and data.get("lockfileVersion") != _OLDEST_LOCK_VERSION:
         raise ValueError("it has neither packages nor dependencies")
     packages: set[Package] = set()
     projects: set[str] = set()

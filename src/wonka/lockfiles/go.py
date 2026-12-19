@@ -36,6 +36,8 @@ _TOKEN = re.compile(
     r"""[ \t\r]+|(//.*)|("[^"\\]*"|`[^`]*`)|([()\[\]{},])"""
     r"""|((?:(?!//|["`]|/\*)[^\s()\[\]{},])(?:(?!//|/\*)[^\s()\[\]{},])*)"""
 )
+# A go.sum line: a module, a version, and a hash.
+_SUM_FIELDS = 3
 Line = tuple[str, ...]
 # A module path and version; a replacement's is empty for every version, or
 # for a local folder.
@@ -156,7 +158,7 @@ def parse_sum(text: str) -> dict[Module, set[str]]:
         fields = line.split()
         if not fields:
             continue
-        if len(fields) != 3:
+        if len(fields) != _SUM_FIELDS:
             raise ValueError("a line does not hold a module, a version, and a hash")
         name, version, digest = fields
         listed = version.removesuffix("/go.mod")
