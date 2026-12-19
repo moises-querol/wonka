@@ -29,7 +29,7 @@ from wonka.git import (
 from wonka.store import open_store
 from wonka.work import command as work_command
 from wonka.workspace import budget as budget_module
-from wonka.workspace.budget import daily_tokens_spent
+from wonka.workspace.budget import daily_reset, daily_tokens_spent
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -57,6 +57,7 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
     assert len(waiting) == 1
     assert "acme/widgets" in waiting[0]
     assert "max_tokens_per_repository_per_day" in waiting[0]
+    assert f"They go on at {daily_reset()}" in waiting[0]
 
     monkeypatch.setattr(budget_module, "_today", lambda: today + timedelta(days=1))
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]

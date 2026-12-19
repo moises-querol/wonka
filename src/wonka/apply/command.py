@@ -88,6 +88,7 @@ from wonka.targets import branch_naming
 from wonka.toolchain import Toolchain
 from wonka.toolchain import resolve as resolve_toolchain
 from wonka.workspace.audit import deciding_runs
+from wonka.workspace.budget import daily_reset
 from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
 from wonka.workspace.log import (
     BUDGET,
@@ -665,8 +666,8 @@ def _apply_run(
         run["failure"] = _DAILY_BUDGET_STOPPED
         log.finish_run(BUDGET, status="pr_open" if pull_request else "planned")
         print(
-            f"{_DAILY_BUDGET_STOPPED} The work goes on tomorrow, in UTC, "
-            "without a command."
+            f"{_DAILY_BUDGET_STOPPED} The work goes on at {daily_reset()}, "
+            "when the UTC day ends, without a command."
         )
         return 0
     except CancelledError:
