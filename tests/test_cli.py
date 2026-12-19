@@ -8,7 +8,6 @@ import anthropic
 import httpx2
 import openai
 import pytest
-import uvicorn
 from helpers import ISSUE_URL, FakeAgentRuns, printed, steps
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import (
@@ -96,12 +95,11 @@ def test_work_help_lists_workers(capsys: pytest.CaptureFixture[str]) -> None:
     assert "--yolo" in out
 
 
-@pytest.mark.parametrize("command", ["status", "clean", "dashboard"])
+@pytest.mark.parametrize("command", ["status", "clean"])
 def test_local_commands_require_no_provider_key(
     command: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-    monkeypatch.setattr(uvicorn, "run", lambda app, **options: None)
     monkeypatch.setattr(cli, "load_dotenv", lambda *args: None)
 
     def unexpected(*args: object) -> None:

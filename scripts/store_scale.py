@@ -3,8 +3,8 @@
 The store is built at the head schema straight in SQL, not through
 `save_log` once per issue, so a year of 4,000 pull requests a day builds in
 minutes. Its rows are as many as that volume makes; its texts are shorter
-than real ones, which `Shape` states with every other proportion. Then the
-dashboard API, `save_log`, and the estimate's history reads are timed on it:
+than real ones, which `Shape` states with every other proportion. Then
+`save_log` and the estimate's history reads are timed on it:
 each key read for the busiest and the quietest repository and for the owner,
 then every figure of the busiest repository. The report records each call's
 timings, the plan of every statement it ran, and the size of each table and
@@ -37,9 +37,6 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
-
-from wonka.dashboard.app import create_app
 from wonka.estimate.figures import SAMPLE, History
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.plan.document import encode_plan
@@ -112,8 +109,6 @@ MERGEABLE = (("clean", 7), ("conflict", 2), ("unknown", 1))
 SIZES = (("S", 4), ("M", 3), ("L", 2), ("XL", 1))
 VERBS = ("Add", "Fix", "Remove", "Rename", "Split", "Speed up", "Document", "Test")
 NOUNS = ("cache", "login", "export", "billing", "search", "upload", "report")
-# The word the title search looks for, in one title of `len(NOUNS)`.
-SEARCHED = "billing"
 
 
 def _pick(weights: Sequence[tuple[str, int]], index: int) -> str:
@@ -482,22 +477,6 @@ def _counts(path: Path) -> dict[str, int]:
         }
 
 
-def _routes(shape: Shape) -> list[str]:
-    busiest = f"{shape.owner}/repository-0"
-    quietest = f"{shape.owner}/repository-{shape.repositories - 1}"
-    return [
-        "/api/overview",
-        "/api/sidebar",
-        "/api/inbox",
-        "/api/issues?limit=50",
-        "/api/issues?status=failed&sort=-number&limit=50",
-        "/api/issues?status=waiting&limit=50",
-        f"/api/issues?status=all&q={SEARCHED}&sort=title&limit=50",
-        f"/api/repositories/{busiest}?limit=50",
-        f"/api/repositories/{quietest}?limit=50",
-    ]
-
-
 def measure(workspace: Path, calls: int) -> dict[str, Any]:
     """Time the reads and writes that grow with the store in `workspace`."""
     saved = json.loads((workspace / SHAPE_FILE).read_text())
@@ -506,16 +485,6 @@ def measure(workspace: Path, calls: int) -> dict[str, Any]:
     timings: dict[str, object] = {}
     with _recording():
         store = SQLiteStore(path, GITHUB_COM)
-        client = TestClient(create_app(lambda: store), base_url="http://127.0.0.1:8642")
-        for route in _routes(shape):
-
-            def get(route: str = route) -> object:
-                response = client.get(route)
-                if response.status_code != 200:
-                    raise RuntimeError(f"{route} answered {response.status_code}")
-                return response.json()
-
-            timings[route] = _timed(get, calls, path)
         slug = f"{shape.owner}/repository-0"
         numbers = iter(range(10_000_000, 20_000_000))
 

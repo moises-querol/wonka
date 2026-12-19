@@ -30,8 +30,8 @@ guide](GUIDE.md).
 Wonka turns a GitHub issue into a reviewed pull request. Two commands do the
 work on one issue, `plan` and `apply`, and two more drive them for many: `work`
 takes the next action on every labelled issue once, and `serve` on the issues a
-webhook delivery concerns. `status`, `dashboard`, `clean`, `setup`, and
-`doctor` inspect, tidy, configure, and check an installation, and `estimate`
+webhook delivery concerns. `status`, `clean`, `setup`, and `doctor`
+inspect, tidy, configure, and check an installation, and `estimate`
 forecasts the work left from the history of the work done.
 
 ```text
@@ -125,22 +125,6 @@ src/wonka/          # the package
     document.py     #   a plan's Markdown split at its `##` headings, and its JSON
     sections.py     #   the sections Wonka reads: refusal, split, criteria, steps
   apply/ serve/ status/ clean/ doctor/ setup/  # one package per command
-  dashboard/        # the `dashboard` command, a read-only web page of the store:
-    api.py          #   the store's issues as Pydantic response models, with no HTTP
-    issue.py        #   one issue's page: typed views of its log and plan
-    inbox.py        #   the issues of every repository that wait for a person
-    groups.py       #   the groups of issues counted and listed, as store filters
-    lists.py        #   paged lists of issue cards and their counts
-    overview.py     #   the overview: counts, oldest failed and stale issues
-    app.py          #   the FastAPI app: the page, its assets and JSON routes
-    command.py      #   uvicorn on 127.0.0.1 until Ctrl+C
-    page.html       #   the page's markup; page.css its styles
-    *.woff2         #   Inter and JetBrains Mono, each beside its OFL text
-    util.js         #   helpers the page's scripts share
-    list.js         #   the lists, the sidebar, the URL fragment, and polling
-    overview.js     #   the overview the page opens on
-    issue.js        #   the issue page's header, tabs, and folds
-    inbox.js        #   the navbar's inbox icon, its count, and its panel
   estimate/         # the `estimate` command:
     command.py      #   its two phases, from the CLI's arguments
     history.py      #   a finished issue's history rows, from its log and GitHub
@@ -1184,7 +1168,6 @@ request, or none.
 - `wonka clean` replaces the state with what GitHub answers for each open
   pull request: its checks on the head commit, each reviewer's latest
   verdict, and its mergeability.
-- The dashboard reads the state from the store and never calls GitHub.
 
 The queue holds each issue once, so a burst of comments starts one action, and
 an issue that arrives while its action runs gets exactly one more. No issue
@@ -1219,69 +1202,6 @@ leaving the leftover ones that the Code under test section describes to
 `clean`. An unreadable log is named on its line and does not stop the others. Its
 token columns come from the same counter the budget checks use, so both report
 one number for each issue.
-
-**`dashboard`** serves one HTML page and a JSON API with FastAPI on uvicorn,
-on `127.0.0.1` only, with no authentication or TLS.
-- It refuses any request whose `Host` is not `127.0.0.1` or `localhost`,
-  so a web page that rebinds its DNS name to this machine cannot read it.
-- Like `status`, it reads only the store and builds no GitHub client or model.
-- It checks `exists()` first, so it never creates the database, and answers
-  an empty sidebar until one exists.
-- The store runs in WAL mode, so its reads never wait for `work` or `serve`.
-- Routes are plain `def` functions, which FastAPI runs in its thread pool, so
-  the synchronous store needs no async code.
-- `api.py`, `issue.py`, `inbox.py`, `lists.py`, and `overview.py` build
-  every answer; `app.py` only maps routes to them.
-- Routes: `GET /` (the page), `GET /assets/<name>` (its named CSS,
-  scripts, and fonts only), `GET /api/sidebar` (`?all=1` counts finished issues),
-  `GET /api/overview`, `GET /api/issues`,
-  `GET /api/repositories/<owner>/<repository>`,
-  `GET /api/issues/<owner>/<repository>/<number>`, and `GET /api/inbox`.
-  Unknown paths answer 404 and other methods 405, as JSON.
-- The page loads nothing from another host: it bundles the docs site's
-  typefaces, Inter and JetBrains Mono, rather than ask a font service.
-- The sidebar, the overview, and the lists' counts read no log: they come
-  from `Store.count_summaries`. A list reads the logs of its shown rows
-  alone, for their traces; the inbox reads none, from
-  `Store.waiting_issues`.
-- The list routes, `/api/issues` and a repository's, take `status`,
-  `repository`, `q` (a title part), `sort` (`-` first for descending),
-  `cursor`, `limit` (50, at most 200), `since`, and `stale_after`.
-  - `status` is a group of `groups.py`, `all`, or a logged status. Each
-    count of the overview is a group, so it matches the list it opens.
-  - A bad `sort` or `cursor` answers 400 naming it; a repository with no
-    issues answers 404.
-  - Each answer has `as_of`, when it was read. A poll passes it as `since`,
-    in any status, and reads the page again only when an issue changed or a
-    count moved.
-- Stale is a running issue with no save for `stale_after` seconds, 2 hours
-  unless asked; merged today and this week count from midnight and Monday,
-  UTC.
-- The issue route answers typed views of `Store.log()` and `Store.plan()`,
-  the raw log beside them, and what it could not read; 404 when the store
-  does not hold the issue.
-- `HIDDEN_FIELDS` in `issue.py` names the log fields the issue page leaves
-  out, such as comment ids. A test walks every key of `Log` and the types it
-  holds and fails on any other field that does not reach the page's data.
-- `/openapi.json` is served, but no Swagger or ReDoc page, which would load
-  scripts from a CDN; the page itself loads nothing from outside.
-- The sidebar is a list of entries with a `kind`; repositories are one kind.
-  Another panel is one more kind and route. The overview is the page's own
-  link above them.
-- Each step of an issue's trace is passed, failed, running, or not reached.
-  A run with no `finished_at` is running while the issue's status is outside
-  the resting ones, and failed otherwise, since its call died. A planning or
-  test step that started and has no finish is running. `api.py` documents each
-  step's rule.
-- The inbox lists each issue whose log records `waiting` and whose status is
-  not finished, oldest `since` first, linked to its pull request or else its
-  issue. The page fetches it on every poll.
-  - It leaves out a log of another version, and a `waiting` without its
-    phase, next step, or a valid `since`.
-- A bad log becomes an error card for that issue alone, and leaves the issue
-  out of the inbox. A `SchemaChangedError`
-  becomes a page-wide error asking for a restart, since the process reads one
-  schema.
 
 **Pull request endings.** `apply/ending.py`'s `record_ending` is the one way
 an issue's pull request is recorded merged or closed, always under the issue's

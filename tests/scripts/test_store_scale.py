@@ -155,7 +155,6 @@ def test_the_report_times_every_read_and_plans_its_statements(
     ]
     assert len(keys) == 4 * SHAPE.models
     assert set(report["timings"]) == {
-        *store_scale._routes(SHAPE),
         "save_log new issue",
         "save_log existing issue",
         *history,
@@ -181,12 +180,5 @@ def test_the_report_times_every_read_and_plans_its_statements(
                 step.startswith("SCAN history") for step in statement["scans"]
             ), name
             assert not any("TEMP B-TREE" in step for step in statement["plan"]), name
-    # The inbox reads every waiting issue by one query of the unfinished
-    # ones, and no log.
-    inbox = report["timings"]["/api/inbox"]["statements"]
-    (waiting,) = [each for each in inbox if "FROM issues" in each["sql"]]
-    assert waiting["per_call"] == 1
-    assert any("issues_unfinished" in step for step in waiting["plan"]), waiting
-    assert not any("FROM runs" in each["sql"] for each in inbox)
     assert report["rows"]["issues"] >= 240
     assert {"issues", "runs", "history"} <= set(report["sizes"])
