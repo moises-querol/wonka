@@ -77,6 +77,7 @@ _GITHUB_FIELDS = {
     "auto_merge",
     "max_open_pull_requests",
     "skip_checks",
+    "required_checks",
     "trusted_associations",
     "trusted_logins",
     "max_bot_runs",
@@ -409,6 +410,7 @@ class _Parser:
             skip_checks=self.strings("[github]", "skip_checks", table)
             if "skip_checks" in table
             else defaults.skip_checks,
+            required_checks=self.strings("[github]", "required_checks", table),
             trusted_associations=associations,
             trusted_logins=tuple(
                 login.lower()

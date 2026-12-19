@@ -301,9 +301,15 @@ def branch_update() -> UpdateMethod:
     return config().github.branch_update
 
 
-def is_skipped_check(name: str) -> bool:
-    """Whether `[github]` `skip_checks` names a CI check, so it counts for nothing."""
-    return any(fnmatchcase(name, skipped) for skipped in skipped_checks())
+def required_checks() -> tuple[str, ...]:
+    """Return the names of the only CI checks Wonka judges; none judges them all.
+
+    The repository's file replaces the config's list, an empty one included.
+    """
+    file = _repository.get()
+    if file and file.required_checks is not None:
+        return file.required_checks
+    return config().github.required_checks
 
 
 def skipped_checks() -> tuple[str, ...]:

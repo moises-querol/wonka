@@ -81,6 +81,7 @@ src/wonka/          # the package
   repository_config.py    # a target repository's `.wonka.yaml`: its keys and their validation
   repository_schema.py    # the JSON Schema of `.wonka.yaml`, written from those keys
   repository_settings.py  # reading `.wonka.yaml` for a step, applying it, and logging it
+  judged_checks.py  # which of a commit's CI checks count, for `apply` and `serve` alike
   providers.py      # model providers and the settings of one model, with no model SDK
   models.py         # the chat models built from those settings
   model_errors.py   # the CLI message for a failed model call or agent run

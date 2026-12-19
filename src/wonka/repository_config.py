@@ -96,6 +96,12 @@ KEYS: Mapping[str, Mapping[str, Key]] = {
             "The CI checks Wonka ignores, each name may use `*` wildcards; "
             "replaces the operator's list.",
         ),
+        "required_checks": Key(
+            "strings",
+            "The only CI checks Wonka judges, each name may use `*` wildcards: "
+            "every one must be reported and pass, and skip_checks has no "
+            "effect; replaces the operator's list.",
+        ),
     },
 }
 ROLE = Key(
@@ -193,6 +199,7 @@ def parse_file(name: str, blob: str, text: str, config: Config) -> RepositoryFil
         resolve_threads=cast("ResolveThreads | None", values.get("resolve_threads")),
         auto_merge=cast("AutoMerge | None", values.get("auto_merge")),
         skip_checks=cast("tuple[str, ...] | None", values.get("skip_checks")),
+        required_checks=cast("tuple[str, ...] | None", values.get("required_checks")),
         roles=cast("dict[str, str]", values.get("roles", {})),
         images=cast("dict[str, str]", values.get("images", {})),
     )

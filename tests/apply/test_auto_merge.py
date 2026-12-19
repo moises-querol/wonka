@@ -27,7 +27,7 @@ from helpers import (
 
 from wonka import cli
 from wonka.apply.command import plan_hash
-from wonka.git import Comment, GitError, PullRequestFile
+from wonka.git import Check, Comment, GitError, PullRequestFile
 from wonka.plan.sections import AMENDED
 from wonka.profiles import merged_profile
 from wonka.settings import workspace_store
@@ -609,6 +609,33 @@ def test_a_failed_base_check_that_skip_checks_names_holds_no_merge(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "merged"
+
+
+@pytest.mark.parametrize(
+    ("base", "merged"),
+    [
+        pytest.param([FAILED], True, id="another-check-failed"),
+        pytest.param([], True, id="required-missing"),
+        pytest.param([replace(FAILED, name="ci/build")], False, id="required-failed"),
+    ],
+)
+def test_only_a_failed_required_check_on_the_base_holds_the_merge(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    base: list[Check],
+    merged: bool,
+) -> None:
+    configure('[github]\nauto_merge = "M"\nrequired_checks = ["ci/*"]\n')
+    publish(plan, agent_runs, github)
+    github.check_runs = [replace(PASSED, name="ci/build"), FAILED]
+    mark_ready(plan)
+    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
+    github.checks_by_commit[github.latest_commit_sha] = base
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert bool(github.merges) is merged
 
 
 def test_a_ready_pull_request_is_not_merged_when_the_base_checks_cannot_be_read(

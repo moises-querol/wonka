@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 
 from wonka import prompts
 from wonka.git import Check, GitError, GitHub, PullRequest
-from wonka.settings import is_skipped_check
+from wonka.judged_checks import judged_checks
 from wonka.workspace.issue import IssueLog
 
 MAX_LOGGED_CHECKS = 5
@@ -19,17 +19,20 @@ logger = logging.getLogger(__name__)
 class CiReview:
     """The checks of the pull request that failed and those still running.
 
-    `passed` says whether every check on the pull request's head that
-    `skip_checks` does not name passed, and is vacuously true when there are
-    none, so `has_checks` says whether GitHub reported any check on the head,
-    skipped ones included. `unreadable` is why the checks could not be read, if
-    they could not.
+    Only the checks `judged_checks` keeps count. `passed` says whether all of
+    them on the pull request's head passed, and is vacuously true when there
+    are none, so `has_checks` says whether GitHub reported any check on the
+    head, those that do not count included. `missing` holds the names of
+    `required_checks` not reported on it, and `passed` is false while there
+    are any. `unreadable` is why the checks could not be read, if they could
+    not.
     """
 
     failed: list[Check] = field(default_factory=list)
     pending: list[Check] = field(default_factory=list)
     passed: bool = False
     has_checks: bool = False
+    missing: tuple[str, ...] = ()
     unreadable: str = ""
 
 
@@ -70,7 +73,7 @@ def review_ci(
     The head is judged whoever pushed it, Wonka or a person or GitHub updating
     the branch, since only those who may write to the repository can. Checks
     already worked on once are not taken up again, and neither are checks the
-    token may not read or those `skip_checks` of `[github]` names.
+    token may not read or those `judged_checks` leaves out.
     """
     commit = pull_request.head_commit if pull_request else ""
     if not commit:
@@ -81,13 +84,14 @@ def review_ci(
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
     has_checks = bool(checks)
-    checks = tuple(check for check in checks if not is_skipped_check(check.name))
-    passed = all(check.passed for check in checks)
+    judged = judged_checks(checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])
-        return CiReview(passed=passed, has_checks=has_checks)
-    failed = [check for check in checks if check.failed]
-    pending = [check for check in checks if check.pending]
+        return CiReview(
+            passed=judged.passed, has_checks=has_checks, missing=judged.missing
+        )
+    failed = judged.failed
+    pending = judged.pending
     logger.debug(
         "checks: %d failed, %d still running on %s",
         len(failed),
@@ -97,7 +101,7 @@ def review_ci(
     for position, check in enumerate(failed[:MAX_LOGGED_CHECKS]):
         if check.actions:
             failed[position] = replace(check, log=_log(github, slug, check))
-    return CiReview(failed, pending, passed, has_checks)
+    return CiReview(failed, pending, judged.passed, has_checks, judged.missing)
 
 
 def mark_reviewed(log: IssueLog, pull_request: PullRequest | None) -> None:

@@ -307,9 +307,10 @@ def _green(
     """Whether the pull request's head counts as green, and why not when it does not.
 
     Checks that could not be read are not judged. A head with no checks to
-    report is judged from the log of the run that made it.
+    report is judged from the log of the run that made it, unless
+    `required_checks` names some, which are then waited for.
     """
-    if pull_request is None or ci.unreadable or ci.has_checks:
+    if pull_request is None or ci.unreadable or ci.has_checks or ci.missing:
         return ci.passed, ""
     return no_checks_passed(repository, pull_request, log)
 
@@ -342,6 +343,11 @@ def _report_idle(
     if ci.pending:
         names = ", ".join(check.name for check in ci.pending)
         print(f"{len(ci.pending)} CI check(s) are still running: {names}")
+    if ci.missing:
+        print(
+            f"Waiting for {len(ci.missing)} required CI check(s) GitHub has not "
+            f"reported: {', '.join(ci.missing)}"
+        )
     measure(github, slug, pull_request, log)
     passed, blocked = _green(repository, pull_request, log, ci)
     if release(github, repository, slug, pull_request, log, passed):

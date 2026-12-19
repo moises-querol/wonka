@@ -8,9 +8,10 @@ from typing import Literal
 from wonka.apply.merge_queue import enqueue
 from wonka.config import YOLO
 from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
+from wonka.judged_checks import judged_checks
 from wonka.plan.sections import SIZES, amended, for_a_person
 from wonka.profiles import measured_size, merged_profile
-from wonka.settings import auto_merge, draft_mode, is_skipped_check, squash_on_ready
+from wonka.settings import auto_merge, draft_mode, required_checks, squash_on_ready
 from wonka.workspace.audit import last_review, last_tests
 from wonka.workspace.issue import IssueLog
 
@@ -170,13 +171,17 @@ def _left_to_a_person(
     pull_request: PullRequest,
     plan: str,
 ) -> str | None:
-    """Say why the pull request is left to a person, or None when it is not."""
+    """Say why the pull request is left to a person, or None when it is not.
+
+    Only a failed check on the base branch holds the merge, not one still
+    running or a required one not reported yet.
+    """
     try:
         base_commit = github.latest_commit(slug, repository.base_branch())
         base_checks = github.checks(slug, base_commit)
     except GitError:
         return "the base branch's checks cannot be read"
-    if any(check.failed and not is_skipped_check(check.name) for check in base_checks):
+    if judged_checks(base_checks).failed:
         return "the base branch's latest commit has failed checks"
     if auto_merge() != YOLO and for_a_person(plan) is not None:
         return "the plan leaves work to a person"
@@ -212,8 +217,10 @@ def status_note(
             "ready or merges it; a person does."
         )
     elif mode == "until-green":
+        required = required_checks()
+        checks = f"required check ({', '.join(required)})" if required else "check"
         lines.append(
-            "It stays a draft until every check on its latest commit passes; "
+            f"It stays a draft until every {checks} on its latest commit passes; "
             "Wonka then marks it ready for review."
         )
     if auto_merge() == "never":

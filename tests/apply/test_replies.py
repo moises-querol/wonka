@@ -283,6 +283,19 @@ def test_the_reply_is_told_the_pull_requests_status(
     assert "draft until every check on its latest commit passes" in status
 
 
+def test_the_reply_is_told_which_checks_the_draft_waits_for(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nrequired_checks = ["ci/build", "ci/test"]\n')
+    github.comments = [CONVERSATION]
+    agent_runs.model.answers["reply.md"] = "1: changed\nUpdated the guide."
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    request = dict(agent_runs.model.calls)["reply.md"]
+    assert "draft until every required check (ci/build, ci/test) on its" in request
+
+
 def test_the_reply_is_told_a_person_owns_the_draft_state(
     published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:

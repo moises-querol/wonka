@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://moises-querol.github.io/wonka/schema/wonka.v1.json
+version: 1
+merging:
+  # Temporary: CircleCI stands in while GitHub Actions jobs cannot start. Remove
+  # this list with CircleCI, or Wonka waits for its checks forever.
+  required_checks:
+    - "ci/circleci: check"
+    - "ci/circleci: image"
+    - "ci/circleci: package"

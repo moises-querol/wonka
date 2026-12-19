@@ -103,6 +103,8 @@ class GitHubSettings:
     `max_open_pull_requests` caps Wonka's open pull requests in a repository:
     at the cap, `work` starts no other issue.
     `skip_checks` names CI checks Wonka ignores, each may use `*` wildcards.
+    `required_checks` names the only ones it judges, the same way, and each
+    must be reported and pass; empty, every check not skipped is judged.
     Comments are read from authors whose association is in
     `trusted_associations` or whose login is in `trusted_logins`, in lower
     case. After `max_bot_runs` runs in a row started only by bots' comments,
@@ -135,6 +137,7 @@ class GitHubSettings:
     auto_merge: AutoMerge = "never"
     max_open_pull_requests: int = 5
     skip_checks: tuple[str, ...] = (".github/dependabot.yml",)
+    required_checks: tuple[str, ...] = ()
     trusted_associations: tuple[str, ...] = ASSOCIATIONS
     trusted_logins: tuple[str, ...] = ()
     max_bot_runs: int = 3
@@ -214,6 +217,7 @@ class RepositoryFile:
     resolve_threads: ResolveThreads | None = None
     auto_merge: AutoMerge | None = None
     skip_checks: tuple[str, ...] | None = None
+    required_checks: tuple[str, ...] | None = None
     roles: Mapping[str, str] = field(default_factory=dict)
     images: Mapping[str, str] = field(default_factory=dict)
 

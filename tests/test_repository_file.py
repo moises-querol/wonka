@@ -202,7 +202,8 @@ def test_the_log_records_each_setting_and_its_source(
     push(
         seed,
         ".wonka.yaml",
-        "version: 1\npull_requests:\n  draft: never\nmerging:\n  auto_merge: M\n",
+        "version: 1\npull_requests:\n  draft: never\nmerging:\n  auto_merge: M\n"
+        "  required_checks: [ci/test]\n",
     )
     log: Any = {}
 
@@ -221,6 +222,10 @@ def test_the_log_records_each_setting_and_its_source(
     assert values["merging.skip_checks"] == {
         "value": [".github/dependabot.yml"],
         "source": "default",
+    }
+    assert values["merging.required_checks"] == {
+        "value": ["ci/test"],
+        "source": "repository",
     }
     assert values["roles.implement"]["source"] == "default"
     assert entry["toolchains"] == [

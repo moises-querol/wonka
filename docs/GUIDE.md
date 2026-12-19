@@ -364,15 +364,26 @@ changes only what it merges. With `draft` other than `until-green`, `work`
 exits 1 instead of merging nothing.
 
 A commit status counts as a check under its context, so a failed one holds the
-merge like a failed check, and `skip_checks` matches status contexts as it
-matches check names.
+merge like a failed check, and `skip_checks` and `required_checks` match
+status contexts as they match check names.
+
+By default every check counts except those `skip_checks` names. Set
+`required_checks` when only some of them are your CI:
+
+- Only the checks it names count. Wonka ignores every other check, passed or
+  failed, and `skip_checks` has no effect.
+- Each name must match at least one check on the commit, and every check it
+  matches must pass. Name each check in full where you can: one check is enough
+  for a name with `*`, so Wonka does not wait for the others it could match.
+- A name with no match is not reported yet. Wonka prints that it waits for it,
+  and neither marks the pull request ready nor merges it, even when the commit
+  has no checks at all.
 
 Wonka merges on the call after it marks the pull request ready, when every
-check and commit status on its latest commit passed apart from `skip_checks`,
-and the change the pull request makes measures a size no larger than
-`auto_merge`. The plan's `## Category` size does not count: Wonka measures the
-pull request's files on each new commit, as the smallest size whose limits it
-fits:
+check that counts passed on its latest commit, and the change the pull request
+makes measures a size no larger than `auto_merge`. The plan's `## Category`
+size does not count: Wonka measures the pull request's files on each new
+commit, as the smallest size whose limits it fits:
 
 | Size | Changed lines | Files | Modules |
 | --- | --- | --- | --- |
@@ -386,23 +397,25 @@ deleted, as GitHub lists its files. Tests count toward no limit: a file under a
 `test`, `tests`, `spec`, `specs`, or `__tests__` folder, or one named as a test,
 such as `test_app.py`, `app_test.go`, `AppTest.java`, or `app.spec.ts`.
 
-A commit GitHub reports no checks for is not taken as green on that alone,
-since either CI has not started or the repository has none. Where the clone
-holds files under `.github/workflows`, Wonka waits for CI, as it does for
-checks still running, and says a person has to act if its workflows do not run
-on pull requests. Otherwise it marks the pull request ready, and merges
-it when `auto_merge` allows, only when the last run published cleanly on the
-pull request's latest commit: its outcome is `published`, it recorded no
-error or failure, its last test run exited 0, and its last review passed; a refactor Wonka
-reverted does not count.
-When one of those does not hold, Wonka prints the condition that blocks it
-and records no refusal, so a later clean run can still mark it ready and
-merge it. A commit whose checks are all named in `skip_checks` counts as green.
+Without `required_checks`, a commit GitHub reports no checks for is not taken
+as green on that alone, since either CI has not started or the repository has
+none. Where the clone holds files under `.github/workflows`, Wonka waits for
+CI, as it does for checks still running, and says a person has to act if its
+workflows do not run on pull requests. Otherwise it marks the pull request
+ready, and merges it when `auto_merge` allows, only when the last run published
+cleanly on the pull request's latest commit: its outcome is `published`, it
+recorded no error or failure, its last test run exited 0, and its last review
+passed; a refactor Wonka reverted does not count. When one of those does not
+hold, Wonka prints the condition that blocks it and records no refusal, so a
+later clean run can still mark it ready and merge it. Without
+`required_checks`, a commit whose checks are all named in `skip_checks` counts
+as green.
 
 Wonka also holds the merge while the base branch's latest commit has a failed
 check, or while it cannot read those checks, and tries again on a later call
-once the branch is green; a check named in `skip_checks` does not count. Since that holds every pull request, the one that
-repairs the branch waits for a person to merge it.
+once the branch is green. Only a failed check that counts holds it, not a
+required one the base branch has not reported. Since that holds every pull
+request, the one that repairs the branch waits for a person to merge it.
 
 Wonka leaves the pull request open, for a person, when:
 
@@ -456,7 +469,7 @@ Run the same command again whenever something changed:
 | No checks ran on Wonka's commit | Goes by the run's log, as Merging small pull requests explains, and prints the condition that blocks it |
 | New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies once in each file comment thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
-| CI checks still running | Names them and does nothing |
+| CI checks still running, or required ones not reported yet | Names them and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
 | You edited the plan with `wonka plan --edit` | Applies the plan again on top of the existing work |
@@ -1044,7 +1057,9 @@ How deliveries are handled:
 - A `/wonka cancel` takes the issue's waiting action off the queue.
 - A completed check suite or a final commit status on the base branch concerns
   no issue of yours, so it skips the queue: Wonka reads the branch's own latest
-  commit and reports what it finds in the `wk-base-broken` marker issue.
+  commit and reports what it finds in the `wk-base-broken` marker issue. It
+  follows the `skip_checks` and `required_checks` of your config, not those of
+  the repository's `.wonka.yaml`.
 - `serve` prints one line per delivery on stderr, and an action that fails is
   printed without stopping the server.
 - On `SIGTERM` or `SIGINT`, such as `systemctl --user stop wonka-serve`,
@@ -1962,6 +1977,7 @@ describes.
 | `[github]` `auto_merge` | `never` | Largest measured size of green, fully Wonka-authored pull request Wonka squash-merges, or adds to the merge queue where the base branch requires one: `never`, `S`, `M`, or `yolo` for any size; Merging small pull requests says when a commit with no checks is green |
 | `[github]` `max_open_pull_requests` | `5` | Open pull requests at which `wonka work` starts no other issue |
 | `[github]` `skip_checks` | `[".github/dependabot.yml"]` | CI checks and commit statuses to ignore, `*` as wildcard, such as `["deploy-*"]`; setting it replaces the default |
+| `[github]` `required_checks` | `[]` | The only CI checks and commit statuses that count, `*` as wildcard, such as `["ci/circleci: check"]`; empty, all count but `skip_checks`. Merging small pull requests says what it requires |
 | `[github]` `trusted_associations` | `["OWNER", "MEMBER", "COLLABORATOR"]` | Repository roles whose comments Wonka reads; any non-empty list of these three |
 | `[github]` `trusted_logins` | `[]` | Logins whose comments Wonka reads whatever their role, such as `["coderabbitai[bot]"]` |
 | `[github]` `resolve_threads` | `bots` | Threads Wonka resolves after changing code for them: `bots`, `always`, or `never` |
@@ -2114,6 +2130,7 @@ toolchains:
 | `pull_requests.base_branch` | Repository | A branch the repository has; replaces `[github]` `base_branch`. The file itself is still read from the default branch |
 | `pull_requests.resolve_threads` | Repository | `bots`, `always`, or `never`; replaces `[github]` `resolve_threads` |
 | `merging.skip_checks` | Repository | A list of check names, `*` as wildcard; replaces your `[github]` `skip_checks` for this repository |
+| `merging.required_checks` | Repository | A list of check names, `*` as wildcard; replaces your `[github]` `required_checks` for this repository, and `[]` requires none |
 | `merging.auto_merge` | You limit it | `never`, `S`, or `M`, capped at your `[github]` `auto_merge` (`never` < `S` < `M` < `yolo`); `yolo` is an error |
 | `roles.<role>` | You limit it | The name of a profile your `profiles` folder defines, never a provider, model, address, or key; the roles it leaves out keep yours, and `default` is an error |
 | `toolchains.<name>.image` | You limit it | Used only when it matches one of your `[toolchains]` `allowed_images` once `{version}` is filled in; with none, every image is refused. It wins over `[repositories."<owner>/<repository>"]` `image` and `[toolchains.<name>]`, and `default_version` stays yours |

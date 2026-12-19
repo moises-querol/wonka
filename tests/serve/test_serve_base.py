@@ -310,6 +310,36 @@ def test_a_failed_check_that_skip_checks_names_opens_nothing(
     assert github.created_issues == []
 
 
+def test_only_required_checks_report_the_base_branch(
+    receiver: Receiver, github: FakeGitHub
+) -> None:
+    configure('[github]\nrequired_checks = ["ci/check", "ci/image"]\n')
+    github.latest_commit_sha = COMMIT
+    github.checks_by_commit[COMMIT] = [failed("lint")]
+    assert deliver(receiver) == "no step"
+    assert github.created_issues == []
+
+    # A failed required check is reported while another is still missing.
+    github.checks_by_commit[COMMIT] = [failed("lint"), failed("ci/check")]
+    assert deliver(receiver) != "no step"
+    (created,) = github.created_issues
+    assert "`ci/check`" in created["body"]
+    assert "`lint`" not in created["body"]
+
+    github.latest_commit_sha = ANOTHER
+    github.checks_by_commit[ANOTHER] = [passed("tests"), passed("ci/check")]
+    assert deliver(receiver) == "no step"
+    assert github.closed_issue_numbers == []
+
+    github.checks_by_commit[ANOTHER] = [
+        failed("lint"),
+        passed("ci/check"),
+        passed("ci/image"),
+    ]
+    assert deliver(receiver) != "no step"
+    assert github.closed_issue_numbers == [created["reference"].number]
+
+
 def test_all_passed_comments_on_and_closes_the_open_marker_issue(
     receiver: Receiver, github: FakeGitHub
 ) -> None:

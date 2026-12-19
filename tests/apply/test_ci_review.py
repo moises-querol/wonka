@@ -12,6 +12,7 @@ from helpers import (
     StoredPlan,
     configure,
     git,
+    printed,
     publish_first,
     read_log,
     subjects,
@@ -298,3 +299,118 @@ def test_a_commit_whose_only_checks_are_skipped_counts_as_green(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert github.drafts == [False]
+
+
+CHECK = "ci/circleci: check"
+IMAGE = "ci/circleci: image"
+REQUIRED = f'[github]\nauto_merge = "M"\nrequired_checks = ["{CHECK}", "{IMAGE}"]\n'
+
+
+def status(name: str, conclusion: str | None) -> Check:
+    """A commit status, still running when it has no conclusion."""
+    return Check(20, name, "completed" if conclusion else "in_progress", conclusion)
+
+
+@pytest.mark.parametrize(
+    ("statuses", "waits"),
+    [
+        pytest.param(
+            [],
+            f"Waiting for 2 required CI check(s) GitHub has not reported: "
+            f"{CHECK}, {IMAGE}",
+            id="none-reported",
+        ),
+        pytest.param(
+            [status(CHECK, "success")],
+            f"Waiting for 1 required CI check(s) GitHub has not reported: {IMAGE}",
+            id="one-missing",
+        ),
+        pytest.param(
+            [status(CHECK, "success"), status(IMAGE, None)],
+            f"1 CI check(s) are still running: {IMAGE}",
+            id="one-pending",
+        ),
+    ],
+)
+@pytest.mark.parametrize("others", [[], [LINT], [TESTS]], ids=["no", "failed", "green"])
+def test_required_checks_that_have_not_passed_hold_the_pull_request(
+    published: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    others: list[Check],
+    statuses: list[Check],
+    waits: str,
+) -> None:
+    configure(REQUIRED)
+    github.check_runs = others
+    github.check_statuses = statuses
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert waits in printed(capsys.readouterr().out)
+    assert github.drafts == []
+    assert github.merges == []
+    assert agent_runs.requests == []
+
+
+def test_a_ready_pull_request_is_not_merged_while_a_required_check_is_missing(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure(REQUIRED)
+    github.check_statuses = [status(CHECK, "success"), status(IMAGE, "success")]
+    assert cli.main(["apply", str(published)]) == 0
+    assert github.drafts == [False]
+    # The required statuses are gone, as on a commit CI has not reached.
+    github.check_statuses = []
+    github.check_runs = [TESTS]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.merges == []
+
+
+def test_required_checks_that_passed_are_green_whatever_the_others_say(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure(REQUIRED + f'skip_checks = ["{CHECK}"]\n')
+    github.check_runs = [LINT, Check(5, "deploy", "in_progress", None)]
+    github.check_statuses = [status(CHECK, "success"), status(IMAGE, "success")]
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert github.drafts == [False]
+
+
+def test_only_a_failed_required_check_is_fixed(
+    published: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure(REQUIRED)
+    github.check_runs = [LINT]
+    github.check_statuses = [status(CHECK, "failure")]
+    agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert read_log(published)["runs"][1]["ci_failures"] == [CHECK]
+    assert github.drafts == []
+    github.checks_ran_on(read_log(published)["head_commit"])
+    agent_runs.forget()
+    capsys.readouterr()
+
+    # The failure is not worked on again, and the missing check is still named.
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert agent_runs.requests == []
+    assert github.drafts == []
+    assert (
+        f"Waiting for 1 required CI check(s) GitHub has not reported: {IMAGE}"
+        in printed(capsys.readouterr().out)
+    )

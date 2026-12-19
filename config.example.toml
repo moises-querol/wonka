@@ -49,7 +49,7 @@
 
 [github]
 # A repository's own .wonka.yaml replaces branch_update, base_branch, draft,
-# squash, skip_checks, and resolve_threads for that repository,
+# squash, skip_checks, required_checks, and resolve_threads for that repository,
 # and may lower auto_merge, never raise it; the rest stays yours.
 url = "https://github.com"
 # What `wonka work` with no repository takes: these repositories, in order...
@@ -69,6 +69,8 @@ draft = "until-green"            # until-green, always, or never
 squash = true                    # fold the branch into one commit when first marked ready
 auto_merge = "never"             # merge Wonka's own pull requests whose change measures up to: never, S, or M; yolo merges any size
 skip_checks = [".github/dependabot.yml"]  # CI checks to ignore; `*` is a wildcard
+# The only CI checks that count, each of which must pass; skip_checks is then unused:
+# required_checks = ["ci/circleci: check", "ci/circleci: image"]
 # Whose comments Wonka reads: repository roles, and logins whatever their role.
 trusted_associations = ["OWNER", "MEMBER", "COLLABORATOR"]
 trusted_logins = []              # such as ["coderabbitai[bot]"]

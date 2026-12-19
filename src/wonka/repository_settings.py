@@ -194,6 +194,7 @@ _GETTERS: dict[str, Callable[[], object]] = {
     "resolve_threads": settings.resolve_threads,
     "auto_merge": settings.auto_merge,
     "skip_checks": settings.skipped_checks,
+    "required_checks": settings.required_checks,
 }
 
 

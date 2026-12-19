@@ -56,6 +56,7 @@ pull_requests:
 merging:
   auto_merge: S
   skip_checks: ["Vercel*", "lint"]
+  required_checks: ["ci/circleci: *"]
 roles:
   implement: opus-high
   review: sonnet-medium
@@ -76,6 +77,7 @@ toolchains:
         resolve_threads="never",
         auto_merge="S",
         skip_checks=("Vercel*", "lint"),
+        required_checks=("ci/circleci: *",),
         roles={"implement": "opus-high", "review": "sonnet-medium"},
         images={"go": "ghcr.io/acme/go-build:{version}"},
     )
@@ -163,6 +165,8 @@ def test_an_unknown_key_names_its_path_and_the_keys_there(operator: Config) -> N
         ("merging:\n  auto_merge: L\n", "merging.auto_merge: must be one of never"),
         ("merging:\n  skip_checks: lint\n", "merging.skip_checks: must be a list"),
         ("merging:\n  skip_checks: ['']\n", "merging.skip_checks: must be a list"),
+        ("merging:\n  required_checks: ci\n", "merging.required_checks: must be a"),
+        ("merging:\n  required_checks: ['']\n", "merging.required_checks: must be a"),
         ("roles:\n  implement: 3\n", "roles.implement: must be a non-empty string"),
         ("roles:\n  writer: opus-high\n", "roles.writer: is not a key here"),
         ("toolchains:\n  cobol:\n    image: ghcr.io/acme/c\n", "toolchains.cobol:"),
@@ -266,6 +270,7 @@ def test_the_schema_has_the_validators_keys_and_values() -> None:
     merging = properties["merging"]["properties"]
     assert merging["auto_merge"]["enum"] == ["never", "S", "M"]
     assert merging["skip_checks"]["type"] == "array"
+    assert merging["required_checks"]["type"] == "array"
     assert set(properties["toolchains"]["properties"]) == {
         "python",
         "go",

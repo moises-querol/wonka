@@ -43,7 +43,7 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
     configure(
         '[github]\ndraft = "always"\nsquash = true\nbranch_update = "rebase"\n'
         'base_branch = "main"\nresolve_threads = "always"\n'
-        'skip_checks = ["Netlify*"]\n'
+        'skip_checks = ["Netlify*"]\nrequired_checks = ["ci/*"]\n'
     )
 
     with repository(
@@ -53,6 +53,7 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
         base_branch="develop",
         resolve_threads="bots",
         skip_checks=("Vercel*",),
+        required_checks=("build",),
     ):
         assert settings.draft_mode() == "never"
         assert settings.squash_on_ready() is False
@@ -60,11 +61,11 @@ def test_the_file_replaces_the_settings_the_repository_owns() -> None:
         assert settings.base_branch() == "develop"
         assert settings.resolve_threads() == "bots"
         assert settings.skipped_checks() == ("Vercel*",)
-        assert settings.is_skipped_check("Vercel Preview")
-        assert not settings.is_skipped_check("Netlify deploy")
+        assert settings.required_checks() == ("build",)
 
     assert settings.draft_mode() == "always"
-    assert settings.is_skipped_check("Netlify deploy")
+    assert settings.skipped_checks() == ("Netlify*",)
+    assert settings.required_checks() == ("ci/*",)
 
 
 def test_keys_the_file_leaves_out_keep_the_operators() -> None:
@@ -74,11 +75,15 @@ def test_keys_the_file_leaves_out_keep_the_operators() -> None:
         assert settings.draft_mode() == "always"
         assert settings.resolve_threads() == "always"
         assert settings.skipped_checks() == (".github/dependabot.yml",)
+        assert settings.required_checks() == ()
 
 
-def test_an_empty_skip_checks_list_ignores_no_check() -> None:
-    with repository(skip_checks=()):
-        assert not settings.is_skipped_check(".github/dependabot.yml")
+def test_an_empty_check_list_in_the_file_replaces_the_operators() -> None:
+    configure('[github]\nrequired_checks = ["ci/*"]\n')
+
+    with repository(skip_checks=(), required_checks=()):
+        assert settings.skipped_checks() == ()
+        assert settings.required_checks() == ()
 
 
 @pytest.mark.parametrize(

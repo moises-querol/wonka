@@ -65,7 +65,7 @@ file.
    review once it is green.
 
 To change how Wonka treats your repository, such as whether its pull requests
-start as drafts, which branch work starts from, or which CI checks to ignore,
+start as drafts, which branch work starts from, or which CI checks count,
 commit a `.wonka.yaml` to the default branch, as the user guide's "A
 repository's own settings" section shows; you need no access to Wonka's
 config. An issue meant for another branch, such as a backport to

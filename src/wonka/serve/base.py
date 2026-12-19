@@ -22,8 +22,8 @@ from wonka.git import (
     LabelledIssue,
     PullRequest,
 )
+from wonka.judged_checks import judged_checks
 from wonka.serve.events import Payload, final_status_branches, payload_slug
-from wonka.settings import is_skipped_check
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +47,8 @@ def base_delivery(
     """Report a completed base-branch suite or a final status; return what to print.
 
     Returns None when the delivery is not a completed suite or a final status
-    on the base branch, has no checks, or has nothing new to say. Raises
-    `GitError` when the branch's checks cannot be read.
+    on the base branch, has no checks that count, still waits for one, or has
+    nothing new to say. Raises `GitError` when the branch's checks cannot be read.
     """
     branch = base or _default_branch(payload)
     if not branch or not (
@@ -61,18 +61,13 @@ def base_delivery(
     # A failed read raises, so the delivery is tried again; a failed report is
     # not, since what it wrote before it failed would be written twice.
     commit = github.latest_commit(slug, branch)
-    checks = [
-        check
-        for check in github.checks(slug, commit)
-        if not is_skipped_check(check.name)
-    ]
-    if not checks:
+    judged = judged_checks(github.checks(slug, commit))
+    if not judged.checks:
         return None
-    failed = [check for check in checks if check.failed]
     try:
-        if failed:
-            return _report_failure(github, slug, branch, commit, failed, marker)
-        if not all(check.passed for check in checks):
+        if judged.failed:
+            return _report_failure(github, slug, branch, commit, judged.failed, marker)
+        if not judged.passed:
             return None
         return _report_green(github, slug, commit, marker, wonka_label)
     except GitError as error:

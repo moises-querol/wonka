@@ -195,7 +195,8 @@ def test_the_settings_of_the_commands_come_from_the_file(
     config_file.write_text(
         '[github]\nlabel = "ready"\nbranch_prefix = "bot/"\ndraft = "never"\n'
         'auto_merge = "S"\n'
-        'skip_checks = ["lint", "deploy-*"]\napp_id = 42\napp_key_file = "app.pem"\n'
+        'skip_checks = ["lint", "deploy-*"]\nrequired_checks = ["ci/*"]\n'
+        'app_id = 42\napp_key_file = "app.pem"\n'
         "[apply]\nmax_rounds = 2\ncommand_timeout_seconds = 60\n"
         "agent_timeout_seconds = 900\nmax_opened_issues = 1\nwork_filed_bugs = true\n"
         "[budget]\nmax_tokens_per_repository_per_day = 9000\n"
@@ -211,6 +212,7 @@ def test_the_settings_of_the_commands_come_from_the_file(
         draft="never",
         auto_merge="S",
         skip_checks=("lint", "deploy-*"),
+        required_checks=("ci/*",),
         app=AppCredentials("42", tmp_path / "settings" / "app.pem"),
     )
     assert loaded.apply == ApplySettings(2, 60, 900, 1, work_filed_bugs=True)
@@ -269,6 +271,12 @@ def test_an_empty_skip_list_replaces_the_default(config_file: Path) -> None:
     assert settings.skipped_checks() == ()
 
 
+def test_no_check_is_required_by_default(config_file: Path) -> None:
+    config_file.write_text("", encoding="utf-8")
+
+    assert settings.required_checks() == ()
+
+
 def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
     config_file.write_text("", encoding="utf-8")
 
@@ -313,6 +321,14 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ),
         ("[github]\nread_check = true\n", "has unknown field(s): read_check"),
         ('[github]\nskip_checks = "lint"\n', "list of strings"),
+        (
+            '[github]\nrequired_checks = "lint"\n',
+            "needs `required_checks` as a list of strings",
+        ),
+        (
+            '[github]\nrequired_checks = [""]\n',
+            "needs `required_checks` as a non-empty string",
+        ),
         (
             '[github]\ntrusted_associations = ["CONTRIBUTOR"]\n',
             "use a non-empty list of OWNER, MEMBER, COLLABORATOR",

@@ -71,6 +71,14 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "required_checks": {
+          "description": "The only CI checks Wonka judges, each name may use `*` wildcards: every one must be reported and pass, and skip_checks has no effect; replaces the operator's list.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
