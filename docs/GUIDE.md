@@ -1632,10 +1632,12 @@ can still talk a model into breaking them. So:
 Wonka ships agent skills in the open Agent Skills format
 (<https://agentskills.io>), so the coding agent you use beside it, such as
 Claude Code, Codex, Gemini CLI, or Kimi Code CLI, can do the same jobs. They
-need neither Wonka nor its Python packages.
+need neither Wonka nor its Python packages; `manage-wonka` reads more when it
+can reach a `wonka` command.
 
 | Skill | What it does |
 | --- | --- |
+| `manage-wonka` | Hands issues or a whole milestone to Wonka, steers them with `/wonka` commands, and lists Wonka's pull requests waiting for review and what waits for you, across repositories; it posts nothing until you approve |
 | `new-project` | Creates a repository for Wonka in an organization where you may create repositories and Wonka's GitHub App is installed, with `AGENTS.md`, `CONTRIBUTING.md`, a `Makefile`, CI, the `wonka` and `question` labels and the first milestone's dependencies, then hands over to `plan-to-issues`; it creates nothing until you approve |
 | `open-issue` | Opens a GitHub issue labelled `bug` or `question` for a problem to look at later, following the repository's issue template, after checking for an open duplicate |
 | `plan-to-issues` | Turns a project idea into `docs/architecture.md` and GitHub issues grouped into milestones, each an MVP that works end to end, with "blocked by" links so Wonka can work independent issues in parallel; it shows the plan and creates nothing until you approve |
@@ -1657,10 +1659,47 @@ and `tar`, or from a clone of Wonka with `sh skills/install.sh`.
 - **Remove one** by deleting its folder.
 
 The skills run `gh` for GitHub, with your own login; `plan-to-issues` also
-runs `python3`, standard library only, and `new-project` runs `git` and the
-new project's own tools, such as `uv` for Python. An agent that cannot run
+runs `python3`, standard library only, `new-project` runs `git` and the
+new project's own tools, such as `uv` for Python, and `manage-wonka` runs the
+`wonka` command below when there is one. An agent that cannot run
 commands gives you the finished text, and for `open-issue` a link to open it
 yourself.
+
+### Manage Wonka from your agent
+
+With `manage-wonka`, ask your agent to run Wonka for you instead of
+labelling and commenting on GitHub yourself.
+
+- **Setup.** Install the skills as above and log `gh` in with your own
+  account (`gh auth login`). The skill posts as you, so its `/wonka`
+  commands count only if you may command, as [Commands](#commands) says.
+- **Wonka's data.** Set `WONKA_COMMAND` to the command that runs Wonka with
+  its own config, in the environment your agent starts from:
+  - a local checkout: `export WONKA_COMMAND='cd ~/wonka && uv run wonka'`;
+  - a team server: `export WONKA_COMMAND='ssh wonka-host wonka'`.
+- **Without it,** the skill uses `wonka` when it is on `PATH`. That `wonka`
+  reads the `.env` of the folder your agent runs in, so it may reach another
+  workspace; the skill warns when its `wonka status` misses issues GitHub
+  shows Wonka working on.
+- **With neither,** everything below still works from `gh` alone, except
+  the estimate, logs and lessons.
+- **Reads only.** Through the command it runs only `status --json`, `log`,
+  `lessons`, `estimate` and `doctor`; it never starts `work` or `serve`,
+  edits config or lessons, merges, or approves.
+
+Prompts for Claude Code, and what the skill does with each:
+
+| Prompt | What it does |
+| --- | --- |
+| "Give acme/shop#42 to Wonka" | Checks the issue is open, unlabelled and asks for one focused change, then asks before adding the `wonka` label |
+| "Hand the M2 milestone of acme/shop to Wonka" | Shows the milestone's estimate, the issues it would label and the ones it skips with why, then asks before labelling |
+| "Wonka's plan for #42 misses the API docs; replan it" | Writes `/wonka plan` with guidance from what you said, shows the comment, and posts it once you approve; later it checks for Wonka's 👍 or refusal |
+| "Cancel Wonka's work on #42", "Have Wonka retry #42" | Shows a `/wonka cancel` or `/wonka apply` comment, and posts it once you approve |
+| "Which of Wonka's pull requests wait for my review in acme/shop and acme/api?" | Lists them with issue, size label, draft state, checks, mergeability, review state and age, the ones ready for review first |
+| "What waits for me from Wonka?" | Lists stuck issues with their reason, work that stopped unfinished, open questions Wonka filed, broken base branches, and repositories where Wonka may have stopped |
+| "Answer Wonka's question in #57: keep the old endpoint" | Shows the answer as a comment, and posts it once you approve |
+
+Every label and comment waits for your approval; reading never does.
 
 ## Configuration
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -9,9 +10,16 @@ from pathlib import Path
 
 import pytest
 
+from wonka import cli
+from wonka.apply.issues import FILED_MARKER
+from wonka.config import GitHubSettings
 from wonka.skills import frontmatter
+from wonka.work.commands import HELP
+from wonka.work.status import STATUS_MARKER
 
-SKILLS = Path(__file__).resolve().parent.parent / "skills"
+ROOT = Path(__file__).resolve().parent.parent
+SKILLS = ROOT / "skills"
+GUIDE = ROOT / "docs" / "GUIDE.md"
 INSTALL = SKILLS / "install.sh"
 CREATE_ISSUES = SKILLS / "plan-to-issues" / "scripts" / "create_issues.py"
 MARKER = ".installed-by-wonka"
@@ -50,6 +58,7 @@ def _install(*targets: Path) -> list[str]:
 
 def test_wonka_ships_skills() -> None:
     assert [skill.name for skill in _skills()] == [
+        "manage-wonka",
         "new-project",
         "open-issue",
         "plan-to-issues",
@@ -73,6 +82,70 @@ def test_new_project_checks_the_owner_and_hands_over_to_plan_to_issues() -> None
     assert "`plan-to-issues`" in text
     assert "first milestone needs no `build:`" in text
     assert "## Without a shell or a logged-in `gh`" in text
+
+
+def _subcommands() -> dict[str, argparse.ArgumentParser]:
+    parser = cli._parser("")
+    return next(
+        action.choices
+        for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction)
+    )
+
+
+def _wonka_calls(text: str) -> list[str]:
+    """Every `wonka ...` the text writes in code: inline spans and block lines."""
+    spans = re.findall(r"`([^`\n]+)`", text)
+    lines = [line.strip() for line in text.splitlines()]
+    return [call for call in (*spans, *lines) if re.match(r"wonka [a-z]", call)]
+
+
+def _guide_section(heading: str) -> str:
+    guide = GUIDE.read_text(encoding="utf-8")
+    start = guide.index(f"\n{heading}\n")
+    end = guide.index("\n#", start + len(heading) + 2)
+    return guide[start:end]
+
+
+def test_manage_wonka_names_only_commands_and_options_wonka_has() -> None:
+    subcommands = _subcommands()
+    calls = _wonka_calls(_skill_text(SKILLS / "manage-wonka"))
+
+    assert len(calls) > 5
+    for call in calls:
+        words = call.split()
+        assert words[1] in subcommands, call
+        options = subcommands[words[1]]._option_string_actions
+        for word in words[2:]:
+            if word.startswith("--"):
+                assert word in options, call
+
+
+def test_manage_wonka_names_only_real_slash_commands_and_labels() -> None:
+    text = _skill_text(SKILLS / "manage-wonka")
+    labels = _guide_section("### Status labels")
+
+    commands = set(re.findall(r"/wonka [a-z]+", text))
+    assert commands == {"/wonka plan", "/wonka apply", "/wonka cancel"}
+    for command in commands:
+        assert f"`{command}" in HELP, command
+    named = set(re.findall(r"`(wk-[a-zA-Z-]+\*?)`", text))
+    assert named >= {"wk-stuck", "wk-planned", "wk-base-broken", "wk-cancelled"}
+    for label in named:
+        assert f"`{label.removesuffix('*')}" in labels, label
+
+
+def test_manage_wonka_finds_wonka_by_its_markers_and_defaults() -> None:
+    text = _skill_text(SKILLS / "manage-wonka")
+    defaults = GitHubSettings()
+
+    assert STATUS_MARKER in text
+    assert FILED_MARKER in text
+    assert f'startswith("{defaults.branch_prefix}")' in text
+    assert f"--add-label {defaults.label}" in text
+    assert f"`{defaults.status_label_prefix}`" in text
+    assert "WONKA_COMMAND" in text
+    assert "wait for the user's approval before each one" in text
 
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
