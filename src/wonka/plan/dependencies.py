@@ -12,7 +12,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from wonka import settings
-from wonka.dependencies import node, python
+from wonka.dependencies import golang, node, python
 from wonka.dependencies.resolution import Request
 from wonka.dependencies.resolver import RESOLVERS
 from wonka.lockfiles.model import shown
@@ -49,6 +49,7 @@ _VERSION = re.compile(rf"{_CONSTRAINT}(?:(?:, ?| ){_CONSTRAINT})*")
 _SPECIFIERS = {
     PYTHON: python.specifier,
     NODE: node.specifier,
+    GO: golang.specifier,
 }
 _HEADING = "### "
 _FIELDS = ("version", "folder", "use", "reason")
@@ -211,8 +212,9 @@ leaving it out when there are none, with this form and nothing else in it:
 ```markdown
 {DEPENDENCIES}
 
-### <the registry's name, or the module path for Go>
-Version: <a range, as `>=1.2,<2` in Python or `^1.2` in Node; left out for any>
+### <the registry's name, or for Go the module path, ending in `/v2` from v2 on>
+Version: <a range, as `>=1.2,<2` in Python or `^1.2` in Node, or for Go one exact
+version, as `v1.2.3`; left out for any>
 Folder: <one of the folders above>
 Use: <{{names}}>
 Reason: <one line: why what the repository has is not enough>

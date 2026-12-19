@@ -29,7 +29,7 @@ from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.clean import command as clean_command
 from wonka.clean import retention
-from wonka.dependencies import npm, osv, pypi, web
+from wonka.dependencies import goproxy, npm, osv, pypi, web
 from wonka.doctor import command as doctor_command
 from wonka.doctor import repository as doctor_repository
 from wonka.estimate import command as estimate_command
@@ -85,12 +85,13 @@ def no_real_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     def unfaked(packages: object) -> list[osv.Report]:
         raise AssertionError("Tests must fake OSV.")
 
-    def unfaked_files(versions: object) -> dict[object, object]:
+    def unfaked_files(*about: object) -> dict[object, object]:
         raise AssertionError("Tests must fake the registry.")
 
     monkeypatch.setattr(doctor_command, "known_reports", lambda packages: [])
     monkeypatch.setattr(apply_dependencies, "known_reports", unfaked)
-    for registry in (pypi, npm):
+    monkeypatch.setattr(goproxy, "newest", unfaked_files)
+    for registry in (pypi, npm, goproxy):
         monkeypatch.setattr(registry, "check_reachable", lambda version: None)
         monkeypatch.setattr(registry, "releases", unfaked_files)
 

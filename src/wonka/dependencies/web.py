@@ -78,6 +78,16 @@ class JsonApi:
         *,
         keep: Keep | None = None,
     ) -> Json:
+        return self._parse(self._answer(method, path, body), keep)
+
+    def text(self, path: str) -> str:
+        """Return an answer that is plain text."""
+        try:
+            return self._answer("GET", path).decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise self.unreadable("it is not text") from error
+
+    def _answer(self, method: str, path: str, body: Json | None = None) -> bytes:
         problem, status = "", None
         for retry in range(1, RETRIES + 2):
             try:
@@ -89,7 +99,7 @@ class JsonApi:
                 )
             else:
                 if status == httpx2.codes.OK:
-                    return self._parse(content, keep)
+                    return content
                 problem = f"it answered {status}"
                 if not _is_temporary(status):
                     break

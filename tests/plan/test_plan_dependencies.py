@@ -225,7 +225,7 @@ def test_the_languages_with_a_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
     """The documents say so; change them with the next resolver."""
     monkeypatch.undo()
 
-    assert set(RESOLVERS) == {PYTHON, NODE}
+    assert set(RESOLVERS) == {PYTHON, NODE, GO}
 
 
 @pytest.mark.parametrize("version", ["^1.2", "~1.2", "=1.2"])
@@ -243,6 +243,12 @@ def test_a_range_of_another_language_makes_a_python_request_invalid(
 def test_a_range_of_another_language_makes_a_node_request_invalid(version: str) -> None:
     with pytest.raises(ValueError, match="is no npm version range"):
         requested(plan(entry("left-pad", version, folder="web")), TOOLCHAINS)
+
+
+@pytest.mark.parametrize("version", ["latest", "^1.2", ">=1.2,<2", "v1.2", "main"])
+def test_a_go_request_names_an_exact_version(version: str) -> None:
+    with pytest.raises(ValueError, match="is no exact Go module version"):
+        requested(plan(entry("example.com/x", version, folder="api")), TOOLCHAINS)
 
 
 def test_a_plan_with_a_refused_request_is_not_saved(

@@ -23,7 +23,7 @@ from langchain_core.tools import tool
 
 from wonka import sandbox, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
-from wonka.dependencies import npm, pypi
+from wonka.dependencies import goproxy, npm, pypi
 from wonka.dependencies.osv import OSV_URL, known_reports
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
@@ -42,7 +42,7 @@ from wonka.model_errors import explained
 from wonka.models import ModelFactory
 from wonka.prompts import SECURITY
 from wonka.providers import ModelSettings
-from wonka.toolchain import NODE, PYTHON, ToolchainError, fill_version
+from wonka.toolchain import GO, NODE, PYTHON, ToolchainError, fill_version
 
 logger = logging.getLogger(__name__)
 
@@ -334,6 +334,9 @@ _SOURCES: dict[tuple[str, str], Callable[[], object]] = {
     ),
     ("npm", npm.NPM_URL): lambda: npm.check_reachable(
         PackageVersion(NODE, "semver", "7.6.0")
+    ),
+    ("Go modules", goproxy.PROXY_URL): lambda: goproxy.check_reachable(
+        PackageVersion(GO, "golang.org/x/text", "v0.14.0")
     ),
 }
 
