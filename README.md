@@ -15,11 +15,36 @@ and it **plans the work**, **writes the code and tests**, and **opens a pull
 request** for you to review.
 
 <p align="center">
-  <a href="#install-and-set-up">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#set-up-wonka-for-your-team">Install</a> ·
   <a href="https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md">User guide</a> ·
   <a href="https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md">FAQ</a> ·
   <a href="#get-help">Get help</a>
 </p>
+
+## Why Wonka
+
+Coding agents write code fast, but someone still has to prompt them, check the
+result, and chase failed checks and review comments. Wonka does that work from
+the issues your team already writes, so people spend their time on what to
+build and on the final review.
+
+## Quick start
+
+On Linux or macOS, with a model provider's API key:
+
+```bash
+# Install Wonka and the tools it needs, then answer the setup questions
+curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
+
+wonka doctor https://github.com/<owner>/<repository>                  # check the setup and access
+wonka plan https://github.com/<owner>/<repository>/issues/<number>    # write a plan and read it
+wonka apply https://github.com/<owner>/<repository>/issues/<number>   # carry it out and open a pull request
+```
+
+[Set up Wonka for your team](#set-up-wonka-for-your-team) explains each step,
+and how to have Wonka pick up labelled issues by itself. If your team already
+runs Wonka, skip the install and label an issue, as the next section says.
 
 ## Use Wonka on your team
 
@@ -37,7 +62,7 @@ file.
    got, and why it stopped if it could not finish.
 3. **Review the pull request** as you would a colleague's. Wonka addresses
    your comments and failed CI checks, and marks the pull request ready for
-   review once it is green, as the feature list below says.
+   review once it is green.
 
 To change how Wonka treats your repository, such as whether its pull requests
 start as drafts, which branch work starts from, or which CI checks to ignore,
@@ -55,33 +80,24 @@ base branch, not on one of your issues.
 
 ## What Wonka does for you
 
-- **Plans before it codes.** Each plan has acceptance criteria, and the code
-  is checked against them. Steps only you can do are listed in the pull
-  request.
-- **Opens pull requests that pass** the repository's tests and its own review
-  against the plan. Work it cannot finish becomes a draft that lists what is
-  unmet.
-- **Follows up** on your review comments, failed CI checks, and conflicts with
-  the base branch.
-- **Splits large issues**, even across repositories, into sub-issues it files
-  and works on.
-- **Files what it cannot solve** as `bug` or `question` issues, linked from
-  the pull request, and works the bugs itself when configured to.
-- **Merges small work itself** once checks pass, with `[github] auto_merge`
-  set, through the merge queue where the base branch requires one.
-- **Learns your repository.** Mistakes caught in review become lessons that
-  later issues follow.
-- **Follows your rules** in `AGENTS.md`, `CONTRIBUTING.md`, and the Agent
-  Skills in `.agents/skills/` or `.claude/skills/`.
-- **Picks a model for each job**, so a strong model plans while a cheaper one
-  writes commit messages.
-- **Shows what each issue cost**, in tokens by model, and **estimates a
-  milestone** before it starts: its tokens and finish date, from the
-  project's own history.
-- **Keeps a budget**: an optional daily token limit for each repository.
-- **Keeps little**: it deletes an issue's clone when the issue finishes and
-  its records 30 days later, and `[retention]` can keep nothing but the
-  history estimates read.
+- **Plans before it codes.** Each plan has acceptance criteria, and a separate
+  review checks the code against them. Steps only you can do are listed in the
+  pull request.
+- **Sees the pull request through.** It runs the repository's tests, then
+  answers review comments and fixes failed CI checks and conflicts. Work it
+  cannot finish becomes a draft that lists what is unmet. With `[github]
+  auto_merge` set, it merges small work itself.
+- **Splits large issues**, even across repositories, into sub-issues it works
+  on, and files problems it cannot solve as `bug` or `question` issues.
+- **Follows your rules and learns your repository**, from `AGENTS.md`,
+  `CONTRIBUTING.md`, and your Agent Skills, and from mistakes caught in review,
+  which become lessons for later issues.
+- **Keeps costs in view.** You pick a model for each job, see the tokens each
+  issue used, estimate a milestone before it starts, and can set a daily token
+  limit for each repository.
+- **Keeps little.** It deletes an issue's clone when the issue finishes and its
+  records 30 days later, and `[retention]` can shorten that. Only its lessons
+  and the history estimates read stay.
 
 ## Set up Wonka for your team
 
@@ -189,21 +205,22 @@ opens with it.
 
 | Command | What it does |
 | --- | --- |
-| `wonka setup` | Guided first run: writes `~/.wonka/config.toml` and `~/.wonka/.env` |
-| `wonka doctor [<url>]` | Checks the setup and repository access, and prints the settings a repository's `.wonka.yaml` resolves to |
-| `wonka plan [--edit] [--profile <name>] <issue-url>` | Writes and prints the plan for an issue; `--edit` opens the saved plan in `$EDITOR` instead; `--profile` runs every role of the call with that model profile |
-| `wonka apply [--profile <name>] <issue-url>` | Carries out the issue's plan, or follows up on its pull request |
-| `wonka work [--workers N] [--yolo] [--profile <name>] [<owner>/<repository>]` | Takes the next action on every open issue labelled `wonka` and the sub-issues it filed for them, up to `N` at once; `--yolo` merges every green pull request |
-| `wonka serve` | Acts on GitHub webhook deliveries as they arrive, keeps the ones it accepted across a restart, and lets running actions finish when stopped |
-| `wonka estimate [--milestone <name>] [--workers N] <owner>/<repository>` | Estimates the tokens and finish date of every open issue labelled `wonka`, or of one milestone's, with `N` worked at once |
-| `wonka status [--all] [--json]` | Lists the issues Wonka is working on, with their status, pull request, last update, and tokens; `--all` adds finished ones; `--json` prints exact totals for scripts |
-| `wonka log <issue-url>` | Prints the issue's log as JSON, for `jq` |
-| `wonka lessons <owner>/<repository>` | Prints the lessons Wonka learned on a repository |
-| `wonka clean [--purge]` | Records each open pull request's checks, review, and mergeability, deletes what issues whose pull request is merged or closed leave once `[retention]` says, and the sandbox containers a killed run left behind, and pulls the toolchain images again; `--purge` deletes their clones, logs, and plans now, but keeps the history estimates read |
-| `wonka sandbox <issue> [--folder <folder>] [-- <command>]` | Opens an issue's clone in its Podman container, with a shell or to run a command; `--folder` picks a folder's toolchain; changes are lost on exit unless you add `--write` |
-| `wonka db <action>` | Shows the database's schema revision (`current`) or its revisions (`history`), or upgrades (`upgrade [<rev>]`) or downgrades it (`downgrade <rev>`), copying the database first; `downgrade` asks first unless `--yes` |
+| `wonka setup` | Asks for your settings and writes the config |
+| `wonka doctor [<url>]` | Checks the setup, and access to a repository |
+| `wonka plan <issue-url>` | Writes and prints an issue's plan |
+| `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
+| `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
+| `wonka serve` | Acts on GitHub webhooks as they arrive |
+| `wonka estimate <owner>/<repository>` | Estimates the tokens and finish date of the open work |
+| `wonka status` | Lists the issues in progress, with their pull requests and tokens |
+| `wonka log <issue-url>` | Prints an issue's log as JSON |
+| `wonka lessons <owner>/<repository>` | Prints the lessons learned on a repository |
+| `wonka clean` | Deletes what finished issues leave behind |
+| `wonka sandbox <issue>` | Opens an issue's clone in its container |
+| `wonka db <action>` | Shows, upgrades, or downgrades the database's schema |
 
-Add `--debug` to any command for the full log, and run `wonka --version` to
+`wonka <command> --help` lists a command's options, and the user guide explains
+them. Add `--debug` to any command for the full log, and run `wonka --version` to
 see which version is installed.
 
 ## Use Wonka's skills in your own agent
