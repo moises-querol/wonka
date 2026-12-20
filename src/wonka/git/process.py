@@ -54,6 +54,10 @@ class GitError(Exception):
     """A git or GitHub CLI command failed."""
 
 
+class UnavailableError(GitError):
+    """GitHub kept failing or giving no answer until the retries were spent."""
+
+
 def execute(
     arguments: list[str],
     *,
@@ -150,8 +154,8 @@ def retried(call: Callable[[], str], *, repeatable: bool = True) -> str:
 
     `repeatable` says that doing the request twice does no harm. Otherwise it
     is retried only when GitHub certainly did not carry it out: a rate limit,
-    or a connection that never opened. A server error that outlasts the
-    retries is raised with an explanation in place of the command's output.
+    or a connection that never opened. A server or network failure that
+    outlasts the retries is raised as an `UnavailableError`.
     """
     for retry in range(1, RETRIES + 1):
         try:
@@ -165,13 +169,16 @@ def retried(call: Callable[[], str], *, repeatable: bool = True) -> str:
     try:
         return call()
     except GitError as error:
-        if status := _SERVER_ERROR.search(str(error)):
-            raise GitError(
+        text = str(error)
+        if _RATE_LIMITED.search(text) or not is_passing(error):
+            raise
+        if status := _SERVER_ERROR.search(text):
+            text = (
                 f"GitHub still answers with a server error (HTTP {status[1]}) after "
                 f"{RETRIES + 1} tries. The problem is on GitHub's side and usually "
-                "passes; try again later."
-            ) from error
-        raise
+                "passes on its own."
+            )
+        raise UnavailableError(text) from error
 
 
 def remote_has_branch(

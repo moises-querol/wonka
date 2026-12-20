@@ -13,7 +13,13 @@ from wonka.git.account import (
 from wonka.git.github import GitHub, NotFoundError
 from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.payloads import FINAL_STATUS_STATES
-from wonka.git.process import GitError, default_branch, is_passing, remote_has_branch
+from wonka.git.process import (
+    GitError,
+    UnavailableError,
+    default_branch,
+    is_passing,
+    remote_has_branch,
+)
 from wonka.git.protected import ProtectedChangeError, is_protected
 from wonka.git.records import (
     ASSOCIATIONS,
@@ -62,6 +68,7 @@ __all__ = [
     "RepositoryReference",
     "ReviewThread",
     "Trust",
+    "UnavailableError",
     "UnreachableError",
     "UpdateMethod",
     "UserAccount",

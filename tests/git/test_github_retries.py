@@ -7,6 +7,7 @@ from wonka.git import (
     GitError,
     GitHub,
     NotFoundError,
+    UnavailableError,
     UserAccount,
     github,
     process,
@@ -173,12 +174,12 @@ def test_a_lasting_outage_is_explained_once_the_retries_are_spent(
     fake = FlakyGh(*[UNAVAILABLE] * 9)
     monkeypatch.setattr(github, "run", fake)
 
-    with pytest.raises(GitError) as raised:
+    with pytest.raises(UnavailableError) as raised:
         GitHub(ACCOUNT)._api("a/b", "repos/a/b")
 
     assert str(raised.value) == (
         "GitHub still answers with a server error (HTTP 503) after 4 tries. The "
-        "problem is on GitHub's side and usually passes; try again later."
+        "problem is on GitHub's side and usually passes on its own."
     )
     assert process.is_passing(raised.value)
     assert fake.calls == 4
@@ -191,8 +192,31 @@ def test_the_last_failure_is_raised_once_the_retries_are_spent(
     fake = FlakyGh(*["gh failed: read tcp: connection reset by peer"] * 9)
     monkeypatch.setattr(github, "run", fake)
 
-    with pytest.raises(GitError, match="connection reset by peer"):
+    with pytest.raises(UnavailableError, match="connection reset by peer"):
         GitHub(ACCOUNT)._api("a/b", "repos/a/b")
 
     assert fake.calls == 4
     assert len(waits) == 3
+
+
+def test_the_longest_wait_doubles_with_each_retry(
+    monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    monkeypatch.setattr(github, "run", FlakyGh(*[UNAVAILABLE] * 3))
+
+    GitHub(ACCOUNT)._api("a/b", "repos/a/b")
+
+    assert len(waits) == 3
+    for waited, longest in zip(waits, (2, 4, 8), strict=True):
+        assert longest / 2 <= waited <= longest
+
+
+def test_a_spent_rate_limit_is_not_an_outage(
+    monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    monkeypatch.setattr(github, "run", FlakyGh(*[RATE_LIMITED] * 9))
+
+    with pytest.raises(GitError, match="rate limit") as raised:
+        GitHub(ACCOUNT)._api("a/b", "repos/a/b")
+
+    assert not isinstance(raised.value, UnavailableError)

@@ -229,7 +229,9 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
 
     monkeypatch.setattr(work_command, "_work_on", work_on)
 
-    assert not work_command._take(cast(GitHub, github), LabelledIssue(later), in_review)
+    outcome = work_command._take(cast(GitHub, github), LabelledIssue(later), in_review)
+
+    assert outcome == "done"
 
     assert held == [0]
 
