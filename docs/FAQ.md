@@ -3,7 +3,7 @@
 Run `wonka doctor` on the issue or repository first. An unfinished issue's
 clone is in its workspace folder, and `wonka log <issue-url>` prints its log.
 
-## The tests fail before any change, or pytest is missing
+## a. The tests fail before any change, or pytest is missing
 
 Nothing changed. Fix the base branch and run `apply` again.
 
@@ -17,7 +17,7 @@ uv add --dev pytest
 git add pyproject.toml uv.lock
 ```
 
-## The rounds ran out
+## b. The rounds ran out
 
 The error names the failing tests or criteria; nothing was pushed and the
 changes stay in the clone. Then either:
@@ -31,7 +31,7 @@ changes stay in the clone. Then either:
 `work` resumes the issue once at its next call; when that run does not finish
 either, it publishes the work as a draft and stops, as the user guide says.
 
-## A round changed no file, or the same failure came back
+## c. A round changed no file, or the same failure came back
 
 Wonka stops early when a round changes no file, when one criterion is unmet in
 three rounds of a run, or when a failed round tries again to change a workflow
@@ -45,7 +45,7 @@ Comment on the pull request to have Wonka try again, edit the plan, or finish
 the work yourself. It stays a draft until a later run finishes the work or you
 mark it ready.
 
-## The branch conflicts with the base branch
+## d. The branch conflicts with the base branch
 
 Wonka resolves conflicts one commit at a time, or all at once for a merge,
 with up to `max_rounds` attempts each. When it cannot, it undoes the rebase or
@@ -75,7 +75,7 @@ git push
 Pushing needs git credentials, for example after `gh auth setup-git`. Finish
 the rebase first: Wonka aborts one in progress.
 
-## A command needs two toolchains
+## e. A command needs two toolchains
 
 A command the guidelines name runs in one toolchain's image, as the guide
 says under toolchains, so a `make` target that runs both `uv` and `npm`
@@ -94,19 +94,19 @@ Name the two targets in the guidelines. The agent then runs each with the
 folder of its toolchain. Have a command write its output file itself: agents
 run no shell, so a `>` redirect does not work.
 
-## An agent ran out of steps
+## f. An agent ran out of steps
 
 Raise its role's limit in `[max_agent_steps]`, such as `plan = 80`, and run
 the command again.
 
-## An agent ran out of time
+## g. An agent ran out of time
 
 An agent stops at `[apply]` `agent_timeout_seconds`, even in the middle of an
 answer, and ends as at its step limit. Most often the model was thinking
 slowly or the provider was slow. Run the command again, try another model for
 the role, or raise the limit.
 
-## An agent's answer was cut off
+## h. An agent's answer was cut off
 
 The model wrote up to its profile's `max_output_tokens` without finishing,
 most often because it fell into repeating itself. Wonka uses nothing from
@@ -115,14 +115,14 @@ command again. If it keeps happening, give the profile some thinking, such as
 `reasoning_effort = "low"`, or, when a whole answer needs more room, a larger
 `max_output_tokens`.
 
-## The call was interrupted, or the provider failed or timed out
+## i. The call was interrupted, or the provider failed or timed out
 
 Ctrl+C stops any command with exit code 130. Run the same command again; it
 continues from the log, and pushes and opens the pull request if that had not
 happened yet. An interrupted run does not count as one that did not finish,
 and Wonka posts nothing about it.
 
-## The pull request was closed without merging
+## j. The pull request was closed without merging
 
 `apply` prints this and exits 0:
 
@@ -133,7 +133,7 @@ Pull request closed without merging: <url>. Reopen it on GitHub to continue the 
 Reopen it on GitHub and run `apply` to continue the same work, or run
 `wonka clean --purge`, delete the branch, and run `plan` to start over.
 
-## Containers fail under gVisor
+## k. Containers fail under gVisor
 
 With `[sandbox]` `runtime = "runsc"`, rootless Podman may fail to start a
 container because gVisor cannot manage its cgroups. Tell Podman to run
@@ -150,7 +150,7 @@ Check that a container starts, then run `wonka doctor`:
 podman run --rm --runtime=runsc alpine echo "Sandbox works"
 ```
 
-## Does Wonka keep my code or my team's data?
+## l. Does Wonka keep my code or my team's data?
 
 Not for long. By default Wonka deletes an issue's clone when the issue
 finishes and forgets its log and plan 30 days later. Set `record_days = 0` and
@@ -159,7 +159,7 @@ times `wonka estimate` reads, once an issue finishes. The
 user guide's "Data Wonka keeps" section lists what Wonka keeps, where, and for
 how long.
 
-## Report a problem
+## m. Report a problem
 
 Open a bug report with the issue's log and plan, from `wonka log <issue-url>`
 and `wonka plan --edit <issue-url>`, while `[retention]` still keeps them. Secrets in command output are removed on a
