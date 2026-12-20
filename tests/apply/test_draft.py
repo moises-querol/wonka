@@ -234,7 +234,12 @@ def test_a_run_on_a_ready_pull_request_turns_it_back_into_a_draft(
     [
         (False, [PASSED], "Waiting for review: "),
         (True, [PASSED], "Nothing to do. Pull request: "),
-        (False, [FAILED], "Nothing to do. Pull request: "),
+        (
+            False,
+            [FAILED],
+            f"Waiting for a person: 1 CI check(s) still fail after Wonka worked "
+            f"on them: {FAILED.name}. Re-run them or push a commit. Pull request: ",
+        ),
     ],
 )
 def test_only_a_ready_pull_request_with_passed_checks_waits_for_review(

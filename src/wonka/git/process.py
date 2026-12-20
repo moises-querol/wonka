@@ -31,7 +31,7 @@ CREDENTIALS = {
 # settings such as `commit.gpgsign` would sign Wonka's commits as the user.
 ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 _RATE_LIMITED = re.compile(
-    r"rate limit|abuse detection|\(HTTP 429\)|returned error: 429", re.IGNORECASE
+    r"rate limit|abuse detection|\bHTTP 429\b|returned error: 429", re.IGNORECASE
 )
 # The request never reached GitHub, so nothing can have happened.
 _NOT_SENT = re.compile(
@@ -39,11 +39,13 @@ _NOT_SENT = re.compile(
     r"|failed to connect|network is unreachable|dial tcp|tls handshake",
     re.IGNORECASE,
 )
+# `gh` puts the status in parentheses only after a message from GitHub.
+_SERVER_ERROR = re.compile(r"(?:\bHTTP|returned error:) (5\d\d)\b", re.IGNORECASE)
 # The request may have been carried out, but the answer never came.
 _NO_ANSWER = re.compile(
     r"did not finish within|connection reset|timed out|timeout|\bEOF\b"
     r"|remote end hung up|unexpected disconnect|rpc failed|empty reply"
-    r"|\(HTTP 5\d\d\)|returned error: 5\d\d|gnutls|\bssl\b",
+    rf"|{_SERVER_ERROR.pattern}|gnutls|\bssl\b",
     re.IGNORECASE,
 )
 
@@ -148,7 +150,8 @@ def retried(call: Callable[[], str], *, repeatable: bool = True) -> str:
 
     `repeatable` says that doing the request twice does no harm. Otherwise it
     is retried only when GitHub certainly did not carry it out: a rate limit,
-    or a connection that never opened.
+    or a connection that never opened. A server error that outlasts the
+    retries is raised with an explanation in place of the command's output.
     """
     for retry in range(1, RETRIES + 1):
         try:
@@ -159,7 +162,16 @@ def retried(call: Callable[[], str], *, repeatable: bool = True) -> str:
                 raise
             logger.debug("%s; retry %d of %d in %ds", error, retry, RETRIES, delay)
             sleep(delay)
-    return call()
+    try:
+        return call()
+    except GitError as error:
+        if status := _SERVER_ERROR.search(str(error)):
+            raise GitError(
+                f"GitHub still answers with a server error (HTTP {status[1]}) after "
+                f"{RETRIES + 1} tries. The problem is on GitHub's side and usually "
+                "passes; try again later."
+            ) from error
+        raise
 
 
 def remote_has_branch(
