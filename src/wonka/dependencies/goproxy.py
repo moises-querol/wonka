@@ -12,18 +12,20 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from statistics import median_low
-from typing import NamedTuple, Self, TypeVar
+from typing import NamedTuple, Self
 from urllib.parse import quote
 
 import httpx2
 
-from wonka.dependencies.web import WORKERS, ApiError, JsonApi
+from wonka.dependencies import semver
+from wonka.dependencies.semver import Precedence
+from wonka.dependencies.web import WORKERS, ApiError, JsonApi, found, logged
 from wonka.dependencies.working_copy import stamp
 from wonka.lockfiles.go import parse_sum, retractions
 from wonka.lockfiles.model import PackageVersion
@@ -33,20 +35,15 @@ PROXY_URL = "https://proxy.golang.org"
 SUMDB_URL = "https://sum.golang.org"
 INDEX_URL = "https://index.golang.org"
 INCOMPATIBLE = "+incompatible"
-_MISSING = {httpx2.codes.NOT_FOUND, httpx2.codes.GONE}
 # The log's number of one version stands for a moment only roughly, as several
 # are added at once. The middle one of a few is close enough.
 _SAMPLES = 5
 # A record's number, then a line each for the module's files and its go.mod.
 _RECORD_LINES = 3
 _VERSION = re.compile(
-    r"v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+incompatible)?", re.ASCII
+    r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+incompatible)?", re.ASCII
 )
-# A version's numbers, whether it is a release, and the parts of a prerelease.
-Precedence = tuple[int, int, int, bool, list[tuple[int, int, str]]]
 _Range = tuple[Precedence, Precedence]
-A = TypeVar("A")
-T = TypeVar("T")
 
 
 class GoError(ApiError):
@@ -81,15 +78,9 @@ _Known = tuple[datetime | None, _Record | None]
 
 def precedence(version: str) -> Precedence:
     """Return a key that orders versions as Go does, the oldest first."""
-    found = _VERSION.fullmatch(version)
-    if not found:
+    if not _VERSION.fullmatch(version):
         raise ValueError("it names a version that is not one")
-    major, minor, patch, before = found.groups()
-    parts = [
-        (0, int(part), "") if part.isdecimal() else (1, 0, part)
-        for part in (before or "").split(".")
-    ]
-    return int(major), int(minor), int(patch), before is None, parts
+    return semver.precedence(version.removeprefix("v"))
 
 
 def is_prerelease(version: str) -> bool:
@@ -115,9 +106,9 @@ def releases(
 
         with ThreadPoolExecutor(WORKERS) as pool:
             ranges = dict(
-                zip(names, pool.map(_logged(services.retracted), names), strict=True)
+                zip(names, pool.map(logged(services.retracted), names), strict=True)
             )
-            answers = list(pool.map(_logged(known), wanted))
+            answers = list(pool.map(logged(known), wanted))
 
         def release(version: PackageVersion, answer: _Known) -> Release | None:
             retracted = ranges[version.name]
@@ -132,10 +123,10 @@ def releases(
                 _is_retracted(version.version, retracted),
             )
 
-        found: dict[PackageVersion, Release | None] = {}
+        result: dict[PackageVersion, Release | None] = {}
         for version, answer in zip(wanted, answers, strict=True):
-            found[version] = answer and _logged(partial(release, version))(answer)
-        return found
+            result[version] = answer and logged(partial(release, version))(answer)
+        return result
 
 
 def newest(
@@ -186,7 +177,7 @@ class _Services:
     def committed(self, version: PackageVersion) -> datetime | None:
         """Return the time of a version's commit, None when the proxy has none."""
         path = f"/{_escape(version.name)}/@v/{_escape(version.version)}.info"
-        data = _found(lambda: self._proxy.request("GET", path))
+        data = found(lambda: self._proxy.request("GET", path))
         if data is None:
             return None
         try:
@@ -200,7 +191,7 @@ class _Services:
     def record(self, version: PackageVersion) -> _Record | None:
         """Return a version's record, None when the database has none."""
         path = f"/lookup/{_escape(version.name)}@{_escape(version.version)}"
-        text = _found(lambda: self._sums.text(path))
+        text = found(lambda: self._sums.text(path))
         if text is None:
             return None
         number, *lines = text.split("\n")[:_RECORD_LINES]
@@ -288,7 +279,7 @@ class _Services:
 
     def _versions(self, name: str) -> list[str]:
         """Return the listed versions Go would choose from, the newest first."""
-        text = _found(lambda: self._proxy.text(f"/{_escape(name)}/@v/list")) or ""
+        text = found(lambda: self._proxy.text(f"/{_escape(name)}/@v/list")) or ""
         try:
             ordered = sorted(set(text.split()), key=precedence, reverse=True)
         except ValueError as error:
@@ -299,7 +290,7 @@ class _Services:
         return [item for item in ordered if not is_prerelease(item)] or ordered
 
     def _latest(self, name: str) -> str | None:
-        data = _found(lambda: self._proxy.request("GET", f"/{_escape(name)}/@latest"))
+        data = found(lambda: self._proxy.request("GET", f"/{_escape(name)}/@latest"))
         version = data and data.get("Version")
         if version is None:
             return None
@@ -313,28 +304,6 @@ class _Services:
 
     def _mod(self, name: str, version: str) -> str:
         return self._proxy.text(f"/{_escape(name)}/@v/{_escape(version)}.mod")
-
-
-def _logged(ask: Callable[[A], T]) -> Callable[[A], T | None]:
-    """Turn a question that gets no usable answer into None, and log why."""
-
-    def answer(about: A) -> T | None:
-        try:
-            return ask(about)
-        except GoError as error:
-            logger.warning("dependencies: %s", error)
-            return None
-
-    return answer
-
-
-def _found(ask: Callable[[], T]) -> T | None:
-    try:
-        return ask()
-    except GoError as error:
-        if error.status in _MISSING:
-            return None
-        raise
 
 
 def _escape(text: str) -> str:

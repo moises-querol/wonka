@@ -493,7 +493,7 @@ def _program_command(
 
     A Go toolchain also gets its shared module and build caches, since the
     container is read-only and its tests run without a network, and a Rust one
-    its shared cargo home, offline, on the image's own toolchain. Any other but
+    its shared cargo home, read-only, on the image's own toolchain. Any other but
     Node's gets the Pythons its install downloaded, read-only.
     """
     environment = _sandbox_variables(repository, toolchain) | {"UV_FROZEN": "1"}
@@ -507,7 +507,9 @@ def _program_command(
         cache, cache_variables = cargo_cache(repository)
         environment |= cache_variables | {"CARGO_NET_OFFLINE": "true"}
         environment |= _rust_variables(image)
-        caches = (cache,)
+        # cargo's configuration there can name programs, which the next install
+        # would run with a network, so no code of the clone may write it.
+        readonly = (cache,)
     elif is_node(toolchain):
         environment |= NPM_VARIABLES
     else:

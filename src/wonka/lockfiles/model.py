@@ -16,7 +16,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-# A file's text by its path from the repository's root, or None when missing.
+# A file's text by its path from the repository's root, or None when missing. The
+# base branch's also takes a path with a final slash, for the folders in it.
 Reader = Callable[[str], str | None]
 Table = dict[str, Any]
 _MAX_SHOWN_CHARS = 80

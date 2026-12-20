@@ -528,6 +528,9 @@ def test_the_base_and_the_commit_the_branch_left_are_approved(tmp_path: Path) ->
     repository.create_branch("work")
     commit_file(clone, "uv.lock", "changed on the branch\n")
     commit_file(origin, "uv.lock", "new\n")
+    commit_file(origin, "crates/one/Cargo.toml", "")
+    commit_file(origin, "crates/a b/Cargo.toml", "")
+    commit_file(origin, "crates/README.md", "")
     (origin / "link").symlink_to("uv.lock")
     git(origin, "add", "link")
     git(origin, "commit", "--message", "Link")
@@ -540,6 +543,10 @@ def test_the_base_and_the_commit_the_branch_left_are_approved(tmp_path: Path) ->
 
     assert (base("uv.lock"), fork("uv.lock")) == ("new\n", "old\n")
     assert (base("link"), base("missing"), base("a/b")) == (None, None, None)
+    # A path with a final slash gives the folders in it, and no file or link.
+    assert (base("/"), fork("/")) == ("crates", None)
+    assert base("crates/") == "a b\none"
+    assert (base("crates/one/"), base("uv.lock/"), base("none/")) == (None, None, None)
     git(clone, "merge", "-X", "ours", "refs/remotes/origin/main")
     (only,) = repository.approved_files()
     assert only("uv.lock") == "new\n"

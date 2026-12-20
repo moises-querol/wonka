@@ -43,3 +43,25 @@ def read_text(git: Git, commit: str, name: str) -> str | None:
     """Return the text of a regular file of a commit, or None without one."""
     file = read_file(git, commit, name)
     return file.text if file else None
+
+
+def read_path(git: Git, commit: str, path: str) -> str | None:
+    """Return the text of a file, or what a path with a final slash holds.
+
+    That is the names of the folder's own folders, one a line, or None without
+    any. `/` is the commit's root.
+    """
+    if not path.endswith("/"):
+        return read_text(git, commit, path)
+    where = () if path == "/" else ("--", path)
+    entries = [
+        entry.partition("\t")
+        for entry in git("ls-tree", "-z", commit, *where).split("\0")
+        if entry
+    ]
+    names = [
+        name.rpartition("/")[2]
+        for described, _, name in entries
+        if described.split()[1] == "tree" and "\n" not in name
+    ]
+    return "\n".join(names) or None

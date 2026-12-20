@@ -12,9 +12,8 @@ import re
 from collections.abc import Mapping, Sequence
 
 from wonka import settings
-from wonka.dependencies import golang, node, python
+from wonka.dependencies import cargo, golang, node, python
 from wonka.dependencies.resolution import Request
-from wonka.dependencies.resolver import RESOLVERS
 from wonka.lockfiles.model import shown
 from wonka.plan.document import parse_plan
 from wonka.plan.sections import DEPENDENCIES, FOR_A_PERSON, carried_out
@@ -41,15 +40,12 @@ _NAMES = {
         r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+(?:/[A-Za-z0-9_~][A-Za-z0-9._~-]*)*"
     ),
 }
-_CONSTRAINT = (
-    r"(?:[~^]|~=|[<>]=?|={1,3}|!=)? ?v?[0-9][0-9A-Za-z.+*]*(?:-[0-9A-Za-z.+]+)*"
-)
-_VERSION = re.compile(rf"{_CONSTRAINT}(?:(?:, ?| ){_CONSTRAINT})*")
 # Each refuses, with `ValueError`, what is no range of its language.
 _SPECIFIERS = {
     PYTHON: python.specifier,
     NODE: node.specifier,
     GO: golang.specifier,
+    RUST: cargo.specifier,
 }
 _HEADING = "### "
 _FIELDS = ("version", "folder", "use", "reason")
@@ -147,10 +143,7 @@ def _request(
     version = fields.get("version", "")
     if len(version) > _MAX_VERSION_CHARS:
         raise ValueError(f"{label} has {shown(version)}, which is no version range")
-    if check := _SPECIFIERS.get(toolchain.name):
-        check(version)
-    elif version and not _VERSION.fullmatch(version):
-        raise ValueError(f"{label} has {shown(version)}, which is no version range")
+    _SPECIFIERS[toolchain.name](version)
     use = fields["use"].lower()
     if use not in _USES:
         raise ValueError(f"{label} is for neither {' nor '.join(_USES)} use")
@@ -165,8 +158,6 @@ def unavailable(toolchain: Toolchain) -> str | None:
         return _NEVER
     if toolchain.name == CUSTOM or toolchain.install != default_install(toolchain.name):
         return "its folder has install commands of its own"
-    if toolchain.name not in RESOLVERS:
-        return f"Wonka cannot add {toolchain.name} packages yet"
     return None
 
 
@@ -213,8 +204,8 @@ leaving it out when there are none, with this form and nothing else in it:
 {DEPENDENCIES}
 
 ### <the registry's name, or for Go the module path, ending in `/v2` from v2 on>
-Version: <a range, as `>=1.2,<2` in Python or `^1.2` in Node, or for Go one exact
-version, as `v1.2.3`; left out for any>
+Version: <a range, as `>=1.2,<2` in Python, `^1.2` in Node, or `1.2` in Rust,
+or for Go one exact version, as `v1.2.3`; left out for any>
 Folder: <one of the folders above>
 Use: <{{names}}>
 Reason: <one line: why what the repository has is not enough>
