@@ -10,6 +10,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import replace
 
+from wonka.apply import dependencies
 from wonka.apply.amend import amend_plan
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
@@ -33,7 +34,8 @@ from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
 from wonka.apply.work import DailyBudgetError, Work
 from wonka.clean.retention import finish
-from wonka.environment import check_baseline, install_dependencies, recording
+from wonka.dependencies.record import waits
+from wonka.environment import check_baseline, recording
 from wonka.git import (
     Account,
     Check,
@@ -277,7 +279,7 @@ def _trigger(
 def _passing(error: BaseException) -> bool:
     """Whether a third party stopped a run, for now, rather than the work."""
     return (
-        isinstance(error, UnreachableError)
+        isinstance(error, (UnreachableError, dependencies.UncheckedError))
         or (isinstance(error, GitError) and is_passing(error))
         or is_unavailable(error)
     )
@@ -519,6 +521,11 @@ def _apply_run(
     report(github, log.data, loaded, target, number)
     issue = check_kept_base(github, log.data, reference, repository.base_branch())
     log.save()
+    # Before any model call, so that checking on a waiting issue costs none.
+    if waits(log.data) and not dependencies.settle(
+        workspace, repository, log, plan, toolchains, issue
+    ):
+        return 0
     trusted = trust()
     cancelled = cancel_check(github, reference, pull_request, log, trusted)
     comments = check_comments(
@@ -600,14 +607,17 @@ def _apply_run(
         conflicted = not waiting
     toolchains = resolve_toolchain(repository.path, slug)
     record(log.data, loaded, toolchains)
+    if not dependencies.settle(workspace, repository, log, plan, toolchains, issue):
+        return 0
     with log.step("install"):
-        install_dependencies(
-            repository.path, toolchains, command_timeout(), repository.approved_files()
-        )
-        repository.check_protected(committed=False)
+        dependencies.install(repository, toolchains, log)
     baseline = None
     if not repository.changed_files() and not _skips_baseline(github, reference, issue):
         baseline = _check_baseline(workspace, repository, toolchains, log)
+    # After the baseline, which tests the base branch's own files.
+    if dependencies.write(workspace, repository, log):
+        with log.step("install"):
+            dependencies.install(repository, toolchains, log)
 
     run = log.begin_run(
         trigger,

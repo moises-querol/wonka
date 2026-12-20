@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Literal, NotRequired, TypedDict
 
-from wonka.config import SettingSource
+from wonka.config import SettingSource, Severity
 from wonka.providers import LoggedSettings, ModelSettings
 
 LOG_VERSION = 1
@@ -344,6 +344,97 @@ class ReactedComment(TypedDict):
     id: int
 
 
+class PackageRecord(TypedDict):
+    """A package a plan's request adds or changes, and its registry's facts.
+
+    `file` is the lock file that holds it, and `earlier` the versions the base
+    branch has there, empty for a new package. `named_by` says who asked for
+    it: the issue's own text, only the plan, or another package that needs it.
+    """
+
+    file: str
+    ecosystem: str
+    name: str
+    version: str
+    source: str
+    hashes: list[str]
+    earlier: list[str]
+    named_by: Literal["issue", "plan", "package"]
+    released: str | None
+    from_public_registry: bool | None
+    hash_verified: bool | None
+    has_wheel: bool | None
+    runs_code: bool | None
+
+
+class ReportRecord(TypedDict):
+    """A report OSV has on a package version, without any of its text."""
+
+    ecosystem: str
+    name: str
+    version: str
+    id: str
+    aliases: list[str]
+    malware: bool
+    severity: Severity | None
+
+
+class ExemptionRecord(TypedDict):
+    """A vulnerability report a person accepted for one package version."""
+
+    ecosystem: str
+    name: str
+    version: str
+    report: str
+
+
+class AllowRecord(TypedDict):
+    """One `/wonka allow`: who wrote the comment, when, and what it did.
+
+    `packages` is the list it was about, as the status comment showed it, and
+    `approved` says whether it approved that list: one that leaves a check
+    failing only exempts the reports it names.
+    """
+
+    comment: int
+    by: str
+    at: str
+    approved: bool
+    packages: list[str]
+    exemptions: list[ExemptionRecord]
+
+
+class ShownRecord(TypedDict):
+    """The list the status comment shows in full, and since when, by GitHub."""
+
+    list: str
+    at: str
+
+
+class DependencyRecord(TypedDict):
+    """The packages a plan's requests resolve to, and how far they have got.
+
+    `requests` identifies the plan's requests. `inputs` and `files` hold the
+    SHA-256 of each file of the base branch they were resolved from, None for
+    a missing one, and of each file they change. `osv_error` is None once OSV
+    answered for every package. `approved` is the comment that approved the
+    packages, and until there is one the issue waits. `written` says the
+    branch has the files, and `described` is the SHA-256 of what the pull
+    request says of them.
+    """
+
+    requests: str
+    inputs: dict[str, str | None]
+    files: dict[str, str]
+    packages: list[PackageRecord]
+    reports: list[ReportRecord]
+    osv_error: str | None
+    approved: NotRequired[int]
+    shown: NotRequired[ShownRecord]
+    written: NotRequired[bool]
+    described: NotRequired[str]
+
+
 class LogFields(TypedDict, total=False):
     """The top-level state of an issue that a command may change."""
 
@@ -399,6 +490,9 @@ class LogFields(TypedDict, total=False):
     candidates: list[str]
     settings: SettingsRecord
     repository_file_reported: str
+    dependencies: DependencyRecord
+    # Every `/wonka allow` on the issue; its exemptions outlast a new plan.
+    allows: list[AllowRecord]
 
 
 class Log(LogFields):

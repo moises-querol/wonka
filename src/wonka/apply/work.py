@@ -11,7 +11,7 @@ from langchain.tools import BaseTool
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.apply.cancel import CancelledError
-from wonka.environment import install_dependencies
+from wonka.apply.dependencies import install
 from wonka.git import Check, Comment, Repository
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
@@ -117,13 +117,7 @@ class Work:
             for toolchain in self.toolchains
             if every or toolchain.folder not in self.installed
         ]
-        install_dependencies(
-            self.repository.path,
-            toolchains,
-            command_timeout(),
-            self.repository.approved_files(),
-        )
-        self.repository.check_protected(committed=False)
+        install(self.repository, toolchains, self.log)
         self.installed.update(toolchain.folder for toolchain in toolchains)
 
     def history(self) -> str:

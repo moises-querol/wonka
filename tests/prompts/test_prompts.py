@@ -18,6 +18,7 @@ from wonka.git.protected import PROTECTED_FOLDERS
 from wonka.plan.sections import (
     CATEGORIES,
     CATEGORY,
+    DEPENDENCIES,
     FOR_A_PERSON,
     REFUSED,
     REPOSITORY,
@@ -251,7 +252,10 @@ def test_prompts_have_the_implementer_follow_the_plans_brief() -> None:
 def test_pull_request_prompt_leaves_the_section_to_wonka() -> None:
     prompt = " ".join(PACKAGED["pull_request.md"].split())
 
-    assert f"Do not write the plan's `{FOR_A_PERSON}` section" in prompt
+    assert (
+        f"Do not write the plan's `{FOR_A_PERSON}` or `{DEPENDENCIES}` section"
+        in prompt
+    )
 
 
 def test_fence_wraps_text_in_a_tag_with_its_attributes() -> None:

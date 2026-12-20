@@ -10,7 +10,7 @@ import pytest
 from helpers import FakeAgentRuns, git, read_log, verdict, writes
 
 from wonka import cli
-from wonka.apply import command as apply_command
+from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.toolchain import Toolchain
 
@@ -98,11 +98,11 @@ def test_an_install_that_writes_a_workflow_stops_before_the_agents(
         repository: Path,
         toolchains: Sequence[Toolchain],
         timeout: int,
-        approved: object,
+        *approved: object,
     ) -> None:
         write_workflow(repository)
 
-    monkeypatch.setattr(apply_command, "install_dependencies", hostile_install)
+    monkeypatch.setattr(apply_dependencies, "install_dependencies", hostile_install)
     agent_runs.script = [writes("feature.py"), verdict()]
 
     with pytest.raises(SystemExit):

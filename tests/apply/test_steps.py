@@ -18,6 +18,7 @@ from helpers import (
 
 from wonka import cli, environment
 from wonka.apply import command as apply_command
+from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.sandbox import SandboxError
 
@@ -37,9 +38,9 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
         lambda repository, image, command, timeout, **kwargs: failed_process(command),
     )
     monkeypatch.setattr(
-        apply_command,
+        apply_dependencies,
         "install_dependencies",
-        lambda repository, toolchains, timeout, approved: environment.run_program(
+        lambda repository, toolchains, timeout, *approved: environment.run_program(
             repository, toolchains[0], ["make", "install"], timeout
         ),
     )
@@ -61,11 +62,11 @@ def test_a_failed_install_is_the_last_step_though_no_run_has_started(
     plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(
-        repository: Path, toolchain: object, timeout: int, approved: object
+        repository: Path, toolchain: object, timeout: int, *approved: object
     ) -> None:
         raise ValueError("uv sync failed: no solution")
 
-    monkeypatch.setattr(apply_command, "install_dependencies", fails)
+    monkeypatch.setattr(apply_dependencies, "install_dependencies", fails)
 
     with pytest.raises(SystemExit):
         cli.main(["apply", str(plan)])
@@ -81,14 +82,14 @@ def test_a_step_a_process_dies_in_stays_open_in_the_log(
     plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def dies(
-        repository: Path, toolchain: object, timeout: int, approved: object
+        repository: Path, toolchain: object, timeout: int, *approved: object
     ) -> None:
         last_step = read_log(plan)["last_step"]
         assert last_step["step"] == "install"
         assert "finished_at" not in last_step
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(apply_command, "install_dependencies", dies)
+    monkeypatch.setattr(apply_dependencies, "install_dependencies", dies)
 
     with pytest.raises(SystemExit):
         cli.main(["apply", str(plan)])
@@ -175,12 +176,12 @@ def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
     plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fails(
-        repository: Path, toolchain: object, timeout: int, approved: object
+        repository: Path, toolchain: object, timeout: int, *approved: object
     ) -> None:
         raise ValueError("uv sync failed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(apply_command, "install_dependencies", fails)
+        patch.setattr(apply_dependencies, "install_dependencies", fails)
         with pytest.raises(SystemExit):
             cli.main(["apply", str(plan)])
     agent_runs.script = [writes("feature.py"), verdict()]

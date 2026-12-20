@@ -303,6 +303,25 @@ def test_pull_request_comments_fail_when_one_kind_cannot_be_read(
         GitHub(ACCOUNT).pull_request_comments("acme/widgets", 7)
 
 
+@pytest.mark.parametrize(("body", "expected"), [("Text.", "Text."), (None, "")])
+def test_pull_request_body_is_empty_without_a_description(
+    gh: FakeGh, body: str | None, expected: str
+) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7": json.dumps({"body": body})}
+
+    assert GitHub(ACCOUNT).pull_request_body("acme/widgets", 7) == expected
+
+
+def test_edit_pull_request_body_patches_it(gh: FakeGh) -> None:
+    gh.responses = {"repos/acme/widgets/pulls/7": "{}"}
+
+    GitHub(ACCOUNT).edit_pull_request_body("acme/widgets", 7, "@new")
+
+    call = gh.calls[0]
+    assert call[call.index("--method") + 1] == "PATCH"
+    assert json.loads(gh.inputs[0] or "") == {"body": "@new"}
+
+
 def test_close_pull_request_patches_its_state(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/pulls/7": "{}"}
 

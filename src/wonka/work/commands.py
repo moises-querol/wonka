@@ -13,10 +13,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Literal, cast
 
 from wonka import bot
 from wonka.apply.command import plan_hash
+from wonka.dependencies.allow import RefusedError, allow
 from wonka.git import Comment, GitHub, IssueReference, Trust
 from wonka.plan.sections import (
     already_done,
@@ -27,6 +29,7 @@ from wonka.plan.sections import (
     split,
 )
 from wonka.plan.sections import pieces as split_pieces
+from wonka.settings import dependencies
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import (
     FINISHED,
@@ -51,6 +54,9 @@ HELP = "\n".join(
         "| `/wonka plan [guidance]` | Plans the issue again, taking the rest of "
         "the comment as guidance, and implements the new plan; a plan with "
         "nothing to code keeps the open pull request |",
+        "| `/wonka allow [report-id...]` | Approves exactly the packages the "
+        "status comment lists, while it asks for that, and exempts the "
+        "vulnerability reports named |",
         "| `/wonka cancel` | Removes queued work, ends a running apply at a round "
         "boundary, and holds "
         "the issue until a later `/wonka apply` or `/wonka plan` |",
@@ -73,7 +79,10 @@ _WORK_FIELDS = (
     "bot_stop",
     "issue_closed",
     "history_recorded",
+    "dependencies",
 )
+# The commands a later `/wonka cancel` takes back.
+_SUPERSEDED = ("apply", "plan", "allow")
 MISPLACED = (
     "Commands go in the pull request's conversation, not in a comment on a "
     "file or a review summary, so Wonka did not act on yours. Write it again "
@@ -97,12 +106,14 @@ class Command:
         return bot.command_name(self.comment.body)
 
     @property
+    def words(self) -> str:
+        """Everything after the command's name, empty when there is nothing."""
+        return "".join(bot.command_words(self.comment.body)[1:]).strip()
+
+    @property
     def guidance(self) -> Comment | None:
         """The comment with only what follows the command's name, if anything."""
-        words = bot.command_words(self.comment.body)
-        if len(words) < 2 or not words[1].strip():
-            return None
-        return replace(self.comment, body=words[1].strip())
+        return replace(self.comment, body=self.words) if self.words else None
 
 
 def _record(
@@ -260,6 +271,8 @@ class _Commander:
             self.start_afresh()
             self.log.set(cancelled=False)
             return None
+        if command.name == "allow":
+            return self.allow(command)
         if command.name == "cancel":
             self.log.set(cancelled=True)
             return None
@@ -267,6 +280,26 @@ class _Commander:
             self.reply(command, HELP)
             return None
         return f"Unknown command `/wonka {command.name}`.\n\n{HELP}"
+
+    def allow(self, command: Command) -> str | None:
+        """Approve the packages the issue waits for, as the comment saw them."""
+        try:
+            remaining = allow(
+                self.log.data,
+                command.comment,
+                command.words,
+                dependencies(),
+                datetime.now(UTC),
+            )
+        except RefusedError as error:
+            return str(error)
+        if remaining:
+            self.reply(command, remaining)
+            self.log.save()
+        else:
+            # Runs that failed on the packages do not count against the work.
+            self.log.set(retry_after_run=len(self.log.data["runs"]))
+        return None
 
     def filed(self) -> str:
         """The sub-issues the plan's pieces were filed as, one per line, if any."""
@@ -395,5 +428,5 @@ def take_commands(
     for index, command in enumerate(commands):
         commander.run(
             command,
-            superseded=index < last_cancel and command.name in ("apply", "plan"),
+            superseded=index < last_cancel and command.name in _SUPERSEDED,
         )

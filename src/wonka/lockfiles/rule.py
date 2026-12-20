@@ -1,16 +1,19 @@
-"""The rule on lock files: an install fetches only what the base branch approved.
+"""The rule on lock files: an install fetches only packages a person approved.
 
 An agent, a guideline command, or an update onto the base can change what a
 folder's install fetches, and the install is the one step with a network. So
 before it, the packages of the clone are compared with those of the base
-branch, one by one and never as text, and any other stops the issue.
+branch, and with those a person allowed for this issue, one by one and never
+as text, and any other stops the issue.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from wonka import confined
 from wonka.lockfiles import go, node, python, rust
@@ -33,15 +36,61 @@ _READERS: dict[str, tuple[tuple[str, ...], Callable[[Reader, str], Inputs]]] = {
     NODE: (node.LOCKS, node.read),
 }
 _MAX_LISTED = 10
+# The packages a person allowed for one issue, by the file that may hold them.
+Allowed = Mapping[str, Set[Package]]
+NOTHING_ALLOWED: Allowed = MappingProxyType({})
+
+
+@dataclass(frozen=True)
+class Addition:
+    """A package a lock file gains, and the versions of it that it had before."""
+
+    file: str
+    package: Package
+    earlier: tuple[str, ...]
+
+
+def additions(toolchain: Toolchain, base: Reader, changed: Reader) -> list[Addition]:
+    """Return what `changed` makes a toolchain's install fetch beyond `base`.
+
+    These are the packages `check` refuses until a person allows them. A
+    changed setting or build requirement cannot be allowed, so a setting
+    raises `LockFileError`; a build requirement has no hash, which its checks
+    refuse.
+    """
+    read = _READERS[toolchain.name][1]
+    before, after = _approved(read, base, toolchain), read(changed, toolchain.folder)
+    for file in sorted({*before.settings, *after.settings}):
+        if before.settings.get(file) != after.settings.get(file):
+            raise LockFileError(
+                f"{shown(file)} would change settings that choose what is "
+                "installed, which nobody can approve."
+            )
+    found = []
+    for file, packages in sorted(after.packages.items()):
+        known = before.packages.get(file, set())
+        for package in sorted(packages - known, key=lambda package: package.identity):
+            if _difference(package, known) is not None:
+                versions = {other.version for other in known if _same(other, package)}
+                found.append(Addition(file, package, tuple(sorted(versions))))
+    return found
+
+
+def _same(one: Package, other: Package) -> bool:
+    return one.name == other.name
 
 
 def check(
-    repository: Path, toolchains: Sequence[Toolchain], approved: Sequence[Reader]
+    repository: Path,
+    toolchains: Sequence[Toolchain],
+    approved: Sequence[Reader],
+    allowed: Allowed = NOTHING_ALLOWED,
 ) -> None:
     """Raise `LockFileError` if an install would fetch a package nobody approved.
 
     Each of `approved` reads the files of a commit whose packages are
-    approved, such as the base branch's.
+    approved, such as the base branch's. `allowed` adds packages only: the
+    settings must still be those of such a commit.
     """
     clone = _clone_reader(repository)
     refused: dict[str, None] = {}
@@ -50,13 +99,13 @@ def check(
             read = _READERS[kind][1]
             inputs = read(clone, toolchain.folder)
             accepted = [_approved(read, reader, toolchain) for reader in approved]
-            refused |= dict.fromkeys(_refused(inputs, accepted))
+            refused |= dict.fromkeys(_refused(inputs, accepted, allowed))
     if refused:
         listed = list(refused)
         more = len(listed) - _MAX_LISTED
         raise LockFileError(
-            "Nothing was installed, as it would fetch what the base branch does "
-            f"not have: {'; '.join(listed[:_MAX_LISTED])}"
+            "Nothing was installed, as it would fetch what neither the base branch "
+            f"has nor a person approved: {'; '.join(listed[:_MAX_LISTED])}"
             f"{f'; and {more} more' if more > 0 else ''}. "
             "If the work needs it, add it to the base branch yourself. Otherwise "
             f"undo the change in {repository}, or delete the issue's folder and "
@@ -107,12 +156,14 @@ def _approved(
         raise LockFileError(f"On the base branch, {error}") from error
 
 
-def _refused(inputs: Inputs, accepted: Sequence[Inputs]) -> Iterator[str]:
-    """Return what an install fetches that none of `accepted` does."""
+def _refused(
+    inputs: Inputs, accepted: Sequence[Inputs], allowed: Allowed
+) -> Iterator[str]:
+    """Return what an install fetches that none of `accepted` does, nor is allowed."""
     for file, packages in sorted(inputs.packages.items()):
         known = {
             package for other in accepted for package in other.packages.get(file, ())
-        }
+        } | set(allowed.get(file, ()))
         for package in sorted(packages - known, key=lambda package: package.identity):
             reason = _difference(package, known)
             if reason is not None:
@@ -137,7 +188,7 @@ def _difference(package: Package, known: set[Package]) -> str | None:
         if package.hashes and package.hashes <= hashes:
             return None
         return "another hash" if package.hashes else "its hash is gone"
-    named = [other for other in known if other.name == package.name]
+    named = [other for other in known if _same(other, package)]
     if any(other.version == package.version for other in named):
         return "another source"
     return "another version" if named else "new"

@@ -225,6 +225,18 @@ def test_a_long_body_goes_on_standard_input_not_in_an_argument(gh: FakeGh) -> No
     assert json.loads(gh.inputs[0] or "") == {"body": body}
 
 
+def test_comment_updated_at_reads_githubs_time(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/issues/comments/9": json.dumps(
+            {"updated_at": "2026-01-01T00:00:00Z"}
+        )
+    }
+
+    assert (
+        GitHub(ACCOUNT).comment_updated_at("acme/widgets", 9) == "2026-01-01T00:00:00Z"
+    )
+
+
 def test_edit_comment_patches_the_issue_comment(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/issues/comments/9": "{}"}
 

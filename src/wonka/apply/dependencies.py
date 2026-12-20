@@ -1,0 +1,322 @@
+"""The packages a plan asks for: resolved, approved by a person, then installed.
+
+`settle` runs before any install and stops the call while a person has to
+decide. `install` is the one way `apply` installs, so no install skips the lock
+file rule or the repeated OSV check.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path, PurePath
+from typing import cast
+
+from wonka import confined, settings
+from wonka.dependencies.osv import OsvError, known_reports
+from wonka.dependencies.record import (
+    approved_packages,
+    check,
+    facts,
+    report_records,
+    same_packages,
+    waits,
+)
+from wonka.dependencies.resolver import Outcome, Request, digest, resolve
+from wonka.environment import install_dependencies
+from wonka.git import Issue, Repository
+from wonka.lockfiles.model import Reader, canonical, shown
+from wonka.lockfiles.rule import Addition
+from wonka.plan.dependencies import requested
+from wonka.toolchain import PYTHON, Toolchain
+from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.log import DependencyRecord, PackageRecord
+
+logger = logging.getLogger(__name__)
+# The resolved files' texts, beside the clone, where no sandbox can write. The
+# log holds their digests, and a missing or changed file is resolved again.
+_CACHE = "dependencies.json"
+_NOT_ASKED = "OSV has not been asked yet."
+_CARRIED = ("approved", "shown", "written", "described")
+
+
+class DependencyError(ValueError):
+    """A package may not be installed, or no longer."""
+
+
+class UncheckedError(DependencyError):
+    """OSV could not check the approved packages, so nothing was installed."""
+
+
+def settle(
+    workspace: IssueWorkspace,
+    repository: Repository,
+    log: IssueLog,
+    plan: str,
+    toolchains: Sequence[Toolchain],
+    issue: Issue | None,
+) -> bool:
+    """Resolve and check what the plan asks for; return whether work may go on.
+
+    It may not while a person has to approve the packages. A rerun then
+    resolves nothing again unless the plan's requests or the base branch's
+    files changed, and an approval stands as long as the packages are the same.
+    """
+    requests = requested(plan, toolchains)
+    data = log.data
+    record = data.get("dependencies")
+    if requests:
+        if record is None or not _stands(workspace, repository, record, requests):
+            _renew(workspace, repository, log, requests, toolchains, issue)
+    elif record is not None and not record.get("written"):
+        data.pop("dependencies")
+        log.save()
+    record = data.get("dependencies")
+    if record is None or not waits(data):
+        return True
+    _ask_osv(log, record)
+    print(
+        "The plan needs packages a person has not approved. The issue's status "
+        "comment lists them; nothing is installed until someone answers it."
+    )
+    return False
+
+
+def _requests_key(requests: Sequence[Request]) -> str:
+    return digest(
+        canonical(
+            sorted(
+                [item.folder, item.name, item.version, item.development]
+                for item in requests
+            )
+        )
+    )
+
+
+def _stands(
+    workspace: IssueWorkspace,
+    repository: Repository,
+    record: DependencyRecord,
+    requests: Sequence[Request],
+) -> bool:
+    """Whether the recorded result is still what resolving again should give."""
+    if record["requests"] != _requests_key(requests):
+        return False
+    if record.get("written"):
+        return True
+    base = _base(repository)
+    return _cached(workspace, record) is not None and all(
+        _digest(base(path)) == known for path, known in record["inputs"].items()
+    )
+
+
+def _base(repository: Repository) -> Reader:
+    """Read the files of the base branch, the first commit an install accepts."""
+    return repository.approved_files()[0]
+
+
+def _digest(text: str | None) -> str | None:
+    return None if text is None else digest(text)
+
+
+def _renew(
+    workspace: IssueWorkspace,
+    repository: Repository,
+    log: IssueLog,
+    requests: Sequence[Request],
+    toolchains: Sequence[Toolchain],
+    issue: Issue | None,
+) -> None:
+    """Resolve the requests and record the result, keeping an approval of the same."""
+    logger.info("dependencies: resolving %d requested package(s)", len(requests))
+    with log.step("dependencies"):
+        outcome = resolve(_base(repository), toolchains, requests)
+    record: DependencyRecord = {
+        "requests": _requests_key(requests),
+        "inputs": outcome.inputs,
+        "files": {path: digest(text) for path, text in outcome.files.items()},
+        "packages": [
+            _package_record(addition, outcome, requests, issue)
+            for addition in outcome.additions
+        ],
+        "reports": [],
+        "osv_error": _NOT_ASKED,
+    }
+    earlier = log.data.get("dependencies")
+    if earlier is not None and same_packages(earlier, record):
+        record["reports"] = earlier["reports"]
+        record["osv_error"] = earlier["osv_error"]
+        kept = {name: value for name, value in earlier.items() if name in _CARRIED}
+        cast(dict[str, object], record).update(kept)
+    _cache(workspace).write_text(json.dumps(outcome.files), encoding="utf-8")
+    log.set(dependencies=record)
+
+
+def _package_record(
+    addition: Addition,
+    outcome: Outcome,
+    requests: Sequence[Request],
+    issue: Issue | None,
+) -> PackageRecord:
+    item = addition.package
+    known = outcome.facts[item]
+    asked = any(
+        _normal(item.ecosystem, request.name) == _normal(item.ecosystem, item.name)
+        for request in requests
+    )
+    if issue is not None and _names(f"{issue.title}\n{issue.body}", item.name):
+        named_by = "issue"
+    else:
+        named_by = "plan" if asked else "package"
+    return {
+        "file": addition.file,
+        "ecosystem": item.ecosystem,
+        "name": item.name,
+        "version": item.version,
+        "source": item.source,
+        "hashes": sorted(item.hashes),
+        "earlier": list(addition.earlier),
+        "named_by": named_by,
+        "released": known.released.isoformat() if known.released else None,
+        "from_public_registry": known.from_public_registry,
+        "hash_verified": known.hash_verified,
+        "has_wheel": known.has_wheel,
+        "runs_code": known.runs_code,
+    }
+
+
+def _normal(ecosystem: str, name: str) -> str:
+    """Return a name as its registry compares it."""
+    return re.sub(r"[-_.]+", "-", name).lower() if ecosystem == PYTHON else name
+
+
+def _names(text: str, name: str) -> bool:
+    """Whether a text holds the name by itself, not inside a longer one."""
+    pattern = rf"(?<![\w@/.-]){re.escape(name)}(?![\w/-]|\.\w)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _ask_osv(log: IssueLog, record: DependencyRecord) -> None:
+    """Update the reports a person reads before deciding.
+
+    An outage keeps the ones OSV gave before: the install asks again anyway.
+    """
+    try:
+        found = known_reports(item.package for item in facts(record))
+    except OsvError as error:
+        if record["osv_error"] is not None:
+            record["osv_error"] = str(error)
+    else:
+        record["reports"] = report_records(found)
+        record["osv_error"] = None
+    log.save()
+
+
+def _cache(workspace: IssueWorkspace) -> Path:
+    return workspace.root / _CACHE
+
+
+def _cached(
+    workspace: IssueWorkspace, record: DependencyRecord
+) -> dict[str, str] | None:
+    """Return the resolved files' texts, or None unless they are the recorded ones."""
+    try:
+        files = json.loads(_cache(workspace).read_text(encoding="utf-8"))
+        found = {path: digest(text) for path, text in files.items()}
+    except (OSError, ValueError, AttributeError):
+        return None
+    return files if found == record["files"] else None
+
+
+def write(workspace: IssueWorkspace, repository: Repository, log: IssueLog) -> bool:
+    """Write the approved manifest and lock files once; return whether it did.
+
+    Files that the branch already changed are never overwritten.
+    """
+    record = log.data.get("dependencies")
+    if record is None or record.get("written"):
+        return False
+    files = _cached(workspace, record)
+    if files is None or waits(log.data):
+        raise DependencyError("The approved packages were not resolved.")
+    clone = repository.path
+    current = {path: confined.read_text(clone, path) for path in files}
+    written = current != files
+    if written:
+        accepted = repository.approved_files()
+        for path, text in current.items():
+            if text not in [read(path) for read in accepted]:
+                raise DependencyError(
+                    f"{shown(path)} already differs from the base branch, so the "
+                    "approved packages cannot be added to it. Comment `/wonka "
+                    "plan <guidance>` to start on a new branch."
+                )
+        for path, text in files.items():
+            _write_file(clone, path, text)
+    record["written"] = True
+    log.save()
+    return written
+
+
+def _write_file(clone: Path, path: str, text: str) -> None:
+    target = clone / PurePath(path)
+    confined.check_folder(clone, target.parent)
+    if target.is_symlink():
+        raise DependencyError(f"{shown(path)} is a link, so it was not written.")
+    target.write_text(text, encoding="utf-8", newline="")
+
+
+def install(
+    repository: Repository, toolchains: Sequence[Toolchain], log: IssueLog
+) -> None:
+    """Install the toolchains' locked packages, if each is still acceptable.
+
+    An install that changes a protected path raises `ProtectedChangeError`.
+    """
+    if toolchains:
+        _recheck(log)
+        install_dependencies(
+            repository.path,
+            toolchains,
+            settings.command_timeout(),
+            repository.approved_files(),
+            approved_packages(log.data),
+        )
+    repository.check_protected(committed=False)
+
+
+def _recheck(log: IssueLog) -> None:
+    """Ask OSV again about the approved packages, when the issue has any.
+
+    A check that fails now takes the approval back, so the issue waits for a
+    person again, and raises `DependencyError` naming the package.
+    """
+    record = log.data.get("dependencies")
+    if record is None or "approved" not in record:
+        return
+    try:
+        found = known_reports(item.package for item in facts(record))
+    except OsvError as error:
+        raise UncheckedError(
+            f"Nothing was installed, since the approved packages could not be "
+            f"checked again: {error}"
+        ) from error
+    record["reports"] = report_records(found)
+    results = check(log.data, record, settings.dependencies(), datetime.now(UTC))
+    refused = [
+        f"{shown(version.name)} {shown(version.version)}: {failure.reason}"
+        for result in results
+        for version in (result.resolved.package.package_version,)
+        for failure in result.failures
+    ]
+    if refused:
+        del record["approved"]
+    log.save()
+    if refused:
+        raise DependencyError(
+            "Nothing was installed, since approved packages are now refused: "
+            f"{' '.join(refused)}"
+        )

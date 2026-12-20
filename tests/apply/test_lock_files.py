@@ -20,9 +20,8 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli, environment
-from wonka.apply import command as apply_command
+from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
-from wonka.apply import work as apply_work
 from wonka.toolchain import Toolchain
 
 
@@ -54,10 +53,9 @@ def installs(origin: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(environment.sandbox, "install", install)
-    for module in (apply_command, apply_work):
-        monkeypatch.setattr(
-            module, "install_dependencies", environment.install_dependencies
-        )
+    monkeypatch.setattr(
+        apply_dependencies, "install_dependencies", environment.install_dependencies
+    )
     return installed
 
 

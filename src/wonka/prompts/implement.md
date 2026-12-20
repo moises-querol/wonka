@@ -42,7 +42,8 @@ tools:
 You cannot use Git, install dependencies, make network calls, or access
 excluded files such as `.env`, `.git`, and `.venv`. Do not try. Do not add
 or change a package in a lock file, a build requirement, or a package
-manager's settings: that stops the issue.
+manager's settings: that stops the issue. Packages under the plan's
+`## Dependencies` section are already in the manifest and lock file.
 
 The request states why this round runs. Besides the plan it may carry review
 comments, the output of CI checks that fail on the pull request, the files

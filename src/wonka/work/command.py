@@ -22,6 +22,7 @@ from wonka.agent import StepLimitError
 from wonka.apply.command import apply_held, plan_hash
 from wonka.clean.retention import finish
 from wonka.config import YOLO
+from wonka.dependencies.record import waits
 from wonka.git import (
     GitError,
     GitHub,
@@ -232,7 +233,8 @@ def _next_step(
             f"<guidance>` to plan it again:\n{evidence}"
         )
         return "already_done", 0
-    waiting = _gave_up(log.data, plan)
+    # Packages that wait for a person are what stopped the work, not its runs.
+    waiting = _gave_up(log.data, plan) and not waits(log.data)
     if waiting and not log.data.get("pull_request"):
         print(
             "The work on the plan did not finish. Comment `/wonka apply` to try "
@@ -244,6 +246,8 @@ def _next_step(
     log.reload()
     # A person's comment may have amended the plan.
     plan = _plan_text(workspace) or plan
+    if waits(log.data):
+        return "approval", code
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == "cancelled":
         return "cancelled", code
     if log.data["runs"] and log.data["runs"][-1]["outcome"] == BUDGET:
@@ -339,6 +343,13 @@ def _paused(reference: IssueReference) -> bool:
     return reason is not None
 
 
+def _resting(log: Log) -> Situation:
+    """Return the situation of an issue whose step was not taken."""
+    if log.get("cancelled"):
+        return "cancelled"
+    return "approval" if waits(log) else "working"
+
+
 def _work_on(
     github: GitHub, reference: IssueReference, *, commands_only: bool = False
 ) -> int:
@@ -352,9 +363,7 @@ def _work_on(
         found: list[SubIssue] = []
         try:
             if commands_only:
-                situation: Situation = (
-                    "cancelled" if log.data.get("cancelled") else "working"
-                )
+                situation: Situation = _resting(log.data)
                 code = 0
             else:
                 # The label may have been taken off since the issue was listed
@@ -376,7 +385,9 @@ def _work_on(
         except _ISSUE_FAILURES as error:
             log.reload()
             failure = str(error) or type(error).__name__
-            publish(github, reference, log, _plan_text(workspace), "error", failure)
+            waiting = not log.data.get("cancelled") and waits(log.data)
+            stopped: Situation = "approval" if waiting else "error"
+            publish(github, reference, log, _plan_text(workspace), stopped, failure)
             raise
         except Exception as error:
             if is_out_of_credit(error):

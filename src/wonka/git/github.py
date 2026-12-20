@@ -396,6 +396,13 @@ class GitHub(Merging):
             fields={"body": body},
         )
 
+    def comment_updated_at(self, slug: str, comment_id: int) -> str:
+        """Return when a conversation comment last changed, by GitHub's clock."""
+        payload = json.loads(
+            self._api(slug, f"repos/{slug}/issues/comments/{comment_id}")
+        )
+        return str(payload["updated_at"])
+
     def add_reaction(self, slug: str, comment: Comment, content: str = "+1") -> None:
         """React to a comment; a review summary cannot take a reaction, so it
         gets none. GitHub keeps one of each reaction, so a repeat changes nothing.
@@ -559,6 +566,20 @@ class GitHub(Merging):
             )
         )
         return parse.pull_request(payload)
+
+    def pull_request_body(self, slug: str, number: int) -> str:
+        """Return a pull request's description, empty when it has none."""
+        return str(self._pull_request_payload(slug, number).get("body") or "")
+
+    def edit_pull_request_body(self, slug: str, number: int, body: str) -> None:
+        """Replace a pull request's description."""
+        self._api(
+            slug,
+            "--method",
+            "PATCH",
+            f"repos/{slug}/pulls/{number}",
+            fields={"body": body},
+        )
 
     def close_pull_request(self, slug: str, number: int) -> None:
         """Close a pull request without merging it."""

@@ -29,6 +29,8 @@ REPOSITORY = "## Repository"
 # The plan's heading for what only a person can do; a new pull request's
 # description ends with its section, after Wonka's own notes.
 FOR_A_PERSON = "## For a person"
+# The plan's heading for the packages it asks Wonka to add or update.
+DEPENDENCIES = "## Dependencies"
 # The plan's heading for an issue the repository already resolves: it shows
 # the evidence instead of steps, and the issue is closed.
 ALREADY_DONE = "## Already done"
@@ -452,12 +454,17 @@ def category(plan: str) -> Category:
 
 
 def split_for_a_person(text: str) -> tuple[str, str | None]:
-    """Split text into the rest and its `## For a person` section, or None.
+    """Split text into the rest and its `## For a person` section, or None."""
+    return split_section(text, FOR_A_PERSON)
+
+
+def split_section(text: str, heading: str) -> tuple[str, str | None]:
+    """Split text into the rest and its section under `heading`, or None.
 
     The section, heading included, runs to the next heading.
     """
     document = _document(text)
-    index = _find(document, FOR_A_PERSON.removeprefix("## "))
+    index = _find(document, heading.removeprefix("## "))
     if index is None:
         return text.strip(), None
     sections = document.sections

@@ -17,9 +17,16 @@ from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.split_links import SplitLinks, split_links, with_split_links
 from wonka.apply.work import Work
+from wonka.dependencies.listing import pull_request_section
+from wonka.dependencies.resolver import digest
 from wonka.git import GitHub, IssueReference, PullRequest
 from wonka.models import ModelFactory
-from wonka.plan.sections import for_a_person, split_for_a_person
+from wonka.plan.sections import (
+    DEPENDENCIES,
+    for_a_person,
+    split_for_a_person,
+    split_section,
+)
 from wonka.settings import draft_mode, github_host
 from wonka.workspace.log import IssueDetails
 
@@ -33,6 +40,9 @@ UNFINISHED_NOTE = (
     "draft until the work is finished; what is still unmet follows."
 )
 
+# Around Wonka's own part on packages, to replace it later.
+PACKAGES_START = "<!-- wonka:packages -->"
+PACKAGES_END = "<!-- /wonka:packages -->"
 OPENED_NOTE = "Issues opened for later while doing this work:"
 
 
@@ -58,7 +68,8 @@ def pull_request_text(
     The title follows the repository's guidelines, or Conventional Commits
     without them, and is also used for the commit. The body always links the
     issue, as `mention` names it, so merging closes it. A `## For a person`
-    section the writer added is dropped: publishing adds the plan's own. The
+    section the writer added is dropped, and so is one of packages when the
+    plan asks for some: publishing adds Wonka's own. The
     issue of a split's piece, given its `links`, is part of its parent, which
     the body names and never closes, and lists its siblings' pull requests.
     """
@@ -91,6 +102,8 @@ def pull_request_text(
     if mention not in title:
         title = f"{title} ({mention})"
     body, _ = split_for_a_person(body)
+    if split_section(plan, DEPENDENCIES)[1]:
+        body, _ = split_section(body, DEPENDENCIES)
     if not _closes(mention, body):
         body = f"{body}\n\nCloses {mention}".strip()
     if links:
@@ -184,6 +197,41 @@ def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> N
         work.log.save()
 
 
+def _packages(work: Work) -> str | None:
+    """Return the description's part on packages, marked so it can be replaced."""
+    section = pull_request_section(work.log.data)
+    return section and f"{PACKAGES_START}\n{section}\n{PACKAGES_END}"
+
+
+def _describe_packages(
+    work: Work, github: GitHub, slug: str, pull_request: PullRequest
+) -> None:
+    """Bring the description's part on packages up to date, if it changed.
+
+    A later approval or exemption comes after the pull request was opened. A
+    write that fails is tried again by the next run that publishes.
+    """
+    section = _packages(work)
+    record = work.log.data.get("dependencies")
+    if record is None or section is None or record.get("described") == digest(section):
+        return
+    number = pull_request.number
+
+    def rewrite() -> None:
+        body = github.pull_request_body(slug, number)
+        start, found, rest = body.partition(PACKAGES_START)
+        _, closed, after = rest.partition(PACKAGES_END)
+        if found and closed:
+            body = f"{start}{section}{after}"
+        else:
+            body = f"{body.rstrip()}\n\n{section}"
+        github.edit_pull_request_body(slug, number, body)
+
+    if bot.attempt("list the packages in the pull request", rewrite):
+        record["described"] = digest(section)
+        work.log.save()
+
+
 def publish(
     work: Work,
     github: GitHub,
@@ -212,6 +260,8 @@ def publish(
             notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
         if opened:
             notes.append(f"{OPENED_NOTE}\n\n{issue_list(opened)}")
+        if packages := _packages(work):
+            notes.append(packages)
         # Last, so no note reads as something left for a person.
         if section := for_a_person(work.plan):
             notes.append(section)
@@ -228,9 +278,13 @@ def publish(
             body=bot.sign("\n\n".join(notes), github.account.name()),
             draft=draft,
         )
+        record = work.log.data.get("dependencies")
+        if packages and record:
+            record["described"] = digest(packages)
         work.log.set(draft_state="draft" if draft else "ready")
         _supersede(work, github, slug, created)
         return created
+    _describe_packages(work, github, slug, target)
     if work.comments:
         status = status_note(github, repository, slug, target, work.log, work.plan)
         with work.model_call("reply") as call:
