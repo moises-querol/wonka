@@ -397,15 +397,13 @@ class ModelFactory:
                     model.max_tokens = settings.max_output_tokens
                 return model
             case "openai-responses" | "openai-chat":
-                return _RetryingChatOpenAI(
+                model = _RetryingChatOpenAI(
                     retries=settings.max_retries,
                     wonka_label=settings.label,
                     model=settings.model,
                     api_key=SecretStr(api_key),
                     base_url=provider.base_url,
                     reasoning_effort=effort,
-                    # Sent as max_output_tokens on the Responses API.
-                    max_completion_tokens=settings.max_output_tokens,
                     timeout=settings.timeout,
                     max_retries=0,
                     http_client=openai.DefaultHttpxClient(
@@ -415,6 +413,10 @@ class ModelFactory:
                     streaming=True,
                     stream_usage=True,
                 )
+                # Sent as max_output_tokens on the Responses API. Set here, as type
+                # checkers disagree on the constructor's name for it.
+                model.max_tokens = settings.max_output_tokens
+                return model
             case "gemini":
                 return _RetryingChatGoogleGenerativeAI(
                     wonka_retries=settings.max_retries,
