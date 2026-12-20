@@ -101,10 +101,11 @@ def _wonka_calls(text: str) -> list[str]:
 
 
 def _guide_section(heading: str) -> str:
+    """Return a section of the guide by its heading, whatever its number."""
     guide = GUIDE.read_text(encoding="utf-8")
-    start = guide.index(f"\n{heading}\n")
-    end = guide.index("\n#", start + len(heading) + 2)
-    return guide[start:end]
+    found = re.search(rf"^#+ [\d.]+ {re.escape(heading)}$", guide, re.MULTILINE)
+    assert found, heading
+    return guide[found.start() : guide.index("\n#", found.end())]
 
 
 def test_manage_wonka_names_only_commands_and_options_wonka_has() -> None:
@@ -123,7 +124,7 @@ def test_manage_wonka_names_only_commands_and_options_wonka_has() -> None:
 
 def test_manage_wonka_names_only_real_slash_commands_and_labels() -> None:
     text = _skill_text(SKILLS / "manage-wonka")
-    labels = _guide_section("### Status labels")
+    labels = _guide_section("Status labels")
 
     commands = set(re.findall(r"/wonka [a-z]+", text))
     assert commands == {"/wonka plan", "/wonka apply", "/wonka cancel"}
