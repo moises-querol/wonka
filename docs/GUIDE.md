@@ -973,8 +973,11 @@ nothing did:
 - `wonka work`, `wonka clean`, and `wonka serve` stamp their own lines with date
   and time, so the crontab needs no `date` before either command.
 - The level (`INFO`, `WARNING`, or `ERROR`) and the issue or repository
-  follow; a message about neither names none. The other lines of a longer
-  message are indented under its first.
+  follow; a message about neither names none. The other lines of a message
+  with several are indented under its first.
+- An `INFO` or `WARNING` message over 200 characters is cut between words and
+  put on one line; a link at its end is kept. An `ERROR` is never cut, and
+  `--debug` shows every message whole.
 - What an issue waits for is logged once, until it changes; `--debug` adds how
   many messages a pass left out.
 - `WARNING` is a problem Wonka carries on from, such as a status comment it

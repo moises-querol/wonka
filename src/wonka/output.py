@@ -1,8 +1,9 @@
 """Name the issue, level, and time of what a command whose output is a log prints.
 
 Off a terminal, where the output is a log, each message starts with its time,
-its level, and the issue or repository it is about. A terminal shows messages
-as they are, with the issue in front of each line when several run at once.
+its level, and the issue or repository it is about, and a long one is cut unless
+it is an error or Wonka is debugging. A terminal shows messages as they are,
+with the issue in front of each line when several run at once.
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ from wonka.git import IssueReference
 # A context variable also reaches the threads an agent runs its tools on.
 _subject: ContextVar[IssueReference | str | None] = ContextVar("subject", default=None)
 _CONTINUATION = "  "
+# The longest message a log shows whole, without its header.
+MAX_MESSAGE_CHARS = 200
+_ELLIPSIS = "…"
+_LINK_STARTS = ("https://", "http://")
 
 
 def _subject_name() -> str:
@@ -48,8 +53,32 @@ def about(subject: IssueReference | str | None) -> Iterator[None]:
         _subject.reset(token)
 
 
+def _cut(text: str) -> str:
+    """Cut a long message between words, on one line, and keep the link it ends with."""
+    if len(text) <= MAX_MESSAGE_CHARS:
+        return text
+    words = text.split()
+    link = f" {words.pop()}" if words[-1].startswith(_LINK_STARTS) else ""
+    line = " ".join(words)
+    if len(line) + len(link) <= MAX_MESSAGE_CHARS:
+        return line + link
+    room = max(MAX_MESSAGE_CHARS - len(link) - len(_ELLIPSIS), 0)
+    # One more character tells whether a word ends right at the limit.
+    whole_words = line[: room + 1].rpartition(" ")[0]
+    return (whole_words or line[:room]) + _ELLIPSIS + link
+
+
+def _shows_whole(level: int) -> bool:
+    """Whether a log shows messages of this level whole, however long."""
+    return level >= logging.ERROR or logging.getLogger("wonka").isEnabledFor(
+        logging.DEBUG
+    )
+
+
 def _stamped(level: int, text: str, at: datetime | None = None) -> str:
-    """Put the header in front of the message, and indent its other lines."""
+    """Put the header in front of the message, cut to fit; indent its other lines."""
+    if not _shows_whole(level):
+        text = _cut(text)
     time = (at or datetime.now()).astimezone().isoformat(timespec="seconds")
     first, newline, rest = text.partition("\n")
     header = [time, logging.getLevelName(level), _subject_name(), first]
