@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from wonka import settings
 from wonka.config import ROLES, Config, GitHubSettings, RepositoryFile, SettingSource
 from wonka.git import GitError, GitHub, Repository
-from wonka.git.repository import CommittedFile
+from wonka.git.committed import CommittedFile
 from wonka.repository_config import (
     FILE_NAMES,
     KEYS,

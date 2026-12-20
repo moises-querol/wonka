@@ -1659,6 +1659,15 @@ act: find what wrote the file, then undo the change in the clone with git
 start over. A workflow change you keep with `wonka sandbox --write` stops the
 issue too.
 
+Wonka installs only packages the base branch already has. Before each install,
+it compares the packages of the lock files, with the build requirements and
+the settings that choose where packages come from, with the base branch's.
+Any other package, version, source, or hash stops the issue with an error
+naming it, whoever added it, and so does a lock file that cannot be read.
+Removing a package is fine. To add one, change the base branch yourself, then
+comment `/wonka apply`; otherwise undo the change on the issue's branch, or
+delete the issue's folder and branch to start over.
+
 Its agents cannot install dependencies, touch `.env` or `.github/workflows`, or
 run `git` or `gh`, even when a guideline or skill names them, and security
 rules steer every prompt, but a hostile issue
@@ -2062,7 +2071,8 @@ own image, and a round passes only when every toolchain's tests pass. Agents
 name the folder of each test or lint command they run, while a command the
 guidelines or skills permit runs at the root, in the image of the folder the agent
 names, so `make web-test` can reach the npm of `web/`'s image. A folder
-whose lock file a round adds is installed before that round's tests.
+whose lock file a round adds is installed before that round's tests, if
+[the base branch approved its packages](#safety).
 
 A Node folder without a `test` script is installed and linted, but has no
 tests to run; Wonka stops before any model call only when no toolchain has

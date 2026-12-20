@@ -7,11 +7,13 @@ import shutil
 import subprocess
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 from wonka import confined
 from wonka.git import protected
+from wonka.git.committed import CommittedFile, read_file, read_text
 from wonka.git.conflicts import CONFLICT_MARKER, conflict_ranges
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 from wonka.git.protected import ProtectedChangeError
@@ -31,25 +33,12 @@ _GUIDELINE_FILES = (
 # Folders whose subfolders each hold an Agent Skill, with its SKILL.md.
 _SKILL_FOLDERS = (".agents/skills", ".claude/skills")
 _REMOTE_REFS = "refs/remotes/origin/"
-# The git modes of a regular file, as opposed to a link, folder, or submodule.
-_REGULAR_MODES = ("100644", "100755")
 # Where git keeps a rebase that stopped partway, by the backend that ran it.
 _REBASE_STATE = ("rebase-merge", "rebase-apply")
 Credentials = Callable[[], dict[str, str]]
 # How a branch behind its base catches up: replayed onto it, or merged with it.
 UpdateMethod = Literal["rebase", "merge"]
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class CommittedFile:
-    """A file of a commit: its git hash, mode, size, and text when it was read."""
-
-    name: str
-    blob: str
-    mode: str
-    size: int
-    text: str | None
 
 
 @dataclass(frozen=True)
@@ -567,14 +556,23 @@ class Repository:
         a link, a folder, or a large file is never read.
         """
         reference = f"{_REMOTE_REFS}{self.default_branch()}"
-        listed = self._git("ls-tree", "-z", reference, "--", name).rstrip("\0")
-        if not listed:
-            return None
-        mode, kind, blob = listed.partition("\t")[0].split()
-        size = int(self._git("cat-file", "-s", blob)) if kind == "blob" else 0
-        regular = mode in _REGULAR_MODES and size <= limit
-        text = self._git("cat-file", "blob", blob) if regular else None
-        return CommittedFile(name, blob, mode, size, text)
+        return read_file(self._git, reference, name, limit)
+
+    def approved_files(self) -> tuple[Callable[[str], str | None], ...]:
+        """Return readers of the commits whose packages an install may fetch.
+
+        Those are the fetched remote base branch and, until the branch is
+        updated onto it, the commit of it that the branch left from: its lock
+        files may hold packages the base branch has since changed. Afterwards
+        the two are the same commit. Either is in the remote base branch's
+        history, so nothing done on the branch can approve a package.
+        """
+        # The full name, which no tag or local branch called `origin/…` can take.
+        reference = f"{_REMOTE_REFS}{self.base_branch()}"
+        base = self._git("rev-parse", reference).strip()
+        fork = self._git("merge-base", base, "HEAD").strip()
+        commits = dict.fromkeys((base, fork))
+        return tuple(partial(read_text, self._git, commit) for commit in commits)
 
     def guidelines(self) -> list[tuple[str, str]]:
         """Return the repository's guideline files that exist, as path and text.

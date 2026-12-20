@@ -117,7 +117,12 @@ class Work:
             for toolchain in self.toolchains
             if every or toolchain.folder not in self.installed
         ]
-        install_dependencies(self.repository.path, toolchains, command_timeout())
+        install_dependencies(
+            self.repository.path,
+            toolchains,
+            command_timeout(),
+            self.repository.approved_files(),
+        )
         self.repository.check_protected(committed=False)
         self.installed.update(toolchain.folder for toolchain in toolchains)
 

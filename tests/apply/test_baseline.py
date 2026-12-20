@@ -29,7 +29,7 @@ def test_a_run_installs_dependencies_in_the_clone_before_its_baseline(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchains, timeout: events.append(repository),
+        lambda repository, toolchains, timeout, approved: events.append(repository),
     )
     monkeypatch.setattr(
         apply_command,
@@ -54,7 +54,7 @@ def test_a_call_with_nothing_to_do_installs_nothing(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchains, timeout: installed.append(repository),
+        lambda repository, toolchains, timeout, approved: installed.append(repository),
     )
     capsys.readouterr()
 

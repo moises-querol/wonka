@@ -590,7 +590,7 @@ def test_a_folder_a_round_adds_is_installed_and_tested_with_the_others(
     monkeypatch.setattr(
         apply_work,
         "install_dependencies",
-        lambda repository, toolchains, timeout: events.extend(
+        lambda repository, toolchains, timeout, approved: events.extend(
             f"install {toolchain.folder}" for toolchain in toolchains
         ),
     )

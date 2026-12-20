@@ -116,6 +116,10 @@ src/wonka/          # the package
     flock.py        #   `flock`s: holding an issue, and the gate an upgrade waits on
   environment.py    # running a clone's own code: install, tests, linter, tools
   install_record.py # what a clone's last installs read, so an unchanged one is skipped
+  lockfiles/        # the packages an install fetches:
+    rule.py         #   refusing the ones the base branch does not have
+    model.py        #   a package, and strict reading of a file
+    python.py node.py go.py rust.py  # what each toolchain's files fetch, with no I/O of their own
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
@@ -152,6 +156,7 @@ src/wonka/          # the package
   git/              # git and gh: clones, GitHub API, identity:
     process.py      #   the subprocess runner shared by the git and gh wrappers
     repository.py   #   local git operations on one clone
+    committed.py    #   one file of a commit, through no link
     conflicts.py    #   the conflicts an update left in a file
     host.py         #   the one GitHub web and API host Wonka uses
     account.py      #   who Wonka acts as: the user of `gh`, or a GitHub App
@@ -791,6 +796,49 @@ its `.venv` or `node_modules` is still there. `install_record.py` keeps their
 fingerprints in the clone's `.git` folder, so a new clone installs again. Go
 and Rust, whose modules and crates live in a cache outside the clone, and a custom install command,
 which may read any file, always run.
+
+### The lock file rule
+
+An install is the one step with a network, and what it fetches is decided by
+files an agent, a guideline command, or an update onto the base can change.
+So `install_dependencies` first compares the clone with the base branch, and
+raises `LockFileError` before any container starts.
+
+- **When.** Before every install of `apply`, even one that would then be
+  skipped, and again before each further toolchain's, since the install before
+  it ran code. `wonka sandbox --install` is a person's command and is not
+  checked.
+- **Compared by package.** A package is its name, version, source, and hashes,
+  so a reformatted file or a new version of the project itself passes. A
+  removed package or hash passes; a package that lost every hash does not.
+- **Where the packages come from.** `uv.lock`; `package-lock.json` and
+  `npm-shrinkwrap.json`; `go.mod` with `go.sum`, and `go.work`; `Cargo.lock`.
+  Each is read in the toolchain's folder and the ones above, where a workspace
+  may have its root. A custom install command is checked against all four
+  toolchains' files.
+- **What no lock file holds.** The build requirements of the Python projects
+  uv builds, and dependencies in `package.json` that name a URL, a git
+  repository, or another package, count as packages: uv and npm fetch them
+  whatever the lock file says.
+- **Settings.** `uv.toml` and `[tool.uv]`, `.npmrc`, and cargo's `config.toml`
+  can send an install elsewhere, so their settings must match the base
+  branch's, except those an install does not read.
+- **Go's whole graph.** Below Go 1.17, or in a workspace, `go mod download`
+  fetches modules `go.mod` does not list, and a removed line can select another
+  version. There every change of the requirements counts, a removal too.
+- **The base** is the fetched remote branch, read with git and never from the
+  working tree. While the branch is not updated onto it, the commit the branch
+  left from counts too, as a branch with conflicts is installed before they
+  are resolved and may still hold packages the base has since replaced. That
+  commit is in the remote base branch's history, so no change on the branch
+  can move it to an unapproved one.
+- **It fails closed.** A file that is a link, cannot be parsed, or has an
+  unexpected shape stops the issue, naming the file. Names are cut and cleaned
+  for the error, which gives no URL, as one may hold a token.
+
+What the clone's own code downloads during an install, such as from a
+`setup.py`, an npm script of the project, or a program `.python-version`
+names, is not compared.
 
 ### The baseline
 

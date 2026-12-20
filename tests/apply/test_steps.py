@@ -39,7 +39,7 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
     monkeypatch.setattr(
         apply_command,
         "install_dependencies",
-        lambda repository, toolchains, timeout: environment.run_program(
+        lambda repository, toolchains, timeout, approved: environment.run_program(
             repository, toolchains[0], ["make", "install"], timeout
         ),
     )
@@ -60,7 +60,9 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
 def test_a_failed_install_is_the_last_step_though_no_run_has_started(
     plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, toolchain: object, timeout: int) -> None:
+    def fails(
+        repository: Path, toolchain: object, timeout: int, approved: object
+    ) -> None:
         raise ValueError("uv sync failed: no solution")
 
     monkeypatch.setattr(apply_command, "install_dependencies", fails)
@@ -78,7 +80,9 @@ def test_a_failed_install_is_the_last_step_though_no_run_has_started(
 def test_a_step_a_process_dies_in_stays_open_in_the_log(
     plan: StoredPlan, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def dies(repository: Path, toolchain: object, timeout: int) -> None:
+    def dies(
+        repository: Path, toolchain: object, timeout: int, approved: object
+    ) -> None:
         last_step = read_log(plan)["last_step"]
         assert last_step["step"] == "install"
         assert "finished_at" not in last_step
@@ -170,7 +174,9 @@ def test_an_error_in_a_round_stays_on_the_phase_it_happened_in(
 def test_the_error_of_an_earlier_call_is_gone_once_a_later_one_finishes(
     plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fails(repository: Path, toolchain: object, timeout: int) -> None:
+    def fails(
+        repository: Path, toolchain: object, timeout: int, approved: object
+    ) -> None:
         raise ValueError("uv sync failed")
 
     with monkeypatch.context() as patch:

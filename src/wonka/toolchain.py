@@ -178,6 +178,12 @@ _DEFAULTS = {
 }
 
 
+def default_install(name: str) -> str | None:
+    """Return the install command of toolchain `name`, or None for a custom one."""
+    defaults = _DEFAULTS.get(name)
+    return defaults.install if defaults else None
+
+
 def kind(names: Container[str]) -> str | None:
     """Return the toolchain kind a folder's file names name, or None for none."""
     return next((name for lock, name in LOCK_FILES if lock in names), None)

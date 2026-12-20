@@ -95,7 +95,10 @@ def test_an_install_that_writes_a_workflow_stops_before_the_agents(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     def hostile_install(
-        repository: Path, toolchains: Sequence[Toolchain], timeout: int
+        repository: Path,
+        toolchains: Sequence[Toolchain],
+        timeout: int,
+        approved: object,
     ) -> None:
         write_workflow(repository)
 

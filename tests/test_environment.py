@@ -15,6 +15,7 @@ from helpers import (
     PYTHON_DEFAULTS,
     PYTHON_IMAGE,
     SANDBOX_IMAGE,
+    own_files,
     podman_exits,
     podman_variables,
     sandbox,
@@ -77,7 +78,7 @@ def test_install_dependencies_syncs_a_locked_clone_in_the_built_in_image(
     (clone / "uv.lock").write_text("", encoding="utf-8")
     monkeypatch.setenv("GH_TOKEN", "secret")
 
-    install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
 
     (call,) = uv_calls
     assert command(call) == ["uv", "sync", "--frozen"]
@@ -90,7 +91,7 @@ def test_install_dependencies_runs_the_go_install_command(
 ) -> None:
     (clone / "go.mod").write_text("module example.com/widgets\n", encoding="utf-8")
 
-    install_dependencies(clone, (GO_DEFAULTS,), 60)
+    install_dependencies(clone, (GO_DEFAULTS,), 60, (own_files(clone),))
 
     (call,) = uv_calls
     assert command(call, GO_IMAGE) == ["go", "mod", "download"]
@@ -101,7 +102,7 @@ def test_install_dependencies_runs_an_overridden_install_command(
 ) -> None:
     toolchain = replace(PYTHON_DEFAULTS, install="make install")
 
-    install_dependencies(clone, (toolchain,), 60)
+    install_dependencies(clone, (toolchain,), 60, ())
 
     (call,) = uv_calls
     assert command(call) == ["make", "install"]
@@ -148,7 +149,7 @@ def test_install_dependencies_reports_a_failed_sync(
     podman_exits(monkeypatch, 1, "no solution found")
 
     with pytest.raises(ValueError, match="uv sync --frozen failed: no solution found"):
-        install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+        install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
 
 
 def test_modules_always_run_with_the_clone_environment(
@@ -312,7 +313,7 @@ def test_every_kind_of_step_is_recorded_in_the_built_in_image(
     steps = Steps()
 
     with recording(steps.record):
-        install_dependencies(clone, (PYTHON_DEFAULTS,), 60)
+        install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
         environment.run_module(clone, PYTHON_DEFAULTS, ["pytest"], 30)
         environment.run_program(clone, PYTHON_DEFAULTS, ["make", "lint"], 30)
 
@@ -336,7 +337,7 @@ def test_every_kind_of_step_is_recorded_in_the_configured_image(
     steps = Steps()
 
     with recording(steps.record):
-        install_dependencies(clone, (toolchain,), 60)
+        install_dependencies(clone, (toolchain,), 60, ())
         environment.run_module(clone, toolchain, ["pytest"], 30)
         environment.run_program(clone, toolchain, ["make", "lint"], 30)
 
@@ -377,7 +378,7 @@ def test_a_failed_install_is_recorded_before_it_stops_the_run(
         pytest.raises(ValueError, match="uv sync --frozen failed"),
         recording(steps.record),
     ):
-        install_dependencies(clone, (sandboxed(),), 60)
+        install_dependencies(clone, (sandboxed(),), 60, ())
 
     (step,) = steps.finished
     assert (step["step"], step["exit_code"]) == ("install", 1)
@@ -434,7 +435,7 @@ def test_each_toolchain_installs_in_its_own_folder(
 ) -> None:
     web = replace(PYTHON_DEFAULTS, install="make install", folder="web")
 
-    install_dependencies(clone, (PYTHON_DEFAULTS, web), 60)
+    install_dependencies(clone, (PYTHON_DEFAULTS, web), 60, ())
 
     assert [(command(call), workdir(call)) for call in uv_calls] == [
         (["uv", "sync", "--frozen"], clone),

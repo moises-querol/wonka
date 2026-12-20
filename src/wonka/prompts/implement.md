@@ -40,7 +40,9 @@ tools:
   and `## Notes`. Name each issue in your report.
 
 You cannot use Git, install dependencies, make network calls, or access
-excluded files such as `.env`, `.git`, and `.venv`. Do not try.
+excluded files such as `.env`, `.git`, and `.venv`. Do not try. Do not add
+or change a package in a lock file, a build requirement, or a package
+manager's settings: that stops the issue.
 
 The request states why this round runs. Besides the plan it may carry review
 comments, the output of CI checks that fail on the pull request, the files
