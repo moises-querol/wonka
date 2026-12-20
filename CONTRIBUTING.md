@@ -70,10 +70,19 @@ test fails.
 
 ## Add a schema migration
 
-The store's schema changes only through an Alembic revision; the rules a
-revision follows are in `docs/ARCHITECTURE.md`.
+The store's schema changes only through an Alembic revision:
 
-1. Change the tables in `src/wonka/store/tables.py` first.
+- Never edit a revision a release shipped: a database records only the
+  revision it reached, so an edited one never runs where it is needed.
+- A revision that moves data keeps a frozen copy of the code it runs rather
+  than importing it, so a later change to that code leaves it as shipped.
+- Prefer additive revisions: add the new shape and move the data in one
+  release, and drop the old shape in a later one.
+
+To add one:
+
+1. Change the tables in `src/wonka/store/tables.py` first, and the schema
+   diagram in `docs/ARCHITECTURE.md` with them.
 2. Bring a scratch database to the current head, and let Alembic write the
    revision from the difference, with the next number:
 
