@@ -1,9 +1,15 @@
 # Wonka's config file, read from ~/.wonka/config.toml or the path in
-# WONKA_CONFIG. Every setting is optional; the values below are the defaults.
+# WONKA_CONFIG. Every setting is optional:
+# - a line that is not commented out states the default;
+# - a commented-out one is an example of a setting that is unset by default,
+#   unless its comment says it is the default.
 # Keys never go here: name the variable that holds one with `api_key_env`.
-# Relative paths are relative to the folder of this file.
+# Relative paths are relative to the folder of this file. The user guide's
+# Configuration section explains every setting.
 
-# Providers: the built-in ones keep the fields a table leaves out.
+# --- Models -----------------------------------------------------------------
+
+# Built-in providers keep the fields their table leaves out:
 # [providers.moonshot]
 # base_url = "https://api.moonshot.cn/v1"   # keys issued in mainland China
 # [providers.qwen]
@@ -18,68 +24,75 @@
 # base_url = "https://llm.example.com/v1"
 # api_key_env = "GATEWAY_API_KEY"
 
-# Profiles, each a model and its tuning, live in the `profiles` folder beside
-# this file: one table per profile, named after it, in any of its `*.toml`
-# files, and each name in one file only. A profile's fields, with the default
-# of each it may leave out:
+# A profile is a model and its tuning. Profiles live in the `*.toml` files of
+# the `profiles` folder beside this file, one table each, not in this file.
+# Every field but `provider` and `model` is optional:
 # [opus-high]
 # provider = "anthropic"
 # model = "claude-opus-5-5"
-# reasoning_effort = "medium"    # none, minimal, low, medium, high, xhigh, max; false leaves it out
-# timeout_seconds = 120
-# max_retries = 3                # retries of a request that fails before its answer begins; 0 turns them off
+# reasoning_effort = "medium"    # default; none, minimal, low, medium, high, xhigh, max; false leaves it out
+# timeout_seconds = 120          # default
+# max_retries = 3                # default; retries of a request that fails before its answer begins
 # max_output_tokens = 32768      # cap of one answer; unset, the provider's
 # efforts = { xhigh = "high" }   # send levels under other names, for this model
 
 [roles]
 # The profile, or <provider>:<model>, each role runs; `default` covers the
-# roles not listed. A repository's .wonka.yaml may pick another of your
-# profiles for a role, never a provider or model of its own.
+# roles not listed and is gpt-5.6-Terra when unset. The roles: plan, implement,
+# review, refactor, rebase, triage, amend, pull_request, commit, reply, lessons.
 # default = "opus-high"
 # triage = "anthropic:claude-haiku-5-5"
 
 [max_agent_steps]
-# Step limit of one agent, by role; `default` sets every role not listed.
-# default = 20
+# Step limit of one agent, by role; these are the defaults. `default`, when
+# set, replaces the limit of every role not listed:
 # plan = 40
 # implement = 120
 # review = 40
 # refactor = 60
 # rebase = 40
+# default = 60
+
+# --- GitHub -----------------------------------------------------------------
 
 [github]
-# A repository's own .wonka.yaml replaces branch_update, base_branch, draft,
-# squash, skip_checks, and resolve_threads for that repository,
-# and may lower auto_merge, never raise it; the rest stays yours.
+# A repository's own .wonka.yaml may replace base_branch, branch_update, draft,
+# squash, skip_checks, and resolve_threads, and may lower auto_merge.
 url = "https://github.com"
-# What `wonka work` with no repository takes: these repositories, in order...
+
+# What `wonka work` takes when given no repository: these, in order, or else
+# every repository of `org` that Wonka can see:
 # repositories = ["acme/widgets", "acme/gadgets"]
-# ...or, without them, every repository of this organisation it can see:
 # org = "acme"
-# The repositories issues may change instead of their own; labels
-# `<label>:<owner>/<repository>` narrow them for each issue:
+# Repositories that issues may change instead of their own:
 # code_repositories = ["acme/widgets", "acme/gadgets"]
-label = "wonka"
+label = "wonka"                  # issues `wonka work` takes
 status_label_prefix = "wk-"      # wk-planned, wk-size-M, wk-stuck, wk-cancelled; "" for none
+max_open_pull_requests = 5       # open pull requests at which `wonka work` starts no other issue
+
+# Branches and pull requests.
 branch_prefix = "wonka/"         # branches Wonka creates and may force-push
-branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
-# The branch work starts from and pull requests target; unset, the default branch:
+# The branch work starts from; unset, the repository's default branch:
 # base_branch = "develop"
+branch_update = "rebase"         # how a branch behind its base catches up: rebase or merge
 draft = "until-green"            # until-green, always, or never
 squash = true                    # fold the branch into one commit when first marked ready
-auto_merge = "never"             # merge Wonka's own pull requests whose change measures up to: never, S, or M; yolo merges any size
+auto_merge = "never"             # largest size Wonka merges by itself: never, S, M, or yolo for any
 skip_checks = [".github/dependabot.yml"]  # CI checks to ignore; `*` is a wildcard
+
 # Whose comments Wonka reads: repository roles, and logins whatever their role.
 trusted_associations = ["OWNER", "MEMBER", "COLLABORATOR"]
 trusted_logins = []              # such as ["coderabbitai[bot]"]
 max_bot_runs = 3                 # runs in a row bots alone may start on a pull request
 resolve_threads = "bots"         # threads resolved once code changed for them: bots, always, never
-max_open_pull_requests = 5       # open pull requests at which `wonka work` starts no other issue
+
 # A GitHub App to act as instead of the owner of the gh token:
 # app_id = 123456
 # app_key_file = "~/.wonka/app.pem"
 # Without an App, commit as wonka-bot@<domain> instead of wonka-bot@noreply.invalid:
 # commit_email_domain = "acme.com"
+
+# --- Work and limits --------------------------------------------------------
 
 [apply]
 max_rounds = 5                   # implement, test, and review rounds per call
@@ -89,53 +102,47 @@ max_opened_issues = 3            # bug or question issues the agent may open per
 work_filed_bugs = false          # label those bugs for Wonka to work, except bugs filed from one
 
 [budget]
-# Tokens issues changing one repository may spend in a UTC day, off by default.
-# It counts every billed token: input, output, and cache reads and writes.
-# At the limit no new step starts, and running steps
-# stop at their next round boundary:
+# Billed tokens, cache reads and writes included, that issues changing one
+# repository may spend in a UTC day; unset, no limit:
 # max_tokens_per_repository_per_day = 5000000
+
+[dependencies]
+# A package, or a version of one, that an issue needs and the base branch lacks.
+new_packages = "auto"            # auto installs what passes every check, ask always waits for a person, never adds none
+min_age_days = 7                 # a version released less than this many days ago fails
+refuse_severity = "high"         # so do known vulnerabilities from low, moderate, high, or critical up
 
 [serve]
 address = "127.0.0.1:8080"       # where `wonka serve` listens; put a proxy or tunnel in front
 workers = 2                      # issues `wonka serve` takes steps for at once
 shutdown_seconds = 60            # how long running steps get to finish on SIGTERM
 
+# --- Data -------------------------------------------------------------------
+
+[paths]
+workspace = "~/.wonka/workspace"
+prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
+
 [retention]
-# How long Wonka keeps what a finished issue leaves; see "Data Wonka keeps" in
-# the guide. Each key set here replaces only that key of Wonka's defaults.toml.
+# How long Wonka keeps what a finished issue leaves.
 clone_days = 0                   # days a clone is kept; 0 deletes it when the issue finishes
 record_days = 30                 # days logs, plans, and archived lessons are kept; 0: at once
 lessons = true                   # false learns no lessons and forgets the kept ones
 
-[dependencies]
-# What Wonka does when an issue needs a package, or a version of one, that the
-# base branch does not have. "auto" installs packages that all pass every check
-# and waits for `/wonka allow` otherwise, "ask" always waits, "never" adds none.
-# `wonka doctor` checks that this host reaches OSV and the registries:
-new_packages = "auto"
-min_age_days = 7                 # a version released less than this many days ago fails
-refuse_severity = "high"         # so do known vulnerabilities from "low", "moderate", "high", or "critical" up
+# --- Running the repositories' code -----------------------------------------
 
 [sandbox]
-# The OCI runtime Podman runs every container under, as a name Podman knows or
-# a path. Unset, Podman's default runtime runs them on the host's kernel;
-# "runsc" (gVisor) puts a user-space kernel between the code and the host.
-# `wonka doctor` checks that Podman finds it:
+# The OCI runtime Podman runs every container under, a name it knows or a path,
+# such as gVisor's runsc; unset, Podman's own default:
 # runtime = "runsc"
 
 [toolchains]
-# The Podman image each toolchain runs the repository's tests, its commands,
-# and its install (`uv sync`, `go mod download`, `cargo fetch`, `npm ci`) in,
-# for every repository of it. Wonka ships these tables in its own defaults.toml; each
-# key set here replaces only that shipped key. `{version}` becomes the version
-# the folder declares (go.mod for Go; the channel of rust-toolchain.toml or
-# rust-toolchain for Rust; .nvmrc, .node-version, or engines.node for Node),
-# or else `default_version`. The Rust image has neither clippy nor rustfmt, so
-# Rust has no lint commands unless an image with them and `lint` are set:
-# A repository's .wonka.yaml may name a toolchain's image only when it
-# matches one of these patterns (`*` is a wildcard) once `{version}` is filled
-# in; empty, it may name none. The image decides what Podman pulls and runs:
+# The images a repository's .wonka.yaml may name, as patterns with `*` as a
+# wildcard; empty, it may name none. The image decides what Podman runs:
 allowed_images = []              # such as ["ghcr.io/acme/*"]
+# The image each toolchain installs and tests in, for every repository; these
+# are the defaults. `{version}` is the version the folder declares, or else
+# `default_version`. The Rust image has neither clippy nor rustfmt.
 # [toolchains.python]
 # image = "ghcr.io/astral-sh/uv:debian"
 # [toolchains.go]
@@ -149,21 +156,12 @@ allowed_images = []              # such as ["ghcr.io/acme/*"]
 # default_version = "1"
 
 [repositories]
-# What one repository's root toolchain runs instead of its defaults, keyed by
-# `<owner>/<repository>`. Wonka detects a toolchain in the root and in each
-# top-level folder from the files: `uv.lock` means Python, `go.mod` without a
-# `uv.lock` means Go, `Cargo.lock` without either means Rust,
-# `package-lock.json` without any of them means Node, and a
-# repository with none needs `install`, `test`, and `image` here. `image` here
-# wins over the toolchain's, and `folders` replaces the top-level folders
-# Wonka looks in:
+# What one repository's root runs instead of the toolchain Wonka detects there.
+# One with no detected toolchain needs `image`, `install`, and `test`.
+# `folders` replaces the top-level folders Wonka looks for more toolchains in:
 # [repositories."acme/widgets"]
 # image = "docker.io/library/golang:{version}"
 # install = "go mod download"
 # test = "go test ./..."
 # lint = ["golangci-lint run"]
 # folders = ["apps/web"]
-
-[paths]
-workspace = "~/.wonka/workspace"
-prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
