@@ -22,3 +22,5 @@ site/
 /alembic-scratch.db*
 # Evidence of measurement runs, never committed
 /reports/
+# One person's coding agent settings and skills; shared skills go in skills/
+/.claude/
