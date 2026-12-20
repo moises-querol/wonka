@@ -110,7 +110,7 @@ wonka setup
 
 #### 3.1.1 What setup asks
 
-The guided first run names the files it writes, then asks in four parts, with
+The guided first run names the files it writes, then asks in five parts, with
 arrow-key menus that describe each choice:
 
 1. **GitHub login**: your `gh` login, or a GitHub App's ID and key file, with
@@ -129,6 +129,14 @@ arrow-key menus that describe each choice:
 4. **Repositories**: the ones to create the label on, ticked from the
    repositories of `[github]` `repositories` and `org` (or your own), with
    **Other…** to type more.
+5. **Background**: whether systemd runs `wonka work` and `wonka clean` on
+   timers, and `wonka serve` too once `~/.wonka/.env` sets
+   `WONKA_WEBHOOK_SECRET`. The default, `skip`, changes nothing. With neither
+   `[github]` `repositories` nor `org` set, choosing to run `work` writes the
+   repositories of part 4 as `repositories`. Setup says why instead of asking
+   when the units cannot run: Wonka is not installed at `~/.local/bin/wonka`,
+   `WONKA_CONFIG` names another config file, no repositories are known, or the
+   host has no systemd. It also leaves a crontab that runs `wonka work` alone.
 
 #### 3.1.2 What setup writes
 
@@ -190,8 +198,8 @@ not win over `~/.wonka/.env`.
 wonka doctor [issue-or-repository-url] [--models]
 ```
 
-Each line is `PASS`, `FAIL`, or `NOT VERIFIED`, and a failure names what to
-fix. It exits 1 if any line fails.
+Each line is `PASS`, `WARN`, `FAIL`, or `NOT VERIFIED`, and a warning or a
+failure names what to fix. It exits 1 if any line fails.
 
 #### 3.3.1 What doctor always checks
 
@@ -211,6 +219,9 @@ fix. It exits 1 if any line fails.
 - **Package checks:** that this host reaches OSV, PyPI, the npm registry,
   Go's module proxy, checksum database, and index, and crates.io's index,
   unless `[dependencies]` `new_packages` is `never`.
+- **Background services:** the systemd units, when installed: that they are
+  active, start at boot without a login, match this version's, and do not run
+  beside a crontab's `wonka work`.
 - **Roles:** each role's profile, model, effort, step limit, and key.
 
 #### 3.3.2 What doctor checks with a URL
@@ -270,9 +281,13 @@ warns and goes on.
 
 The installer installs Wonka with uv, so remove it with uv. Then delete
 `~/.wonka`, which holds its settings, keys, and records, if you want them gone
-too, and the completion file that [Shell completion](#34-shell-completion) names:
+too, and the completion file that [Shell completion](#34-shell-completion) names.
+If systemd runs Wonka, stop and delete its units first:
 
 ```bash
+systemctl --user disable --now wonka-serve.service wonka-work.timer wonka-clean.timer
+rm -f ~/.config/systemd/user/wonka-*
+systemctl --user daemon-reload
 uv tool uninstall wonka-factory
 rm -rf ~/.wonka
 ```
@@ -1314,7 +1329,8 @@ On a Debian or Ubuntu host:
 2. Open a shell as that user, point it at the user's systemd instance, which
    `sudo` does not do by itself, and run the installer. It finds the packages
    from step 1, which that user cannot install without `sudo`, installs uv
-   and Wonka, and runs `wonka setup`:
+   and Wonka, and runs `wonka setup`, whose last part installs the units and
+   starts them:
 
    ```bash
    sudo -iu wonka
@@ -1325,18 +1341,9 @@ On a Debian or Ubuntu host:
    Add `WONKA_WEBHOOK_SECRET` to `~/.wonka/.env` for `serve`, as
    [Act on webhooks](#95-act-on-webhooks) says. The timer runs `wonka work`
    without a repository, so set `[github]` `repositories` or `org`, as
-   [Which repositories](#77-which-repositories) says.
-3. Copy the units from a clone of the repository and start them:
-
-   ```bash
-   git clone https://github.com/moises-querol/wonka ~/wonka-src
-   mkdir -p ~/.config/systemd/user
-   cp ~/wonka-src/deploy/wonka-* ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now wonka-serve.service wonka-work.timer wonka-clean.timer
-   ```
-
-4. Check that they run:
+   [Which repositories](#77-which-repositories) says. After either change, run
+   `wonka setup` again to choose `serve` or the timers.
+3. Check that they run:
 
    ```bash
    systemctl --user status wonka-serve.service wonka-work.timer wonka-clean.timer
@@ -1367,6 +1374,10 @@ Run the installer again as that user, then
 version by itself. Upgrading is safe while Wonka runs, as
 [Upgrades and downgrades](#123-upgrades-and-downgrades) describes, but restart
 `serve` right after anyway, so it runs the new version at once.
+
+When `wonka doctor` warns that a unit is not as the new version ships it,
+`wonka setup` replaces it. Keep changes of your own in
+`systemctl --user edit <unit>`, which setup never touches.
 
 ### 9.2 In a container
 

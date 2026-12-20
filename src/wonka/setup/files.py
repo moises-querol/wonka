@@ -34,6 +34,8 @@ class Answers:
     app_key_file: str = ""
     repositories: tuple[str, ...] = ()  # to create the label on
     drop_app: bool = False  # sign in with `gh` instead of the configured App
+    work_on: tuple[str, ...] = ()  # what `wonka work` takes, when nothing says yet
+    services: tuple[str, ...] = ()  # the systemd units to install and start
 
     def settings(self) -> dict[tuple[str, str], str]:
         """Each `(table, name)` setting of the config file, as TOML values."""
@@ -45,14 +47,16 @@ class Answers:
         if self.app_id:
             values["github", "app_id"] = self.app_id
             values["github", "app_key_file"] = json.dumps(self.app_key_file)
+        if self.work_on:
+            values["github", "repositories"] = json.dumps(self.work_on)
         return values
 
 
 def example(name: str) -> str:
-    """Read one of the example files shipped in the wheel.
+    """Read one of the example files or `deploy/` units shipped in the wheel.
 
-    `force-include` puts both examples in the `wonka` package; a checkout
-    keeps them at its root, above `src/wonka`.
+    `force-include` puts them in the `wonka` package; a checkout keeps them
+    at its root, above `src/wonka`.
     """
     packaged = files("wonka").joinpath(name)
     if packaged.is_file():

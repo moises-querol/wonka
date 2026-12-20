@@ -132,7 +132,7 @@ def test_setup_never_replaces_a_setting_or_env_entry_without_confirmation(
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv to build the wheel")
-def test_the_wheel_ships_both_examples_in_the_package(tmp_path: Path) -> None:
+def test_the_wheel_ships_the_examples_and_units_in_the_package(tmp_path: Path) -> None:
     root = Path(__file__).parents[2]
     subprocess.run(
         # Without isolation, this interpreter's hatchling builds it, not PyPI's.
@@ -153,6 +153,7 @@ def test_the_wheel_ships_both_examples_in_the_package(tmp_path: Path) -> None:
     (wheel,) = tmp_path.glob("*.whl")
 
     with zipfile.ZipFile(wheel) as archive:
-        for name in (files.CONFIG_EXAMPLE, files.ENV_EXAMPLE):
+        units = [f"deploy/{path.name}" for path in (root / "deploy").iterdir()]
+        for name in (files.CONFIG_EXAMPLE, files.ENV_EXAMPLE, *units):
             packaged = archive.read(f"wonka/{name}").decode("utf-8")
             assert packaged == (root / name).read_text("utf-8")

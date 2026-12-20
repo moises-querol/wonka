@@ -44,7 +44,8 @@ whole team. If yours already runs it, skip to
    ```
 
 2. **Answer the setup questions:** your GitHub login, your model and its key,
-   how pull requests open, and the repositories to create the issue label on.
+   how pull requests open, the repositories to create the issue label on, and
+   whether systemd keeps Wonka running, which you can leave for later.
    To change an answer later, run setup again:
 
    ```bash
@@ -159,9 +160,9 @@ arrive. Try a pass by hand:
 wonka work <owner>/<repository>
 ```
 
-To keep both running on a machine that stays on, the repository ships systemd
-user units in `deploy/`. The user guide installs them, and covers cron,
-webhooks, spending caps, and running Wonka from its container image instead.
+To keep both running on a machine that stays on, run `wonka setup` again and
+choose what systemd runs. The user guide covers a server, cron, webhooks,
+spending caps, and running Wonka from its container image instead.
 Give Wonka its own GitHub App or machine user, as the guide also explains:
 GitHub does not let a token's owner approve the pull requests Wonka opens with
 it.
@@ -170,7 +171,7 @@ it.
 
 | Command | What it does |
 | --- | --- |
-| `wonka setup` | Asks for your settings and writes the config |
+| `wonka setup` | Asks for your settings, writes the config, and can keep Wonka running with systemd |
 | `wonka doctor [<url>]` | Checks the setup, and access to a repository |
 | `wonka plan <issue-url>` | Writes and prints an issue's plan |
 | `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |

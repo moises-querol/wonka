@@ -99,6 +99,7 @@ src/wonka/          # the package
   tools.py          # the agents' tools, limited to one clone
   environment.py    # running a clone's own code: install, tests, linter
   toolchain.py      # the image and commands of each toolchain
+  services.py       # the systemd units, for `setup` and `doctor`
   lessons.py        # the lessons learned on a repository
   plan/             # the `plan` command, and reading a plan
   apply/            # the `apply` command

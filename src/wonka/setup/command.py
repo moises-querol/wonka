@@ -7,7 +7,9 @@ import os
 import sys
 from pathlib import Path
 
-from wonka import completion, settings
+from dotenv import dotenv_values
+
+from wonka import completion, services, settings
 from wonka.config import DRAFT_MODES, AppCredentials, Config
 from wonka.config_file import load_config
 from wonka.doctor import command as doctor
@@ -44,7 +46,8 @@ DRAFT_DESCRIPTIONS = {
     "never": "opened ready for review",
 }
 REPOSITORY = r"[\w.-]+/[\w.-]+"
-STEPS = ("GitHub login", "Model", "Pull requests", "Repositories")
+STEPS = ("GitHub login", "Model", "Pull requests", "Repositories", "Background")
+WEBHOOK_SECRET = "WONKA_WEBHOOK_SECRET"  # noqa: S105 - a variable's name
 
 
 def _host(loaded: Config | None) -> GitHubHost:
@@ -180,6 +183,52 @@ def _ask_login(
     return app_id, app_key_file, app is not None and login != "app"
 
 
+def _ask_services(
+    ask: Prompts, loaded: Config | None, labelled: list[str]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Ask what systemd keeps running; return its units and what `work` takes.
+
+    `work` needs repositories: with none configured, it takes the `labelled`
+    ones, returned for the config file.
+    """
+    github = loaded.github if loaded is not None else None
+    configured = github is not None and bool(github.repositories or github.org)
+    if services.cron_runs_work():
+        print("Your crontab already runs `wonka work`; setup leaves it as it is.")
+        return (), ()
+    if problem := services.obstacle():
+        print(f"Setup cannot install the systemd units: {problem}.")
+        return (), ()
+    if not configured and not labelled:
+        print(
+            "`wonka work` has no repositories to take issues from yet: set "
+            "[github] repositories or org, then run setup again."
+        )
+        return (), ()
+    options = [
+        Option("skip", "change nothing; run Wonka by hand"),
+        Option("work", "`wonka work` every 10 minutes and `wonka clean` daily"),
+    ]
+    # The unit reads no other .env, nor this shell's environment.
+    can_serve = bool(dotenv_values(settings.home_env_path()).get(WEBHOOK_SECRET))
+    if can_serve:
+        options.append(Option("serve", "those, and `wonka serve` for webhooks"))
+    else:
+        print(
+            f"`wonka serve` can run too once {settings.home_env_path()} sets "
+            f"{WEBHOOK_SECRET}."
+        )
+    present = services.installed()
+    current = "work" if services.WORK_TIMER in present else "skip"
+    if can_serve and services.SERVE in present:
+        current = "serve"
+    choice = ask.select("What systemd keeps running", options, current)
+    if choice == "skip":
+        return (), ()
+    units = services.SERVE_UNITS if choice == "serve" else services.WORK_UNITS
+    return units, () if configured else tuple(labelled)
+
+
 def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
     """Ask every question, showing what the config file holds as defaults."""
     host = _host(loaded)
@@ -232,6 +281,9 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         _listed_repositories(loaded),
         REPOSITORY,
     )
+
+    _step(5)
+    units, work_on = _ask_services(ask, loaded, repositories)
     return Answers(
         provider,
         model,
@@ -242,6 +294,8 @@ def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:
         app_key_file,
         tuple(repositories),
         drop_app=drop_app,
+        work_on=work_on,
+        services=units,
     )
 
 
@@ -252,7 +306,7 @@ def _review(
     variable: str | None,
     answers: Answers,
 ) -> list[str]:
-    """One line for each file setup writes and each label it creates."""
+    """One line for each file setup writes, label it creates, and unit it starts."""
     review = []
     if changes or not path.is_file():
         assigned = ", ".join(
@@ -267,6 +321,8 @@ def _review(
         review.append(f"{env}: {variable}{replacing}")
     if answers.repositories:
         review.append(f"label {answers.label} on {', '.join(answers.repositories)}")
+    if units := services.pending(answers.services):
+        review.append(f"{services.unit_folder()}, then started: {', '.join(units)}")
     return review
 
 
@@ -275,6 +331,16 @@ def _install_completion(parser: argparse.ArgumentParser) -> None:
     shell = completion.login_shell()
     if shell is not None:
         print(completion.install(parser, shell))
+
+
+def _install_services(units: tuple[str, ...]) -> None:
+    """Install and start `units`; the doctor's checks that follow say how they are."""
+    try:
+        services.install(units)
+    except (GitError, OSError) as error:
+        print(f"Could not start the systemd units: {error}")
+    else:
+        print(f"systemd runs {', '.join(units)}.")
 
 
 def _given_answers(args: argparse.Namespace) -> Answers:
@@ -345,6 +411,8 @@ def run(args: argparse.Namespace) -> int:
             print(f"{env} already sets {variable}.")
         for slug in answers.repositories:
             print(create_label(slug, answers.label, _host(loaded)))
+        if answers.services:
+            _install_services(answers.services)
     _install_completion(args.parser)
     print("\nRunning the doctor's local checks.")
     checklist = Checklist()
