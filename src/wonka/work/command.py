@@ -9,7 +9,6 @@ import os
 import queue
 import re
 import sys
-import textwrap
 import threading
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -98,8 +97,6 @@ _UNAVAILABLE_RUNS = 5
 # Issues yolo mode runs at once without --workers: one per CPU would start
 # dozens of agents on a large host, past provider rate limits and token budgets.
 MAX_YOLO_WORKERS = 4
-# How much of what only a person can do a log's line shows.
-MAX_LOGGED_TASKS_CHARS = 100
 # What separates two items of a Markdown list, with the period before it.
 _LIST_ITEM = re.compile(r"\.?\s*\n\s*(?:[-*+]|\d+[.)])\s+")
 # How many parents up a sub-issue's label is looked for, as a split's pieces
@@ -257,12 +254,11 @@ def _next_step(
 
 
 def _print_person_only(reference: IssueReference, tasks: str) -> None:
-    """Print what only a person can do; a log gets its start and a link to the
-    issue, whose status comment lists it all."""
+    """Print what only a person can do; a log gets it on one line that ends with
+    a link to the issue, whose status comment lists it all."""
     if is_stamped():
         listed = _LIST_ITEM.sub("; ", f"\n{tasks}").removeprefix("; ")
-        short = textwrap.shorten(listed, MAX_LOGGED_TASKS_CHARS, placeholder="…")
-        print(f"Only a person can do this issue: {short} {reference.url}")
+        print(f"Only a person can do this issue: {listed} {reference.url}")
         return
     print(
         "Only a person can do this issue. Do these by hand and close it, or "

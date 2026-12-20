@@ -320,7 +320,8 @@ def test_a_request_that_breaks_is_one_warning(
 
     output = capsys.readouterr()
     assert output.err == ""
-    first, *rest = stamped(output.out)
-    assert first == "WARNING Could not answer a request from 10.0.0.1:"
-    assert rest[-1].strip() == "BrokenPipeError: gone"
-    assert all(line.startswith("  ") for line in rest)
+    [line] = stamped(output.out)
+    assert line.startswith(
+        "WARNING Could not answer a request from 10.0.0.1: BrokenPipeError: gone "
+    )
+    assert line.endswith("…")

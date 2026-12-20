@@ -129,7 +129,7 @@ def test_an_issue_only_a_person_can_do_gets_one_line_with_its_link(
     assert lines[-1] == (
         "INFO acme/widgets#42 Only a person can do this issue: Run `uv add httpx` "
         "and commit the lock file it writes; Ask the administrator of the "
-        f"organization… {ISSUE.url}"
+        f"organization for a token that may read… {ISSUE.url}"
     )
     # The whole list stays on the issue.
     assert "- Store the token." in github.status()

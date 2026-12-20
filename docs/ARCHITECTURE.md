@@ -1674,8 +1674,10 @@ cron, or a service manager runs them. `output.py` wraps stdout and stderr there,
 so a `print`, a logged step, and an error all get the same header: time, level,
 and the issue or repository the context is about, also on the threads of `serve`
 and of an agent's tools. Text printed on stdout is `INFO` and on stderr `ERROR`;
-a problem Wonka carries on from is printed with `print_warning`. The output of
-every other command, such as `--json`, is never stamped.
+a problem Wonka carries on from is printed with `print_warning`. `output.py` also
+cuts long messages as it writes them, so code that prints never shortens its own,
+and `work/unchanged.py` compares them whole. The output of every other command,
+such as `--json`, is never stamped.
 
 ## Testing
 

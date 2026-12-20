@@ -489,8 +489,10 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request: object, client_address: tuple[str, int]) -> None:
         """Print a request that broke, such as by a closed connection, at once."""
+        # The cause comes first, as a log cuts the traceback.
+        cause = traceback.format_exception_only(sys.exception())[-1].strip()
         print_warning(
-            f"Could not answer a request from {client_address[0]}:\n"
+            f"Could not answer a request from {client_address[0]}: {cause}\n"
             f"{traceback.format_exc().rstrip()}"
         )
 
