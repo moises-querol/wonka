@@ -49,6 +49,7 @@ class ModFile:
     """The lines of a go.mod or go.work that decide what is fetched."""
 
     go: str = ""
+    toolchain: str = ""
     require: set[Module] = field(default_factory=set)
     exclude: set[Module] = field(default_factory=set)
     replace: dict[Module, Module] = field(default_factory=dict)
@@ -174,6 +175,8 @@ def parse_mod(text: str) -> ModFile:
         match verb, fields:
             case "go", [version]:
                 found.go = version
+            case "toolchain", [name]:
+                found.toolchain = name
             case "require", [name, version]:
                 found.require.add((name, version))
             case "exclude", [name, version]:
@@ -186,6 +189,20 @@ def parse_mod(text: str) -> ModFile:
                 found.replace[name, version] = (new, "".join(rest))
             case (("go" | "require" | "exclude" | "use" | "replace"), _):
                 raise ValueError(f"a {verb} line has an unexpected shape")
+    return found
+
+
+def retractions(text: str) -> list[tuple[str, str]]:
+    """Return the first and last version of each range a go.mod takes back."""
+    found = []
+    for verb, *fields in _statements(text):
+        match verb, fields:
+            case "retract", [version]:
+                found.append((version, version))
+            case "retract", ["[", low, ",", high, "]"]:
+                found.append((low, high))
+            case "retract", _:
+                raise ValueError("a retract line has an unexpected shape")
     return found
 
 

@@ -8,7 +8,7 @@ import pytest
 from helpers import check_lines, config_file, configure
 
 from wonka import cli
-from wonka.dependencies import npm, pypi
+from wonka.dependencies import goproxy, npm, pypi
 from wonka.dependencies.osv import OsvError
 from wonka.dependencies.web import ApiError
 from wonka.doctor import command as doctor
@@ -86,6 +86,7 @@ def test_an_invalid_config_leaves_it_unverified(
     [
         ("PyPI", pypi, "https://pypi.org"),
         ("npm", npm, "https://registry.npmjs.org"),
+        ("Go modules", goproxy, "https://proxy.golang.org"),
     ],
 )
 def test_a_host_that_cannot_reach_a_registry_fails(
@@ -115,12 +116,12 @@ def test_no_registry_is_asked_when_no_package_is_ever_added(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[dependencies]\nnew_packages = "never"\n')
-    for registry in (pypi, npm):
+    for registry in (pypi, npm, goproxy):
         monkeypatch.setattr(registry, "check_reachable", lambda version: 1 / 0)
 
     assert cli.main(["doctor"]) == 0
 
     out = capsys.readouterr().out
-    for name in ("PyPI", "npm"):
+    for name in ("PyPI", "npm", "Go modules"):
         (line,) = check_lines(out, name)
         assert line.startswith(f"[NOT VERIFIED] {name}: not needed")

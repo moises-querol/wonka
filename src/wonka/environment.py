@@ -150,12 +150,16 @@ def resolve_packages(
     timeout: int,
     *,
     private: bool = False,
+    variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a package manager on a copy of the manifests, as an install runs.
 
     The log keeps nothing a `private` one prints, as that may hold a secret.
+    `variables` replace the image's own.
     """
-    run = partial(sandbox.install, folder, toolchain.image, command, toolchain, timeout)
+    assigned = [f"{name}={value}" for name, value in (variables or {}).items()]
+    whole = ["env", *assigned, *command] if assigned else command
+    run = partial(sandbox.install, folder, toolchain.image, whole, toolchain, timeout)
     try:
         return _recorded("install", command, toolchain.image, run, private=private)
     except subprocess.TimeoutExpired as error:

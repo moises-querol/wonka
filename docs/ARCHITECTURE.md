@@ -126,12 +126,14 @@ src/wonka/          # the package
     python.py       #   the one for Python: uv, which builds only what a person accepted
     node.py         #   the one for Node: npm, which runs no script
     npm.py          #   a release's facts, the only code that knows the npm registry's API
+    golang.py       #   the one for Go: go get, which only downloads
+    goproxy.py      #   a release's facts, the only code that knows Go's public services
     working_copy.py #   the folder they work in, emptied before each use
     uv_files.py     #   edits to its files that keep uv from building, and their undoing
     pypi.py         #   a release's files, the only code that knows PyPI's API
     checks.py       #   what each package fails: pure checks over facts others fetch
     osv.py          #   its known reports, the only code that knows OSV's API
-    web.py          #   the limited JSON requests osv.py, pypi.py, and npm.py send
+    web.py          #   the limited requests osv.py, pypi.py, npm.py, and goproxy.py send
     cvss.py         #   the base score of a CVSS v3 vector
     record.py       #   the list as the issue's log keeps it
     listing.py      #   the list as the issue and the pull request show it
@@ -898,12 +900,12 @@ to accept something about them.
 ### Approving new packages
 
 A plan may ask for packages under `## Dependencies`. `RESOLVERS` maps a
-toolchain to the function that resolves them. Python and Node have one, and a
-plan that asks for a package of another language is rejected.
+toolchain to the function that resolves them. Python, Node, and Go have one,
+and a plan that asks for a Rust package is rejected.
 
 - **The request.** `wonka.plan.dependencies` reads the section strictly, when
   the plan is written and again at each run. Only a plain registry name, or a
-  Go module path, with a version range passes. It also refuses a toolchain
+  Go module path, with a version range, or for Go an exact version, passes. It also refuses a toolchain
   without a resolver, one with install commands of its own, and any request
   while `[dependencies]` `new_packages` is `never`. The planning prompt says the same,
   but nothing relies on it.
@@ -964,6 +966,25 @@ plan that asks for a package of another language is rejected.
   with the registry's manifest: its install scripts, or a `binding.gyp`, which
   npm builds without one. Either "yes" counts, and only two "no"s mean no. The
   manifest is the publisher's own word, which nothing compares with the archive.
+- **Go's resolver** copies `go.mod`, `go.sum`, and the `go.mod` of each local
+  replacement, and runs `go get -d`, `go mod download all`, and `go list -deps` on
+  every package of the requested modules. What these need and `go.mod` lacks is
+  added by another round, or the offline tests would change `go.mod` once an
+  agent imports such a package.
+- **Go's environment** is set by `env` in the command, over any of the image:
+  the public proxy without `direct`, the public checksum database with no
+  module exempt, no version control, and `GOTOOLCHAIN=local`. `GOENV=off` drops
+  Go's own settings file, and a project has no file that sets these.
+- **Go's facts** do not rest on what `go` verified. Wonka reads each module's
+  record from `sum.golang.org` itself, over HTTPS and without checking the log's
+  signature, and compares its hashes with those of `go.sum`.
+- **A Go version's age** comes from that log too, which numbers versions in the
+  order it first saw them. `index.golang.org` names versions the proxy first saw
+  at a given time; the log's numbers of a few tell where `min_age_days` begins, and
+  a search by days dates a version after it. The index cannot be asked for
+  one module.
+- **A retracted Go version** is one in a `retract` line of the `go.mod` of the
+  module's newest version.
 - **What is new** is computed from the two lock files with the readers of the
   lock file rule, and facts that do not cover exactly those packages are an
   error.
