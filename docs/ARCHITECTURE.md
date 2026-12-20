@@ -190,6 +190,8 @@ have no access to it.
   GitHub certainly did not carry it out: a rate limit, or a connection that
   never opened.
 - Other failures, such as a 404 or a refused login, are raised at once.
+- A server or network failure that outlasts the retries is an `UnavailableError`. The
+  retries stay short, because the next pass of `work` is the retry for a longer outage.
 
 ### 4.2 Clones and branches
 
@@ -1120,7 +1122,8 @@ ones it replaced in the same step.
 
 `work` keeps no state of its own: what each issue needs comes from its log in
 the store, so a call can be repeated at any time. A failed issue or repository
-does not stop the others.
+does not stop the others, unless GitHub is unavailable: `work/tally.py` counts the
+issues in a row that met an `UnavailableError`, and stops the pass.
 
 ### 11.1 Choosing issues
 

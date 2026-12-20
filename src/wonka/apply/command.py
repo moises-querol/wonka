@@ -383,6 +383,13 @@ def _waits_for(ci: CiReview, ready: bool, passed: bool, url: str) -> str:
         return (
             f"Waiting for {len(ci.pending)} CI check(s): {names}. Pull request: {url}"
         )
+    if ci.unfixed:
+        names = ", ".join(check.name for check in ci.unfixed)
+        return (
+            f"Waiting for a person: {len(ci.unfixed)} CI check(s) still fail after "
+            f"Wonka worked on them: {names}. Re-run them or push a commit. "
+            f"Pull request: {url}"
+        )
     if ready and passed:
         return f"Waiting for review: {url}"
     return f"Nothing to do. Pull request: {url}"

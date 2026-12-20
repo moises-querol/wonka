@@ -870,6 +870,11 @@ One failed issue does not stop the others, and neither does a repository whose
 issues cannot be listed; `work` exits 1 if any failed. When no repository has
 a labelled issue, it says so once and exits 0.
 
+When GitHub stays unavailable after the retries, the pass stops early instead of
+failing every issue, prints why, and exits 1; the next pass starts again. It stops
+at once when a repository cannot be listed, and otherwise after two issues in a row
+failed that way. Issues already running beside them finish first.
+
 ### 7.3 The status comment
 
 On each issue it takes, `work` keeps one comment up to date, which it edits in

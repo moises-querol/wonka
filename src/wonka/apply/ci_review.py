@@ -23,7 +23,8 @@ class CiReview:
     `skip_checks` does not name passed, and is vacuously true when there are
     none, so `has_checks` says whether GitHub reported any check on the head,
     skipped ones included. `unreadable` is why the checks could not be read, if
-    they could not.
+    they could not. `unfixed` holds the failed checks a run already worked on,
+    which start no other run.
     """
 
     failed: list[Check] = field(default_factory=list)
@@ -31,6 +32,7 @@ class CiReview:
     passed: bool = False
     has_checks: bool = False
     unreadable: str = ""
+    unfixed: list[Check] = field(default_factory=list)
 
 
 def checks_text(checks: Sequence[Check]) -> str:
@@ -85,7 +87,8 @@ def review_ci(
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])
-        return CiReview(passed=passed, has_checks=has_checks)
+        unfixed = [check for check in checks if check.failed]
+        return CiReview(passed=passed, has_checks=has_checks, unfixed=unfixed)
     failed = [check for check in checks if check.failed]
     pending = [check for check in checks if check.pending]
     logger.debug(

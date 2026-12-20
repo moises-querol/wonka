@@ -18,7 +18,13 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.git import GitHub, IssueReference, PullRequest, PullRequestFile
+from wonka.git import (
+    GitHub,
+    IssueReference,
+    PullRequest,
+    PullRequestFile,
+    UnavailableError,
+)
 from wonka.settings import workspace_store
 from wonka.store import IssueHeldError
 from wonka.store.sqlite import SQLiteStore
@@ -111,6 +117,19 @@ def test_a_repository_that_cannot_be_listed_fails_the_pass(
 
     assert "ERROR acme/widgets HTTP 502" in capsys.readouterr().err
     assert github.state_lookups == []
+
+
+def test_an_outage_while_listing_pull_requests_stops_the_pass(
+    folder: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.read_failures["pull_requests"] = UnavailableError("HTTP 503")
+
+    assert cli.main(["work", "acme/widgets"]) == 1
+
+    assert github.listed == []
+    errors = capsys.readouterr().err
+    assert "Stopped this pass, and the next one tries again: HTTP 503" in errors
+    assert errors.count("HTTP 503") == 1
 
 
 def test_the_step_a_closed_pull_request_delivery_queues_records_its_ending(

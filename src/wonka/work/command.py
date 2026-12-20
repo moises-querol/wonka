@@ -29,6 +29,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
     RepositoryReference,
+    UnavailableError,
 )
 from wonka.model_errors import explained
 from wonka.models import is_out_of_credit
@@ -73,6 +74,7 @@ from wonka.work.sub_issues import (
     tracker_reason,
     with_sub_issues,
 )
+from wonka.work.tally import Outcome, Tally, failure
 from wonka.work.unchanged import CONTAINERS, WHOLE_RUN, UnchangedMessages, only_changes
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
@@ -384,10 +386,10 @@ def _work_on(
                     situation = "working"
         except _ISSUE_FAILURES as error:
             log.reload()
-            failure = str(error) or type(error).__name__
+            text = str(error) or type(error).__name__
             waiting = not log.data.get("cancelled") and waits(log.data)
             stopped: Situation = "approval" if waiting else "error"
-            publish(github, reference, log, _plan_text(workspace), stopped, failure)
+            publish(github, reference, log, _plan_text(workspace), stopped, text)
             raise
         except Exception as error:
             if is_out_of_credit(error):
@@ -491,8 +493,8 @@ def _take(
     issue: LabelledIssue,
     in_review: InReview,
     messages: UnchangedMessages | None = None,
-) -> bool:
-    """Take one issue's next step unless it waits; return whether it failed.
+) -> Outcome:
+    """Take one issue's next step unless it waits; return how it ended.
 
     `in_review` holds the issues whose pull request is open and the places
     reserved under the limit; an issue that opens one takes its place.
@@ -500,10 +502,10 @@ def _take(
     reference = issue.reference
     try:
         if _waits_for_budget(reference, in_review, messages):
-            return False
+            return "done"
     except _ISSUE_FAILURES as error:
         print_error(reference, error)
-        return True
+        return failure(error)
     print_issue(reference)
     try:
         blockers = _open_blockers(github, issue)
@@ -512,7 +514,7 @@ def _take(
                 _display_blocker(blocker, reference.slug) for blocker in blockers
             ]
             print(f"Issue is blocked by: {', '.join(displayed)}")
-            return False
+            return "done"
         # An issue that lost its label only acts on its commands, so it must
         # not hold a place another issue could use meanwhile.
         if _lost_label(github, reference):
@@ -525,11 +527,11 @@ def _take(
                 f"open in {place.slug}, as many as [github] "
                 "max_open_pull_requests allows."
             )
-            return False
+            return "done"
         return _work_with_place(github, reference, place, in_review)
     except _ISSUE_FAILURES as error:
         print(str(error) or type(error).__name__, file=sys.stderr)
-        return True
+        return failure(error)
 
 
 def _work_with_place(
@@ -537,12 +539,12 @@ def _work_with_place(
     reference: IssueReference,
     place: Place,
     in_review: InReview,
-) -> bool:
+) -> Outcome:
     """Work on the issue, giving its reserved place back once it has ended."""
     try:
         failed = _work_on(github, reference) != 0
         _announce_bot_stop(github, reference)
-        return failed
+        return "failed" if failed else "done"
     finally:
         in_review.finish(
             place, place.outcome == "reserved" and _has_open_pull_request(reference)
@@ -558,11 +560,12 @@ def step(github: GitHub, reference: IssueReference) -> bool:
     if _paused(reference):
         return False
     with recording_outage():
-        return _take(
+        outcome = _take(
             github,
             LabelledIssue(reference, total_blocked_by=1),
             InReview(github, max_open_pull_requests()),
         )
+    return outcome != "done"
 
 
 def _labelled_issues(
@@ -572,12 +575,15 @@ def _labelled_issues(
 
     A repository given as the argument wins over `[github]` `repositories`,
     which win over `[github]` `org`. Returns each repository with its issues,
-    and how many listings failed; a failed listing is reported and skipped.
+    and how many listings failed; a failed listing is reported and skipped,
+    except that one GitHub was unavailable for is raised.
     """
     owner = None if argument or github_repositories() else organisation()
     if owner is not None:
         try:
             found = github.organisation_issues(owner, label())
+        except UnavailableError:
+            raise
         except _ISSUE_FAILURES as error:
             print(f"{owner}: {error or type(error).__name__}", file=sys.stderr)
             return [], 1
@@ -601,6 +607,8 @@ def _labelled_issues(
     for slug in slugs:
         try:
             listed.append((slug, list(github.labelled_issues(slug, label()))))
+        except UnavailableError:
+            raise
         except _ISSUE_FAILURES as error:
             print_error(slug, error)
             failures += 1
@@ -620,7 +628,7 @@ def _take_reported(
     issue: LabelledIssue,
     in_review: InReview,
     messages: UnchangedMessages | None,
-) -> bool:
+) -> Outcome:
     """Take one issue's step, counting its own failure as one on stderr."""
     reference = issue.reference
     with about(reference):
@@ -629,33 +637,7 @@ def _take_reported(
                 return _take(github, issue, in_review, messages)
         except _ISSUE_FAILURES as error:
             print_error(reference, error)
-            return True
-
-
-class _Tally:
-    """How a pass of issues is going: its failures, and the error that stops it.
-
-    A fatal error would fail every issue, so the threads stop taking new ones,
-    the ones already running end, and the error is raised after them.
-    """
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.failures = 0
-        self.fatal: Exception | KeyboardInterrupt | None = None
-
-    def stopped(self) -> bool:
-        with self.lock:
-            return self.fatal is not None
-
-    def failed(self) -> None:
-        with self.lock:
-            self.failures += 1
-
-    def stop(self, error: Exception | KeyboardInterrupt) -> None:
-        with self.lock:
-            if self.fatal is None:
-                self.fatal = error
+            return failure(error)
 
 
 def _take_each_issue(
@@ -673,7 +655,7 @@ def _take_each_issue(
     pending: queue.Queue[LabelledIssue] = queue.Queue()
     for issue in issues:
         pending.put(issue)
-    tally = _Tally()
+    tally = Tally()
 
     def take_next() -> None:
         try:
@@ -681,8 +663,7 @@ def _take_each_issue(
                 issue = _next_issue(pending)
                 if issue is None:
                     return
-                if _take_reported(github, issue, in_review, messages):
-                    tally.failed()
+                tally.ended(_take_reported(github, issue, in_review, messages))
         except (Exception, KeyboardInterrupt) as error:
             tally.stop(error)
 
@@ -728,7 +709,15 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
         return 1
     store = workspace_store()
     with only_changes(store) as messages:
-        failures = _pass(args, yolo, messages)
+        try:
+            failures = _pass(args, yolo, messages)
+        except UnavailableError as error:
+            # The next pass is the retry, so this one does not wait for GitHub.
+            print(
+                f"Stopped this pass, and the next one tries again: {error}",
+                file=sys.stderr,
+            )
+            failures = 1
     store.record_pass(datetime.now(UTC))
     return 1 if failures else 0
 

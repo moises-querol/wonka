@@ -14,7 +14,7 @@ from itertools import groupby
 
 from wonka.apply.ending import record_ending
 from wonka.clean.retention import finish
-from wonka.git import AppError, GitError, GitHub
+from wonka.git import AppError, GitError, GitHub, UnavailableError
 from wonka.output import about, print_error, print_issue
 from wonka.settings import workspace_root
 from wonka.store import IssueHeldError, RecordedPullRequest, Store
@@ -38,7 +38,8 @@ def record_endings(
 
     A repository is listed once, through `in_review`, so the pass reuses the
     listing; a pull request still open costs no other call. An issue another
-    step holds is skipped: that step, or the next pass, records it.
+    step holds is skipped: that step, or the next pass, records it. A listing
+    GitHub was unavailable for is raised, since it would fail the whole pass.
     """
     failures = 0
     recorded = store.unfinished_pull_requests()
@@ -46,6 +47,8 @@ def record_endings(
     for slug, found in groupby(by_repository, key=lambda found: found.slug):
         try:
             still_open = in_review.open_in(slug)
+        except UnavailableError:
+            raise
         except _FAILURES as error:
             print_error(slug, error)
             failures += 1
