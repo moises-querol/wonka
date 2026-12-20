@@ -2013,6 +2013,21 @@ Relative paths are relative to the config file.
 keeps what a finished issue leaves, as [Data Wonka keeps](#data-wonka-keeps)
 describes.
 
+**Dependencies**
+
+How strictly Wonka checks a package new to a repository. Wonka adds no
+packages yet, so these settings are read but change nothing so far.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `[dependencies]` `add` | `ask` | `ask` a person to approve each new package, or `never` add one |
+| `[dependencies]` `min_age_days` | `7` | Refuse a version released less than this many days ago; `0` refuses none for its age |
+| `[dependencies]` `refuse_severity` | `high` | Refuse a package with a known vulnerability of this severity or above: `low`, `moderate`, `high`, or `critical`. A vulnerability of unknown severity refuses it too, and a lower one is only listed |
+
+No setting allows a package whose report marks it as malware. Some malware is
+reported without that mark and counts as an ordinary vulnerability, so below
+`refuse_severity` it is only listed.
+
 **GitHub**
 
 | Setting | Default | Meaning |

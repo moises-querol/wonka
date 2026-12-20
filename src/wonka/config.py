@@ -48,6 +48,11 @@ YOLO: Final = "yolo"
 # The `auto_merge` values from the one that merges least to the one that merges most.
 AUTO_MERGE_ORDER: tuple[AutoMerge, ...] = ("never", "S", "M", YOLO)
 ResolveThreads = Literal["bots", "always", "never"]
+# Whether Wonka may ask a person to approve a new package, or leaves it to them.
+AddDependencies = Literal["ask", "never"]
+Severity = Literal["low", "moderate", "high", "critical"]
+# From the least severe to the most.
+SEVERITIES: tuple[Severity, ...] = get_args(Severity)
 # Where a setting a step used came from: Wonka's default, the operator's
 # config file, or the target repository's `.wonka.yaml`.
 SettingSource = Literal["default", "config", "repository"]
@@ -248,6 +253,20 @@ class RetentionSettings:
 
 
 @dataclass(frozen=True)
+class DependencySettings:
+    """The checks on packages new to a repository, as `[dependencies]` sets.
+
+    A package released less than `min_age_days` ago is refused, and so is one
+    with a vulnerability of `refuse_severity` or above. With 0 days only a
+    missing or future release date is.
+    """
+
+    add: AddDependencies = "ask"
+    min_age_days: int = 7
+    refuse_severity: Severity = "high"
+
+
+@dataclass(frozen=True)
 class SandboxSettings:
     """The OCI runtime podman runs containers with, its own default when None."""
 
@@ -285,6 +304,7 @@ class Config:
     serve: ServeSettings = ServeSettings()
     retention: RetentionSettings = RetentionSettings()
     sandbox: SandboxSettings = SandboxSettings()
+    dependencies: DependencySettings = DependencySettings()
     repositories: Mapping[str, RepositorySettings] = field(default_factory=dict)
     toolchains: Mapping[str, ToolchainImage] = field(default_factory=dict)
     allowed_images: tuple[str, ...] = ()

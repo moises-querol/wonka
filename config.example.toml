@@ -107,6 +107,13 @@ clone_days = 0                   # days a clone is kept; 0 deletes it when the i
 record_days = 30                 # days logs, plans, and archived lessons are kept; 0: at once
 lessons = true                   # false learns no lessons and forgets the kept ones
 
+[dependencies]
+# Checks on a package new to a repository. Wonka adds none yet, so nothing uses
+# these settings so far; a later version will:
+add = "ask"                      # "ask" a person to approve it, or "never" add one
+min_age_days = 7                 # refuse a version released less than this many days ago
+refuse_severity = "high"         # refuse its known vulnerabilities from "low", "moderate", "high", or "critical" up
+
 [sandbox]
 # The OCI runtime Podman runs every container under, as a name Podman knows or
 # a path. Unset, Podman's default runtime runs them on the host's kernel;

@@ -26,6 +26,7 @@ from wonka.config import (
     YOLO,
     AutoMerge,
     Config,
+    DependencySettings,
     DraftMode,
     Profile,
     RepositoryFile,
@@ -392,6 +393,11 @@ def serve_shutdown_seconds() -> int:
 def sandbox_runtime() -> str | None:
     """Return the OCI runtime of `[sandbox] runtime`, or None for podman's own."""
     return config().sandbox.runtime
+
+
+def dependencies() -> DependencySettings:
+    """Return what `[dependencies]` asks of a package new to a repository."""
+    return config().dependencies
 
 
 def toolchain_image(name: str) -> ToolchainImage:

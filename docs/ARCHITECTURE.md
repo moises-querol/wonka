@@ -120,6 +120,10 @@ src/wonka/          # the package
     rule.py         #   refusing the ones the base branch does not have
     model.py        #   a package, and strict reading of a file
     python.py node.py go.py rust.py  # what each toolchain's files fetch, with no I/O of their own
+  dependencies/     # the checks on a package new to a repository, which no run calls yet:
+    checks.py       #   what refuses it: pure checks over facts others fetch
+    osv.py          #   its known reports, the only code that knows OSV's API
+    cvss.py         #   the base score of a CVSS v3 vector
   targets.py        # which repository an issue changes, and its branch names
   profiles.py       # the planned and merged profiles in an issue's log
   guidelines.py     # the repository's own guidelines, for an agent's request
@@ -839,6 +843,33 @@ raises `LockFileError` before any container starts.
 What the clone's own code downloads during an install, such as from a
 `setup.py`, an npm script of the project, or a program `.python-version`
 names, is not compared.
+
+### The checks on new packages
+
+`wonka.dependencies` decides whether a package new to a repository may be
+offered to a person for approval. No run calls it yet: nothing resolves new
+packages, so the lock file rule refuses them all.
+
+- **Facts in, verdicts out.** `check_packages` does no I/O. It takes each
+  package with its registry facts, its reports, the exemptions, and the time,
+  and returns the checks each package failed with the reports to list.
+- **A missing fact fails**, as does a release date without a time zone or in
+  the future. When OSV gives no complete answer, every package fails.
+- **`known_reports`** asks OSV about exact versions and returns reports, or
+  raises. It never returns part of them: a result count that differs, a page
+  that cannot be read, or a report that cannot be fetched is an error.
+- **What OSV receives** is ecosystems, package names, and versions, from
+  Wonka's own process and never from an agent or the sandbox.
+- **What OSV sends is untrusted.** An ID must match a strict pattern before it
+  goes into a URL or a message. Redirects are not followed, answers have a
+  size limit, and the whole check has a time limit. Of a report only its IDs,
+  type, and severity are kept, never its text, and withdrawn ones are dropped.
+- **Aliases** are one report, also when only one side names the other, so an
+  exemption covers all its IDs. One of them marking malware marks them all.
+- **Severity** is the highest that a report's database gives, or else that of
+  its CVSS v3 vectors. It is unknown when there is neither, or when a vector
+  cannot be read, and unknown refuses.
+- **Malware refuses** whatever the exemptions say.
 
 ### The baseline
 

@@ -14,6 +14,7 @@ from wonka.config import (
     ApplySettings,
     BudgetSettings,
     Config,
+    DependencySettings,
     GitHubSettings,
     Paths,
     RepositorySettings,
@@ -104,6 +105,32 @@ def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
         "node": ToolchainImage("docker.io/library/node:{version}", "lts"),
         "rust": ToolchainImage("docker.io/library/rust:{version}", "1"),
     }
+
+
+def test_dependency_settings_default_to_the_strict_common_case(tmp_path: Path) -> None:
+    loaded = load_config(tmp_path / "missing.toml", required=False)
+
+    assert loaded.dependencies == DependencySettings("ask", 7, "high")
+
+
+@pytest.mark.parametrize(
+    ("toml", "expected"),
+    [
+        ('add = "never"', DependencySettings(add="never")),
+        ("min_age_days = 0", DependencySettings(min_age_days=0)),
+        ('refuse_severity = "low"', DependencySettings(refuse_severity="low")),
+        (
+            'add = "ask"\nmin_age_days = 30\nrefuse_severity = "critical"',
+            DependencySettings("ask", 30, "critical"),
+        ),
+    ],
+)
+def test_a_dependency_key_the_file_sets_replaces_only_that_default(
+    config_file: Path, toml: str, expected: DependencySettings
+) -> None:
+    config_file.write_text(f"[dependencies]\n{toml}\n", encoding="utf-8")
+
+    assert settings.dependencies() == expected
 
 
 def test_without_a_config_file_the_shipped_retention_holds(tmp_path: Path) -> None:
@@ -376,6 +403,27 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ),
         ('[retention]\nlessons = "no"\n', "[retention] needs `lessons` as true"),
         ("[retention]\nlogs_days = 3\n", "[retention] has unknown field(s)"),
+        (
+            '[dependencies]\nadd = "always"\n',
+            "[dependencies] has add 'always'; use one of ask, never.",
+        ),
+        (
+            "[dependencies]\nadd = true\n",
+            "[dependencies] has add True; use one of ask, never.",
+        ),
+        (
+            '[dependencies]\nrefuse_severity = "medium"\n',
+            "[dependencies] has refuse_severity 'medium'; use one of low, moderate, "
+            "high, critical.",
+        ),
+        *(
+            (
+                f"[dependencies]\nmin_age_days = {value}\n",
+                "[dependencies] needs `min_age_days` as a whole number, 0 or more",
+            )
+            for value in ("-1", "1.5", "true", '"7"')
+        ),
+        ("[dependencies]\nosv = false\n", "[dependencies] has unknown field(s): osv"),
     ],
 )
 def test_a_broken_config_file_stops_the_cli_before_any_work(
