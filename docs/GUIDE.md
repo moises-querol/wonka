@@ -951,6 +951,21 @@ files it writes stay that user's. Nothing else of the host's home is mounted,
 so a `gh auth login` made in the container is lost when it exits: keep
 `GH_TOKEN` in `~/.wonka/.env`, or a GitHub App's key file under `~/.wonka`.
 
+**The database survives only through the `~/.wonka` mount.** Every command
+below has `-v "$HOME/.wonka:$HOME/.wonka"` and `-e HOME="$HOME"`; keep both.
+
+- The database, `~/.wonka/workspace/wonka.db`, is then a file on the host, as
+  are the settings, keys, and clones. Removing the container, `--rm`, and
+  upgrading the image leave them alone.
+- Without the mount, Wonka writes inside the container, and all of it is
+  deleted with the container.
+- The image declares no volume of its own: each new container would start with
+  an empty one, and `--rm` deletes it. A named volume does not work either,
+  since the sandboxes need each clone at the same path on the host.
+- `setup`, `serve`, `work`, and a Wonka installed on the same host share that
+  one database safely. Keep them on the same version.
+- To move to another host, stop every Wonka command and copy `~/.wonka`.
+
 **The socket gives the container control of every container of that user.**
 Mount it only for the user Wonka works as, such as the dedicated one of
 [On a server](#on-a-server), never for a person's own account.
