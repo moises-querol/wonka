@@ -6,6 +6,7 @@ expect, raises `LockFileError` naming the file.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import posixpath
 import re
@@ -19,6 +20,8 @@ from typing import Any, NamedTuple
 Reader = Callable[[str], str | None]
 Table = dict[str, Any]
 _MAX_SHOWN_CHARS = 80
+# How the source of a requirement that only a project's build fetches begins.
+BUILD_REQUIREMENT = "build requirement"
 _MAX_REASON_CHARS = 200
 _UNSAFE = re.compile(r"[^A-Za-z0-9@._/+:~=<>!,;*^-]")
 
@@ -53,6 +56,17 @@ class Package:
     @property
     def identity(self) -> tuple[str, str, str, str]:
         return (self.ecosystem, self.name, self.version, self.source)
+
+    @property
+    def digest(self) -> str:
+        """Identify exactly this package, with its source and its hashes."""
+        exact = canonical([*self.identity, *sorted(self.hashes)])
+        return hashlib.sha256(exact.encode("utf-8")).hexdigest()
+
+    @property
+    def is_build_requirement(self) -> bool:
+        """Whether `version` is only a range, from which each build picks anew."""
+        return self.source.startswith(BUILD_REQUIREMENT)
 
     @property
     def package_version(self) -> PackageVersion:

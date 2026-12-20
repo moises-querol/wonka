@@ -110,17 +110,17 @@ def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
 def test_dependency_settings_default_to_the_strict_common_case(tmp_path: Path) -> None:
     loaded = load_config(tmp_path / "missing.toml", required=False)
 
-    assert loaded.dependencies == DependencySettings("ask", 7, "high")
+    assert loaded.dependencies == DependencySettings("auto", 7, "high")
 
 
 @pytest.mark.parametrize(
     ("toml", "expected"),
     [
-        ('add = "never"', DependencySettings(add="never")),
+        ('new_packages = "never"', DependencySettings(new_packages="never")),
         ("min_age_days = 0", DependencySettings(min_age_days=0)),
         ('refuse_severity = "low"', DependencySettings(refuse_severity="low")),
         (
-            'add = "ask"\nmin_age_days = 30\nrefuse_severity = "critical"',
+            'new_packages = "ask"\nmin_age_days = 30\nrefuse_severity = "critical"',
             DependencySettings("ask", 30, "critical"),
         ),
     ],
@@ -404,12 +404,12 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
         ('[retention]\nlessons = "no"\n', "[retention] needs `lessons` as true"),
         ("[retention]\nlogs_days = 3\n", "[retention] has unknown field(s)"),
         (
-            '[dependencies]\nadd = "always"\n',
-            "[dependencies] has add 'always'; use one of ask, never.",
+            '[dependencies]\nnew_packages = "always"\n',
+            "[dependencies] has new_packages 'always'; use one of auto, ask, never.",
         ),
         (
-            "[dependencies]\nadd = true\n",
-            "[dependencies] has add True; use one of ask, never.",
+            "[dependencies]\nnew_packages = true\n",
+            "[dependencies] has new_packages True; use one of auto, ask, never.",
         ),
         (
             '[dependencies]\nrefuse_severity = "medium"\n',

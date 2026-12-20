@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -233,6 +234,86 @@ def test_an_allowed_package_installs_and_nothing_beyond_it(
         with pytest.raises(LockFileError, match=rf"\({reason}\)"):
             install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
     assert started == ["."]
+
+
+def _without_hash(kind: Kind, files: dict[str, str]) -> dict[str, str]:
+    """Return the files without the hash of the good package."""
+    return {
+        path: re.sub(
+            r'(, |\n|, ?\n? *)?("integrity": |hash = |checksum = )"[^"]*aaaa"'
+            r"|[^\n]* h1:aaaa=\n",
+            "",
+            text,
+        )
+        for path, text in files.items()
+    }
+
+
+def test_a_package_allowed_without_a_hash_is_bound_to_its_entry(
+    tmp_path: Path, started: list[str], kind: Kind
+) -> None:
+    base = kind.files(replace(OTHER, hash="cccc"))
+    files = _without_hash(kind, kind.files(replace(OTHER, hash="cccc"), GOOD))
+    assert "aaaa" not in "".join(files.values())
+    (added,) = additions(kind.toolchain, base.get, files.get)
+    allowed = {kind.lock: {added.package}}
+
+    write(tmp_path, files)
+    install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+
+    assert started == ["."]
+    for pin in (
+        GOOD,
+        replace(GOOD, version="2.0.0"),
+        replace(GOOD, source="https://evil.example"),
+    ):
+        changed = kind.files(replace(OTHER, hash="cccc"), pin)
+        write(tmp_path, changed if pin == GOOD else _without_hash(kind, changed))
+        with pytest.raises(LockFileError, match=GOOD.name):
+            install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+    assert started == ["."]
+
+
+def test_a_package_allowed_from_another_source_is_bound_to_it(
+    tmp_path: Path, started: list[str], kind: Kind
+) -> None:
+    base = kind.files(OTHER)
+    files = kind.files(OTHER, replace(GOOD, source="https://other.example"))
+    added = additions(kind.toolchain, base.get, files.get)
+    allowed = {kind.lock: {item.package for item in added}}
+
+    write(tmp_path, files)
+    install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+
+    assert started == ["."]
+    write(tmp_path, kind.files(OTHER, GOOD))
+    with pytest.raises(LockFileError, match=GOOD.name):
+        install_dependencies(tmp_path, (kind.toolchain,), 60, [base.get], allowed)
+
+
+def test_an_allowed_build_requirement_is_bound_to_its_range(
+    tmp_path: Path, started: list[str]
+) -> None:
+    def files(requires: str) -> dict[str, str]:
+        return {
+            "pyproject.toml": f"[build-system]\nrequires = [{requires}]\n",
+            "uv.lock": 'version = 1\n[[package]]\nname = "app"\n'
+            'source = { editable = "." }\n',
+        }
+
+    base, changed = files('"hatchling"'), files('"hatchling", "good>=1"')
+    (added,) = additions(PYTHON_DEFAULTS, base.get, changed.get)
+    assert added.package.is_build_requirement
+    allowed = {added.file: {added.package}}
+
+    write(tmp_path, changed)
+    install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60, [base.get], allowed)
+
+    assert started == ["."]
+    for other in ("good>=2", "good", "good @ https://evil.example/good.whl"):
+        write(tmp_path, files(f'"hatchling", "{other}"'))
+        with pytest.raises(LockFileError, match="good"):
+            install_dependencies(tmp_path, (PYTHON_DEFAULTS,), 60, [base.get], allowed)
 
 
 def test_a_package_is_allowed_in_its_own_lock_file_only(

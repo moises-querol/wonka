@@ -24,9 +24,11 @@ def _asks(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> li
     return asked
 
 
+@pytest.mark.parametrize("value", ["auto", "ask"])
 def test_a_host_that_reaches_osv_passes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
 ) -> None:
+    configure(f'[dependencies]\nnew_packages = "{value}"\n')
     asked = _asks(monkeypatch)
 
     assert cli.main(["doctor"]) == 0
@@ -52,7 +54,7 @@ def test_a_firewall_fails_the_check_and_names_the_host(
 def test_nothing_is_asked_when_no_package_is_ever_added(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure('[dependencies]\nadd = "never"\n')
+    configure('[dependencies]\nnew_packages = "never"\n')
     asked = _asks(monkeypatch)
 
     assert cli.main(["doctor"]) == 0
@@ -65,7 +67,7 @@ def test_nothing_is_asked_when_no_package_is_ever_added(
 def test_an_invalid_config_leaves_it_unverified(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config_file().write_text("[dependencies]\nadd = 3\n", encoding="utf-8")
+    config_file().write_text("[dependencies]\nnew_packages = 3\n", encoding="utf-8")
     asked = _asks(monkeypatch)
 
     assert cli.main(["doctor"]) == 1

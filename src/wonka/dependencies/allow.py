@@ -1,4 +1,4 @@
-"""What `/wonka allow` does: approve the list the status comment shows."""
+"""What approves a list of packages: `/wonka allow`, or every check passing."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import re
 from datetime import datetime
 
 from wonka.config import DependencySettings
-from wonka.dependencies.listing import code, failure_lines, label, summary
-from wonka.dependencies.osv import REPORT_ID, Report
-from wonka.dependencies.record import blocked, check, list_key, reports, waits
+from wonka.dependencies.checks import Check
+from wonka.dependencies.listing import code, failure_text, summary
+from wonka.dependencies.record import check, list_key, refusing, reports, waits
 from wonka.git import Comment
 from wonka.workspace.log import (
-    AllowRecord,
+    DecisionRecord,
     DependencyRecord,
     ExemptionRecord,
     LogFields,
@@ -19,6 +19,9 @@ from wonka.workspace.log import (
 )
 
 _SEPARATORS = re.compile(r"[\s,]+")
+WORDS = tuple(
+    item.value for item in Check if item not in (Check.MALWARE, Check.VULNERABILITY)
+)
 
 
 class RefusedError(ValueError):
@@ -32,7 +35,7 @@ def allow(
     settings: DependencySettings,
     now: datetime,
 ) -> str | None:
-    """Approve the waiting packages in the log, and exempt the reports `words` name.
+    """Approve the waiting packages in the log, accepting the failures `words` name.
 
     Returns what still refuses the packages when the exemptions are recorded
     but nothing is approved, or None once they are approved. Raises
@@ -47,41 +50,73 @@ def allow(
     record = log.get("dependencies")
     if record is None or not waits(log):
         raise RefusedError("No packages wait for approval on this issue.")
-    _check_seen(record, comment)
-    accepted = _exemptions(record, words)
-    entry: AllowRecord = {
-        "comment": comment.id,
+    exemptions = _exemptions(record, _shown(record, comment), words)
+    decision: DecisionRecord = {
         "by": comment.author,
+        "comment": comment.id,
         "at": comment.created_at,
         "approved": False,
         "packages": [summary(item) for item in record["packages"]],
-        "exemptions": accepted,
+        "exemptions": exemptions,
     }
-    candidate: LogFields = {"allows": [*log.get("allows", []), entry]}
-    results = check(candidate, record, settings, now)
-    failed = "\n".join(failure_lines(results))
-    if failed and not accepted:
-        hint = (
-            ""
-            if blocked(results)
-            else "\n\nThe status comment shows the command that exempts them."
-        )
+    candidate: LogFields = {"decisions": [*log.get("decisions", []), decision]}
+    failed = failure_text(check(candidate, record, settings, now))
+    if failed and not exemptions:
         raise RefusedError(
-            f"Nothing was approved, since these checks fail:\n\n{failed}{hint}"
+            f"Nothing was approved, since these checks fail:\n\n{failed}\n\n"
+            "The status comment shows the command that accepts them."
         )
-    entry["approved"] = not failed
-    log["allows"] = candidate["allows"]
+    _record(log, record, decision, approved=not failed)
     if failed:
         return (
-            "Wonka recorded the exemptions, but approved and installed nothing, "
+            "Wonka recorded what you accepted, but approved and installed nothing, "
             f"since these checks still fail:\n\n{failed}"
         )
-    record["approved"] = comment.id
     return None
 
 
-def _check_seen(record: DependencyRecord, comment: Comment) -> None:
-    """Refuse a comment whose author could not see the list as it is now."""
+def approve_passing(
+    log: LogFields,
+    record: DependencyRecord,
+    settings: DependencySettings,
+    now: datetime,
+    outage: str | None,
+) -> bool:
+    """Approve the packages without a person, unless any check fails.
+
+    `outage` is why OSV did not answer just now, which fails its check.
+    """
+    if refusing(check(log, record, settings, now, outage)):
+        return False
+    decision: DecisionRecord = {
+        "by": None,
+        "comment": None,
+        "at": now.isoformat(timespec="seconds"),
+        "approved": False,
+        "packages": [summary(item) for item in record["packages"]],
+        "exemptions": [],
+    }
+    _record(log, record, decision, approved=True)
+    return True
+
+
+def _record(
+    log: LogFields,
+    record: DependencyRecord,
+    decision: DecisionRecord,
+    *,
+    approved: bool,
+) -> None:
+    decision["approved"] = approved
+    decisions = log.setdefault("decisions", [])
+    decisions.append(decision)
+    if approved:
+        record["approved"] = len(decisions) - 1
+        record.pop("suspended", None)
+
+
+def _shown(record: DependencyRecord, comment: Comment) -> ShownRecord:
+    """Return what the author saw, refusing one who saw another list or none."""
     shown = record.get("shown")
     if shown is None or shown["list"] != list_key(record):
         raise RefusedError(
@@ -94,6 +129,7 @@ def _check_seen(record: DependencyRecord, comment: Comment) -> None:
             "was written. Read it in the status comment and write the command "
             "again as a new comment."
         )
+    return shown
 
 
 def _written_after(comment: Comment, shown: ShownRecord) -> bool:
@@ -105,39 +141,24 @@ def _written_after(comment: Comment, shown: ShownRecord) -> bool:
         return False
 
 
-def _exemptions(record: DependencyRecord, words: str) -> list[ExemptionRecord]:
-    """Return an exemption for each package version each named report is about."""
-    known = reports(record)
+def _exemptions(
+    record: DependencyRecord, shown: ShownRecord, words: str
+) -> list[ExemptionRecord]:
+    """Return every failure the author saw that `words` name."""
+    ids = {report.id: report.ids for report in reports(record)}
     found: list[ExemptionRecord] = []
     for word in dict.fromkeys(filter(None, _SEPARATORS.split(words))):
-        if not REPORT_ID.fullmatch(word):
-            raise RefusedError(
-                f"{code(word)} is not a report ID. Write only report IDs after "
-                "`/wonka allow`, or nothing to approve the list as it is."
-            )
-        named = [report for report in known if word in report.ids]
+        named = [
+            item
+            for item in shown["failed"]
+            if word in (ids[item["report"]] if item["report"] else {item["check"]})
+        ]
         if not named:
             raise RefusedError(
-                f"No package in the list has a report {code(word)}, so nothing "
-                "was approved."
+                f"{code(word)} names no failed check or report that the list shows, "
+                "so nothing was approved. After `/wonka allow` write only the IDs "
+                f"of reports and the words for checks, {', '.join(map(code, WORDS))}, "
+                "or nothing to approve a list with no failed check."
             )
-        if malware := next((item for item in named if item.malware), None):
-            raise RefusedError(
-                f"{code(word)} marks {label(malware.package)} as malware, which "
-                "nobody can exempt. Comment `/wonka plan <guidance>` to have "
-                "Wonka do without it."
-            )
-        for exemption in map(_exemption, named):
-            if exemption not in found:
-                found.append(exemption)
+        found += [item for item in named if item not in found]
     return found
-
-
-def _exemption(report: Report) -> ExemptionRecord:
-    version = report.package
-    return {
-        "ecosystem": version.ecosystem,
-        "name": version.name,
-        "version": version.version,
-        "report": report.id,
-    }

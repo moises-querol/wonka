@@ -17,7 +17,6 @@ from typing import TypeVar, cast, get_args
 from wonka.config import (
     ROLES,
     SINGLE_CALL_ROLES,
-    AddDependencies,
     AppCredentials,
     ApplySettings,
     AutoMerge,
@@ -26,6 +25,7 @@ from wonka.config import (
     DependencySettings,
     DraftMode,
     GitHubSettings,
+    NewPackages,
     Paths,
     Profile,
     RepositorySettings,
@@ -104,7 +104,7 @@ _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts"}
 _RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
 _SANDBOX_FIELDS = {"runtime"}
-_DEPENDENCY_FIELDS = {"add", "min_age_days", "refuse_severity"}
+_DEPENDENCY_FIELDS = {"new_packages", "min_age_days", "refuse_severity"}
 # The config Wonka ships: its `[retention]` table, and its `[toolchains.<name>]`
 # tables, which name each detected toolchain's image. The file's own tables
 # replace the keys they set.
@@ -118,7 +118,7 @@ _CHOICES = {
     "branch_update": UpdateMethod,
     "resolve_threads": ResolveThreads,
     "auto_merge": AutoMerge,
-    "add": AddDependencies,
+    "new_packages": NewPackages,
     "refuse_severity": Severity,
 }
 _Choice = TypeVar("_Choice", bound=str)
@@ -547,7 +547,9 @@ class _Parser:
         self.fields(where, table, _DEPENDENCY_FIELDS)
         defaults = DependencySettings()
         return DependencySettings(
-            add=self.choice("add", table, defaults.add, where),
+            new_packages=self.choice(
+                "new_packages", table, defaults.new_packages, where
+            ),
             min_age_days=self.days(
                 where, "min_age_days", {"min_age_days": defaults.min_age_days, **table}
             ),

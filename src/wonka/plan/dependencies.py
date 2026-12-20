@@ -48,7 +48,8 @@ _FIELDS = ("version", "folder", "use", "reason")
 _REQUIRED = ("folder", "use", "reason")
 _USES = {"runtime": False, "development": True}
 _NEVER = (
-    "the operator's `[dependencies]` `add` setting leaves every new package to a person"
+    "the operator's `[dependencies]` `new_packages` setting leaves every new "
+    "package to a person"
 )
 
 
@@ -150,7 +151,7 @@ def _request(
 
 def unavailable(toolchain: Toolchain) -> str | None:
     """Say why Wonka cannot add a package to a folder, or None if it can."""
-    if settings.dependencies().add == "never":
+    if settings.dependencies().new_packages == "never":
         return _NEVER
     if toolchain.name == CUSTOM or toolchain.install != default_install(toolchain.name):
         return "its folder has install commands of its own"
@@ -186,9 +187,10 @@ a package goes under `{FOR_A_PERSON}`."""
 _CAN = f"""\
 # New packages
 
-This plan may ask Wonka to add or update packages of the public registries. A
-person sees the exact result and approves it before Wonka installs it; no
-agent installs anything. This is possible only for:
+This plan may ask Wonka to add or update packages of the public registries.
+Wonka resolves and checks the exact result before it installs it, and a person
+decides on what fails a check or what the operator keeps for one; no agent
+installs anything. This is possible only for:
 
 {{places}}
 

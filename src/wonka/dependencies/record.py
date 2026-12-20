@@ -1,4 +1,4 @@
-"""The packages an issue waits for or was allowed, as its log records them.
+"""The packages an issue waits for or had approved, as its log records them.
 
 An approval is bound to one list: it stands only while the record holds the
 same packages, versions, sources, and hashes, and the record drops it whenever
@@ -7,8 +7,7 @@ they change or a check fails again.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable
 from datetime import datetime
 from typing import TypedDict
 
@@ -17,15 +16,18 @@ from wonka.dependencies.checks import (
     Check,
     Checked,
     Exemption,
+    Failure,
     Resolved,
     check_packages,
 )
-from wonka.dependencies.osv import OsvError, Report
+from wonka.dependencies.osv import Report
 from wonka.dependencies.resolver import digest
 from wonka.lockfiles.model import Package, PackageVersion, canonical
 from wonka.workspace.log import (
     FINISHED,
+    DecisionRecord,
     DependencyRecord,
+    ExemptionRecord,
     LogFields,
     PackageRecord,
     ReportRecord,
@@ -100,15 +102,41 @@ def reports(record: DependencyRecord) -> list[Report]:
 
 
 def exemptions(log: LogFields) -> set[Exemption]:
-    """Return every report a person exempted on the issue."""
+    """Return every failure a person accepted on the issue."""
     return {
-        Exemption(
-            PackageVersion(item["ecosystem"], item["name"], item["version"]),
-            item["report"],
-        )
-        for allow in log.get("allows", [])
-        for item in allow["exemptions"]
+        Exemption(item["package"], Check(item["check"]), item["report"] or "")
+        for decision in log.get("decisions", [])
+        for item in decision["exemptions"]
     }
+
+
+def exempted_version(item: ExemptionRecord) -> PackageVersion:
+    return PackageVersion(item["ecosystem"], item["name"], item["version"])
+
+
+def failed(results: Iterable[Checked]) -> list[ExemptionRecord]:
+    """Return each failure as the record that would accept it, or already does."""
+    return [
+        {
+            **_version_fields(result.resolved.package.package_version),
+            "package": result.resolved.package.digest,
+            "check": failure.check.value,
+            "report": failure.report.id if failure.report else None,
+        }
+        for result in results
+        for failure in (*result.failures, *result.accepted)
+    ]
+
+
+def refusing(results: Iterable[Checked]) -> list[tuple[PackageVersion, Failure]]:
+    """Return every failure nobody accepted, the gravest first."""
+    found = [
+        (result.resolved.package.package_version, failure)
+        for result in results
+        for failure in result.failures
+    ]
+    order = list(Check)
+    return sorted(found, key=lambda item: order.index(item[1].check))
 
 
 def check(
@@ -116,28 +144,35 @@ def check(
     record: DependencyRecord,
     settings: DependencySettings,
     now: datetime,
+    outage: str | None = None,
 ) -> list[Checked]:
-    """Apply every check to the recorded packages, with the issue's exemptions."""
-    error = record["osv_error"]
-    known: Sequence[Report] | OsvError = (
-        reports(record) if error is None else OsvError(error)
+    """Apply every check to the recorded packages, with the issue's exemptions.
+
+    `outage` is why OSV did not answer just now, when the record does not say.
+    """
+    return check_packages(
+        facts(record),
+        settings,
+        reports(record),
+        record["osv_error"] if outage is None else outage,
+        exemptions(log),
+        now,
     )
-    return check_packages(facts(record), settings, known, exemptions(log), now)
 
 
 def waits(log: LogFields) -> bool:
-    """Whether a person has yet to approve the issue's packages."""
+    """Whether the issue's packages are not approved, or not for now."""
     record = log.get("dependencies")
     return (
         record is not None
         and bool(record["packages"])
-        and "approved" not in record
+        and ("approved" not in record or "suspended" in record)
         and log.get("status") not in FINISHED
     )
 
 
 def approved_packages(log: LogFields) -> dict[str, set[Package]]:
-    """Return the packages a person approved, by the file that may hold them."""
+    """Return the approved packages, by the file that may hold them."""
     record = log.get("dependencies")
     found: dict[str, set[Package]] = {}
     if record is not None and "approved" in record:
@@ -167,39 +202,13 @@ def list_key(record: DependencyRecord) -> str:
     )
 
 
-def refusing_reports(results: Iterable[Checked]) -> list[Report]:
-    """Return the vulnerability reports a person would have to exempt."""
-    return [
-        failure.report
-        for result in results
-        for failure in result.failures
-        if failure.check is Check.VULNERABILITY and failure.report is not None
-    ]
+def approval(log: LogFields) -> DecisionRecord | None:
+    """Return the decision that approved the issue's packages, or None."""
+    place = log.get("dependencies", {}).get("approved")
+    return None if place is None else log.get("decisions", [])[place]
 
 
-def blocked(results: Iterable[Checked]) -> bool:
-    """Whether a check fails that no exemption can pass."""
-    return any(
-        failure.check is not Check.VULNERABILITY
-        for result in results
-        for failure in result.failures
-    )
-
-
-@dataclass(frozen=True)
-class Approver:
-    by: str
-    at: str
-
-
-def approver(log: LogFields) -> Approver | None:
-    """Return who approved the issue's packages, and when, or None."""
-    comment = log.get("dependencies", {}).get("approved")
-    return next(
-        (
-            Approver(allow["by"], allow["at"])
-            for allow in reversed(log.get("allows", []))
-            if allow["comment"] == comment and allow["approved"]
-        ),
-        None,
-    )
+def automatic(log: LogFields) -> bool:
+    """Whether the packages are approved, but by no person."""
+    found = approval(log)
+    return found is not None and found["by"] is None

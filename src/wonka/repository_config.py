@@ -112,7 +112,7 @@ IMAGE = Key(
 # Wonka trusts, or name the operator's paths and credentials.
 OPERATOR_KEYS = frozenset(
     {
-        "add",
+        "new_packages",
         "agent_timeout_seconds",
         "allowed_images",
         "api_key",

@@ -1,9 +1,9 @@
-"""The rule on lock files: an install fetches only packages a person approved.
+"""The rule on lock files: an install fetches only packages that are approved.
 
 An agent, a guideline command, or an update onto the base can change what a
 folder's install fetches, and the install is the one step with a network. So
 before it, the packages of the clone are compared with those of the base
-branch, and with those a person allowed for this issue, one by one and never
+branch, and with those approved for this issue, one by one and never
 as text, and any other stops the issue.
 """
 
@@ -36,7 +36,7 @@ _READERS: dict[str, tuple[tuple[str, ...], Callable[[Reader, str], Inputs]]] = {
     NODE: (node.LOCKS, node.read),
 }
 _MAX_LISTED = 10
-# The packages a person allowed for one issue, by the file that may hold them.
+# The packages approved for one issue, by the file that may hold them.
 Allowed = Mapping[str, Set[Package]]
 NOTHING_ALLOWED: Allowed = MappingProxyType({})
 
@@ -53,10 +53,8 @@ class Addition:
 def additions(toolchain: Toolchain, base: Reader, changed: Reader) -> list[Addition]:
     """Return what `changed` makes a toolchain's install fetch beyond `base`.
 
-    These are the packages `check` refuses until a person allows them. A
-    changed setting or build requirement cannot be allowed, so a setting
-    raises `LockFileError`; a build requirement has no hash, which its checks
-    refuse.
+    These are the packages `check` refuses until they are approved. A changed
+    setting is no exact package that could be, so it raises `LockFileError`.
     """
     read = _READERS[toolchain.name][1]
     before, after = _approved(read, base, toolchain), read(changed, toolchain.folder)
@@ -64,7 +62,9 @@ def additions(toolchain: Toolchain, base: Reader, changed: Reader) -> list[Addit
         if before.settings.get(file) != after.settings.get(file):
             raise LockFileError(
                 f"{shown(file)} would change settings that choose what is "
-                "installed, which nobody can approve."
+                "installed. They are not a package, so `/wonka allow` cannot "
+                "accept them. Change them on the base branch yourself, or comment "
+                "`/wonka plan <guidance>` to have Wonka do without them."
             )
     found = []
     for file, packages in sorted(after.packages.items()):
@@ -104,8 +104,9 @@ def check(
         listed = list(refused)
         more = len(listed) - _MAX_LISTED
         raise LockFileError(
-            "Nothing was installed, as it would fetch what neither the base branch "
-            f"has nor a person approved: {'; '.join(listed[:_MAX_LISTED])}"
+            "Nothing was installed, as it would fetch what the base branch does "
+            "not have and was not approved for the issue: "
+            f"{'; '.join(listed[:_MAX_LISTED])}"
             f"{f'; and {more} more' if more > 0 else ''}. "
             "If the work needs it, add it to the base branch yourself. Otherwise "
             f"undo the change in {repository}, or delete the issue's folder and "
