@@ -152,7 +152,9 @@ installer again.
 
 Each release is also published as a container image,
 `ghcr.io/moises-querol/wonka`, with git, `gh`, and uv inside, so the host only
-needs Podman and passt. The user guide's "In a container" section runs it.
+needs Podman and passt. The database and settings stay in the host's `~/.wonka`,
+which you mount into the container, so they survive upgrades. The user guide's
+"In a container" section runs it.
 
 ### Try it on one issue
 
