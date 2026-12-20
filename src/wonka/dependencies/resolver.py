@@ -8,11 +8,15 @@ lock files itself, and refuses facts that do not cover exactly the difference.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+import shutil
+from collections.abc import Iterator, Mapping, Sequence, Set
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Protocol
+from pathlib import Path
 
+from wonka.dependencies import python
 from wonka.dependencies.checks import Resolved
+from wonka.dependencies.resolution import Request, Resolver
 from wonka.lockfiles import rule
 from wonka.lockfiles.model import Package, Reader, join, places, shown
 from wonka.toolchain import (
@@ -27,47 +31,10 @@ from wonka.toolchain import (
     Toolchain,
 )
 
-
-@dataclass(frozen=True)
-class Request:
-    """A package a plan asks for, its name and range checked to be plain ones.
-
-    `version` is empty for any version, and `folder` is a toolchain's.
-    """
-
-    name: str
-    version: str
-    folder: str
-    development: bool
-
-
-@dataclass(frozen=True)
-class Resolution:
-    """What a resolver answers.
-
-    `files` maps each file it changes, by its path from the repository's root,
-    to its new text. `packages` holds the registry's facts on each package the
-    lock file gains, the ones other packages need included.
-    """
-
-    files: Mapping[str, str]
-    packages: Sequence[Resolved]
-
-
-class Resolver(Protocol):
-    """Resolves the requests for one toolchain's folder, running no package's code.
-
-    `base` reads the base branch's files. The answer should be the same while
-    those files and the registry are. A failure raises `ValueError`.
-    """
-
-    def __call__(
-        self, base: Reader, toolchain: Toolchain, requests: Sequence[Request]
-    ) -> Resolution: ...
-
-
 # By toolchain name. A language without one leaves new packages to a person.
-RESOLVERS: dict[str, Resolver] = {}
+RESOLVERS: dict[str, Resolver] = {PYTHON: python.resolve}
+# Where a resolver works, in the issue's folder as the clone is.
+_FOLDER = "resolving"
 # The only files a resolver may change, in its folder or one above it.
 _FILES = {
     PYTHON: ("pyproject.toml", "uv.lock"),
@@ -96,9 +63,15 @@ def digest(text: str) -> str:
 
 
 def resolve(
-    base: Reader, toolchains: Sequence[Toolchain], requests: Sequence[Request]
+    base: Reader,
+    toolchains: Sequence[Toolchain],
+    requests: Sequence[Request],
+    issue_folder: Path,
+    builds: Set[str] = frozenset(),
 ) -> Outcome:
     """Resolve the requests and verify the result against the lock files.
+
+    `builds` holds the digests of the packages that may be built for it.
 
     Raises `ValueError` when a resolver fails, changes another file or a
     setting, or gives facts on other packages than the ones that are new.
@@ -119,7 +92,8 @@ def resolve(
     resolved: list[Resolved] = []
     for toolchain in used:
         own = [item for item in requests if item.folder == toolchain.folder]
-        resolution = RESOLVERS[toolchain.name](read, toolchain, own)
+        with _working_folder(issue_folder) as folder:
+            resolution = RESOLVERS[toolchain.name](read, toolchain, own, folder, builds)
         _check_files(toolchain, resolution.files)
         for path in resolution.files:
             read_base(path)
@@ -131,6 +105,18 @@ def resolve(
         for addition in rule.additions(toolchain, read_base, read)
     )
     return Outcome(files, inputs, tuple(additions), _facts(resolved, additions))
+
+
+@contextmanager
+def _working_folder(issue_folder: Path) -> Iterator[Path]:
+    """Give an empty folder, also after a run that died, and remove it again."""
+    folder = issue_folder / _FOLDER
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _check_files(toolchain: Toolchain, files: Mapping[str, str]) -> None:

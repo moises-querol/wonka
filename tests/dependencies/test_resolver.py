@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fake_dependencies import FakeRegistry, locked, package
 from helpers import PYTHON_DEFAULTS
 
 from wonka.dependencies.checks import Resolved
+from wonka.dependencies.resolution import Request, Resolution
 from wonka.dependencies.resolver import (
     RESOLVERS,
     Outcome,
-    Request,
-    Resolution,
     digest,
     resolve,
 )
@@ -24,9 +25,41 @@ BASE = {"uv.lock": "version = 1\n" + locked("h11", "0.15.0")}
 HTTPX = Request("httpx", "", ".", development=False)
 
 
+@pytest.fixture(autouse=True)
+def issue_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
 def _resolve(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., object]) -> Outcome:
     monkeypatch.setitem(RESOLVERS, PYTHON, answer)
-    return resolve(BASE.get, (PYTHON_DEFAULTS,), (HTTPX,))
+    return resolve(BASE.get, (PYTHON_DEFAULTS,), (HTTPX,), Path.cwd())
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_resolver_gets_an_empty_folder_that_is_removed_again(
+    monkeypatch: pytest.MonkeyPatch, issue_folder: Path, fails: bool
+) -> None:
+    stale = issue_folder / "resolving" / "left"
+    stale.mkdir(parents=True)
+    seen = []
+
+    def answer(*args: Any) -> Resolution:
+        folder = args[3]
+        seen.append((folder.parent, list(folder.iterdir())))
+        (folder / "uv.lock").write_text("", encoding="utf-8")
+        if fails:
+            raise ValueError("uv stopped")
+        return FakeRegistry().resolve(*args)
+
+    if fails:
+        with pytest.raises(ValueError, match="uv stopped"):
+            _resolve(monkeypatch, answer)
+    else:
+        _resolve(monkeypatch, answer)
+
+    assert seen == [(issue_folder, [])]
+    assert not (issue_folder / "resolving").exists()
 
 
 def _changed(

@@ -350,6 +350,8 @@ class PackageRecord(TypedDict):
     `file` is the lock file that holds it, and `earlier` the versions the base
     branch has there, empty for a new package. `named_by` says who asked for
     it: the issue's own text, only the plan, or another package that needs it.
+    `needs_build` says only building it tells which packages it needs, so the
+    list may lack some and nothing approves it.
     """
 
     file: str
@@ -365,6 +367,8 @@ class PackageRecord(TypedDict):
     hash_verified: bool | None
     has_wheel: bool | None
     runs_code: bool | None
+    withdrawn: bool
+    needs_build: bool
 
 
 class ReportRecord(TypedDict):

@@ -8,7 +8,14 @@ from datetime import datetime
 from wonka.config import DependencySettings
 from wonka.dependencies.checks import Check
 from wonka.dependencies.listing import code, failure_text, summary
-from wonka.dependencies.record import check, list_key, refusing, reports, waits
+from wonka.dependencies.record import (
+    check,
+    incomplete,
+    list_key,
+    refusing,
+    reports,
+    waits,
+)
 from wonka.git import Comment
 from wonka.workspace.log import (
     DecisionRecord,
@@ -66,7 +73,15 @@ def allow(
             f"Nothing was approved, since these checks fail:\n\n{failed}\n\n"
             "The status comment shows the command that accepts them."
         )
-    _record(log, record, decision, approved=not failed)
+    partial = incomplete(record)
+    _record(log, record, decision, approved=not failed and not partial)
+    if partial and not failed:
+        return (
+            "Wonka recorded what you accepted, and installed nothing yet. At its "
+            "next run it builds the packages that fail "
+            f"{code(Check.BUILD.value)} to learn what they need, then checks "
+            "the whole list."
+        )
     if failed:
         return (
             "Wonka recorded what you accepted, but approved and installed nothing, "
@@ -86,7 +101,7 @@ def approve_passing(
 
     `outage` is why OSV did not answer just now, which fails its check.
     """
-    if refusing(check(log, record, settings, now, outage)):
+    if incomplete(record) or refusing(check(log, record, settings, now, outage)):
         return False
     decision: DecisionRecord = {
         "by": None,

@@ -23,6 +23,7 @@ from langchain_core.tools import tool
 from wonka import sandbox, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
 from wonka.dependencies.osv import OSV_URL, known_reports
+from wonka.dependencies.pypi import PYPI_URL, check_reachable
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
@@ -323,38 +324,42 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
         )
 
 
-OSV = "OSV"
-# A well-known package with known reports, so both of OSV's requests are made.
-_OSV_PROBE = Package(PYTHON, "requests", "2.31.0")
+OSV, PYPI = "OSV", "PyPI"
+# A well-known release with known reports, so both of OSV's requests are made.
+_PROBE = Package(PYTHON, "requests", "2.31.0")
 
 
-def _osv(checklist: Checklist, loaded: Config | None) -> None:
-    """Check that this host can ask OSV about packages, before an issue needs it."""
-    if loaded is None:
-        checklist.add(
-            State.NOT_VERIFIED,
-            OSV,
-            "the config file is invalid, so its [dependencies] cannot be read",
-        )
-        return
-    if loaded.dependencies.new_packages == "never":
-        checklist.add(
-            State.NOT_VERIFIED,
-            OSV,
-            'not needed: [dependencies] new_packages is "never", so Wonka adds none',
-        )
-        return
+def _package_sources(checklist: Checklist, loaded: Config | None) -> None:
+    """Check that this host can ask about packages, before an issue needs it."""
 
-    def ask() -> str:
-        known_reports([_OSV_PROBE])
+    def ask_osv() -> str:
+        known_reports([_PROBE])
         return f"{OSV_URL} answers"
 
-    checklist.run(
-        OSV,
-        ask,
-        f"Let this host reach {OSV_URL}: without it new packages fail that "
-        'check. Or set [dependencies] new_packages = "never".',
-    )
+    def ask_pypi() -> str:
+        check_reachable(_PROBE.package_version)
+        return f"{PYPI_URL} answers"
+
+    for name, url, ask in ((OSV, OSV_URL, ask_osv), (PYPI, PYPI_URL, ask_pypi)):
+        if loaded is None:
+            checklist.add(
+                State.NOT_VERIFIED,
+                name,
+                "the config file is invalid, so its [dependencies] cannot be read",
+            )
+        elif loaded.dependencies.new_packages == "never":
+            checklist.add(
+                State.NOT_VERIFIED,
+                name,
+                'not needed: [dependencies] new_packages is "never"',
+            )
+        else:
+            checklist.run(
+                name,
+                ask,
+                f"Let this host reach {url}: without it new packages fail their "
+                'checks. Or set [dependencies] new_packages = "never".',
+            )
 
 
 LEFTOVER_CONTAINERS = "leftover sandbox containers"
@@ -552,7 +557,7 @@ def local_checks(
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)
     _leftover_containers(checklist, loaded)
-    _osv(checklist, loaded)
+    _package_sources(checklist, loaded)
     return account, _models(checklist)
 
 

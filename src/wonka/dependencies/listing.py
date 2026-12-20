@@ -20,6 +20,7 @@ from wonka.dependencies.record import (
     check,
     exempted_version,
     failed,
+    incomplete,
     package,
     refusing,
     reports,
@@ -55,11 +56,16 @@ MEANINGS = {
     "that was checked.",
     Check.SOURCE: "Wonka cannot vouch for where the package comes from.",
     Check.CODE: "installing it may run code of its own, with a network.",
+    Check.BUILD: "its build code runs in the sandbox, with a network, while Wonka is "
+    "still working out the list. Nothing is installed yet: Wonka then checks the "
+    "packages it needs too, and may ask again.",
     Check.WHEEL: "installing it runs its build code with a network, and that build "
     "may fetch packages that no lock file pins and no check covers.",
     Check.DATE: "Wonka cannot tell how old the version is, so it may be one that "
     "nobody has examined yet.",
     Check.AGE: "the version is so new that a problem in it may not be known yet.",
+    Check.WITHDRAWN: "its publisher took the release back, often because it is broken "
+    "or unsafe.",
     Check.OSV: "known vulnerabilities and malware reports may have been missed.",
     Check.VULNERABILITY: "the vulnerability comes with the package.",
 }
@@ -212,14 +218,27 @@ def _failure_line(version: PackageVersion, failure: Failure) -> str:
     return f"- {label(version)}: {reason}"
 
 
-def _answer(results: Sequence[Checked], settings: DependencySettings) -> str:
-    """Say what to comment for the list to be approved."""
+def _answer(
+    results: Sequence[Checked], settings: DependencySettings, *, partial: bool
+) -> str:
+    """Say what to comment for the list to be approved, or first completed."""
     failures = [failure for _, failure in refusing(results)]
     names = " ".join(dict.fromkeys(failure.name for failure in failures))
+    if partial and not names:
+        return (
+            "Every failed check is accepted, so at its next run Wonka builds the "
+            f"packages that only a build can tell about. Or comment {_REPLAN} to "
+            "change the list."
+        )
     if names:
+        goal = (
+            "only to have Wonka build what it must and complete this list"
+            if partial
+            else "and approve exactly this list"
+        )
         text = (
             "To accept every failed check above, for these exact packages and this "
-            "issue only, and approve exactly this list, comment:\n\n"
+            f"issue only, {goal}, comment:\n\n"
             f"```text\n{_ALLOW} "
             f"{names}\n```\n\nLeave out what you do not accept, and nothing is "
             f"installed. Or comment {_REPLAN} to change the list."
@@ -247,6 +266,7 @@ def listing(
 ) -> Listing:
     """Show every package, report, and failed check, and the command to answer with."""
     results = check(log, record, settings, now)
+    partial = incomplete(record)
     accepted = [
         (result.resolved.package.package_version, failure)
         for result in results
@@ -266,11 +286,11 @@ def listing(
         _headed("**Known reports:**", known),
         _headed("**Accepted on this issue:**", waived),
         _failed_checks(results),
-        _answer(results, settings),
+        _answer(results, settings, partial=partial),
     )
     return Listing(
         "\n\n".join(part for part in parts if part),
-        not refusing(results),
+        not refusing(results) and not partial,
         failed(results),
     )
 

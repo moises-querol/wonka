@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from wonka.dependencies import osv
+from wonka.dependencies import osv, web
 from wonka.dependencies.osv import OsvError, Report, known_reports
 from wonka.lockfiles.model import Package
 from wonka.toolchain import GO, NODE, PYTHON, RUST
@@ -204,7 +204,7 @@ def test_a_passing_failure_is_retried(failure: httpx2.Response | Exception) -> N
 
 def test_waits_between_retries_grow(monkeypatch: pytest.MonkeyPatch) -> None:
     waits: list[float] = []
-    monkeypatch.setattr(osv, "sleep", waits.append)
+    monkeypatch.setattr(web, "sleep", waits.append)
 
     with pytest.raises(OsvError, match="it answered 503"):
         FakeOsv(answers=[httpx2.Response(503)] * 4).reports(LODASH)
@@ -294,15 +294,15 @@ def test_a_malformed_report_is_an_error(record: dict[str, Any]) -> None:
 def test_an_answer_over_the_size_limit_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(osv, "_MAX_BYTES", 10)
+    monkeypatch.setattr(web, "MAX_BYTES", 10)
 
     with pytest.raises(OsvError, match="too large"):
         FakeOsv().reports(LODASH)
 
 
 def test_the_whole_check_has_a_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = iter([0, 0, 0, osv._MAX_SECONDS + 1])
-    monkeypatch.setattr(osv, "monotonic", lambda: next(clock))
+    clock = iter([0, 0, 0, web.MAX_SECONDS + 1])
+    monkeypatch.setattr(web, "monotonic", lambda: next(clock))
     fake = FakeOsv({"lodash": ["GHSA-a"]}, {"GHSA-a": {}})
 
     with pytest.raises(OsvError, match="seconds"):
