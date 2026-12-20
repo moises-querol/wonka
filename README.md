@@ -16,7 +16,7 @@ request** for you to review.
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#set-up-wonka-for-your-team">Install</a> ·
+  <a href="#what-you-need">Requirements</a> ·
   <a href="https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md">User guide</a> ·
   <a href="https://github.com/moises-querol/wonka/blob/main/docs/FAQ.md">FAQ</a> ·
   <a href="#get-help">Get help</a>
@@ -31,20 +31,50 @@ build and on the final review.
 
 ## Quick start
 
-On Linux or macOS, with a model provider's API key:
+One person installs Wonka, on a Linux or macOS machine, and runs it for the
+whole team. If yours already runs it, skip to
+[Use Wonka on your team](#use-wonka-on-your-team). Check
+[what you need](#what-you-need) first.
 
-```bash
-# Install Wonka and the tools it needs, then answer the setup questions
-curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
+1. **Install Wonka.** The installer adds the tools that are missing, then
+   starts `wonka setup`. Run it again to update Wonka.
 
-wonka doctor https://github.com/<owner>/<repository>                  # check the setup and access
-wonka plan https://github.com/<owner>/<repository>/issues/<number>    # write a plan and read it
-wonka apply https://github.com/<owner>/<repository>/issues/<number>   # carry it out and open a pull request
-```
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
+   ```
 
-[Set up Wonka for your team](#set-up-wonka-for-your-team) explains each step,
-and how to have Wonka pick up labelled issues by itself. If your team already
-runs Wonka, skip the install and label an issue, as the next section says.
+2. **Answer the setup questions:** your GitHub login, your model and its key,
+   how pull requests open, and the repositories to create the issue label on.
+   To change an answer later, run setup again:
+
+   ```bash
+   wonka setup
+   ```
+
+3. **Check that Wonka can reach your repository.** A `[FAIL]` line says what
+   to fix.
+
+   ```bash
+   wonka doctor https://github.com/<owner>/<repository>
+   ```
+
+4. **Plan one issue.** Wonka prints the plan and changes nothing on GitHub. To
+   change the plan, run `wonka plan --edit <issue-url>`.
+
+   ```bash
+   wonka plan https://github.com/<owner>/<repository>/issues/<number>
+   ```
+
+5. **Carry out the plan.** This takes a few minutes and ends with the URL of
+   the pull request. After you review it, run the same command again to have
+   Wonka address your comments.
+
+   ```bash
+   wonka apply https://github.com/<owner>/<repository>/issues/<number>
+   ```
+
+Once that works, [keep Wonka running](#keep-wonka-running) so it picks up
+labelled issues by itself.
 
 ## Use Wonka on your team
 
@@ -81,34 +111,20 @@ base branch, not on one of your issues.
 ## What Wonka does for you
 
 - **Plans before it codes.** Each plan has acceptance criteria, and a separate
-  review checks the code against them. Steps only you can do are listed in the
-  pull request.
-- **Sees the pull request through.** It runs the repository's tests, then
-  answers review comments and fixes failed CI checks and conflicts. Work it
-  cannot finish becomes a draft that lists what is unmet. With `[github]
-  auto_merge` set, it merges small work itself.
-- **Installs only what is approved.** Wonka adds the Python, Node, Go, and Rust
-  packages an issue needs, at once when each passes its checks for malware, vulnerabilities, and
-  age. Otherwise its status comment says what failed, and you comment
-  `/wonka allow <name>...` to accept it.
-- **Splits large issues**, even across repositories, into sub-issues it works
-  on, and files problems it cannot solve as `bug` or `question` issues.
+  review checks the code against them. An issue too large for one pull request
+  is split into sub-issues.
+- **Sees the pull request through.** It runs the repository's tests, answers
+  review comments, and fixes failed CI checks and conflicts. Work it cannot
+  finish becomes a draft that lists what is unmet.
 - **Follows your rules and learns your repository**, from `AGENTS.md`,
   `CONTRIBUTING.md`, and your Agent Skills, and from mistakes caught in review,
   which become lessons for later issues.
-- **Keeps costs in view.** You pick a model for each job, see the tokens each
-  issue used, estimate a milestone before it starts, and can set a daily token
-  limit for each repository.
-- **Keeps little.** It deletes an issue's clone when the issue finishes and its
-  records 30 days later, and `[retention]` can shorten that. Only its lessons,
-  its token usage, and the history estimates read stay.
+- **Leaves you in control.** You pick the models, see the tokens each issue
+  used, and can set a daily limit for each repository. New packages are checked
+  for malware, vulnerabilities, and age, and one that fails waits for your
+  approval.
 
-## Set up Wonka for your team
-
-One person installs Wonka and runs it for everyone, on a machine that stays
-on. The rest of the team only uses it from GitHub.
-
-### What you need
+## What you need
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
   tests pass. Wonka detects Python from a committed `uv.lock` that includes
@@ -124,90 +140,32 @@ on. The rest of the team only uses it from GitHub.
 - Linux or macOS, with [git](https://git-scm.com/downloads) 2.38 or later, the
   [GitHub CLI](https://cli.github.com/) (`gh`),
   [Podman](https://podman.io/docs/installation), and
-  [passt](https://passt.top/). The installer below installs the missing ones
-  with apt, dnf, or Homebrew.
+  [passt](https://passt.top/). The installer adds the missing ones
+  with apt, dnf, or Homebrew, and Python 3.11 or later when the system has none.
 
 Wonka runs the repository's own code, in every language, in a disposable
 Podman container of its toolchain's image, never on its machine. The user
 guide's safety rules say what the container can reach.
 
-### Install and set up
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
-```
-
-The installer installs the missing tools and Wonka, then runs `wonka setup`.
-Homebrew has no passt: on macOS, Podman runs containers in a Podman machine,
-which provides it. Without apt, dnf, or Homebrew, the installer names the
-packages to install by hand; run it again once they are in.
-
-`wonka setup` asks for the GitHub login, your model and its key, how pull
-requests open, and the repositories to create the issue label on. It ends by
-running the local checks: one `[PASS]` or `[FAIL]` line each, then how many
-passed, failed, and could not be verified. Wonka needs Python 3.11 or later,
-which the installer fetches when the system has none. To update Wonka, run the
-installer again.
-
-Each release is also published as a container image,
-`ghcr.io/moises-querol/wonka`, with git, `gh`, and uv inside, so the host only
-needs Podman and passt. The database and settings stay in the host's `~/.wonka`,
-which you mount into the container, so they survive upgrades. The user guide's
-"In a container" section runs it.
-
-### Try it on one issue
-
-Before you run anything for the team, take one issue through by hand. This
-needs no server, label, or webhook, and nothing changes on GitHub until
-`wonka apply`. First check that Wonka can reach the repository:
-
-```bash
-wonka doctor https://github.com/<owner>/<repository>
-```
-
-Every line should say `[PASS]`; a `[FAIL]` line says what to fix. Then plan
-an issue:
-
-```bash
-wonka plan https://github.com/<owner>/<repository>/issues/<number>
-```
-
-Wonka clones the repository and prints the plan, which it keeps in its
-database: a summary, the steps, the tests, and the acceptance criteria the
-code will be checked against. An issue it will not take, such as one too
-vague to plan, prints `The issue was refused:` and the reason instead.
-Change anything you would do differently with
-`wonka plan --edit <issue-url>`, which opens it in your `$EDITOR`, then carry
-it out:
-
-```bash
-wonka apply https://github.com/<owner>/<repository>/issues/<number>
-```
-
-This takes a few minutes and prints its progress, then the URL of the pull
-request it opened. After you review it, run the same `apply` command again to
-have Wonka address your comments.
-
-While it runs, `wonka status` lists its step.
-
-### Turn it on for the team
+## Keep Wonka running
 
 `wonka work` takes the next action on every open issue labelled `wonka`, and
 on the sub-issues it filed for them: it plans and implements new issues, and
 follows up on pull requests. `wonka serve` acts on GitHub webhooks as they
-arrive. Try it once by hand:
+arrive. Try a pass by hand:
 
 ```bash
 wonka work <owner>/<repository>
 ```
 
-To keep both running, the repository ships systemd user units in `deploy/`;
-the user guide installs them on a server and covers cron instead, webhooks,
-and spending caps. Give Wonka its own GitHub App or machine user, as it also
-explains: GitHub does not let a token's owner approve the pull requests Wonka
-opens with it.
+To keep both running on a machine that stays on, the repository ships systemd
+user units in `deploy/`. The user guide installs them, and covers cron,
+webhooks, spending caps, and running Wonka from its container image instead.
+Give Wonka its own GitHub App or machine user, as the guide also explains:
+GitHub does not let a token's owner approve the pull requests Wonka opens with
+it.
 
-### Commands
+## Commands
 
 | Command | What it does |
 | --- | --- |
@@ -216,19 +174,12 @@ opens with it.
 | `wonka plan <issue-url>` | Writes and prints an issue's plan |
 | `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
-| `wonka serve` | Acts on GitHub webhooks as they arrive |
-| `wonka estimate <owner>/<repository>` | Estimates the tokens and finish date of the open work |
-| `wonka status` | Lists the issues in progress, with their pull requests and tokens, and when `work` last finished a pass |
-| `wonka usage` | Shows the tokens used per day, hour, model, role, or issue, and what is left of the daily limit |
-| `wonka log <issue-url>` | Prints an issue's log as JSON |
-| `wonka lessons <owner>/<repository>` | Prints the lessons learned on a repository |
-| `wonka clean` | Deletes what finished issues leave behind |
-| `wonka sandbox <issue>` | Opens an issue's clone in its container |
-| `wonka db <action>` | Shows, upgrades, or downgrades the database's schema |
+| `wonka status` | Lists the issues in progress, with their pull requests and tokens |
 
-`wonka <command> --help` lists a command's options, and the user guide explains
-them. Add `--debug` to any command for the full log, and run `wonka --version` to
-see which version is installed.
+`wonka --help` lists every command, and `wonka <command> --help` its options.
+The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)
+explains them, with the ones for token usage, estimates, logs, lessons, and
+cleaning up.
 
 ## Use Wonka's skills in your own agent
 

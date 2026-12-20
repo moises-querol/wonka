@@ -1,6 +1,6 @@
 # Security policy
 
-## Reporting a vulnerability
+## 1. Reporting a vulnerability
 
 Report a vulnerability privately through GitHub's private vulnerability
 reporting: on the repository's **Security** tab, choose **Report a
@@ -12,13 +12,13 @@ version (`wonka --version`). Use synthetic files and test accounts; never send
 real credentials or tokens. The maintainers aim to answer within a week, and
 credit you in the release notes when the fix is released unless you ask not to be.
 
-## Supported versions
+## 2. Supported versions
 
 Only the latest release on PyPI (`wonka-factory`) gets security fixes. Wonka is
 in alpha, so a fix ships in a new release rather than as a backport to an older
 one.
 
-## Data handling
+## 3. Data handling
 
 Wonka keeps on its own host the clones of the repositories it works on, and in
 its database each issue's log and plan and the lessons it learned. By default
@@ -28,7 +28,7 @@ once an issue finishes. The user guide's **Data Wonka keeps** section lists
 each kind of data and when it goes. What the model providers keep depends on
 the operator's agreement with each one.
 
-## Scope
+## 4. Scope
 
 In scope is anything that lets someone make Wonka act beyond what the user
 guide's safety rules allow, such as:

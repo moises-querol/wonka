@@ -1,6 +1,6 @@
 # Contributing to Wonka
 
-## Set up
+## 1. Set up
 
 Work from a checkout:
 
@@ -28,7 +28,7 @@ whitespace, apply Ruff's fixes and format to `src/` and `tests/`, and stop on
 invalid YAML or TOML, large files, or a private key. Every hook runs a tool
 locked in `uv.lock`, so they work offline.
 
-### Dev mode
+### 1.1 Dev mode
 
 `WONKA_DEV=1`, in the environment or a worktree's `.env`, turns on dev mode
 for `uv run wonka`. It changes one thing: trying a branch's code on your real
@@ -50,7 +50,7 @@ workspace never upgrades `wonka.db` past what the installed Wonka reads.
   branch is done with it.
 - Add any new effect of dev mode to this list.
 
-## Commands
+## 2. Commands
 
 ```bash
 make test       # uv run pytest -n auto
@@ -68,7 +68,7 @@ is written from the code; after changing a key, write it again with
 `uv run python -m wonka.repository_schema > docs/schema/wonka.v1.json`, or a
 test fails.
 
-## Add a schema migration
+## 3. Add a schema migration
 
 The store's schema changes only through an Alembic revision:
 
@@ -104,7 +104,7 @@ To add one:
    check` finds nothing to do, then try `uv run alembic downgrade -1` and
    `uv run alembic upgrade head` on the scratch database.
 
-## Measure the store at a team's volume
+## 4. Measure the store at a team's volume
 
 `scripts/store_scale.py` builds a store at the head schema with generated
 issues, then times `save_log` and the estimate's history
@@ -130,7 +130,7 @@ uv run python scripts/store_scale.py measure reports/store-scale-workspace
 - Timings varied up to 1.7x between two runs on one workstation, so compare
   plans and orders of magnitude, not milliseconds.
 
-## Release a version
+## 5. Release a version
 
 Wonka is published to PyPI as `wonka-factory`; the import package and the
 command stay `wonka`. To release:
@@ -153,7 +153,7 @@ command stay `wonka`. To release:
 A tag that does not match the version in `pyproject.toml` fails the build
 and publishes nothing.
 
-### One-time release setup
+### 5.1 One-time release setup
 
 Only a maintainer can do this, in the PyPI, TestPyPI, and GitHub settings:
 
@@ -171,7 +171,7 @@ publisher. No PyPI token is stored anywhere. The image pushes with the run's
 own `GITHUB_TOKEN`; its first push creates the `wonka` package on GHCR,
 private until a maintainer makes it public in the package's settings.
 
-## Agent skills
+## 6. Agent skills
 
 Each folder under [`skills/`](skills/) is one skill in the Agent Skills
 format: a `SKILL.md` whose front matter has only the format's fields, with
@@ -185,7 +185,7 @@ any agent can follow:
   with its standard library only. A skill may use a `wonka` command when one
   is reachable, as `manage-wonka` does, but must work without it.
 
-## Issues, commits, and pull requests
+## 7. Issues, commits, and pull requests
 
 Issues and pull requests use the templates in [`.github/`](.github/). Code
 style, commit messages, and documentation rules are in
