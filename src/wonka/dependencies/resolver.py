@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from wonka.dependencies import python
+from wonka.dependencies import node, python
 from wonka.dependencies.checks import Resolved
 from wonka.dependencies.resolution import Request, Resolver
 from wonka.lockfiles import rule
@@ -32,7 +32,10 @@ from wonka.toolchain import (
 )
 
 # By toolchain name. A language without one leaves new packages to a person.
-RESOLVERS: dict[str, Resolver] = {PYTHON: python.resolve}
+RESOLVERS: dict[str, Resolver] = {
+    PYTHON: python.resolve,
+    NODE: node.resolve,
+}
 # Where a resolver works, in the issue's folder as the clone is.
 _FOLDER = "resolving"
 # The only files a resolver may change, in its folder or one above it.

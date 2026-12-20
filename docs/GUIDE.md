@@ -161,7 +161,7 @@ wonka doctor [issue-or-repository-url] [--models]
 
 | Checks | When |
 | --- | --- |
-| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that this host reaches OSV and PyPI, unless `[dependencies]` `new_packages` is `never`; each role's profile, model, effort, step limit, and key | Always |
+| `git`, `gh`, and `uv`; `.env` and the config file; the GitHub identity; the workspace; prompt overrides; that `podman` is installed, and in a container that `CONTAINER_HOST` names the host's Podman socket; the runtime `[sandbox]` `runtime` names, when set; Python's image, which must be one its registry lets this machine pull, and run without a network; the labelled sandbox containers a killed run left behind, which `wonka clean` removes; the retention in force, as [Data Wonka keeps](#data-wonka-keeps) describes; that this host reaches OSV, PyPI, and the npm registry, unless `[dependencies]` `new_packages` is `never`; each role's profile, model, effort, step limit, and key | Always |
 | Read access to the repository: issue and comments, pull requests, check runs and commit statuses, clone access, that the token may create issues, sub-issues, and blocked-by links (issues turned on, and Issues write for an App or at least the triage role for a user), the base branch, and the detected toolchain's lock file: `uv.lock` includes pytest for Python, `go.sum` or `go.mod` is readable for Go, `Cargo.lock` is committed for Rust, failing for a `Cargo.toml` without it, `package.json` has a test script for Node, or the repository's section names its commands; the toolchain of each top-level or listed folder, and the image each one resolves to; and a warning for a language no toolchain runs | With a URL |
 | One small request per model, proving the key, the model name, and tool calling | With `--models` |
 
@@ -229,10 +229,10 @@ by hand. A check that needs Docker or the network, which Wonka's sandbox lacks,
 is planned as a CI job, such as one with a `services:` container, rather than
 left to you to run; only the workflow edit is yours.
 
-**New packages.** A plan may ask for Python packages under `## Dependencies`,
+**New packages.** A plan may ask for Python and Node packages under `## Dependencies`,
 and Wonka adds or updates them itself, as
 [Approving packages](#approving-packages) says. Packages of any other language
-go under `## For a person`, and so do Python ones when `new_packages` is
+go under `## For a person`, and so do these when `new_packages` is
 `never` or the folder has an install command of its own.
 
 **Refused issues.** Wonka refuses an issue whose purpose:
@@ -772,10 +772,10 @@ issue or in its pull request's conversation:
 
 ### Approving packages
 
-When a plan lists Python packages under `## Dependencies`, Wonka installs them
-only once the exact result is approved:
+When a plan lists packages under `## Dependencies`, Wonka installs them only
+once the exact result is approved:
 
-1. Wonka has uv work out what the plan asks for and checks every package that is new
+1. Wonka has uv or npm work out what the plan asks for and checks every package that is new
    or changed, including the ones other packages need. The
    `[dependencies]` settings say how strictly.
 2. When every package passes every check, Wonka approves the list itself and
@@ -808,7 +808,7 @@ You can accept any failed check, but only by its name. No setting and no
 | `unknown_code` | Is not known to run no code of its own | Installing it may run its code, with a network |
 | `needs_build` | Is a Python package that must be built to learn what it needs | Its build code runs in the sandbox, with a network, while Wonka is still working out the list |
 | `no_wheel` | Is a Python package without a wheel that fits the sandbox | Its build code runs with a network, and may fetch packages no lock file pins and no check covers |
-| `withdrawn` | Is a release its publisher took back, which PyPI calls yanked | The publisher advises against this version, often because it is broken |
+| `withdrawn` | Is a release its publisher took back, which PyPI calls yanked and npm unpublished | The publisher advises against this version, often because it is broken |
 | `bad_date` | Has no release date, or one in the future | Wonka cannot tell how old the version is |
 | `too_new` | Was released less than `min_age_days` ago | A problem in it may not be known yet |
 | `no_osv` | Could not be looked up in OSV | Known vulnerabilities and malware may have been missed; once OSV answers, its reports count |
@@ -852,6 +852,35 @@ For Python, Wonka runs uv on the base branch's `pyproject.toml` and `uv.lock`:
   comment `/wonka plan <guidance>`.
 - **When PyPI does not answer,** its packages fail `no_hash` and `bad_date`,
   and the next run asks again.
+
+For Node, Wonka runs npm on the base branch's `package.json`,
+`package-lock.json`, and `.npmrc`:
+
+- **Versions.** Locked packages keep theirs unless a new package needs another,
+  but one the plan names moves to the newest version its range allows. npm
+  prefers versions older than `min_age_days`, and takes a newer one, which then
+  fails `too_new`, only when no older one fits. A project whose `.npmrc` sets
+  `before` or `min-release-age` keeps that instead.
+- **Where they go.** Into the `package.json` of the folder the plan names, which
+  for a workspace is its root. A package that is in `dependencies` already
+  stays there, also when the plan asks for it for development.
+- **Ranges** are npm's, such as `^1.2`, `~1.2.3`, `>=1.2 <2`, or `1.x`. A tag such
+  as `latest`, an alias, or an address is rejected.
+- **Install scripts** do not run while Wonka works out the list, which says for
+  each package whether it has one. They run at the install, with a network. The
+  list says "no" only when both the lock file and the registry do; when they
+  leave it open, as a lock file of version 1 always does, the package fails
+  `unknown_code`.
+- **Bundled packages,** which come inside the archive of another, fail `no_hash`,
+  `other_source`, `unknown_code`, and `bad_date`, as no registry vouches for
+  them. Tailwind CSS 4 brings some.
+- **What stops the issue** with an error: an `npm-shrinkwrap.json`, peer
+  dependencies that conflict, and a package made for another platform than
+  Linux alone. The error gives npm's code but not its message, as that may
+  quote `.npmrc`. A private registry that needs a token cannot answer, as the
+  sandbox gets none.
+- **Deprecated versions** pass, as npm marks many that are only old.
+- **When the npm registry does not answer,** its packages fail as with PyPI.
 
 ### Cancelling
 
@@ -2124,10 +2153,10 @@ describes.
 **Dependencies**
 
 Which new packages Wonka [installs](#approving-packages), and how strictly it
-checks them. Wonka adds Python packages only. Unless `new_packages` is `never`,
-this host must reach `https://api.osv.dev`, where the known reports come from,
-and `https://pypi.org`, which says when each file was released. Only this
-config file sets them, never a repository's own settings.
+checks them. Wonka adds Python and Node packages only. Unless `new_packages` is
+`never`, this host must reach `https://api.osv.dev`, where the known reports
+come from, and the registries that say when each version was released:
+`https://pypi.org` and `https://registry.npmjs.org`. Only this config file sets them, never a repository's own settings.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

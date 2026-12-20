@@ -49,8 +49,13 @@ def _recorded(
     command: list[str],
     image: str,
     run: Callable[[], subprocess.CompletedProcess[str]],
+    *,
+    private: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Run one step, reporting how it ended even when it raises."""
+    """Run one step, reporting how it ended even when it raises.
+
+    A `private` one reports nothing it printed.
+    """
     entry: CodeStep = {
         "step": step,
         "command": command,
@@ -70,7 +75,7 @@ def _recorded(
             entry["error"] = log_tail(str(error))
             raise
         entry["exit_code"] = result.returncode
-        if result.returncode:
+        if result.returncode and not private:
             entry["output_tail"] = log_tail(f"{result.stdout}{result.stderr}")
     return result
 
@@ -139,12 +144,20 @@ def _install(repository: Path, toolchain: Toolchain, timeout: int) -> None:
 
 
 def resolve_packages(
-    folder: Path, toolchain: Toolchain, command: list[str], timeout: int
+    folder: Path,
+    toolchain: Toolchain,
+    command: list[str],
+    timeout: int,
+    *,
+    private: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a package manager on a copy of the manifests, as an install runs."""
+    """Run a package manager on a copy of the manifests, as an install runs.
+
+    The log keeps nothing a `private` one prints, as that may hold a secret.
+    """
     run = partial(sandbox.install, folder, toolchain.image, command, toolchain, timeout)
     try:
-        return _recorded("install", command, toolchain.image, run)
+        return _recorded("install", command, toolchain.image, run, private=private)
     except subprocess.TimeoutExpired as error:
         raise ValueError(
             f"{shlex.join(command[:2])}{toolchain.place} did not finish within "

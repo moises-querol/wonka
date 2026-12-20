@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from types import ModuleType
+
 import pytest
 from helpers import check_lines, config_file, configure
 
 from wonka import cli
+from wonka.dependencies import npm, pypi
 from wonka.dependencies.osv import OsvError
-from wonka.dependencies.pypi import PypiError
+from wonka.dependencies.web import ApiError
 from wonka.doctor import command as doctor
 from wonka.lockfiles.model import Package
 
@@ -78,32 +81,46 @@ def test_an_invalid_config_leaves_it_unverified(
     assert asked == []
 
 
-def test_a_host_that_cannot_reach_pypi_fails(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("name", "registry", "url"),
+    [
+        ("PyPI", pypi, "https://pypi.org"),
+        ("npm", npm, "https://registry.npmjs.org"),
+    ],
+)
+def test_a_host_that_cannot_reach_a_registry_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    registry: ModuleType,
+    url: str,
 ) -> None:
     def unreachable(version: object) -> None:
-        raise PypiError("PyPI could not check the packages: no route.")
+        raise ApiError(f"{name} could not check the packages: no route.")
 
     assert cli.main(["doctor"]) == 0
-    assert check_lines(capsys.readouterr().out, "PyPI") == [
-        "[PASS] PyPI: https://pypi.org answers"
+    assert check_lines(capsys.readouterr().out, name) == [
+        f"[PASS] {name}: {url} answers"
     ]
-    monkeypatch.setattr(doctor, "check_reachable", unreachable)
+    monkeypatch.setattr(registry, "check_reachable", unreachable)
 
     assert cli.main(["doctor"]) == 1
 
-    (line,) = check_lines(capsys.readouterr().out, "PyPI")
-    assert line.startswith("[FAIL] PyPI: PyPI could not check the packages: no route.")
-    assert "Let this host reach https://pypi.org" in line
+    (line,) = check_lines(capsys.readouterr().out, name)
+    assert line.startswith(f"[FAIL] {name}: {name} could not check the packages: no")
+    assert f"Let this host reach {url}" in line
 
 
-def test_pypi_is_not_asked_when_no_package_is_ever_added(
+def test_no_registry_is_asked_when_no_package_is_ever_added(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[dependencies]\nnew_packages = "never"\n')
-    monkeypatch.setattr(doctor, "check_reachable", lambda version: 1 / 0)
+    for registry in (pypi, npm):
+        monkeypatch.setattr(registry, "check_reachable", lambda version: 1 / 0)
 
     assert cli.main(["doctor"]) == 0
 
-    (line,) = check_lines(capsys.readouterr().out, "PyPI")
-    assert line.startswith("[NOT VERIFIED] PyPI: not needed")
+    out = capsys.readouterr().out
+    for name in ("PyPI", "npm"):
+        (line,) = check_lines(out, name)
+        assert line.startswith(f"[NOT VERIFIED] {name}: not needed")

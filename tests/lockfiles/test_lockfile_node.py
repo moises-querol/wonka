@@ -171,3 +171,27 @@ def test_only_a_change_of_meaning_changes_the_npmrc_settings() -> None:
 def test_an_unexpected_shape_cannot_be_read(text: str) -> None:
     with pytest.raises(LockFileError, match=r"package-lock\.json cannot be read"):
         packages({"package-lock.json": text})
+
+
+def test_install_scripts_are_those_the_lock_file_marks() -> None:
+    entry = {"version": "1.0.0", "resolved": "https://registry.npmjs.org/x.tgz"}
+    text = lock(
+        {
+            "": {"hasInstallScript": True},
+            "node_modules/a": entry,
+            "node_modules/b": {**entry, "hasInstallScript": True},
+            "node_modules/c/node_modules/b": entry,
+            "node_modules/m": {"resolved": "packages/m", "link": True},
+        }
+    )
+
+    found = {package.name: runs for package, runs in node.install_scripts(text).items()}
+
+    assert found == {"a": False, "b": True}
+    assert node.install_scripts('{"lockfileVersion": 1, "dependencies": {}}') == {}
+
+
+def test_the_names_of_settings_come_without_their_values() -> None:
+    text = "; ours\n//npm.example/:_authToken = secret\nbefore=2025-01-01\nflag\n"
+
+    assert node.settings(text) == ["//npm.example/:_authToken", "before", "flag"]

@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import posixpath
 import re
-import shutil
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -36,6 +35,7 @@ from wonka.dependencies.uv_files import (
     unlock_versions,
     untold_names,
 )
+from wonka.dependencies.working_copy import fill, stamp, write
 from wonka.lockfiles import rule
 from wonka.lockfiles.model import (
     LockFileError,
@@ -184,9 +184,9 @@ def _cutoff(files: Mapping[str, str], folder: str) -> tuple[str, ...]:
         for entry in tables(parse_toml(lock), "package")
         if "registry" in table(entry, "source") and not _is_older(entry, oldest)
     }
-    options = ["--exclude-newer", _stamp(oldest)]
+    options = ["--exclude-newer", stamp(oldest)]
     for name in sorted(newer):
-        options += ["--exclude-newer-package", f"{name}={_stamp(now)}"]
+        options += ["--exclude-newer-package", f"{name}={stamp(now)}"]
     return tuple(options)
 
 
@@ -198,10 +198,6 @@ def _limits_age(files: Mapping[str, str], folder: str) -> bool:
             if any(name in own for name in _CUTOFF_SETTINGS):
                 return True
     return False
-
-
-def _stamp(time: datetime) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _is_older(entry: dict[str, Any], oldest: datetime) -> bool:
@@ -316,7 +312,7 @@ class _Work:
             path, key = self._settings()
             metadata = tell_metadata(path, files[path], key, known, told)
             files[path] += metadata.new
-        self._fill(files)
+        fill(self.folder, files)
         # A name given here may be built, were uv not told what it needs.
         allowed = [f"--no-binary-package={name}" for name in sorted(told)]
         for development in (False, True):
@@ -338,7 +334,7 @@ class _Work:
         if metadata:
             result[metadata.path] = metadata.undo(result[metadata.path])
             result[lock] = forget_metadata(result[lock], told)
-            self._write(result)
+            write(self.folder, result)
             # What uv was told is gone, so this also proves that nothing needs it.
             self._uv(["lock", "--check", "--no-build"])
         for edit in versions:
@@ -369,7 +365,7 @@ class _Work:
                 "build exactly what was accepted."
             )
         requirement = f"{package.name}=={package.version} --hash={_SHA256}{sha256}\n"
-        self._fill({join(self.toolchain.folder, _REQUIREMENTS): requirement})
+        fill(self.folder, {join(self.toolchain.folder, _REQUIREMENTS): requirement})
         options = [
             *("--no-config", "--no-deps", "--require-hashes"),
             *("--only-binary=:all:", f"--no-binary={package.name}"),
@@ -414,19 +410,6 @@ class _Work:
         project = parse_toml(self.files.get(join(self._root, _PROJECT), ""))
         wanted = string(table(project, "project"), "requires-python")
         return [f"--python={wanted}"] if wanted else []
-
-    def _fill(self, files: Mapping[str, str]) -> None:
-        """Leave only these files in the folder."""
-        shutil.rmtree(self.folder)
-        # The sandbox mounts a clone's history read-only, and uv needs none.
-        (self.folder / ".git").mkdir(parents=True)
-        self._write(files)
-
-    def _write(self, files: Mapping[str, str]) -> None:
-        for path, text in files.items():
-            target = self.folder / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8", newline="")
 
     def _read(self, path: str) -> str:
         text = confined.read_text(self.folder, path)
