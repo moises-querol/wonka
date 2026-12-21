@@ -1,0 +1,7 @@
+# Read by the Secrets step of CI, which scans the whole git history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "fake credentials the redaction tests exist to redact"
+paths = ['''^tests/test_redact\.py$''']

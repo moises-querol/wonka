@@ -13,12 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The Secrets step scans every commit, not only the last one.
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           # The oldest Python that pyproject.toml supports.
           python-version: "3.11"
       - name: Lint
         run: make lint
+      - name: Secrets
+        # gitleaks is no Python package, so it runs here and not as a
+        # pre-commit hook, which keeps `make lint` offline. Dependabot does
+        # not bump it: update the version and its checksum together.
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose .
       - name: Migrations
         # One line of schema revisions, which build exactly the schema of
         # tables.py, and whose downgrades take it all back down again.
