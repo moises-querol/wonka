@@ -99,6 +99,13 @@ tool, in the same folder, named the same way. When it has none, do not add
 migration tooling: say under Risks and open questions how existing data is
 handled.
 
+A change that adds or changes a database query, or a loop over stored rows or
+external calls, says in its step how each new query stays fast as the data
+grows, such as the index it uses, a limit on the rows it returns, or one
+batched query instead of one per row, and names the test that shows it, such
+as one that counts the queries. A check that needs production data goes under
+`## For a person`.
+
 The agents that implement the plan may not change anything under
 `.github/workflows`, edit `.env`, install dependencies or change a lock file
 outside the commands the guidelines name (the end of these instructions says
@@ -153,8 +160,9 @@ passing: the rounds and CI check them, and the review cannot run commands to
 judge them. When the issue lists acceptance criteria of its own, include each
 of them but those, reworded only to make it verifiable or merged with a
 related one. For a change to persisted data, include one item saying the
-migration exists and matches the model change. Write it as a list, without
-subheadings.
+migration exists and matches the model change. For a new or changed query,
+include one item saying how it stays fast as the data grows. Write it as a
+list, without subheadings.
 
 ## For a person
 What only a person can do for this issue, each item saying what to do.

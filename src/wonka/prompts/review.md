@@ -72,6 +72,20 @@ It is not met when a change has no migration, or its migration does not match
 the change, such as a column the model adds and the migration leaves out. Its
 `evidence` names the model change and its migration file, or what is missing.
 
+When the diff adds or changes a database query, or a loop that queries stored
+rows or calls an external service, also record this criterion, quoted exactly,
+even when the plan lists no such item:
+
+`Each new query stays fast as the data grows`
+
+It is not met when a query the diff adds filters, joins, or orders by a column
+with no index, searches with no limit, runs once per row of another result, or
+loads a whole table to filter it in code; when a loop calls an external service
+once per item where a batch or cache exists, or holds a row lock across a slow
+call; or when the models and the migrations declare different indexes. Its
+`evidence` names each such query with its file and line and why it slows down
+as the data grows, or says that none does.
+
 When the diff adds or changes code, also record this criterion, quoted exactly,
 even when the plan lists no such item:
 

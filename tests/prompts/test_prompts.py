@@ -224,6 +224,36 @@ def test_prompts_have_a_change_to_persisted_data_carry_its_migration() -> None:
     assert "even when the plan lists no such item" in review
 
 
+def test_plan_prompt_says_how_each_new_query_stays_fast() -> None:
+    plan = " ".join(PACKAGED["plan.md"].split())
+
+    assert "says in its step how each new query stays fast as the data grows" in plan
+    assert "names the test that shows it" in plan
+    assert "A check that needs production data goes under `## For a person`" in plan
+    assert "include one item saying how it stays fast as the data grows" in plan
+
+
+def test_implement_prompt_steers_away_from_queries_that_slow_down() -> None:
+    implement = " ".join(PACKAGED["implement.md"].split())
+
+    assert "Index the columns a query filters, joins, or orders by" in implement
+    assert "declare each index in both the model and its migration" in implement
+    assert "never run `LIKE '%term%'` without a limit" in implement
+    assert "Fetch related rows in one query, not one per row" in implement
+    assert "never after loading a whole table" in implement
+    assert "Batch or cache an external call made per item" in implement
+    assert "Never hold a row lock across a slow external or model call" in implement
+
+
+def test_review_prompt_fails_a_query_that_slows_as_the_data_grows() -> None:
+    review = " ".join(PACKAGED["review.md"].split())
+
+    assert "`Each new query stays fast as the data grows`" in review
+    assert "runs once per row of another result" in review
+    assert "the models and the migrations declare different indexes" in review
+    assert "names each such query with its file and line and why it slows" in review
+
+
 def test_prompts_keep_magic_numbers_out_of_the_changes() -> None:
     implement = " ".join(PACKAGED["implement.md"].split())
     review = " ".join(PACKAGED["review.md"].split())
