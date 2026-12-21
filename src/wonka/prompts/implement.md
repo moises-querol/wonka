@@ -123,6 +123,13 @@ Write code a careful maintainer of this repository would merge as it is:
   or the audit log names, in this branch's changes.
   A 0 or 1 that counts, indexes, or starts a sum, and a test's own example
   values, need no name.
+- Write queries that stay fast as the data grows. Index the columns a query
+  filters, joins, or orders by, and declare each index in both the model and
+  its migration. Limit every search, and never run `LIKE '%term%'` without a
+  limit. Fetch related rows in one query, not one per row. Filter in the
+  database, never after loading a whole table. Batch or cache an external call
+  made per item on every run. Never hold a row lock across a slow external or
+  model call.
 - Leave no unused code, commented-out code, or debugging output, and delete a
   file the change makes obsolete instead of leaving it beside its replacement.
 - A comment says why, never what; when code needs a comment to say what it
