@@ -1,0 +1,3 @@
+# The fake OpenAI key of test_an_outage_detail_has_its_credentials_redacted.
+14b41c5f08b9c3cc55b16c5f60205c7d94b27deb:tests/store/test_store_state.py:generic-api-key:78
+f80d69d5e28324f9b635debf17ed7ce42c9c56d6:tests/store/test_store_state.py:generic-api-key:78

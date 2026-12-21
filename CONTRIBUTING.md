@@ -28,6 +28,11 @@ whitespace, apply Ruff's fixes and format to `src/` and `tests/`, and stop on
 invalid YAML or TOML, large files, or a private key. Every hook runs a tool
 locked in `uv.lock`, so they work offline.
 
+CI also scans the whole git history for secrets with
+[gitleaks](https://github.com/gitleaks/gitleaks), which is not a Python package
+and so is no hook. A fake credential a test needs goes in `.gitleaksignore`, by
+the fingerprint the failed scan prints, or in the allowlist of `.gitleaks.toml`.
+
 ### 1.1 Dev mode
 
 `WONKA_DEV=1`, in the environment or a worktree's `.env`, turns on dev mode
