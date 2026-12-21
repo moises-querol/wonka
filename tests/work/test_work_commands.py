@@ -28,6 +28,8 @@ PLAN = (
     "# Plan\n\n## Steps\n1. Add it.\n\n## Acceptance criteria\n\n- The feature works\n"
 )
 SMALLER = PLAN.replace("# Plan", "# Smaller plan")
+EDITED_AT = "2000-01-02T00:00:00Z"
+EDITED_AGAIN_AT = "2000-01-03T00:00:00Z"
 
 
 @pytest.fixture
@@ -443,6 +445,83 @@ def test_a_command_on_a_file_or_in_a_review_gets_one_pointer_to_the_conversation
     assert agent_runs.model.calls[-1][0] != "triage.md"
 
 
+def place_command(github: FakeGitHub, place: str, comment: Comment) -> int:
+    """Put a comment on the issue or its pull request; return where it is."""
+    if place == "issue":
+        github.on_issue = [comment]
+        return 42
+    github.on_pull_request = [comment]
+    return 7
+
+
+def edit_replies(github: FakeGitHub) -> list[tuple[int, str]]:
+    return [
+        (number, body)
+        for number, body in github.posted.values()
+        if "ignores edits to a command" in body
+    ]
+
+
+@pytest.mark.parametrize("place", ["issue", "pull_request"])
+@pytest.mark.parametrize(
+    ("body", "outcome"), [("/wonka help", "done"), ("/wonka unknown", "refused")]
+)
+def test_an_edit_to_a_command_that_ran_is_ignored_and_answered_once(
+    in_review: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    place: str,
+    body: str,
+    outcome: str,
+) -> None:
+    number = place_command(github, place, command(301, body))
+    work()
+    agent_runs.forget()
+
+    place_command(
+        github,
+        place,
+        command(301, "/wonka plan write a new parser", updated_at=EDITED_AT),
+    )
+    assert work() == 0
+
+    ((posted_on, reply),) = edit_replies(github)
+    assert posted_on == number
+    assert f"`{body}`" in reply
+    assert "new comment" in reply
+    assert reply.endswith(REPLY_MARKER)
+    assert agent_runs.requests == []
+    log = read_log(in_review)
+    assert [(entry["id"], entry["outcome"]) for entry in log["commands"]] == [
+        (301, outcome)
+    ]
+
+    place_command(
+        github,
+        place,
+        command(301, "/wonka plan write two parsers", updated_at=EDITED_AGAIN_AT),
+    )
+    assert work() == 0
+
+    assert len(edit_replies(github)) == 1
+    assert agent_runs.requests == []
+
+
+@pytest.mark.parametrize("place", ["issue", "pull_request"])
+def test_a_command_edited_before_it_is_handled_is_read_as_it_stands(
+    in_review: StoredPlan, github: FakeGitHub, place: str
+) -> None:
+    place_command(github, place, command(301, "/wonka help", updated_at=EDITED_AT))
+
+    assert work() == 0
+    assert work() == 0
+
+    assert edit_replies(github) == []
+    assert any("| Command | Effect |" in text for text in notices(github))
+    entry = read_log(in_review)["commands"][-1]
+    assert (entry["id"], entry["outcome"]) == (301, "done")
+
+
 def supersede_with(
     agent_runs: FakeAgentRuns, github: FakeGitHub, plan: str = SMALLER
 ) -> None:
@@ -574,6 +653,7 @@ def test_cancel_on_a_pull_request_records_the_hold_and_can_resume(
         "id": 201,
         "command": "cancel",
         "outcome": "done",
+        "updated_at": "2000-01-01T00:00:00Z",
     }
     agent_runs.forget()
     assert work() == 0

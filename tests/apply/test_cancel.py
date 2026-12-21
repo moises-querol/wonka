@@ -26,7 +26,13 @@ def test_cancel_uses_revisions_not_clock_order(
     assert check() is True
     log.set(
         commands=[
-            {"kind": "conversation", "id": 102, "command": "cancel", "outcome": "done"}
+            {
+                "kind": "conversation",
+                "id": 102,
+                "command": "cancel",
+                "outcome": "done",
+                "updated_at": old.updated_at,
+            }
         ]
     )
     assert check() is False
