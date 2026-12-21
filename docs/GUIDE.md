@@ -959,6 +959,9 @@ issue or in its pull request's conversation:
   a running apply also checks for cancellation.
 - **Where.** A `/wonka` line in a comment on a file or in a review summary is
   not acted on; Wonka replies once in the conversation that commands go there.
+- **Edits.** Wonka reads a command as it stands when it handles it. An edit
+  to a command Wonka already carried out or refused is ignored: Wonka replies
+  once that a new comment is needed, and stays silent on later edits.
 - **After `/wonka plan` on a pull request.** Until the new plan opens its
   own pull request, which closes the earlier one, Wonka keeps reading
   commands on the earlier pull request while it is open, and posts there

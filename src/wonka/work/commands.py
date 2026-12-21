@@ -3,7 +3,8 @@
 A command is a conversation comment whose first line starts with `/wonka`,
 by an author whose role `[github]` `trusted_associations` trusts. Logins
 trusted only through `trusted_logins`, such as review bots, cannot command.
-Each command is acted on once; its comment is recorded in the log. Wonka
+Each command is acted on once; its comment is recorded in the log, and an
+edit to it after that is answered once instead of acted on. Wonka
 reacts with a thumbs-up to each command, and once to each trusted comment that
 @mentions its account, so the author sees it was read.
 """
@@ -88,6 +89,11 @@ MISPLACED = (
     "file or a review summary, so Wonka did not act on yours. Write it again "
     "as a comment here."
 )
+EDITED = (
+    "Wonka already acted on `/wonka {command}` here and ignores edits to a "
+    "command that already ran, so it did not act on your edit. Write the "
+    "command again as a new comment."
+)
 
 
 @dataclass(frozen=True)
@@ -124,15 +130,29 @@ def _record(
         "id": command.comment.id,
         "command": command.name,
         "outcome": outcome,
+        "updated_at": command.comment.updated_at,
     }
     log.set(commands=[*log.data.get("commands", []), entry])
 
 
+def _edited(command: Command, entry: HandledCommand | None) -> bool:
+    """Whether a person edited a handled command not yet answered for it."""
+    if entry is None or entry.get("edit_answered"):
+        return False
+    # An entry logged before revisions were recorded counts as the comment read.
+    return command.comment.updated_at != entry.get(
+        "updated_at", command.comment.updated_at
+    )
+
+
 def _read(
     github: GitHub, reference: IssueReference, log: IssueLog, trust: Trust
-) -> list[Command]:
+) -> tuple[list[Command], list[Command]]:
     """Read the commands not handled yet, on the issue and its pull requests,
     and react to the comments new since last time that mention Wonka.
+
+    Return those commands, and the handled ones a person edited since, whose
+    edit is still to be answered.
 
     A pull request a fresh plan superseded is read too while it is open, so a
     person can go on steering the issue from it; once merged or closed, it is
@@ -160,15 +180,26 @@ def _read(
     ]
     _react_to_mentions(github, log, trust, found)
     handled = handled_commands(log.data)
-    return sorted(
+    commands = sorted(
         (
             command
             for command in found
             if bot.is_trusted_command(command.comment, trust)
-            and (command.comment.kind, command.comment.id) not in handled
         ),
         key=lambda command: command.comment.id,
     )
+    return (
+        [command for command in commands if _key(command) not in handled],
+        [
+            command
+            for command in commands
+            if _edited(command, handled.get(_key(command)))
+        ],
+    )
+
+
+def _key(command: Command) -> tuple[str, int]:
+    return (command.comment.kind, command.comment.id)
 
 
 def _react(github: GitHub, command: Command) -> None:
@@ -231,6 +262,14 @@ class _Commander:
             "reply to a command",
             lambda: self.github.add_comment(command.slug, command.number, signed),
         )
+
+    def answer_edit(self, command: Command) -> None:
+        """Say once that an edit to a command that already ran is ignored."""
+        entries = self.log.data.get("commands", [])
+        entry = handled_commands(self.log.data)[_key(command)]
+        self.reply(command, EDITED.format(command=entry["command"]))
+        answered: HandledCommand = {**entry, "edit_answered": True}
+        self.log.set(commands=[answered if item is entry else item for item in entries])
 
     def run(self, command: Command, *, superseded: bool = False) -> None:
         _react(self.github, command)
@@ -416,7 +455,9 @@ def take_commands(
     `replan` plans the issue again with a `/wonka plan` comment's guidance.
     """
     commander = _Commander(github, workspace, log, replan)
-    commands = _read(github, reference, log, trust)
+    commands, edited = _read(github, reference, log, trust)
+    for command in edited:
+        commander.answer_edit(command)
     last_cancel = max(
         (
             index

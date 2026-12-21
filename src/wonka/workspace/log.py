@@ -315,12 +315,18 @@ class Planning(AgentEntry):
 
 
 class HandledCommand(TypedDict):
-    """A `/wonka` comment `work` acted on, or answered, once."""
+    """A `/wonka` comment `work` acted on, or answered, once.
+
+    `updated_at` is the revision of the comment `work` read; a later edit is
+    answered once, which `edit_answered` records.
+    """
 
     kind: str
     id: int
     command: str
     outcome: Literal["done", "refused"]
+    updated_at: str
+    edit_answered: NotRequired[bool]
 
 
 class Waiting(TypedDict):
@@ -567,9 +573,9 @@ def new_model_call(purpose: str, model: ModelSettings) -> ModelCall:
     }
 
 
-def handled_commands(log: Log) -> set[tuple[str, int]]:
-    """Return the kind and id of each `/wonka` comment already acted on."""
-    return {(entry["kind"], entry["id"]) for entry in log.get("commands", [])}
+def handled_commands(log: Log) -> dict[tuple[str, int], HandledCommand]:
+    """Return each `/wonka` comment already acted on, by its kind and id."""
+    return {(entry["kind"], entry["id"]): entry for entry in log.get("commands", [])}
 
 
 def has_open_pull_request(log: LogFields) -> bool:
