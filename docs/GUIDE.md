@@ -315,6 +315,18 @@ and Wonka adds or updates them itself, as [Approving packages](#8-approving-pack
 They go under `## For a person` when `new_packages` is `never` or the folder has
 an install command of its own.
 
+- An issue that names a registry only by name, such as "from PyPI", means that
+  toolchain's official public registry.
+- For any other registry, or when it is unclear which one, the plan asks under
+  `## For a person` for the registry's full URL, and asks Wonka for no package
+  from it.
+- A package wanted through an extra or a feature, such as `pyright[nodejs]`, is
+  asked for by the name of the package that the extra adds.
+- A plan that asks for a registry by name, such as `### PyPI`, is rejected.
+- A request for a package already there in a version it allows changes nothing,
+  so the issue stops before its first round; comment `/wonka plan <guidance>` to
+  plan it afresh.
+
 ### 4.5 Refused issues
 
 Wonka refuses an issue whose purpose:

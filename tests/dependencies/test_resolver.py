@@ -160,3 +160,13 @@ def test_a_setting_that_chooses_what_is_installed_cannot_change(
 
     with pytest.raises(ValueError, match=r"pyproject\.toml would change settings"):
         _resolve(monkeypatch, other)
+
+
+@pytest.mark.parametrize("files", [{}, BASE])
+def test_a_request_that_changes_nothing_is_refused(
+    monkeypatch: pytest.MonkeyPatch, files: dict[str, str]
+) -> None:
+    same = _changed(lambda found: replace(found, files=files, packages=[]))
+
+    with pytest.raises(ValueError, match=r"httpx is already there .* `/wonka plan"):
+        _resolve(monkeypatch, same)

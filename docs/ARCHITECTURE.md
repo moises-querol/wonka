@@ -826,9 +826,15 @@ to the function that resolves them, and each toolchain Wonka has defaults for ha
   path, with a version range, or for Go an exact version, passes.
 - **It refuses** a toolchain with install commands of its own, and any request while `[dependencies]` `new_packages` is `never`. The
   planning prompt says the same, but nothing relies on it.
+- **It refuses a registry's name** as a package: `pypi`, `npmjs`, `crates.io` and
+  `proxy.golang.org`, compared lowercase with `.`, `_` and `-` runs as one separator.
+  Tool names that are real packages, such as `npm` or `pip`, pass.
 - **The resolver** gets a reader of the base branch's files, the requests, and an
   empty folder. It returns new texts of the manifest and lock file with the
   registry's facts on each new package, and may change no other file and no setting.
+- **A no-op is refused.** `resolve` raises when a folder's requests change none of
+  its files, so a run never starts as if it got the package. It checks each folder
+  as a whole: a request already met beside one that changes a file passes.
 - **What is new** is computed from the two lock files with the readers of the lock
   file rule. Facts that do not cover exactly those packages are an error.
 
