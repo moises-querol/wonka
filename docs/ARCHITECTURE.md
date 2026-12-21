@@ -603,8 +603,10 @@ it.
 ### 7.6 The baseline
 
 Before changing a clone that does not differ from its base, Wonka runs the full
-test suite. A failure stops the command, so rounds are never spent on failures
-the work did not cause.
+test suite and each type check. A failure stops the command, so rounds are never
+spent on failures the work did not cause.
+
+- Files the checks write are removed afterwards, so they never join the work.
 
 - A pass records a hash of the base branch's files, so later issues on the same
   base skip the run.
@@ -652,8 +654,9 @@ log and the clone carry the state between them.
 1. **Implement.** An agent changes the clone, told why this round runs. One
    that reaches its step or time limit keeps its changes, and a separate model
    call writes its report from the conversation so far.
-2. **Test.** The full suite runs. A failure starts the next round without a
-   review, since the round fails whatever the review finds.
+2. **Test.** The full suite and each type check run. A failure starts the next
+   round without a review, since the round fails whatever the review finds. A
+   type check's own files, such as `.tsbuildinfo`, are removed after it runs.
 3. **Review.** A separate agent, with its own prompt and model and only
    read-only tools, records a verdict on each acceptance criterion. An unmet one
    starts the next round.
@@ -1602,18 +1605,18 @@ install's fingerprint hashes.
 
 ### 15.6 Agents' commands
 
-Agents may run each toolchain's test and lint commands, in the folder the agent names,
-plus whatever the repository's section adds:
+Agents may run each toolchain's test, lint, and type check commands, in the folder the
+agent names, plus whatever the repository's section adds:
 
 | Toolchain | Commands |
 | --- | --- |
 | Python | pytest, and Ruff, limited to checking and formatting paths inside the folder |
 | Go | `go test ./...` |
 | Rust | `cargo test --workspace --locked`, with any extra arguments |
-| Node | `npm test` and `npm run lint`, when `package.json` defines them |
+| Node | `npm test` and `npm run lint`, when `package.json` defines them, and the folder's type check, when it has a `tsconfig.json` |
 
-- A Go, Rust, or Node command runs as written, so `npm install`, `npx`, `cargo install`,
-  `cargo run`, and other scripts are refused. So is a folder without a toolchain.
+- A Go, Rust, or Node command runs as written, so `npm install`, `npx` other than the
+  type check, `cargo install`, `cargo run`, and other scripts are refused. So is a folder without a toolchain.
 - Commands never start a shell. Wonka itself carries out the syntax agents write most:
   joining with `&&`, and keeping the last or first lines of the output. Anything else is
   refused.
@@ -1695,8 +1698,8 @@ hands the toolchain's image and folder to the `sandbox` package.
 - `toolchain.py` looks for `uv.lock`, `go.mod`, `Cargo.lock`, or `package-lock.json` in
   the clone's root and each top-level folder git does not ignore, or in the folders
   `[repositories."<owner>/<repository>"]` lists.
-- Each folder with one gets a toolchain: its image and its install, test, and lint
-  commands, run in that folder.
+- Each folder with one gets a toolchain: its image and its install, test, lint, and type
+  check commands, run in that folder.
 - A clone with no toolchain, or none with tests, stops the command before any model call.
 - `apply` detects them again before each round's tests and installs a folder whose lock
   file the round added.
@@ -1827,8 +1830,8 @@ the protected paths, those the editing tools refuse.
 - Wonka does not undo the change: the code that wrote it would run again, and the rest of
   what it wrote is just as suspect.
 - A resumed run checks the clone first, so it stops too until a person undoes the change.
-- A toolchain test or lint command an agent runs is the exception, since Wonka already puts
-  back every file it changes that the work had not.
+- A toolchain test, lint, or type check command an agent runs is the exception, since Wonka
+  already puts back every file it changes that the work had not.
 - None of this relies on a model's review or on GitHub refusing the push.
 
 ### 16.13 Wonka in a container

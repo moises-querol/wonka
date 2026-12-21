@@ -94,6 +94,18 @@ LANGUAGES = {
 UNCOVERED_SHARE = 0.1
 # The lint command a Node folder gets when its package.json defines one.
 _NODE_LINT = "npm run lint"
+NODE_TSCONFIG = "tsconfig.json"
+# The script a Node folder's package.json may define to type-check it.
+NODE_TYPECHECK_SCRIPT = "typecheck"
+NODE_TYPECHECK = f"npm run {NODE_TYPECHECK_SCRIPT}"
+# The local compiler only: --no-install never downloads one.
+_TSC = "npx --no-install tsc"
+NODE_TSC = f"{_TSC} --noEmit"
+# Build mode follows project references, which plain tsc skips; it needs
+# TypeScript 5.6 for --noEmit, and writes a .tsbuildinfo per project.
+NODE_TSC_BUILD = f"{_TSC} -b --noEmit"
+# tsconfig.json is JSONC, so a key is found in its text rather than parsed.
+_REFERENCES = re.compile(r'"references"\s*:')
 _IGNORE_CHECK_TIMEOUT = 60
 
 
@@ -107,13 +119,14 @@ Reader = Callable[[str], str | None]
 
 @dataclass(frozen=True)
 class Toolchain:
-    """What runs one folder's code: an image, an install, a test, and lints.
+    """What runs one folder's code: an image, an install, a test, lints, a type check.
 
     Commands are written as a person writes them and split with `shlex` where
     they run, inside `folder`, relative to the repository's root, in a
     container of `image`. `test` None means the folder has no tests to run,
-    such as a Node app without a test script. `test_variables` reach the test
-    command only. `image_source` says where its image came from: `default`,
+    such as a Node app without a test script. `typecheck` None means the
+    folder is not type-checked. `test_variables` reach the test and type check
+    commands only. `image_source` says where its image came from: `default`,
     `config`, or `repository`.
     """
 
@@ -122,6 +135,7 @@ class Toolchain:
     install: str
     test: str | None
     lint: tuple[str, ...] = ()
+    typecheck: str | None = None
     test_variables: Mapping[str, str] = field(default_factory=dict)
     folder: str = ROOT
     image_source: SettingSource = field(default="default", compare=False)
@@ -130,6 +144,13 @@ class Toolchain:
     def runs_pytest(self) -> bool:
         """Whether the test command is pytest, with its exit codes and xdist."""
         return self.test is not None and shlex.split(self.test)[:1] == ["pytest"]
+
+    @property
+    def checks(self) -> tuple[str, ...]:
+        """The commands Wonka runs after each round, whose failure fails it."""
+        return tuple(
+            command for command in (self.test, self.typecheck) if command is not None
+        )
 
     @property
     def place(self) -> str:
@@ -567,7 +588,9 @@ def _node_defaults(
 
     `npm test` runs only where package.json defines a test script, unless the
     section names the test command; `npm run lint` only where it defines a lint
-    script.
+    script. A folder with a tsconfig.json is type-checked: by its typecheck
+    script, otherwise by the local compiler without emitting files, in build
+    mode where the tsconfig.json has project references.
     """
     where = "" if folder == ROOT else f" in {folder}/"
     text = confined.read_text(repository, PurePath(folder, NODE_PACKAGE))
@@ -585,7 +608,20 @@ def _node_defaults(
         NODE_DEFAULTS,
         lint=lint,
         test=NODE_DEFAULTS.test if has_test else None,
+        typecheck=_node_typecheck(repository, folder, scripts),
     )
+
+
+def _node_typecheck(
+    repository: Path, folder: str, scripts: Mapping[str, object]
+) -> str | None:
+    """Return the command that type-checks a Node folder, or None without a tsconfig."""
+    tsconfig = confined.read_text(repository, PurePath(folder, NODE_TSCONFIG))
+    if tsconfig is None:
+        return None
+    if scripts.get(NODE_TYPECHECK_SCRIPT):
+        return NODE_TYPECHECK
+    return NODE_TSC_BUILD if _REFERENCES.search(tsconfig) else NODE_TSC
 
 
 def _check_node_modules_ignored(repository: Path, slug: str, folder: str) -> None:

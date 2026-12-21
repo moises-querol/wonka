@@ -2895,8 +2895,8 @@ form of its `## Dependencies` section.
 
 ## 17. Toolchains
 
-A toolchain is the image and the commands that install, test, and lint the code
-of one folder of a repository.
+A toolchain is the image and the commands that install, test, lint, and
+type-check the code of one folder of a repository.
 
 ### 17.1 How toolchains are detected
 
@@ -2909,7 +2909,7 @@ ignore:
 | `uv.lock` | Python: `uv sync --frozen`, pytest, and Ruff |
 | `go.mod` without a `uv.lock` | Go: `go mod download` and `go test ./...`, both only in the sandbox |
 | `Cargo.lock` without either | Rust: `cargo fetch --locked` and `cargo test --workspace --locked`, both only in the sandbox |
-| `package-lock.json` without any of them | Node: `npm ci`, `npm test` with `CI=true`, and `npm run lint` when `package.json` defines it, all only in the sandbox |
+| `package-lock.json` without any of them | Node: `npm ci`, `npm test` with `CI=true`, `npm run lint` when `package.json` defines it, and a type check when the folder has a `tsconfig.json`, all only in the sandbox |
 
 `wonka doctor` lists each folder's toolchain and compares GitHub's count of the
 repository's languages with them. Python, Go, Rust, JavaScript, or TypeScript
@@ -2922,7 +2922,7 @@ A repository can have several: a Python API at the root with a Node app in
 `web/` gets both.
 
 - Each installs and runs its tests in its own folder and its own image, and a
-  round passes only when every toolchain's tests pass.
+  round passes only when every toolchain's tests and type check pass.
 - Agents name the folder of each test or lint command they run. A command the
   guidelines or skills permit runs at the root, in the image of the folder the
   agent names, so `make web-test` can reach the npm of `web/`'s image.
@@ -2946,6 +2946,19 @@ folders = ["apps/web"]
 - Jest starts a worker per host CPU, since the container's CPU limit does not
   change the count it sees, so add `--maxWorkers` to the test script if its
   tests run out of memory.
+
+A Node folder with a `tsconfig.json` is type-checked after every round, and a
+type error fails the round as a failing test does:
+
+- With a `typecheck` script in `package.json`, the check is `npm run typecheck`.
+- Otherwise it is the folder's own compiler, which never emits files:
+  `npx --no-install tsc --noEmit`.
+- A `tsconfig.json` with `references` is checked in build mode instead,
+  `npx --no-install tsc -b --noEmit`, so every referenced project is checked.
+  This needs TypeScript 5.6 or later.
+- Build mode cannot check a referenced project that must emit, such as one with
+  `composite`. Such a folder needs a `typecheck` script, such as `tsc -b`.
+- Files the check writes, such as `.tsbuildinfo`, are removed after it runs.
 
 ### 17.4 Rust folders
 
@@ -2987,7 +3000,7 @@ lint = ["ruff check", "ruff format"]
 
 The toolchains also decide which commands agents may run:
 
-- each one's test command and lint commands, in its folder;
+- each one's test command, lint commands, and type check, in its folder;
 - the commands the guidelines write as code;
 - those the skills' `allowed-tools` permit.
 

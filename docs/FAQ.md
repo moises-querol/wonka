@@ -5,7 +5,10 @@ clone is in its workspace folder, and `wonka log <issue-url>` prints its log.
 
 ## a. The tests fail before any change, or pytest is missing
 
-Nothing changed. Fix the base branch and run `apply` again.
+Nothing changed. Fix the base branch and run `apply` again. A type check that
+fails before any change has the same fix, or a `typecheck` script in the
+folder's `package.json` that checks it; the guide's toolchain section says
+which command runs.
 
 A repository that does not use uv needs a committed `uv.lock` that includes
 pytest. For one with a `requirements.txt`:

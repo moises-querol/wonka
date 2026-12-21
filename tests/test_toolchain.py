@@ -231,6 +231,66 @@ def test_node_lints_with_npm_when_package_json_defines_lint(tmp_path: Path) -> N
     assert only(tmp_path).lint == ("npm run lint",)
 
 
+# The root tsconfig.json of a Vite app: its projects are only references.
+SOLUTION_TSCONFIG = """{
+  // Checked by tsc -b.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }]
+}
+"""
+
+
+def write_tsconfig(folder: Path, text: str = '{"include": ["src"]}') -> None:
+    (folder / "tsconfig.json").write_text(text, encoding="utf-8")
+
+
+def test_node_with_a_tsconfig_runs_its_typecheck_script(tmp_path: Path) -> None:
+    write_node_package(tmp_path, {"test": "vitest run", "typecheck": "tsc -b"})
+    write_tsconfig(tmp_path)
+
+    resolved = only(tmp_path)
+
+    assert resolved.typecheck == "npm run typecheck"
+    assert resolved.checks == ("npm test", "npm run typecheck")
+
+
+def test_node_with_a_tsconfig_and_no_typecheck_script_runs_the_local_compiler(
+    tmp_path: Path,
+) -> None:
+    write_node_package(tmp_path)
+    write_tsconfig(tmp_path)
+
+    assert only(tmp_path).typecheck == "npx --no-install tsc --noEmit"
+
+
+def test_a_tsconfig_with_project_references_is_checked_in_build_mode(
+    tmp_path: Path,
+) -> None:
+    write_node_package(tmp_path)
+    write_tsconfig(tmp_path, SOLUTION_TSCONFIG)
+
+    assert only(tmp_path).typecheck == "npx --no-install tsc -b --noEmit"
+
+
+def test_node_without_a_tsconfig_is_not_type_checked(tmp_path: Path) -> None:
+    write_node_package(tmp_path, {"test": "jest", "typecheck": "tsc"})
+
+    resolved = only(tmp_path)
+
+    assert resolved.typecheck is None
+    assert resolved.checks == ("npm test",)
+
+
+def test_a_node_folder_with_a_tsconfig_is_type_checked_in_it(tmp_path: Path) -> None:
+    write_python_with_web(tmp_path, {"test": "vitest run"})
+    write_tsconfig(tmp_path / "web", SOLUTION_TSCONFIG)
+
+    root, web = resolve(tmp_path, SLUG)
+
+    assert root.typecheck is None
+    assert web.typecheck == "npx --no-install tsc -b --noEmit"
+
+
 def test_a_toolchains_image_replaces_the_built_in_one(tmp_path: Path) -> None:
     write_node_package(tmp_path)
     configure(
