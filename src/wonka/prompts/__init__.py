@@ -46,6 +46,8 @@ _TEST_PLACEHOLDER = "{test}"
 _LINT_PLACEHOLDER = "{lint}"
 # Where a toolchain has no lint command, the prompt says so instead.
 _NO_LINT = "no lint command"
+_TYPECHECK_PLACEHOLDER = "{typecheck}"
+_NO_TYPECHECK = "no type check command"
 
 
 def load(name: str, toolchains: Sequence[Toolchain] = ()) -> str:
@@ -53,8 +55,8 @@ def load(name: str, toolchains: Sequence[Toolchain] = ()) -> str:
 
     The prompt is read from the user's prompts folder when it has one, never
     from a clone. The security rules are always the packaged ones.
-    `toolchains` fill the prompt's `{test}` and `{lint}` tokens with their
-    commands, leaving every other brace as it is.
+    `toolchains` fill the prompt's `{test}`, `{lint}` and `{typecheck}` tokens
+    with their commands, leaving every other brace as it is.
     """
     security = files(__name__).joinpath(SECURITY).read_text(encoding="utf-8")
     prompt = _read(name)
@@ -64,7 +66,7 @@ def load(name: str, toolchains: Sequence[Toolchain] = ()) -> str:
 
 
 def _with_toolchains(prompt: str, toolchains: Sequence[Toolchain]) -> str:
-    """Put each toolchain's test and lint commands where the prompt names them.
+    """Put each toolchain's test, lint and type check commands in the prompt.
 
     A command outside the root names its folder, such as `npm test` in web/.
     """
@@ -78,8 +80,15 @@ def _with_toolchains(prompt: str, toolchains: Sequence[Toolchain]) -> str:
         for toolchain in toolchains
         if toolchain.lint
     ]
-    return prompt.replace(_TEST_PLACEHOLDER, ", ".join(tests)).replace(
-        _LINT_PLACEHOLDER, ", ".join(lints) or _NO_LINT
+    typechecks = [
+        f"`{toolchain.typecheck}`{toolchain.place}"
+        for toolchain in toolchains
+        if toolchain.typecheck is not None
+    ]
+    return (
+        prompt.replace(_TEST_PLACEHOLDER, ", ".join(tests))
+        .replace(_LINT_PLACEHOLDER, ", ".join(lints) or _NO_LINT)
+        .replace(_TYPECHECK_PLACEHOLDER, ", ".join(typechecks) or _NO_TYPECHECK)
     )
 
 

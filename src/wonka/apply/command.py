@@ -120,7 +120,7 @@ def _check_baseline(
     toolchains: Sequence[Toolchain],
     log: IssueLog,
 ) -> StepTimes | None:
-    """Run the tests before any change, unless they passed on the same files.
+    """Run the checks before any change, unless they passed on the same files.
 
     The clone does not differ from the base branch here, so the outcome
     depends only on that branch's files, its lock file among them; a pass is
@@ -137,11 +137,15 @@ def _check_baseline(
     logger.info("Started running the tests before any change")
     times: StepTimes = {}
     # No run exists yet to save the times into; the next one keeps them.
+    # What the checks write, such as a type check's .tsbuildinfo, is not the
+    # work's: the clone is left as it was.
+    before = repository.dirty_files()
     with log.step("baseline"), record_times(times, lambda: None):
         try:
             check_baseline(repository.path, toolchains, command_timeout())
         finally:
             repository.check_protected(committed=False)
+            repository.restore(repository.dirty_files() - before)
     workspace.store.save_baseline(log.code_slug, tree)
     return times
 

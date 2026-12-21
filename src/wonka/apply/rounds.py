@@ -30,6 +30,7 @@ from wonka.git import GitError
 from wonka.models import ModelFactory
 from wonka.redact import log_tail
 from wonka.settings import agent_timeout, command_timeout, max_rounds
+from wonka.toolchain import Toolchain
 from wonka.tools import refused_writes, repository_tools
 from wonka.workspace.issue import record_times
 from wonka.workspace.log import Criterion, Review, Round, Run, Tests
@@ -185,12 +186,12 @@ def _step_limit_report(
 
 
 def run_tests(work: Work, entry: Round | Run) -> Tests:
-    """Run every toolchain's full test command into the round or run.
+    """Run every toolchain's checks, its full tests and type check, into the entry.
 
     A folder whose lock file appeared since the last install is installed
-    first. The tests fail when any toolchain's do, with the first failing exit
+    first. The tests fail when any check does, with the first failing exit
     code, and only then is the end of each failing output kept, under its
-    command and folder when more than one toolchain has tests. Tests that
+    command and folder when more than one check runs. Tests that
     leave a protected path changed raise `ProtectedChangeError`, whatever
     their outcome.
     """
@@ -199,18 +200,16 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
     with record_times(tests, work.log.save):
         work.install()
         tested = [
-            (toolchain, toolchain.test)
+            (toolchain, check)
             for toolchain in work.toolchains
-            if toolchain.test is not None
+            for check in toolchain.checks
         ]
         failures: list[str] = []
         exit_code = 0
         for toolchain, test in tested:
             command = f"{test}{toolchain.place}"
             try:
-                result = run_test_suite(
-                    work.repository.path, toolchain, test, command_timeout()
-                )
+                result = _run_check(work, toolchain, test)
             except subprocess.TimeoutExpired:
                 work.repository.check_protected(committed=False)
                 logger.debug("tests: %s timed out", command)
@@ -233,6 +232,26 @@ def run_tests(work: Work, entry: Round | Run) -> Tests:
         tests["exit_code"] = exit_code
         tests["output_tail"] = "\n\n".join(failures)
     return tests
+
+
+def _run_check(
+    work: Work, toolchain: Toolchain, check: str
+) -> subprocess.CompletedProcess[str]:
+    """Run one check; a type check's own files, such as .tsbuildinfo, are removed.
+
+    The work is committed after the checks, and what a type check writes is
+    not part of it. A protected path it changed stops the run first, as any
+    check's does, rather than being undone.
+    """
+    repository = work.repository
+    if check != toolchain.typecheck:
+        return run_test_suite(repository.path, toolchain, check, command_timeout())
+    before = repository.dirty_files()
+    try:
+        return run_test_suite(repository.path, toolchain, check, command_timeout())
+    finally:
+        repository.check_protected(committed=False)
+        repository.restore(repository.dirty_files() - before)
 
 
 def _review(

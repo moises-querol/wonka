@@ -535,6 +535,17 @@ def test_node_refuses_installs_and_other_scripts(tmp_path: Path, command: str) -
         _command(command, node, tmp_path)
 
 
+def test_node_runs_its_type_check_and_lists_it_when_refusing(tmp_path: Path) -> None:
+    node = replace(NODE_DEFAULTS, typecheck="npx --no-install tsc --noEmit")
+
+    arguments = ["npx", "--no-install", "tsc", "--noEmit", "-p", "web"]
+    assert _command(" ".join(arguments), node, tmp_path) == arguments
+    with pytest.raises(
+        ValueError, match="Only `npm test`, `npx --no-install tsc --noEmit`, and"
+    ):
+        _command("npx tsc", node, tmp_path)
+
+
 def test_node_without_a_lint_script_refuses_npm_run_lint(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Only `npm test`, and commands"):
         _command("npm run lint", NODE_DEFAULTS, tmp_path)

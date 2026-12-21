@@ -17,6 +17,7 @@ from helpers import (
     verdict,
     writes,
 )
+from langchain_core.tools import BaseTool
 
 from wonka import cli, environment
 from wonka.apply import command as apply_command
@@ -124,6 +125,27 @@ def test_tests_that_fail_before_any_change_stop_the_run_before_it_starts(
     assert log["runs"] == []
     assert log["last_step"]["step"] == "baseline"
     assert "1 failed" in log["last_step"]["error"]
+
+
+def test_what_the_baseline_checks_write_is_removed_before_the_work(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def writes_build_info(repository: Path, toolchains: object, timeout: int) -> None:
+        (repository / "tsconfig.tsbuildinfo").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(apply_command, "check_baseline", writes_build_info)
+    seen: list[bool] = []
+
+    def looks(tools: dict[str, BaseTool]) -> str:
+        seen.append((plan.parent / "repo" / "tsconfig.tsbuildinfo").exists())
+        tools["write_file"].invoke({"path": "feature.py", "content": "VALUE = 1\n"})
+        return "Changed files."
+
+    agent_runs.script = [looks, verdict()]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    assert seen == [False]
 
 
 def test_a_passing_baseline_is_remembered_by_the_default_branch_tree(

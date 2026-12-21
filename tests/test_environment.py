@@ -12,6 +12,7 @@ import pytest
 from helpers import (
     GO_DEFAULTS,
     GO_IMAGE,
+    NODE_DEFAULTS,
     PYTHON_DEFAULTS,
     PYTHON_IMAGE,
     SANDBOX_IMAGE,
@@ -275,6 +276,32 @@ def test_baseline_reports_a_go_failure_with_its_output(
 
     with pytest.raises(ValueError, match=r"before any change.*\nFAIL"):
         environment.check_baseline(tmp_path, (GO_DEFAULTS,), 60)
+
+
+def test_baseline_reports_a_type_check_that_already_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[str] = []
+
+    def type_error(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        checked.append(test)
+        failing = test == toolchain.typecheck
+        return subprocess.CompletedProcess([], int(failing), "error TS2741", "")
+
+    monkeypatch.setattr(environment, "run_tests", type_error)
+    web = replace(
+        NODE_DEFAULTS, typecheck="npx --no-install tsc --noEmit", folder="web"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=r"type check \(npx --no-install tsc --noEmit in web/\) fails before "
+        r"any change.*a typecheck script in web/package\.json.*\nerror TS2741",
+    ):
+        environment.check_baseline(tmp_path, (web,), 60)
+    assert checked == ["npm test", "npx --no-install tsc --noEmit"]
 
 
 def test_baseline_reports_a_suite_that_times_out(

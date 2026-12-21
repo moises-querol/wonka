@@ -568,13 +568,20 @@ def test_a_second_refused_workflow_edit_in_a_failed_round_stops_the_work(
     assert (run["outcome"], len(run["rounds"])) == ("stalled", 2)
 
 
-def adds_a_web_app(test_script: str = "vitest run") -> Callable[..., str]:
-    """Return a round that adds a Node app in `web/`, with its lock file."""
+def adds_a_web_app(
+    test_script: str = "vitest run", *, typescript: bool = False
+) -> Callable[..., str]:
+    """Return a round that adds a Node app in `web/`, with its lock file.
+
+    With `typescript`, the app has a tsconfig.json, so it is type-checked.
+    """
     files = {
         ".gitignore": "node_modules/\n",
         "web/package.json": json.dumps({"scripts": {"test": test_script}}),
         "web/package-lock.json": "{}",
     }
+    if typescript:
+        files["web/tsconfig.json"] = '{"include": ["src"]}'
 
     def step(tools: dict[str, BaseTool]) -> str:
         for path, content in files.items():
@@ -642,3 +649,48 @@ def test_the_latest_report_is_the_newest_round_that_has_one() -> None:
 
     assert apply_work.latest_report(log) == "second"
     assert apply_work.latest_report(cast(Log, {"runs": [run(), run(None)]})) == ""
+
+
+TYPE_ERROR = (
+    "src/api/client.test.ts(820,7): error TS2741: Property 'status' is missing."
+)
+
+
+def test_a_type_error_fails_the_round_with_the_compilers_output(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[str] = []
+    left: list[bool] = []
+
+    def run_tests(
+        repository: Path, toolchain: Toolchain, test: str, timeout: int
+    ) -> CompletedProcess[str]:
+        checks.append(f"{test}{toolchain.place}")
+        if test != toolchain.typecheck:
+            return CompletedProcess([], 0, "", "")
+        build_info = toolchain.directory(repository) / "tsconfig.tsbuildinfo"
+        left.append(build_info.exists())
+        build_info.write_text("{}", encoding="utf-8")
+        failing = len(left) == 1
+        return CompletedProcess(
+            [], 2 if failing else 0, TYPE_ERROR if failing else "", ""
+        )
+
+    monkeypatch.setattr(rounds, "run_test_suite", run_tests)
+    agent_runs.script = [
+        adds_a_web_app(typescript=True),
+        writes("web/src/fixed.ts", "export {};\n"),
+        verdict(),
+    ]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    typecheck = "npx --no-install tsc --noEmit in web/"
+    assert checks == ["pytest", "npm test in web/", typecheck] * 2
+    first = read_log(plan)["runs"][0]["rounds"][0]
+    assert first["tests"]["exit_code"] == 2
+    assert first["tests"]["output_tail"] == f"$ {typecheck}\n{TYPE_ERROR}"
+    second = agent_runs.requests[1]
+    assert second.startswith("The full test suite fails after the previous round.")
+    assert TYPE_ERROR in second
+    assert left == [False, False]

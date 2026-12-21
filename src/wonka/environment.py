@@ -15,13 +15,21 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from wonka import install_record, sandbox
 from wonka.lockfiles import rule
 from wonka.lockfiles.model import Reader
 from wonka.redact import log_tail
-from wonka.toolchain import ROOT, Toolchain, in_folder, resolve
+from wonka.toolchain import (
+    NODE_PACKAGE,
+    NODE_TYPECHECK,
+    NODE_TYPECHECK_SCRIPT,
+    ROOT,
+    Toolchain,
+    in_folder,
+    resolve,
+)
 from wonka.workspace.log import CodeStep
 
 logger = logging.getLogger(__name__)
@@ -259,13 +267,13 @@ def run_pytest(
 def run_tests(
     repository: Path, toolchain: Toolchain, test: str, timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    """Run `test`, the toolchain's full test command, in its folder.
+    """Run `test`, one of the toolchain's checks, in its folder.
 
-    pytest keeps its pytest-xdist handling. Any other test command, such as Go's,
-    runs as a program under the toolchain's test variables; in a container it
-    has no network.
+    The full pytest suite keeps its pytest-xdist handling. Any other check,
+    such as Go's tests or Node's type check, runs as a program under the
+    toolchain's test variables; in a container it has no network.
     """
-    if toolchain.runs_pytest:
+    if toolchain.runs_pytest and test == toolchain.test:
         return run_pytest(repository, toolchain, test, timeout)
     logger.debug("tests: running %s%s", test, toolchain.place)
     return run_program(
@@ -280,21 +288,22 @@ def run_tests(
 def check_baseline(
     repository: Path, toolchains: Sequence[Toolchain], timeout: int
 ) -> None:
-    """Fail when a toolchain's tests do not pass before anything was changed.
+    """Fail when a toolchain's checks do not pass before anything was changed.
 
     Otherwise every round would be spent on failures the work did not cause.
     A pytest suite that has no tests yet is accepted, and a toolchain with no
-    test command is skipped.
+    test command runs only its type check, if any. A type check that fails
+    names the script that would replace it.
     """
     for toolchain in toolchains:
-        if toolchain.test is not None:
-            _check_baseline(repository, toolchain, toolchain.test, timeout)
+        for check in toolchain.checks:
+            _check_baseline(repository, toolchain, check, timeout)
 
 
 def _check_baseline(
     repository: Path, toolchain: Toolchain, test: str, timeout: int
 ) -> None:
-    """Fail when one toolchain's tests do not pass before anything was changed."""
+    """Fail when one toolchain's check does not pass before anything was changed."""
     try:
         result = run_tests(repository, toolchain, test, timeout)
     except subprocess.TimeoutExpired as error:
@@ -308,6 +317,13 @@ def _check_baseline(
     ):
         return
     output = f"{result.stdout}{result.stderr}"
+    if test == toolchain.typecheck:
+        raise ValueError(
+            f"The repository's type check ({test}{toolchain.place}) fails before "
+            "any change, so nothing was implemented. Fix it on the default "
+            f"branch first{_typecheck_script_hint(toolchain)}.\n"
+            f"{output[-_ERROR_TAIL_CHARS:]}"
+        )
     if toolchain.runs_pytest and "No module named pytest" in output:
         raise ValueError(
             "pytest is not installed for the repository. Wonka needs a uv "
@@ -318,3 +334,11 @@ def _check_baseline(
         "implemented. Fix them on the default branch first.\n"
         f"{output[-_ERROR_TAIL_CHARS:]}"
     )
+
+
+def _typecheck_script_hint(toolchain: Toolchain) -> str:
+    """Name the script that replaces a built-in type check, or nothing for one."""
+    if toolchain.typecheck == NODE_TYPECHECK:
+        return ""
+    package = PurePosixPath(toolchain.folder, NODE_PACKAGE)
+    return f", or define a {NODE_TYPECHECK_SCRIPT} script in {package} that checks it"

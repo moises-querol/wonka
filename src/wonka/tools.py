@@ -165,7 +165,7 @@ _PYTHON_MODULES = ("pytest", "ruff")
 
 def _permitted(toolchain: Toolchain) -> str:
     """Name the commands the toolchain lets an agent run in its folder."""
-    commands = [*([toolchain.test] if toolchain.test else []), *toolchain.lint]
+    commands = [*toolchain.checks, *toolchain.lint]
     listed = ", ".join(f"`{command}`" for command in commands)
     return f"{listed or 'no commands'}{toolchain.place}"
 
@@ -182,16 +182,16 @@ def _command(command: str, toolchain: Toolchain, repository: Path) -> list[str]:
 
     `uv` and `python` prefixes are dropped rather than executed. A Python lint
     command keeps Ruff's limited flags and paths inside the toolchain's folder;
-    every other command runs as written.
+    every other command, such as the test or type check, runs as written.
     """
     arguments = shlex.split(command)
     if arguments[:2] in (["uv", "run"], ["python", "-m"]):
         arguments = arguments[2:]
-    if toolchain.test is not None:
-        test = shlex.split(toolchain.test)
-        extra = _extra_arguments(arguments, test)
+    for check in toolchain.checks:
+        check_arguments = shlex.split(check)
+        extra = _extra_arguments(arguments, check_arguments)
         if extra is not None:
-            return [*test, *extra]
+            return [*check_arguments, *extra]
     directory = toolchain.directory(repository)
     for lint in toolchain.lint:
         lint_arguments = shlex.split(lint)

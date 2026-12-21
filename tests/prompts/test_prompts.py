@@ -323,6 +323,7 @@ def test_a_toolchain_fills_in_the_prompts_test_and_lint_commands(name: str) -> N
         assert f"`{toolchain.test}`" in prompt
         assert "{test}" not in prompt
         assert "{lint}" not in prompt
+        assert "{typecheck}" not in prompt
         for command in toolchain.lint:
             assert f"`{command}`" in prompt
 
@@ -349,6 +350,18 @@ def test_the_prompt_names_the_folder_of_each_toolchain_outside_the_root() -> Non
 
     assert "tests with `pytest`, `npm test` in web/, its" in prompt
     assert "`ruff check` and `ruff format`, `npm run lint` in web/" in prompt
+
+
+def test_the_implement_prompts_name_each_folders_type_check() -> None:
+    web = replace(NODE_DEFAULTS, typecheck="npm run typecheck", folder="web")
+
+    for name in ("implement.md", "refactor.md"):
+        assert "type check with `npm run typecheck` in web/," in prompts.load(
+            name, (PYTHON_DEFAULTS, web)
+        )
+        assert "type check with no type check command," in prompts.load(
+            name, (PYTHON_DEFAULTS,)
+        )
 
 
 def test_a_folder_without_tests_is_left_out_of_the_test_commands() -> None:

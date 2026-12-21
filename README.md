@@ -113,9 +113,10 @@ base branch, not on one of your issues.
 - **Plans before it codes.** Each plan has acceptance criteria, and a separate
   review checks the code against them. An issue too large for one pull request
   is split into sub-issues.
-- **Sees the pull request through.** It runs the repository's tests, answers
-  review comments, and fixes failed CI checks and conflicts. Work it cannot
-  finish becomes a draft that lists what is unmet.
+- **Sees the pull request through.** It runs the repository's tests,
+  type-checks its TypeScript, answers review comments, and fixes failed CI
+  checks and conflicts. Work it cannot finish becomes a draft that lists what
+  is unmet.
 - **Follows your rules and learns your repository**, from `AGENTS.md`,
   `CONTRIBUTING.md`, and your Agent Skills, and from mistakes caught in review,
   which become lessons for later issues.
@@ -127,7 +128,7 @@ base branch, not on one of your issues.
 ## What you need
 
 - A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
-  tests pass. Wonka detects Python from a committed `uv.lock` that includes
+  tests and type checks pass. Wonka detects Python from a committed `uv.lock` that includes
   pytest, Go from `go.mod`, Rust from `Cargo.lock`, and Node from
   `package-lock.json`, at the root or
   in a top-level folder; another language can work once you name its install and test
