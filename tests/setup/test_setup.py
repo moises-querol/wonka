@@ -21,6 +21,7 @@ from wonka.providers import builtin_providers
 from wonka.setup import command as setup
 from wonka.setup.prompts import Menus, Option
 
+NEXT_COMMAND = "Next: wonka plan <owner>/<repository>#<number>"
 NON_INTERACTIVE = [
     "setup",
     "--non-interactive",
@@ -131,6 +132,28 @@ def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
     assert fake_gh.labels == [
         ["gh", "label", "create", "wonka", "--repo", "ghe.example.com/acme/widgets"]
     ]
+
+
+def test_the_next_command_names_no_github_com_issue_on_an_enterprise_host(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+) -> None:
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
+    assert cli.main(["setup"]) == 0
+    home_config.write_text(
+        home_config.read_text(encoding="utf-8").replace(
+            'url = "https://github.com"', 'url = "https://ghe.example.com"'
+        ),
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+    monkeypatch.setattr(setup.doctor, "model_probes", lambda checklist, models: None)
+    scripted(monkeypatch, answers=["", "", "", "", "", "", "yes"])
+
+    assert cli.main(["setup"]) == 0
+
+    assert printed(capsys.readouterr().out)[-1] == NEXT_COMMAND
 
 
 def test_an_enterprise_token_is_a_login_on_an_enterprise_host(
@@ -351,9 +374,7 @@ def test_setup_checks_the_model_once_asked_then_names_the_next_command(
 
     assert probed == [["ollama:qwen3"]]
     output = printed(capsys.readouterr().out)
-    assert output[-1] == (
-        "Next: wonka plan https://github.com/<owner>/<repository>/issues/<number>"
-    )
+    assert output[-1] == NEXT_COMMAND
 
 
 def test_menus_move_with_the_arrow_keys_and_accept_other_answers() -> None:

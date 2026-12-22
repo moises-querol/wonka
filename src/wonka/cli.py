@@ -86,6 +86,8 @@ SHORT_FLAGS = {
     "-u": "usage",
 }
 _SHORT_NAMES = {command: flag for flag, command in SHORT_FLAGS.items()}
+# How a command that takes an issue names it; the URL is on [github] url.
+_ISSUE = "<owner>/<repository>#<number>, or the issue's URL"
 
 
 class _HelpParser(argparse.ArgumentParser):
@@ -212,7 +214,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         parser_class=argparse.ArgumentParser,
     )
     plan = commands.add_parser("plan", parents=[debug, profile], help=COMMANDS["plan"])
-    plan.add_argument("issue", help="URL of the GitHub issue to plan")
+    plan.add_argument("issue", help=f"issue to plan: {_ISSUE}")
     plan.add_argument(
         "--edit",
         action="store_true",
@@ -221,7 +223,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     apply = commands.add_parser(
         "apply", parents=[debug, profile], help=COMMANDS["apply"]
     )
-    apply.add_argument("issue", help="URL of the GitHub issue whose plan to apply")
+    apply.add_argument("issue", help=f"issue whose plan to apply: {_ISSUE}")
     work = commands.add_parser("work", parents=[debug, profile], help=COMMANDS["work"])
     work.add_argument(
         "--workers",
@@ -243,14 +245,17 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "repository",
         nargs="?",
         help=(
-            "<owner>/<repository> to work on; without it, [github] "
+            "<owner>/<repository>, or its URL, to work on; without it, [github] "
             "repositories or org of the config file"
         ),
     )
     commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
     doctor = commands.add_parser("doctor", parents=[debug], help=COMMANDS["doctor"])
     doctor.add_argument(
-        "url", nargs="?", help="GitHub issue or repository URL to diagnose"
+        "url",
+        nargs="?",
+        help="issue or repository to diagnose: <owner>/<repository>[#<number>], "
+        "or its URL",
     )
     doctor.add_argument(
         "--models",
@@ -261,12 +266,13 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     shown = status.add_mutually_exclusive_group()
     shown.add_argument(
-        "issue", nargs="?", help="URL of a GitHub issue: print its log as JSON"
+        "issue", nargs="?", help=f"print the log of the issue as JSON: {_ISSUE}"
     )
     shown.add_argument(
         "--lessons",
         metavar="OWNER/REPOSITORY",
-        help="print the lessons Wonka learned on a repository",
+        help="print the lessons Wonka learned on a repository, given as "
+        "<owner>/<repository> or its URL",
     )
     shown.add_argument(
         "--all",
@@ -321,7 +327,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         ),
         epilog="The command after -- runs in the container; a shell by default.",
     )
-    sandbox.add_argument("issue", help="issue URL, or <owner>/<repository>/<number>")
+    sandbox.add_argument("issue", help=_ISSUE)
     sandbox.add_argument(
         "--install",
         action="store_true",

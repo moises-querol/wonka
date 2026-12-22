@@ -422,7 +422,7 @@ def test_plan_checks_only_the_key_of_the_plan_role(
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "not-a-url"])
-    assert "Not a GitHub issue URL" in capsys.readouterr().err
+    assert "Not an issue on https://github.com: not-a-url." in capsys.readouterr().err
 
 
 def test_a_chosen_profile_replaces_every_role_and_keeps_step_limits(

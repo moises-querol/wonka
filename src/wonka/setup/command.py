@@ -12,7 +12,7 @@ from wonka.config import DRAFT_MODES, AppCredentials, Config
 from wonka.config_file import load_config
 from wonka.doctor import command as doctor
 from wonka.doctor.checklist import Checklist
-from wonka.git import GITHUB_COM, GitError, GitHubHost, process
+from wonka.git import GITHUB_COM, ISSUE_FORM, GitError, GitHubHost, process
 from wonka.providers import builtin_providers
 from wonka.setup.files import (
     Answers,
@@ -357,7 +357,5 @@ def run(args: argparse.Namespace) -> int:
         doctor.model_probes(checklist, models)
     print(checklist.summary())
     if not checklist.failed and interactive:
-        print(
-            "\nNext: wonka plan https://github.com/<owner>/<repository>/issues/<number>"
-        )
+        print(f"\nNext: wonka plan {ISSUE_FORM}")
     return int(checklist.failed)

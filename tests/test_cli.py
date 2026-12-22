@@ -347,7 +347,7 @@ def test_cli_rejects_a_plan_argument_that_is_not_an_issue_url(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "design.md"])
 
-    assert "Not a GitHub issue URL" in capsys.readouterr().err
+    assert "Not an issue on https://github.com: design.md." in capsys.readouterr().err
 
 
 def test_ollama_requires_no_api_key(
@@ -470,7 +470,10 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["doctor", url, "--models"])
 
-    assert "Not a GitHub repository URL" in capsys.readouterr().err
+    assert (
+        f"Not an issue or a repository on https://github.com: {url}. Expected "
+        "<owner>/<repository>#<number>, <owner>/<repository>, or the URL of either."
+    ) in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("flag", ["-v", "--version"])

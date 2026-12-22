@@ -14,7 +14,7 @@ from itertools import groupby
 
 from wonka.apply.history import span_seconds
 from wonka.git import RepositoryReference
-from wonka.settings import serve_workers, workspace_store
+from wonka.settings import github_host, serve_workers, workspace_store
 from wonka.store import HistoryRow
 
 
@@ -60,7 +60,7 @@ def history(slug: str, rows: Sequence[HistoryRow], workers: int) -> dict[str, ob
 def print_history(repository: str) -> int:
     """Print the history of `repository`'s finished issues; asking creates no
     store."""
-    slug = RepositoryReference.from_slug(repository).slug
+    slug = RepositoryReference.read(repository, github_host()).slug
     store = workspace_store()
     rows = store.history(slug) if store.exists() else []
     print(json.dumps(history(slug, rows, serve_workers()), indent=2))

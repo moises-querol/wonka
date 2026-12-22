@@ -599,7 +599,7 @@ def _labelled_issues(
         grouped = groupby(ordered, key=lambda issue: issue.reference.slug)
         return [(slug, list(issues)) for slug, issues in grouped], 0
     slugs = (
-        [RepositoryReference.from_slug(argument.strip()).slug]
+        [RepositoryReference.read(argument, github.host).slug]
         if argument
         else list(github_repositories())
     )

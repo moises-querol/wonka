@@ -1,7 +1,7 @@
 # When something goes wrong
 
 Run `wonka doctor` on the issue or repository first. An unfinished issue's
-clone is in its workspace folder, and `wonka status <issue-url>` prints its log.
+clone is in its workspace folder, and `wonka status <issue>` prints its log.
 
 ## a. The tests fail before any change, or pytest is missing
 
@@ -26,7 +26,7 @@ The error names the failing tests or criteria; nothing was pushed and the
 changes stay in the clone. Then either:
 
 - run `apply` again for `max_rounds` more rounds;
-- edit the plan with `wonka plan --edit <issue-url>` to clarify what keeps
+- edit the plan with `wonka plan --edit <issue>` to clarify what keeps
   failing;
 - or fix the code in the clone without committing and run `apply` to continue
   from it.
@@ -164,8 +164,8 @@ how long.
 
 ## m. Report a problem
 
-Open a bug report with the issue's log and plan, from `wonka status <issue-url>`
-and `wonka plan --edit <issue-url>`, while `[retention]` still keeps them. Secrets in command output are removed on a
+Open a bug report with the issue's log and plan, from `wonka status <issue>`
+and `wonka plan --edit <issue>`, while `[retention]` still keeps them. Secrets in command output are removed on a
 best effort, but both hold plan text, issue titles, file names, and test output, so read them first.
 If they are private, say so in the report without attaching them, and a
 maintainer will arrange another way to send them.

@@ -12,7 +12,13 @@ from wonka import cli
 from wonka.doctor import command as doctor
 from wonka.doctor import repository
 from wonka.doctor.checklist import Checklist, State
-from wonka.git import AppError, GitError, GitHubApp
+from wonka.git import (
+    AppError,
+    GitError,
+    GitHubApp,
+    IssueReference,
+    RepositoryReference,
+)
 
 
 def test_issue_repository_checks_are_read_only_and_aggregate_results(
@@ -80,10 +86,29 @@ def test_a_missing_base_branch_fails_doctor(
     assert diagnostics.content_reads == []
 
 
-def test_repository_url_skips_issue_only_checks(
-    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("acme/widgets#42", IssueReference("acme", "widgets", 42)),
+        ("acme/widgets/42", IssueReference("acme", "widgets", 42)),
+        (ISSUE_URL, IssueReference("acme", "widgets", 42)),
+        ("acme/widgets", RepositoryReference("acme", "widgets")),
+        ("https://github.com/acme/widgets", RepositoryReference("acme", "widgets")),
+    ],
+)
+def test_doctor_reads_an_issue_or_a_repository_in_either_form(
+    text: str, expected: IssueReference | RepositoryReference
 ) -> None:
-    assert cli.main(["doctor", "https://github.com/acme/widgets.git/"]) == 0
+    assert doctor._parse_reference(text) == expected
+
+
+@pytest.mark.parametrize(
+    "repository", ["acme/widgets", "https://github.com/acme/widgets.git/"]
+)
+def test_repository_url_skips_issue_only_checks(
+    repository: str, diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["doctor", repository]) == 0
     output = capsys.readouterr().out
     assert "issue read" not in output
     assert "issue comments read" not in output

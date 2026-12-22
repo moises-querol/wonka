@@ -44,7 +44,7 @@ When a command fails, see the FAQ.
 ### 1.3 Short flags and hidden commands
 
 - A short flag runs its command with the arguments after it, so
-  `wonka -p <issue-url> --edit` is `wonka plan <issue-url> --edit`:
+  `wonka -p <issue> --edit` is `wonka plan <issue> --edit`:
 
   | Flag | Command |
   | --- | --- |
@@ -55,15 +55,29 @@ When a command fails, see the FAQ.
   | `-d` | `doctor` |
   | `-u` | `usage` |
 
-- A short flag comes first, on its own: `wonka -p plan <url>` and
-  `wonka -p -a <url>` fail naming both. `-h` and `-v` keep their meaning.
+- A short flag comes first, on its own: `wonka -p plan <issue>` and
+  `wonka -p -a <issue>` fail naming both. `-h` and `-v` keep their meaning.
 - `wonka --help` shows each short flag beside its command, such as `plan, -p`.
 - `wonka --help` leaves out `db` and `clean`. Each still runs, shows its own
   `--help`, and completes on Tab:
   - the schema upgrades itself, so `db` is only for downgrades and repairs,
     as [Change the schema by hand](#1231-change-the-schema-by-hand) says;
-  - `clean` is for a clean-up by hand and for `--purge`, as
-    [Clean up](#124-clean-up) says.
+  - `clean` is for a clean-up by hand and for `--purge`, since a `work`
+    pass cleans up once a day, as [Clean up](#124-clean-up) says.
+
+### 1.4 Name an issue or a repository
+
+- A command that takes an issue takes `<owner>/<repository>#<number>`,
+  `<owner>/<repository>/<number>`, or the issue's URL, such as
+  `https://github.com/acme/widgets/issues/42`.
+- A command that takes a repository takes `<owner>/<repository>`, or its URL
+  with or without `.git`.
+- Both are on the host `[github]` `url` names, github.com by default, as
+  [GitHub access](#18-github-access) says. A URL on another host is refused,
+  and the error names both.
+- `acme/widgets#42` needs no quotes in bash or zsh, since `#` starts a
+  comment only at the start of a word. Quote it in zsh with `EXTENDED_GLOB`
+  set: `wonka plan 'acme/widgets#42'`.
 
 ## 2. How Wonka works
 
@@ -273,7 +287,7 @@ Tab completes the commands, `db` actions, flags, and fixed flag values such as
 After a short flag such as `-p`, it completes as after its command.
 The script holds them all, so Tab never starts Wonka. A flag already on the
 line is not offered again, and only a flag that takes a local path, such as
-`db --workspace`, completes file names: issue URLs and repositories complete
+`db --workspace`, completes file names: issues and repositories complete
 nothing.
 
 `wonka setup` installs the script for the shell `$SHELL` names, where the
@@ -306,11 +320,11 @@ rm -rf ~/.wonka
 
 ### 4.1 Write and edit a plan
 
-`wonka plan <issue-url>` writes the plan, saves it in Wonka's database, and
+`wonka plan <issue>` writes the plan, saves it in Wonka's database, and
 prints it. `apply` carries out whatever the plan says, and running `plan` again
 replaces it.
 
-The plan is yours to edit: `wonka plan --edit <issue-url>` opens it in
+The plan is yours to edit: `wonka plan --edit <issue>` opens it in
 `$VISUAL` or `$EDITOR` (`vi` without either) and saves it when the editor exits
 successfully, unless you left it empty. Editing holds the issue, so no other
 command works on it until the editor closes.
@@ -447,7 +461,7 @@ When the repository already does everything the issue asks for, the plan has no
 
 ## 5. Pull requests
 
-`wonka apply <issue-url>` carries out the issue's plan. The pull request opens once the
+`wonka apply <issue>` carries out the issue's plan. The pull request opens once the
 tests pass and every acceptance criterion is met. A cleanup of the code that
 keeps everything passing follows as a second commit.
 
@@ -1093,7 +1107,8 @@ Once a run has started, the repository stays, even if the labels change.
 - The pull request names the issue as `acme/tracker#42`, in its title and in
   its `Closes` line.
 - Wonka's GitHub login or App needs access to both repositories, and `wonka
-  serve` needs the webhook on both. Run `wonka doctor <url>` for each.
+  serve` needs the webhook on both. Run `wonka doctor <owner>/<repository>`
+  for each.
 
 #### 7.9.3 Branches of a split
 
@@ -1724,11 +1739,11 @@ result, review verdict, and commit.
 
 #### 11.1.1 The issue's log
 
-Follow a run in the issue's log as it is written. `wonka status <issue-url>`
+Follow a run in the issue's log as it is written. `wonka status <issue>`
 prints it as JSON:
 
 ```bash
-wonka status https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
+wonka status acme/widgets#42 | jq '{status, updated_at}'
 ```
 
 - `status` is the current phase, such as `implementing`, `testing`, or
@@ -1766,7 +1781,7 @@ prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:
 
 ```bash
-wonka status https://github.com/<owner>/<repository>/issues/<number> \
+wonka status <owner>/<repository>#<number> \
   | jq '[.. | objects | select(has("input_tokens"))]
     | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}'
 ```
@@ -2034,11 +2049,10 @@ wonka clean --purge
 ### 12.5 Debug in the sandbox
 
 `wonka sandbox` opens an issue's clone in the container Wonka runs its code in,
-so you can see what a run saw. It needs a clone of the issue. Name the issue by
-its URL or as `<owner>/<repository>/<number>`:
+so you can see what a run saw. It needs a clone of the issue:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number>
+wonka sandbox <owner>/<repository>#<number>
 ```
 
 #### 12.5.1 Run one command
@@ -2047,22 +2061,22 @@ Leave the shell with `exit`. To run one command instead, and exit with its exit
 code, put it after `--`. Shell syntax such as `&&` needs its own `bash -c`:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> -- make test
-wonka sandbox <owner>/<repository>/<number> -- bash -c 'make lint && make test'
+wonka sandbox <owner>/<repository>#<number> -- make test
+wonka sandbox <owner>/<repository>#<number> -- bash -c 'make lint && make test'
 ```
 
 In a repository with several toolchains, `--folder` opens the container of
 one folder's toolchain, working in that folder; the root's is the default:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> --folder web -- npm test
+wonka sandbox <owner>/<repository>#<number> --folder web -- npm test
 ```
 
 The container has no network, as for tests. Add `--install` for the network and
 uv cache of a dependency install:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
+wonka sandbox <owner>/<repository>#<number> --install -- uv sync --frozen
 ```
 
 #### 12.5.2 What the sandbox keeps and locks
@@ -2078,7 +2092,7 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
   changes to the clone, for the next run to work on; `--install` keeps them too:
 
   ```bash
-  wonka sandbox <owner>/<repository>/<number> --write -- ruff format .
+  wonka sandbox <owner>/<repository>#<number> --write -- ruff format .
   ```
 
 - **`.git` is read-only,** so commit from the clone on this machine.
@@ -2305,8 +2319,8 @@ The skills run `gh` for GitHub, with your own login. Besides that:
 - `new-project` runs `git` and the new project's own tools, such as `uv` for
   Python;
 - `manage-wonka` runs the `wonka` command below when there is one;
-- `review-wonka-pr` runs that command's `log` when there is one, and `jq` or
-  `python3` to read it.
+- `review-wonka-pr` runs that command's `status <issue>` when there is one,
+  and `jq` or `python3` to read it.
 
 An agent that cannot run commands gives you the finished text, and for
 `open-issue` a link to open it yourself.
@@ -2364,7 +2378,7 @@ GitHub. It sets up as "Manage Wonka from your agent" says, and posts as you.
   `## For a person` steps; and the diff. It checks out nothing and runs no
   tests.
 - **Where the criteria come from.** With `WONKA_COMMAND` set, or `wonka` on
-  `PATH`, from the plan in the issue's log, `wonka status <issue-url>`, with
+  `PATH`, from the plan in the issue's log, `wonka status <issue>`, with
   any amendments people's comments made; otherwise from the issue body's
   `## Acceptance criteria`. The summary says which.
 - **What it flags.** Changes no criterion asks for, criteria no change
@@ -2646,8 +2660,8 @@ with one profile of `profiles/*.toml`, whatever `[roles]`, a repository's
 issues:
 
 ```bash
-wonka plan --profile glm-high https://github.com/acme/widgets/issues/42
-wonka apply --profile glm-high https://github.com/acme/widgets/issues/42
+wonka plan --profile glm-high acme/widgets#42
+wonka apply --profile glm-high acme/widgets#42
 ```
 
 - It takes only a profile's name, not `<provider>:<model>` or a bare model
@@ -2906,7 +2920,8 @@ toolchains:
 - **What applied.** The `settings` entry of the issue's `log.json` holds each
   setting the last step used and its source: `default`, `config`, or
   `repository`, with the image each toolchain ran in and its source.
-  `wonka doctor <url>` prints the same for a repository, or the file's errors.
+  `wonka doctor <owner>/<repository>` prints the same for a repository, or
+  the file's errors.
 - **Schema.** Editors that read the comment above check the file against the
   schema at that address.
 

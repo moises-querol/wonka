@@ -211,10 +211,10 @@ guessing from GitHub:
 | --- | --- |
 | `wonka status --json` | A JSON object: `last_pass`, when the last `wonka work` pass finished (UTC, or null), and `issues`, one object per issue in Wonka's workspace: `issue` (`<owner>/<repo>#<n>`), `status`, `pull_request`, `updated_at`, token totals, `seconds`, `runs`, `rounds`, `steps`, `criteria`; `--all` adds issues whose pull request is merged or closed |
 | `wonka usage --json` | What model calls used today, in UTC: `usage`, with requests and tokens by kind per repository and day, and `today`, with each repository's `tokens`, `limit`, `left` and `resets_at`; `--by hour`, `model`, `role` or `issue` splits it and `--days <n>` adds earlier days |
-| `wonka status <issue-url>` | The issue's full log, as JSON: each run, its rounds and why it stopped |
+| `wonka status <owner>/<repo>#<n>` | The issue's full log, as JSON: each run, its rounds and why it stopped |
 | `wonka status --lessons <owner>/<repo>` | The lessons Wonka learned on the repository, from failed rounds and review comments |
 | `wonka status --history <owner>/<repo>` | A JSON object: `workers`, the `[serve] workers` setting, and `issues`, one per finished issue of the repository with its `size`, `kind`, `tokens`, `seconds` and `outcome`, issues whose log was deleted included |
-| `wonka doctor [url]` | Checks the setup, and with an issue or repository URL, Wonka's access to that repository |
+| `wonka doctor [<owner>/<repo>]` | Checks the setup, and with an issue or a repository, Wonka's access to that repository |
 
 - When `wonka status --json` lists none of the open `wonka` issues that
   carry `wk-planned` or a status comment on GitHub, say the command may

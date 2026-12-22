@@ -12,8 +12,8 @@ from wonka.workspace.log import LessonKind
 
 
 def print_log(issue: str) -> int:
-    """Print the log of the issue at the URL `issue` as JSON."""
-    reference = IssueReference.parse(issue, github_host())
+    """Print the log of the issue a person named as JSON."""
+    reference = IssueReference.read(issue, github_host())
     log = workspace_store().log(reference)
     if log is None:
         raise ValueError(f"{reference.url} has no log: Wonka never took it.")
@@ -22,9 +22,9 @@ def print_log(issue: str) -> int:
 
 
 def print_lessons(repository: str) -> int:
-    """Print the lessons of `<owner>/<repository>`, under the kind of agent
-    that follows them."""
-    slug = RepositoryReference.from_slug(repository).slug
+    """Print the lessons of a repository, under the kind of agent that
+    follows them."""
+    slug = RepositoryReference.read(repository, github_host()).slug
     lessons = Lessons(workspace_store(), slug)
     sections = [
         f"{kind.capitalize()} lessons:\n" + "\n".join(texts)

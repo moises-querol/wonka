@@ -92,10 +92,13 @@ def test_history_lists_each_finished_issue_once_with_its_figures(
     }
 
 
+@pytest.mark.parametrize(
+    "repository", ["acme/widgets", "https://github.com/acme/widgets"]
+)
 def test_history_of_a_repository_without_one_is_empty_and_creates_no_store(
-    capsys: pytest.CaptureFixture[str],
+    repository: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _history(capsys, "acme/widgets") == {
+    assert _history(capsys, repository) == {
         "repository": "acme/widgets",
         "workers": 2,
         "issues": [],

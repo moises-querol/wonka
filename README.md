@@ -56,14 +56,14 @@ whole team. If yours already runs it, skip to
    to fix.
 
    ```bash
-   wonka doctor https://github.com/<owner>/<repository>
+   wonka doctor <owner>/<repository>
    ```
 
 4. **Plan one issue.** Wonka prints the plan and changes nothing on GitHub. To
-   change the plan, run `wonka plan --edit <issue-url>`.
+   change the plan, run `wonka plan --edit <owner>/<repository>#<number>`.
 
    ```bash
-   wonka plan https://github.com/<owner>/<repository>/issues/<number>
+   wonka plan <owner>/<repository>#<number>
    ```
 
 5. **Carry out the plan.** This takes a few minutes and ends with the URL of
@@ -71,7 +71,7 @@ whole team. If yours already runs it, skip to
    Wonka address your comments.
 
    ```bash
-   wonka apply https://github.com/<owner>/<repository>/issues/<number>
+   wonka apply <owner>/<repository>#<number>
    ```
 
 Once that works, [keep Wonka running](#keep-wonka-running) so it picks up
@@ -173,15 +173,15 @@ it.
 | Command | Short | What it does |
 | --- | --- | --- |
 | `wonka setup` | | Asks for your settings and writes the config |
-| `wonka doctor [<url>]` | `-d` | Checks the setup, and access to a repository |
-| `wonka plan <issue-url>` | `-p` | Writes and prints an issue's plan |
-| `wonka apply <issue-url>` | `-a` | Carries out the plan, or follows up on its pull request |
+| `wonka doctor [<owner>/<repository>]` | `-d` | Checks the setup, and access to a repository |
+| `wonka plan <owner>/<repository>#<number>` | `-p` | Writes and prints an issue's plan |
+| `wonka apply <owner>/<repository>#<number>` | `-a` | Carries out the plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | `-w` | Takes the next action on every issue labelled `wonka` |
-| `wonka status [<issue-url>]` | `-s` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| `wonka status [<owner>/<repository>#<number>]` | `-s` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
 | `wonka usage` | `-u` | Shows the tokens used today |
 
-A short flag stands for its command, so `wonka -p <issue-url>` is
-`wonka plan <issue-url>`. `wonka --help` lists the everyday commands, and
+A short flag stands for its command, so `wonka -p acme/widgets#42` is
+`wonka plan acme/widgets#42`. `wonka --help` lists the everyday commands, and
 `wonka <command> --help` a command's options.
 The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)
 explains every command, with the ones for token usage, the history of
