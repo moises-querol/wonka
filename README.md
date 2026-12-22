@@ -56,14 +56,14 @@ whole team. If yours already runs it, skip to
    to fix.
 
    ```bash
-   wonka doctor https://github.com/<owner>/<repository>
+   wonka doctor <owner>/<repository>
    ```
 
 4. **Plan one issue.** Wonka prints the plan and changes nothing on GitHub. To
-   change the plan, run `wonka plan --edit <issue-url>`.
+   change the plan, run `wonka plan --edit <owner>/<repository>#<number>`.
 
    ```bash
-   wonka plan https://github.com/<owner>/<repository>/issues/<number>
+   wonka plan <owner>/<repository>#<number>
    ```
 
 5. **Carry out the plan.** This takes a few minutes and ends with the URL of
@@ -71,7 +71,7 @@ whole team. If yours already runs it, skip to
    Wonka address your comments.
 
    ```bash
-   wonka apply https://github.com/<owner>/<repository>/issues/<number>
+   wonka apply <owner>/<repository>#<number>
    ```
 
 Once that works, [keep Wonka running](#keep-wonka-running) so it picks up
@@ -170,19 +170,22 @@ it.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `wonka setup` | Asks for your settings and writes the config |
-| `wonka doctor [<url>]` | Checks the setup, and access to a repository |
-| `wonka plan <issue-url>` | Writes and prints an issue's plan |
-| `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
-| `wonka status [<issue-url>]` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| Command | Short | What it does |
+| --- | --- | --- |
+| `wonka setup` | | Asks for your settings and writes the config |
+| `wonka doctor [<owner>/<repository>]` | `-d` | Checks the setup, and access to a repository |
+| `wonka plan <owner>/<repository>#<number>` | `-p` | Writes and prints an issue's plan |
+| `wonka apply <owner>/<repository>#<number>` | `-a` | Carries out the plan, or follows up on its pull request |
+| `wonka work [<owner>/<repository>]` | `-w` | Takes the next action on every issue labelled `wonka` |
+| `wonka status [<owner>/<repository>#<number>]` | `-s` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| `wonka usage` | `-u` | Shows the tokens used today |
 
-`wonka --help` lists every command, and `wonka <command> --help` its options.
+A short flag stands for its command, so `wonka -p acme/widgets#42` is
+`wonka plan acme/widgets#42`. `wonka --help` lists the everyday commands, and
+`wonka <command> --help` a command's options.
 The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)
-explains them, with the ones for token usage, estimates, logs, lessons, and
-cleaning up.
+explains every command, with the ones for token usage, the history of
+finished issues, logs, lessons, cleaning up, and the database.
 
 ## Use Wonka's skills in your own agent
 

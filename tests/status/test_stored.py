@@ -60,11 +60,14 @@ def test_status_of_an_issue_takes_an_issue_on_the_configured_host(
     write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1})
 
     assert cli.main(["status", "https://ghe.example.com/acme/widgets/issues/42"]) == 0
+    assert cli.main(["status", "acme/widgets#42"]) == 0
     capsys.readouterr()
     with pytest.raises(SystemExit, match="2"):
         cli.main(["status", ISSUE_URL])
 
-    assert "Not a GitHub issue URL on ghe.example.com" in capsys.readouterr().err
+    assert f"Not an issue on https://ghe.example.com: {ISSUE_URL}." in (
+        capsys.readouterr().err
+    )
 
 
 def test_status_lessons_prints_each_kind_under_its_heading(
@@ -116,13 +119,17 @@ def test_status_lessons_says_when_a_repository_has_none(
     assert capsys.readouterr().out == "acme/widgets has no lessons yet.\n"
 
 
-def test_status_lessons_takes_a_repository_not_an_url(
+def test_status_lessons_takes_a_repository_or_its_url_but_not_an_issue(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert cli.main(["status", "--lessons", "https://github.com/acme/widgets"]) == 0
+    assert capsys.readouterr().out == "acme/widgets has no lessons yet.\n"
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["status", "--lessons", "https://github.com/acme/widgets"])
+        cli.main(["status", "--lessons", "acme/widgets#42"])
 
-    assert "Expected <owner>/<repository>" in capsys.readouterr().err
+    assert "Expected <owner>/<repository> or https://github.com/" in (
+        capsys.readouterr().err
+    )
 
 
 @pytest.mark.parametrize(
@@ -131,6 +138,8 @@ def test_status_lessons_takes_a_repository_not_an_url(
         [ISSUE_URL, "--lessons", "acme/widgets"],
         [ISSUE_URL, "--all"],
         ["--lessons", "acme/widgets", "--all"],
+        ["--history", "acme/widgets", "--lessons", "acme/widgets"],
+        ["--history", "acme/widgets", "--all"],
     ],
     ids=" ".join,
 )

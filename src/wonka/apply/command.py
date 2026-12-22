@@ -693,7 +693,7 @@ def _without_steps(plan: str, edit: str) -> bool:
 
 @explained
 def run(args: argparse.Namespace) -> int:
-    reference = IssueReference.parse(args.issue, github_host())
+    reference = IssueReference.read(args.issue, github_host())
     with workspace_store().hold(reference):
         code = apply_held(reference)
         finish(IssueWorkspace.for_issue(workspace_root(), reference))

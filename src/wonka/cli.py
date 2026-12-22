@@ -53,7 +53,6 @@ _MODULES = {
     "apply": "wonka.apply.command",
     "work": "wonka.work.command",
     "serve": "wonka.serve.command",
-    "estimate": "wonka.estimate.command",
     "status": "wonka.status.command",
     "usage": "wonka.usage.command",
     "clean": "wonka.clean.command",
@@ -66,22 +65,43 @@ COMMANDS = {
     "apply": "Carry out an issue's plan, or follow up on its pull request",
     "work": "Take the next action on every open issue labelled for Wonka",
     "serve": "Act on GitHub webhook deliveries as they arrive",
-    "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
     "usage": "Show the tokens used per day, hour, model, role, or issue",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
     "sandbox": "Open an issue's clone in its sandbox, or run a command there",
     "db": "Show, upgrade, or downgrade the schema of Wonka's database",
 }
+# Commands `wonka --help` leaves out: they still run, show their own help,
+# and complete. The schema upgrades itself, so `db` only downgrades and
+# repairs; `clean` is for a clean-up by hand and for `--purge`.
+HIDDEN = ("db", "clean")
+# The flags that each run a command with the arguments after them, so
+# `wonka -p <url>` is `wonka plan <url>`.
+SHORT_FLAGS = {
+    "-p": "plan",
+    "-a": "apply",
+    "-w": "work",
+    "-s": "status",
+    "-d": "doctor",
+    "-u": "usage",
+}
+_SHORT_NAMES = {command: flag for flag, command in SHORT_FLAGS.items()}
+# How a command that takes an issue names it; the URL is on [github] url.
+_ISSUE = "<owner>/<repository>#<number>, or the issue's URL"
 
 
 class _HelpParser(argparse.ArgumentParser):
     """The top-level parser, whose help lists the commands and flags."""
 
     def format_help(self) -> str:
-        width = max(len(name) for name in COMMANDS) + 4
+        names = {
+            name: f"{name}, {_SHORT_NAMES[name]}" if name in _SHORT_NAMES else name
+            for name in COMMANDS
+            if name not in HIDDEN
+        }
+        width = max(len(shown) for shown in names.values()) + 4
         commands = "".join(
-            f"  {name:<{width}}{summary}\n" for name, summary in COMMANDS.items()
+            f"  {shown:<{width}}{COMMANDS[name]}\n" for name, shown in names.items()
         )
         return (
             "Turn GitHub issues into reviewed pull requests\n\n"
@@ -167,6 +187,10 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {version('wonka-factory')}",
     )
+    for flag, command in SHORT_FLAGS.items():
+        parser.add_argument(
+            flag, action=completion.CommandFlag, command=command, help=COMMANDS[command]
+        )
     debug = argparse.ArgumentParser(add_help=False)
     debug.add_argument(
         "--debug",
@@ -190,7 +214,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         parser_class=argparse.ArgumentParser,
     )
     plan = commands.add_parser("plan", parents=[debug, profile], help=COMMANDS["plan"])
-    plan.add_argument("issue", help="URL of the GitHub issue to plan")
+    plan.add_argument("issue", help=f"issue to plan: {_ISSUE}")
     plan.add_argument(
         "--edit",
         action="store_true",
@@ -199,7 +223,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     apply = commands.add_parser(
         "apply", parents=[debug, profile], help=COMMANDS["apply"]
     )
-    apply.add_argument("issue", help="URL of the GitHub issue whose plan to apply")
+    apply.add_argument("issue", help=f"issue whose plan to apply: {_ISSUE}")
     work = commands.add_parser("work", parents=[debug, profile], help=COMMANDS["work"])
     work.add_argument(
         "--workers",
@@ -221,28 +245,17 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         "repository",
         nargs="?",
         help=(
-            "<owner>/<repository> to work on; without it, [github] "
+            "<owner>/<repository>, or its URL, to work on; without it, [github] "
             "repositories or org of the config file"
         ),
     )
     commands.add_parser("serve", parents=[debug], help=COMMANDS["serve"])
-    estimate = commands.add_parser(
-        "estimate", parents=[debug], help=COMMANDS["estimate"]
-    )
-    estimate.add_argument("repository", help="<owner>/<repository> to estimate")
-    estimate.add_argument(
-        "--milestone", metavar="NAME", help="estimate only this milestone's issues"
-    )
-    estimate.add_argument(
-        "--workers",
-        type=_positive_integer,
-        default=None,
-        metavar="N",
-        help="issues Wonka works on at once; [serve] workers by default",
-    )
     doctor = commands.add_parser("doctor", parents=[debug], help=COMMANDS["doctor"])
     doctor.add_argument(
-        "url", nargs="?", help="GitHub issue or repository URL to diagnose"
+        "url",
+        nargs="?",
+        help="issue or repository to diagnose: <owner>/<repository>[#<number>], "
+        "or its URL",
     )
     doctor.add_argument(
         "--models",
@@ -253,17 +266,26 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
     shown = status.add_mutually_exclusive_group()
     shown.add_argument(
-        "issue", nargs="?", help="URL of a GitHub issue: print its log as JSON"
+        "issue", nargs="?", help=f"print the log of the issue as JSON: {_ISSUE}"
     )
     shown.add_argument(
         "--lessons",
         metavar="OWNER/REPOSITORY",
-        help="print the lessons Wonka learned on a repository",
+        help="print the lessons Wonka learned on a repository, given as "
+        "<owner>/<repository> or its URL",
     )
     shown.add_argument(
         "--all",
         action="store_true",
         help="also list issues whose pull request is merged or closed",
+    )
+    shown.add_argument(
+        "--history",
+        metavar="REPOSITORY",
+        help=(
+            "print the history of <owner>/<repository>'s finished issues as "
+            "JSON instead, with [serve] workers"
+        ),
     )
     status.add_argument(
         "--json",
@@ -305,7 +327,7 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         ),
         epilog="The command after -- runs in the container; a shell by default.",
     )
-    sandbox.add_argument("issue", help="issue URL, or <owner>/<repository>/<number>")
+    sandbox.add_argument("issue", help=_ISSUE)
     sandbox.add_argument(
         "--install",
         action="store_true",
@@ -343,12 +365,29 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     return parser
 
 
+def _expand_short_flag(parser: argparse.ArgumentParser, argv: list[str]) -> list[str]:
+    """The arguments with a leading short flag turned into its command's name.
+
+    A command or another short flag right after it is refused, naming both.
+    """
+    if not argv or argv[0] not in SHORT_FLAGS:
+        return argv
+    flag, command = argv[0], SHORT_FLAGS[argv[0]]
+    following = argv[1] if len(argv) > 1 else None
+    if following in SHORT_FLAGS or following in COMMANDS:
+        parser.error(
+            f"{flag} already runs `{command}`: give {flag} or {following}, not both"
+        )
+    return [command, *argv[1:]]
+
+
 def _parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
     """Parse the arguments; what follows `wonka sandbox`'s first `--` is its command.
 
     It is split off here because argparse before Python 3.12 cannot take a list
     of positionals after an option, and later `--` belong to the command.
     """
+    argv = _expand_short_flag(parser, argv)
     if argv[:1] != ["sandbox"] or "--" not in argv:
         return parser.parse_args(argv)
     separator = argv.index("--")
@@ -361,12 +400,11 @@ def _require_keys(parser: argparse.ArgumentParser, command: str) -> None:
     """Stop unless the keys of the models the command will use are set.
 
     Local inspection needs no model, and `clean` only the lessons role when it
-    learns, which reports its own failure. `plan` uses the plan role only, and
-    so does `estimate`, to size an issue without a plan;
+    learns, which reports its own failure. `plan` uses the plan role only;
     `apply`, `work`, and `serve` use them all. Doctor reports configuration
     failures as checklist lines instead of stopping here.
     """
-    roles = ["plan"] if command in ("plan", "estimate") else list(ROLES)
+    roles = ["plan"] if command == "plan" else list(ROLES)
     for settings in model_settings(roles).values():
         api_key = settings.provider.api_key_env
         if api_key and not os.getenv(api_key):

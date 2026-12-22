@@ -73,7 +73,11 @@ def test_an_unknown_shell_names_the_shells_there_are_scripts_for() -> None:
 
 
 def test_bash_completes_every_command(bash_script: Path) -> None:
-    assert sorted(_complete(bash_script, "")) == sorted(COMMANDS)
+    offered = _complete(bash_script, "")
+
+    assert sorted(offered) == sorted(COMMANDS)
+    # `wonka --help` leaves these out, but Tab still offers them.
+    assert set(cli.HIDDEN) <= set(offered)
 
 
 def test_bash_completes_actions_flags_and_choices(bash_script: Path) -> None:
@@ -99,12 +103,10 @@ def test_bash_completes_actions_flags_and_choices(bash_script: Path) -> None:
 def test_bash_skips_flag_values_and_stops_at_the_sandbox_command(
     bash_script: Path,
 ) -> None:
-    # "db" here is a milestone's name, not the db command.
-    assert _complete(bash_script, "estimate", "--milestone", "db", "--w") == [
-        "--workers"
-    ]
+    # "db" here is a repository's name, not the db command.
+    assert _complete(bash_script, "status", "--history", "db", "--a") == ["--all"]
     # A free value completes nothing; the sandbox command is the shell's.
-    assert _complete(bash_script, "estimate", "--milestone", "") == []
+    assert _complete(bash_script, "status", "--history", "") == []
     assert _complete(bash_script, "sandbox", "o/r/1", "--", "") == []
 
 
@@ -311,7 +313,7 @@ def test_fish_completes_commands_actions_and_choices(tmp_path: Path) -> None:
     assert sorted(_fish_complete(script, "wonka setup --provider ")) == sorted(
         builtin_providers()
     )
-    assert _fish_complete(script, "wonka estimate --milestone db --w") == ["--workers"]
+    assert _fish_complete(script, "wonka status --history db --a") == ["--all"]
 
 
 def test_fish_completes_after_equals_offers_flags_once_and_files_for_paths(
@@ -397,3 +399,39 @@ def test_a_script_that_cannot_be_rewritten_warns_and_the_command_goes_on(
     err = capsys.readouterr().err
     assert "wonka: warning: Tab completion not refreshed: " in err
     assert str(installed) in err
+
+
+def test_bash_completes_after_a_short_flag_as_after_its_command(
+    bash_script: Path,
+) -> None:
+    for flag, command in cli.SHORT_FLAGS.items():
+        assert _complete(bash_script, flag, "--") == _complete(
+            bash_script, command, "--"
+        )
+    assert _complete(bash_script, "-u", "--by", "") == _complete(
+        bash_script, "usage", "--by", ""
+    )
+    assert set(cli.SHORT_FLAGS) <= set(_complete(bash_script, "-"))
+
+
+def test_fish_completes_after_a_short_flag_as_after_its_command(
+    tmp_path: Path,
+) -> None:
+    script = _shell_script("fish", tmp_path)
+
+    for flag, command in cli.SHORT_FLAGS.items():
+        assert sorted(_fish_complete(script, f"wonka {flag} --")) == sorted(
+            _fish_complete(script, f"wonka {command} --")
+        )
+
+
+def test_zsh_completes_after_a_short_flag_as_after_its_command(
+    tmp_path: Path,
+) -> None:
+    script = _shell_script("zsh", tmp_path)
+
+    for flag, command in cli.SHORT_FLAGS.items():
+        assert _zsh_complete(script, flag, "--") == _zsh_complete(script, command, "--")
+    assert _zsh_complete(script, "-u", "--by", "") == _zsh_complete(
+        script, "usage", "--by", ""
+    )

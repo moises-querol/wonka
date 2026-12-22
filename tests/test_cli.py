@@ -23,7 +23,7 @@ from langchain_core.exceptions import (
 
 from wonka import cli, git, models, providers
 from wonka.agent import StepLimitError, TimeLimitError
-from wonka.cli import COMMANDS
+from wonka.cli import COMMANDS, HIDDEN, SHORT_FLAGS
 from wonka.doctor import command as doctor_command
 from wonka.plan import command as plan_command
 
@@ -69,11 +69,13 @@ def test_help_lists_every_command_and_flag(
         "Turn GitHub issues into reviewed pull requests\n\n"
         "Usage:\n  wonka [flags]\n  wonka [command]\n\nAvailable Commands:\n"
     )
-    for command in COMMANDS:
+    shorts = {command: flag for flag, command in SHORT_FLAGS.items()}
+    for command in COMMANDS.keys() - HIDDEN:
+        name = f"{command}, {shorts[command]}" if command in shorts else command
         assert any(
-            line.split()[:1] == [command] and len(line.split()) > 1
+            line.startswith(f"  {name}  ") and COMMANDS[command] in line
             for line in out.splitlines()
-        ), f"{command} is not listed with a summary"
+        ), f"{name} is not listed with a summary"
     # Their output moved to `status <issue-url>` and `status --lessons`.
     assert not any(
         line.split()[:1] in (["log"], ["lessons"]) for line in out.splitlines()
@@ -82,6 +84,95 @@ def test_help_lists_every_command_and_flag(
     assert out.endswith(
         'Use "wonka [command] --help" for more information about a command.\n'
     )
+
+
+@pytest.mark.parametrize("command", ["db", "clean"])
+def test_help_leaves_out_a_hidden_command_which_still_shows_its_help(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        cli.main(["--help"])
+    listed = [
+        line.split()[0]
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("  ")
+    ]
+    assert command not in listed
+
+    with pytest.raises(SystemExit, match="0"):
+        cli.main([command, "--help"])
+
+    assert capsys.readouterr().out.startswith(f"usage: wonka {command}")
+
+
+def test_clean_still_runs_though_help_leaves_it_out() -> None:
+    assert cli.main(["clean"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("flag", "arguments"),
+    [
+        ("-p", [ISSUE_URL, "--edit"]),
+        ("-a", [ISSUE_URL, "--debug"]),
+        ("-w", ["--workers", "3", "acme/widgets"]),
+        ("-s", ["--all", "--json"]),
+        ("-d", [ISSUE_URL, "--models"]),
+        ("-u", ["--by", "model", "--days", "2"]),
+    ],
+)
+def test_a_short_flag_runs_its_command_with_the_arguments_after_it(
+    flag: str, arguments: list[str]
+) -> None:
+    parser = cli._parser("")
+
+    short = cli._parse(parser, [flag, *arguments])
+
+    assert short == cli._parse(parser, [SHORT_FLAGS[flag], *arguments])
+    assert short.command == SHORT_FLAGS[flag]
+
+
+def test_every_short_flag_is_covered() -> None:
+    assert set(SHORT_FLAGS) == {"-p", "-a", "-w", "-s", "-d", "-u"}
+    assert not set(SHORT_FLAGS.values()) & {"setup", "serve", "clean", "sandbox"}
+
+
+def test_a_short_flag_prints_what_its_command_prints(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["status", "--json"]) == 0
+    long = capsys.readouterr().out
+
+    assert cli.main(["-s", "--json"]) == 0
+
+    assert capsys.readouterr().out == long
+
+
+@pytest.mark.parametrize(
+    ("arguments", "named"),
+    [
+        (["-p", "plan", ISSUE_URL], ("-p", "plan")),
+        (["-p", "-a", ISSUE_URL], ("-p", "-a")),
+        (["-s", "db"], ("-s", "db")),
+    ],
+)
+def test_a_short_flag_with_a_command_or_another_short_flag_names_both(
+    arguments: list[str], named: tuple[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(arguments)
+
+    assert stopped.value.code != 0
+    err = capsys.readouterr().err
+    assert all(name in err for name in named), err
+
+
+def test_a_short_flag_that_is_not_first_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["-pa", ISSUE_URL])
+
+    assert "-p stands for `plan` and comes first" in capsys.readouterr().err
 
 
 def test_command_help_keeps_its_own_usage(
@@ -256,7 +347,7 @@ def test_cli_rejects_a_plan_argument_that_is_not_an_issue_url(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", "design.md"])
 
-    assert "Not a GitHub issue URL" in capsys.readouterr().err
+    assert "Not an issue on https://github.com: design.md." in capsys.readouterr().err
 
 
 def test_ollama_requires_no_api_key(
@@ -379,7 +470,10 @@ def test_doctor_rejects_a_malformed_url_before_repository_or_model_work(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["doctor", url, "--models"])
 
-    assert "Not a GitHub repository URL" in capsys.readouterr().err
+    assert (
+        f"Not an issue or a repository on https://github.com: {url}. Expected "
+        "<owner>/<repository>#<number>, <owner>/<repository>, or the URL of either."
+    ) in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("flag", ["-v", "--version"])

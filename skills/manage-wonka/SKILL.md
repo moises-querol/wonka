@@ -36,7 +36,7 @@ Wonka and notifies the people watching the issue.
   `cd ~/wonka && uv run wonka` or `ssh wonka-host wonka`. When it is unset,
   use `wonka` if `command -v wonka` finds it. Below, `wonka <subcommand>`
   means that command. With neither, work from `gh` alone, and say once that
-  Wonka's logs, lessons and estimates are out of reach.
+  Wonka's logs, lessons and history are out of reach.
 
 ## 2. Hand over work
 
@@ -57,9 +57,8 @@ reason:
 - it asks for one focused change with a clear outcome, not a vague goal, a
   question, an epic of unrelated parts, or work only a person can do.
 
-When the `wonka` command is reachable and the user hands over a milestone,
-show its estimate first:
-`wonka estimate <owner>/<repo> --milestone "<milestone>"`.
+When the user hands over a milestone, show its estimate first, as
+"Estimate a milestone" below says.
 
 Show the issues to label and the skipped ones with their reasons, and wait.
 Once approved, for each issue:
@@ -70,6 +69,38 @@ gh issue edit <n> -R <repo> --add-label wonka
 ```
 
 Wonka takes them at its next `wonka work` call or webhook delivery.
+
+### Estimate a milestone
+
+Estimate it yourself; Wonka makes no model call for one. When the `wonka`
+command is out of reach, say once that no estimate is possible, and go on.
+
+1. Read the history of the repository's finished issues:
+   `wonka status --history <owner>/<repo>`. It prints `workers`, the
+   `[serve] workers` Wonka runs at once, and `issues`, one per finished
+   issue: `outcome` (`merged` or `closed`), `size` (`S`, `M`, `L`, `XL`
+   from its plan, or null), `kind` (its toolchains), `tokens` (`total` and
+   `by_model`), `seconds` (`working`, Wonka's own time, and `elapsed`, from
+   Wonka's start to the merge or close), `runs`, `review_rounds` and its
+   times. Issues whose log `wonka clean` deleted are still listed.
+2. Read the milestone's open issues with the `gh issue list` above, and
+   each one's open "blocked by" issues:
+
+   ```bash
+   gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by --jq '.[] | select(.state == "open") | .number'
+   ```
+
+3. Give each open issue a size: its `wk-size-*` label once planned, or else
+   your own guess from its text, marked as a guess.
+4. For each size and kind, take the median `tokens.total` and
+   `seconds.elapsed` of the merged issues like it; with fewer than five,
+   use all merged issues of that size, and say so.
+5. Lay the issues out at most `workers` at a time, each after its blockers,
+   and add up the tokens and the time to the last merge.
+
+Show the total tokens, the timeline the milestone should take, each issue's
+size and figures, and what they were based on: how many finished issues,
+and which sizes were guessed or had little history.
 
 ## 3. Steer an issue
 
@@ -180,10 +211,10 @@ guessing from GitHub:
 | --- | --- |
 | `wonka status --json` | A JSON object: `last_pass`, when the last `wonka work` pass finished (UTC, or null), and `issues`, one object per issue in Wonka's workspace: `issue` (`<owner>/<repo>#<n>`), `status`, `pull_request`, `updated_at`, token totals, `seconds`, `runs`, `rounds`, `steps`, `criteria`; `--all` adds issues whose pull request is merged or closed |
 | `wonka usage --json` | What model calls used today, in UTC: `usage`, with requests and tokens by kind per repository and day, and `today`, with each repository's `tokens`, `limit`, `left` and `resets_at`; `--by hour`, `model`, `role` or `issue` splits it and `--days <n>` adds earlier days |
-| `wonka status <issue-url>` | The issue's full log, as JSON: each run, its rounds and why it stopped |
+| `wonka status <owner>/<repo>#<n>` | The issue's full log, as JSON: each run, its rounds and why it stopped |
 | `wonka status --lessons <owner>/<repo>` | The lessons Wonka learned on the repository, from failed rounds and review comments |
-| `wonka estimate <owner>/<repo> --milestone "<name>"` | The tokens and timeline a milestone's open issues should take |
-| `wonka doctor [url]` | Checks the setup, and with an issue or repository URL, Wonka's access to that repository |
+| `wonka status --history <owner>/<repo>` | A JSON object: `workers`, the `[serve] workers` setting, and `issues`, one per finished issue of the repository with its `size`, `kind`, `tokens`, `seconds` and `outcome`, issues whose log was deleted included |
+| `wonka doctor [<owner>/<repo>]` | Checks the setup, and with an issue or a repository, Wonka's access to that repository |
 
 - When `wonka status --json` lists none of the open `wonka` issues that
   carry `wk-planned` or a status comment on GitHub, say the command may

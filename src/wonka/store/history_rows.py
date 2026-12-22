@@ -1,4 +1,4 @@
-"""The SQL of the `history` table: the rows written, and an estimate's reads."""
+"""The SQL of the `history` table: the rows written, and the reads of them."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ ADD = (
         f"{column} = excluded.{column}" for column in (*COLUMNS[2:], "recorded_at")
     )
 )
-# An estimate's read of one key, newest first: each walks its index range,
+# The newest merged rows of one key: each walks its index range,
 # already in `ended_at` order, and stops at the limit. A repository's rows
 # lead with `repository_id`; an owner's lead with the model and size, since
 # a list of repositories on the leading column would lose the order.
@@ -54,6 +54,32 @@ OWNER = _MERGED.format(
     index="history_by_model",
     repositories="IN (SELECT id FROM repositories WHERE host = ? AND owner = ?)",
 )
+
+
+# A repository's rows, through the primary key's leading columns.
+REPOSITORY = (
+    f"SELECT {', '.join(COLUMNS)} FROM history "  # noqa: S608
+    "WHERE repository_id = (SELECT id FROM repositories "
+    "WHERE host = ? AND owner = ? AND name = ?) ORDER BY number, model"
+)
+
+
+def repository(
+    connection: sqlite3.Connection, slug: str, names: Sequence[str]
+) -> list[HistoryRow]:
+    """The rows of `slug`, whose host, owner, and name are `names`."""
+    found = []
+    for row in connection.execute(REPOSITORY, tuple(names)).fetchall():
+        values = dict(zip(COLUMNS, row, strict=True))
+        toolchains = str(values.pop("toolchains"))
+        found.append(
+            HistoryRow(
+                slug=slug,
+                toolchains=tuple(toolchains.split(",")) if toolchains else (),
+                **values,
+            )
+        )
+    return found
 
 
 def merged(

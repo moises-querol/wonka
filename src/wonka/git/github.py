@@ -280,17 +280,6 @@ class GitHub(Merging, Pushes):
             if "pull_request" not in payload
         )
 
-    def milestones(self, slug: str) -> tuple[str, ...]:
-        """Return the titles of the repository's milestones, open or closed."""
-        payloads = parse.pages(
-            self._api(
-                slug,
-                "--paginate",
-                f"repos/{slug}/milestones?state=all&per_page=100",
-            )
-        )
-        return tuple(str(payload["title"]) for payload in payloads)
-
     def open_blocking_issues(
         self, reference: IssueReference
     ) -> tuple[IssueReference, ...]:

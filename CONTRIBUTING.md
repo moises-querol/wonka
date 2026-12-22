@@ -112,9 +112,9 @@ To add one:
 ## 4. Measure the store at a team's volume
 
 `scripts/store_scale.py` builds a store at the head schema with generated
-issues, then times `save_log` and the estimate's history
-reads on it: each key's read for the busiest and the quietest repository and
-for the owner, then every figure of the busiest repository.
+issues, then times `save_log` and the history reads on it: each key's read
+for the busiest and the quietest repository and for the owner, then the
+busiest repository's whole history, as `status --history` reads it.
 Measure 4,000 pull requests a day with 365 days of logs and of history, the
 defaults:
 

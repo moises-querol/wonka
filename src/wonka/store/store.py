@@ -158,8 +158,8 @@ class HistoryRow:
 
 @dataclass(frozen=True)
 class HistoryKey:
-    """The rows an estimate's figure reads: merged issues of one planned size,
-    model label, and toolchain among the issue's."""
+    """The merged issues of one planned size, model label, and toolchain among
+    the issue's."""
 
     size: str
     model: str
@@ -168,7 +168,7 @@ class HistoryKey:
 
 @dataclass(frozen=True)
 class MergedRow:
-    """What one model spent on one merged issue, as an estimate reads it."""
+    """What one model spent on one merged issue, and when it started and ended."""
 
     tokens: int
     working_seconds: int
@@ -567,10 +567,14 @@ class Store(ABC):
     def add_history(self, rows: Sequence[HistoryRow]) -> None:
         """Keep each row, replacing the one kept for its issue and model.
 
-        The rows outlive `forget`, so an estimate still reads an issue's
-        record after `clean --purge` deleted its log. Raises `ValueError`
+        The rows outlive `forget`, so `status --history` still reads an
+        issue's record after `clean --purge` deleted its log. Raises `ValueError`
         naming the issue and model of a row with a negative count.
         """
+
+    @abstractmethod
+    def history(self, slug: str) -> list[HistoryRow]:
+        """Every row of the repository's finished issues, by number and model."""
 
     @abstractmethod
     def project_history(

@@ -86,6 +86,16 @@ def test_a_negative_count_is_refused_naming_the_issue_and_model(
     assert stored_history(store, "acme") == []
 
 
+def test_a_repository_reads_every_row_of_its_finished_issues(store: Store) -> None:
+    closed = HistoryRow("acme/widgets", 3, "openai:gpt", 10, "closed")
+    second_model = HistoryRow("acme/widgets", 7, "openai:gpt", 9, "merged")
+    other = HistoryRow("acme/gadgets", 1, "openai:gpt", 5, "merged")
+    store.add_history([ROW, other, second_model, closed])
+
+    assert store.history("acme/widgets") == [closed, ROW, second_model]
+    assert store.history("acme/missing") == []
+
+
 KEY = HistoryKey("M", "anthropic:claude", "python")
 
 

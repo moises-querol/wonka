@@ -79,7 +79,7 @@ gh pr view <n> -R <repo> --json number,title,url,author,headRefName,headRefOid,b
   latest review judged each:
 
   ```bash
-  wonka status <issue-url> | jq '[.runs[]?.rounds[]? | .review? | select(. != null)] | last | .criteria[]? | {criterion: .criterion, met: .met, evidence: .evidence}'
+  wonka status <owner>/<repo>#<n> | jq '[.runs[]?.rounds[]? | .review? | select(. != null)] | last | .criteria[]? | {criterion: .criterion, met: .met, evidence: .evidence}'
   ```
 
   Without `jq`, read the same fields from the JSON with `python3`.
@@ -196,7 +196,7 @@ line closes the issue once it merges.
 Do not review pull requests Wonka did not open, change Wonka's settings such
 as `[github]` `auto_merge`, check out the branch or run its tests, or merge
 several pull requests in one approval. Through the `wonka` command, run only
-`log`.
+`status <owner>/<repo>#<n>`.
 
 ## Without a shell or a logged-in `gh`
 
