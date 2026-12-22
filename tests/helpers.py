@@ -46,11 +46,20 @@ PYTHON_IMAGE = "ghcr.io/astral-sh/uv:debian"
 GO_IMAGE = "docker.io/library/golang:1"
 NODE_IMAGE = "docker.io/library/node:lts"
 RUST_IMAGE = "docker.io/library/rust:1"
+# The repository whose code the default toolchains run, as `resolve` sets it.
+CODE_SLUG = "acme/widgets"
 # Each toolchain's commands in its shipped image.
-PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE)
-GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE)
-NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE)
-RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE)
+PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE, slug=CODE_SLUG)
+GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE, slug=CODE_SLUG)
+NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE, slug=CODE_SLUG)
+RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE, slug=CODE_SLUG)
+
+
+def workspace_clone(tmp_path: Path) -> Path:
+    """Create the clone of issue acme/widgets#7 in the configured workspace."""
+    clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
+    clone.mkdir(parents=True)
+    return clone
 
 
 _STEP = re.compile(r"\d\d:\d\d:\d\d (.*)")

@@ -127,7 +127,8 @@ class Toolchain:
     such as a Node app without a test script. `typecheck` None means the
     folder is not type-checked. `test_variables` reach the test and type check
     commands only. `image_source` says where its image came from: `default`,
-    `config`, or `repository`.
+    `config`, or `repository`. `slug` is the `<owner>/<repository>` whose code
+    it runs, which `resolve` sets, and names the folder of its shared caches.
     """
 
     name: str
@@ -139,6 +140,7 @@ class Toolchain:
     test_variables: Mapping[str, str] = field(default_factory=dict)
     folder: str = ROOT
     image_source: SettingSource = field(default="default", compare=False)
+    slug: str = field(default="", compare=False)
 
     @property
     def runs_pytest(self) -> bool:
@@ -259,7 +261,7 @@ def resolve(repository: Path, slug: str) -> tuple[Toolchain, ...]:
         raise ToolchainError(undetected(slug, has_package=has_package))
     if all(toolchain.test is None for toolchain in toolchains):
         raise ToolchainError(_no_tests(slug, toolchains[0]))
-    return toolchains
+    return tuple(replace(toolchain, slug=slug) for toolchain in toolchains)
 
 
 def _root(repository: Path, slug: str, section: RepositorySettings) -> Toolchain | None:

@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import PYTHON_DEFAULTS, PYTHON_IMAGE, SANDBOX_IMAGE, commit_file, git
+from helpers import (
+    CODE_SLUG,
+    PYTHON_DEFAULTS,
+    PYTHON_IMAGE,
+    SANDBOX_IMAGE,
+    commit_file,
+    git,
+)
 
 from wonka import environment, tools
 from wonka.git import ProtectedChangeError
@@ -333,7 +340,7 @@ def test_run_command_runs_a_toolchain_command_in_the_folder_it_names(
     tmp_path: Path, podman: FakeContainers
 ) -> None:
     (tmp_path / "web").mkdir()
-    root = Toolchain("custom", SANDBOX_IMAGE, "", "sh where.sh")
+    root = Toolchain("custom", SANDBOX_IMAGE, "", "sh where.sh", slug=CODE_SLUG)
     web = replace(root, folder="web")
     tool = run_command(tmp_path, root, web)
 
@@ -347,7 +354,7 @@ def test_a_guideline_command_runs_at_the_root_with_the_folders_image(
     tmp_path: Path, podman: FakeContainers
 ) -> None:
     (tmp_path / "AGENTS.md").write_text("Run `sh where.sh`.\n", encoding="utf-8")
-    web = Toolchain("custom", SANDBOX_IMAGE, "", "true", folder="web")
+    web = Toolchain("custom", SANDBOX_IMAGE, "", "true", folder="web", slug=CODE_SLUG)
     tool = run_command(tmp_path, PYTHON_DEFAULTS, web)
 
     tool.invoke({"command": "sh where.sh", "folder": "web"})

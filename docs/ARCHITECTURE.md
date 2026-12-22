@@ -1613,7 +1613,9 @@ and deletes it, and nothing else does.
 - **History stays.** Its rows were written as the ending was recorded, so
   `status --history` keeps them.
 - **Shared caches** go once the repository's folder holds nothing else and no other
-  unfinished issue of it is held, as that issue's step may be about to install.
+  held, unfinished issue runs its code, of whichever repository, as that issue's step
+  may be about to install. `expire` checks both the issue's own repository and the one
+  whose code it ran.
 - **As a step ends.** `apply` and `work`'s step call `finish` last, still holding the
   issue, once the status comment is posted, so nothing reads the log after it is
   forgotten.
@@ -1911,8 +1913,8 @@ holds the GitHub App key and the model keys.
 
 ### 16.5 Mounted folders
 
-- Every folder a container mounts sits in the repository's folder, and Wonka refuses to
-  start the container when a folder on the way down to one is a link.
+- A clone sits in its repository's folder and a cache in the workspace, and Wonka
+  refuses to start the container when a folder on the way down to one is a link.
 - No container can change that path, since only the clones and caches are mounted and a
   clone's `.git` is itself a mount, so the check cannot be raced.
 - A link below a mount, such as one an install leaves in a cache, resolves inside the
@@ -1937,17 +1939,28 @@ still does.
 
 ### 16.8 Shared caches
 
-An install also mounts caches that the repository's issues share, so a hostile install
-can reach later installs of that repository. Later commands fetch nothing through them.
+An install also mounts caches that the issues running a repository's code share, so a
+hostile install can reach later installs of that repository. Later commands fetch
+nothing through them.
 
+- **Whose caches.** They belong to the repository whose code the issue runs, which
+  `resolve` stamps on each toolchain as its `slug`, and sit in that repository's folder
+  of the workspace, also for an issue whose changes go to another repository.
+- **Read-only after the install.** Every later command mounts each shared cache
+  read-only, so no issue's code changes what another issue's commands read.
+- **What a later command writes.** Only the clone, where Rust builds into `target`, and
+  Go's build cache, `.go-build` in the issue's own folder, which no other issue reads.
+  It is kept across one issue's commands, so only an issue's first Go build compiles
+  everything it needs, the standard library included.
 - **Python.** The install may download the Python the repository asks for into the uv
   cache, as the image has none, and a module always runs with the folder's
   `.venv/bin/python`.
 - **Python, later commands.** They get the whole uv cache read-only, with
   `UV_PYTHON_DOWNLOADS=never`, so no test can change an interpreter the next install
   reuses.
-- **Go.** A test reads the module and build caches with `GOFLAGS=-mod=mod`,
-  `GOPROXY=off`, and `GOTOOLCHAIN=local`, so it fetches neither a module nor a toolchain.
+- **Go.** The install fills the shared module cache. A test reads it read-only with
+  `GOFLAGS=-mod=mod`, `GOPROXY=off`, and `GOTOOLCHAIN=local`, so it fetches neither a
+  module nor a toolchain.
 - **Rust.** The install mounts a shared `CARGO_HOME`, which holds the registry and git
   caches. Later commands get it with `CARGO_NET_OFFLINE=true` and read-only, since a
   `config.toml` the clone's code wrote there could have the next install run a program

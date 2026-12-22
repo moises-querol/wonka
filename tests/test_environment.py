@@ -50,7 +50,7 @@ def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 @pytest.fixture
 def clone(tmp_path: Path) -> Path:
     """A clone in its issue's folder, with the repository's caches beside it."""
-    clone = tmp_path / "acme" / "widgets" / "7" / "repo"
+    clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
     return clone
 

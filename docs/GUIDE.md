@@ -2134,7 +2134,8 @@ merged or closed.
 | Usage of model calls: requests, seconds, and tokens per hour, issue number, role, model, and effort, which `wonka usage` reads | `wonka.db` | Never |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
-| Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` | With the repository's last issue folder |
+| Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` of the repository whose code the issue runs | With that repository's last issue folder, once no issue runs its code |
+| Go build cache of one issue: `.go-build` | `<workspace>/<owner>/<repository>/<number>/` | With the issue's folder |
 | Webhook payloads, with issue and comment bodies and logins | `serve_deliveries/pending/` | When the delivery's steps finish; only ids are kept |
 | Copies of the database from before a schema change | `wonka.db.v<N>.backup` | `record_days` after they were made |
 

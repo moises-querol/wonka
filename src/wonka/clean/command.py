@@ -185,7 +185,7 @@ def clean(purge: bool) -> None:
                     due = expiry(workspace, log, settings, now, purge=purge)
                     if not learned(workspace, log):
                         continue
-                    removed = expire(workspace, due)
+                    removed = expire(workspace, due, log)
             except IssueHeldError as error:
                 print(f"{workspace.root} is in use: {error}")
                 continue

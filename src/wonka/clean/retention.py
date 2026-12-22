@@ -16,7 +16,7 @@ from pathlib import Path
 
 from wonka.config import RetentionSettings
 from wonka.git import GitHubHost, IssueReference
-from wonka.sandbox.caches import CACHE_DIRECTORIES
+from wonka.sandbox.caches import CACHE_DIRECTORIES, repository_folder
 from wonka.settings import retention
 from wonka.store import Store
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -142,23 +142,24 @@ def learned(workspace: IssueWorkspace, log: Log) -> bool:
     )
 
 
-def expire(workspace: IssueWorkspace, due: Expiry) -> list[Path]:
+def expire(workspace: IssueWorkspace, due: Expiry, log: Log) -> list[Path]:
     """Delete what is due of an issue the caller holds; return the folders.
 
-    The folder goes first, and the repository's shared caches once no issue
-    folder of it is left. Raises `OSError` when a folder cannot be deleted,
-    and keeps the records, so a later `clean` finds the folder again.
+    The folder goes first, then the shared caches of its own repository and of
+    the one whose code it ran, each once no issue folder of it is left. Raises
+    `OSError` when a folder cannot be deleted, and keeps the records, so a
+    later `clean` finds the folder again.
     """
     deleted: list[Path] = []
     if due.clone and workspace.root.exists():
         shutil.rmtree(workspace.root)
         deleted.append(workspace.root)
-        deleted += drop_caches(
-            workspace.root.parent,
-            workspace.store,
-            workspace.issue.host,
-            own=workspace.issue,
-        )
+        for folder in dict.fromkeys(
+            (workspace.root.parent, repository_folder(log["repository"]))
+        ):
+            deleted += drop_caches(
+                folder, workspace.store, workspace.issue.host, own=workspace.issue
+            )
     if due.records:
         workspace.store.forget(workspace.issue)
     return deleted
@@ -173,21 +174,30 @@ def drop_caches(
     """Delete the caches in a repository's folder once it holds nothing else.
 
     `folder` is `<workspace>/<owner>/<repository>`. The caches stay while an
-    unfinished issue of the repository other than `own` is held, as its step
-    may be about to clone and install; a finished one has no step left to
-    run. Returns the caches deleted.
+    unfinished issue other than `own` that runs the repository's code is
+    held, whichever repository the issue is of, as its step may be about to
+    clone and install; a finished one has no step left to run. Returns the
+    caches deleted.
     """
     caches = [folder / name for name in CACHE_DIRECTORIES if (folder / name).exists()]
     if not caches or any(child not in caches for child in folder.iterdir()):
         return []
     slug = f"{folder.parent.name}/{folder.name}"
-    for _, number in store.unfinished(slug):
-        reference = IssueReference.from_slug(slug, number, host)
-        if reference != own and store.held(reference):
+    for issue_slug, number in store.unfinished():
+        reference = IssueReference.from_slug(issue_slug, number, host)
+        if reference != own and store.held(reference) and _runs(store, reference, slug):
             return []
     for cache in caches:
         shutil.rmtree(cache)
     return caches
+
+
+def _runs(store: Store, issue: IssueReference, slug: str) -> bool:
+    """Whether an issue runs the code of repository `slug`, its own or another's."""
+    if issue.slug == slug:
+        return True
+    log = store.log(issue)
+    return log is not None and log.get("repository") == slug
 
 
 def finish(workspace: IssueWorkspace) -> None:
@@ -208,7 +218,7 @@ def finish(workspace: IssueWorkspace) -> None:
     if not learned(workspace, log):
         return
     try:
-        deleted = expire(workspace, due)
+        deleted = expire(workspace, due, log)
     except OSError as error:
         logger.warning(
             "Could not delete folder %s and left it to `wonka clean`: %s",
