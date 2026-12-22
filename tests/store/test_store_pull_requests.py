@@ -11,8 +11,14 @@ from pathlib import Path
 import pytest
 
 from wonka.git import IssueReference
-from wonka.store import PullRequestCondition, RecordedPullRequest, Store, SummaryFilter
-from wonka.store import sqlite as sqlite_store
+from wonka.store import (
+    PullRequestCondition,
+    RecordedPullRequest,
+    Store,
+    SummaryFilter,
+    pull_requests,
+    sqlite_base,
+)
 from wonka.store.sqlite import SQLiteStore
 
 DAY = "2026-12-08"
@@ -26,7 +32,7 @@ def _at(time: str) -> str:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
     """Set the time the store records as `T<HH:MM>` of `DAY`."""
-    return lambda time: monkeypatch.setattr(sqlite_store, "_now", lambda: _at(time))
+    return lambda time: monkeypatch.setattr(sqlite_base, "now", lambda: _at(time))
 
 
 def _save(store: Store, issue: IssueReference, pull_request: int | None) -> None:
@@ -277,7 +283,7 @@ def test_the_unfinished_pull_requests_are_read_through_their_index(
 
     with closing(sqlite3.connect(store.path)) as connection:
         plan = connection.execute(
-            f"EXPLAIN QUERY PLAN {sqlite_store.pull_requests.UNFINISHED}",
+            f"EXPLAIN QUERY PLAN {pull_requests.UNFINISHED}",
             ("github.com",),
         ).fetchall()
 

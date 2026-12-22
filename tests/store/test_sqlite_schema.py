@@ -11,8 +11,7 @@ import pytest
 
 from wonka.git import GitHubHost, IssueReference
 from wonka.lessons import Lessons
-from wonka.store import Lesson, Outage, UsageRow
-from wonka.store import sqlite as sqlite_store
+from wonka.store import Lesson, Outage, UsageRow, sqlite_base
 from wonka.store.sqlite import SQLiteStore
 
 SLUG = "acme/widgets"
@@ -24,7 +23,7 @@ CHILD = IssueReference("acme", "widgets", 43)
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SQLiteStore:
     """A store whose clock ticks one second at every reading."""
     times = iter(f"2026-01-01T00:00:{second:02d}+00:00" for second in range(60))
-    monkeypatch.setattr(sqlite_store, "_now", lambda: next(times))
+    monkeypatch.setattr(sqlite_base, "now", lambda: next(times))
     return SQLiteStore(tmp_path / "wonka.db")
 
 
