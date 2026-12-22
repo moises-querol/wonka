@@ -26,7 +26,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
-from wonka.store import UsageRow, open_store
+from wonka.store import DATABASE, UsageRow, open_store
 from wonka.work import command as work_command
 from wonka.workspace import budget as budget_module
 from wonka.workspace import usage as usage_module
@@ -54,7 +54,12 @@ def test_a_repository_over_its_daily_budget_waits_until_the_next_day(
     github.labelled = [LabelledIssue(ISSUE)]
     github.issue_labels[ISSUE.number] = {"wonka"}
     today = datetime.now(UTC).date()
-    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
+    spend(
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE),
+        "acme/widgets",
+        today,
+        100,
+    )
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
@@ -83,7 +88,12 @@ def test_serve_steps_wait_for_the_daily_budget_too(
 ) -> None:
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     today = datetime.now(UTC).date()
-    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
+    spend(
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE),
+        "acme/widgets",
+        today,
+        100,
+    )
 
     assert work_command.step(cast(GitHub, github), ISSUE) is False
 
@@ -105,7 +115,7 @@ def test_a_plan_that_no_apply_follows_counts_toward_the_daily_budget(
 
     cli.main(["work", "acme/widgets"])
 
-    store = open_store(tmp_path / "workspace")
+    store = open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE)
     assert daily_tokens_spent(store, "acme/widgets") == 42
 
 
@@ -122,7 +132,7 @@ def test_a_run_that_crosses_the_daily_budget_stops_at_the_round_boundary(
     log = read_log(plan.parent)
     log["planning"][-1]["usage"] = {"input_tokens": 40, "output_tokens": 10}
     write_log(plan.parent, log)
-    store = open_store(tmp_path / "workspace")
+    store = open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE)
 
     def spends_the_day(tools: dict[str, BaseTool]) -> str:
         writes("feature.py")(tools)
@@ -167,6 +177,6 @@ def test_only_todays_tokens_of_an_issue_count_toward_the_limit(
     # Counted with no limit set, so one set later in the day counts all of it.
     assert cli.main(["work", "acme/widgets"]) == 0
 
-    store = open_store(tmp_path / "workspace")
+    store = open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE)
     assert daily_tokens_spent(store, "acme/widgets") == 30
     assert store.daily_tokens("acme/widgets", earlier.date()) == 50_000

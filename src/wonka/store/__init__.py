@@ -4,6 +4,9 @@
 state to another database changes this module and the store's own; SQLite is
 the only implementation so far. `substitute` puts another store in its place
 for a workspace while a block runs, such as a test double.
+
+The database file may sit outside the workspace; the issue holds stay in the
+workspace's `locks` folder either way.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from pathlib import Path
 from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import branch
 from wonka.store.sqlite import DATABASE, SQLiteStore
+from wonka.store.sqlite_base import LOCKS
 from wonka.store.store import (
     Checks,
     HistoryKey,
@@ -46,7 +50,9 @@ from wonka.store.store import (
 )
 
 __all__ = [
+    "DATABASE",
     "Checks",
+    "DatabaseMovedError",
     "HistoryKey",
     "HistoryRow",
     "IssueHeldError",
@@ -72,31 +78,56 @@ __all__ = [
     "UsageRow",
     "UsageTotal",
     "WaitingIssue",
+    "check_not_moved",
     "open_store",
     "substitute",
 ]
 
-# One store per workspace and host, so every caller shares its schema upgrade.
-_stores: dict[tuple[Path, GitHubHost], Store] = {}
+# One store per workspace, database, and host, so every caller shares its
+# schema upgrade.
+_stores: dict[tuple[Path, Path, GitHubHost], Store] = {}
 # The stores that take the place of a workspace's, whatever the host.
 _substitutes: dict[Path, Store] = {}
 _guard = threading.Lock()
 
 
-def open_store(workspace: Path, host: GitHubHost = GITHUB_COM) -> Store:
+class DatabaseMovedError(ValueError):
+    """The configured database is missing, but the workspace holds one."""
+
+
+def check_not_moved(workspace: Path, database: Path) -> None:
+    """Refuse to start an empty `database` while `<workspace>/wonka.db` exists.
+
+    The history and usage there would otherwise stay behind, unread, once the
+    database setting names another file.
+    """
+    default = workspace / DATABASE
+    if database.exists() or database.resolve() == default.resolve():
+        return
+    if default.exists():
+        raise DatabaseMovedError(
+            f"The configured database {database} does not exist, but "
+            f"{default} does. Stop Wonka and copy {default} to {database}, or "
+            f"set [paths] database to {default}."
+        )
+
+
+def open_store(workspace: Path, database: Path, host: GitHubHost = GITHUB_COM) -> Store:
     """The store of the workspace at `workspace`, the same one on every call.
 
-    `host` is the GitHub host the store's repositories are on: the configured
-    one, which the settings pass. The database is the workspace's `wonka.db`,
-    or a branch's copy of it, as `branch.database` chooses.
+    `database` is the live database file, `<workspace>/wonka.db` unless the
+    config names another; the store uses it or a branch's copy of it, as
+    `branch.database` chooses. `host` is the GitHub host the store's
+    repositories are on: the configured one, which the settings pass.
     """
     with _guard:
         if (substitute := _substitutes.get(workspace)) is not None:
             return substitute
-        store = _stores.get((workspace, host))
+        store = _stores.get((workspace, database, host))
         if store is None:
-            store = SQLiteStore(branch.database(workspace / DATABASE), host)
-            _stores[workspace, host] = store
+            check_not_moved(workspace, database)
+            store = SQLiteStore(branch.database(database), host, workspace / LOCKS)
+            _stores[workspace, database, host] = store
         return store
 
 

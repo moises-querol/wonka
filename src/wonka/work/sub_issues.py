@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
 from wonka.plan.sections import Piece, filed_pieces, pieces, with_filed_piece
-from wonka.settings import label, workspace_root
+from wonka.settings import issue_workspace, label
 from wonka.targets import issue_name, parent_plan, piece_issue
 from wonka.workspace.issue import IssueWorkspace
 
@@ -134,7 +134,7 @@ def sub_issues(
         if reference is None:
             found.append(SubIssue(piece, None, None))
             continue
-        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+        log = issue_workspace(reference).read_log()
         recorded = (log or {}).get("pull_request")
         found.append(
             SubIssue(

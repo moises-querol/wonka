@@ -21,8 +21,11 @@ from wonka.git import GITHUB_COM, GitHubHost
 from wonka.store import schema
 from wonka.store.store import Store
 
-# The database a workspace's store keeps, at the root of the workspace.
+# The database a workspace's store keeps at its root, unless set elsewhere.
 DATABASE = "wonka.db"
+# The folder of lock files: the workspace's holds the issue holds, and the
+# database's the schema locks.
+LOCKS = "locks"
 REPOSITORY = (
     "repositories.host = ? AND repositories.owner = ? AND repositories.name = ?"
 )
@@ -52,7 +55,10 @@ def split(slug: str) -> tuple[str, str]:
 
 
 class SQLiteBase(Store):
-    """The SQLite database at `path`, with lock files beside it.
+    """The SQLite database at `path`, with the issue holds in `locks`.
+
+    `locks` is the workspace's locks folder, beside the database when not
+    given; the schema locks always sit beside the database.
 
     Each thread keeps one connection of its own, opened at its first
     transaction and opened again after a fork or a failed transaction, so the
@@ -62,16 +68,17 @@ class SQLiteBase(Store):
     first.
     """
 
-    def __init__(self, path: Path, host: GitHubHost = GITHUB_COM) -> None:
+    def __init__(
+        self, path: Path, host: GitHubHost = GITHUB_COM, locks: Path | None = None
+    ) -> None:
         self.path = path
         self.host = host
+        beside = path.parent / LOCKS
         # Issue holds are the workspace's, whatever the database; schema
         # locks are the database's, so a branch's copy upgrades without
         # waiting for the holds on the live one.
-        self._locks = path.parent / "locks"
-        self._schema_locks = (
-            self._locks if path.name == DATABASE else self._locks / path.name
-        )
+        self._locks = beside if locks is None else locks
+        self._schema_locks = beside if path.name == DATABASE else beside / path.name
         self._migrated = False
         self._migrating = threading.Lock()
         self._local = threading.local()
@@ -79,10 +86,14 @@ class SQLiteBase(Store):
     def __getstate__(self) -> dict[str, object]:
         """What a process sending the store to another one sends: no lock and
         no connection."""
-        return {"path": self.path, "host": self.host}
+        return {"path": self.path, "host": self.host, "locks": self._locks}
 
     def __setstate__(self, state: dict[str, object]) -> None:
-        self.__init__(cast(Path, state["path"]), cast(GitHubHost, state["host"]))
+        self.__init__(
+            cast(Path, state["path"]),
+            cast(GitHubHost, state["host"]),
+            cast(Path, state["locks"]),
+        )
 
     def exists(self) -> bool:
         return self.path.exists()

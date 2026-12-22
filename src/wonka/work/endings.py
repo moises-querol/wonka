@@ -16,11 +16,11 @@ from wonka.apply.ending import record_ending
 from wonka.clean.retention import finish
 from wonka.git import AppError, GitError, GitHub, UnavailableError
 from wonka.output import about, print_error, print_issue
-from wonka.settings import workspace_root
+from wonka.settings import issue_workspace
 from wonka.store import IssueHeldError, RecordedPullRequest, Store
 from wonka.work.in_review import InReview
 from wonka.work.unchanged import UnchangedMessages
-from wonka.workspace.issue import IssueLog, IssueWorkspace
+from wonka.workspace.issue import IssueLog
 from wonka.workspace.log import FINISHED
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ def _record(
 ) -> int:
     """Record one issue's ending under its hold; return 1 when it failed."""
     reference = pull_request.issue
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     try:
         with (
             workspace.store.hold(reference),

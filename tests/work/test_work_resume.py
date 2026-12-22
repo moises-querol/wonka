@@ -34,7 +34,7 @@ from wonka.git import (
     IssueReference,
     LabelledIssue,
 )
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.work import command as work_command
 from wonka.work import credit as work_credit
 from wonka.workspace.log import Log
@@ -179,7 +179,10 @@ def test_a_spent_balance_pauses_the_work_until_it_is_topped_up(
     ]
     assert github.created
     assert "Paused" not in github.status()
-    assert open_store(tmp_path / "workspace").outages() == []
+    assert (
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE).outages()
+        == []
+    )
 
 
 def test_a_new_refusal_after_an_outage_starts_another(
@@ -197,7 +200,10 @@ def test_a_new_refusal_after_an_outage_starts_another(
 
     runs = read_log(labelled)["runs"]
     assert [run["outcome"] for run in runs] == ["out_of_credit"] * 2
-    assert open_store(tmp_path / "workspace").outages() != []
+    assert (
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE).outages()
+        != []
+    )
 
 
 def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
@@ -237,7 +243,9 @@ def test_a_spent_balance_stops_the_pass_before_the_next_issue(
     assert read_log(labelled)["runs"][-1]["outcome"] == "out_of_credit"
     assert "issues/43" not in capsys.readouterr().out
     # The refusal records the model it refused.
-    (outage,) = open_store(tmp_path / "workspace").outages()
+    (outage,) = open_store(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE
+    ).outages()
     assert outage.model == settings.model_settings()["implement"].label
     assert outage.reason == "out_of_credit"
     assert outage.detail

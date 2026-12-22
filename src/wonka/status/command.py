@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from wonka.settings import github_host, workspace_root, workspace_store
+from wonka.settings import database_path, github_host, workspace_root, workspace_store
 from wonka.status.history import print_history
 from wonka.status.stored import print_lessons, print_log
 from wonka.status.summary import TOKEN_NAMES, summary
@@ -136,7 +136,7 @@ def _list(args: argparse.Namespace) -> int:
     unless `--all` asks for them, and so are their logs, which go unread.
     """
     listed = IssueWorkspace.all if args.all else IssueWorkspace.unfinished
-    workspaces = listed(workspace_root(), github_host())
+    workspaces = listed(workspace_root(), database_path(), github_host())
     if args.json:
         records = [_record(workspace) for workspace in workspaces]
         listed = [

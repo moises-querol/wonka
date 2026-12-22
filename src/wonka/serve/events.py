@@ -18,7 +18,7 @@ from typing import Any
 from wonka.apply.cancel import is_cancel
 from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
 from wonka.plan.sections import filed_pieces
-from wonka.settings import trust, workspace_root
+from wonka.settings import issue_workspace, trust
 from wonka.targets import (
     FiledPiece,
     WorkspacePlans,
@@ -26,7 +26,6 @@ from wonka.targets import (
     changes,
     piece_issue,
 )
-from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import handled_commands
 
 Payload = dict[str, Any]
@@ -66,7 +65,7 @@ class Router:
         slug = payload_slug(payload)
         if not isinstance(identifier, int) or slug is None:
             return False
-        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+        log = issue_workspace(reference).read_log()
         if log and ("conversation", identifier) in handled_commands(log):
             return False
         # The comment is where the event happened: on the issue, or on a pull

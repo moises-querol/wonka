@@ -48,6 +48,7 @@ from wonka.settings import (
     draft_mode,
     github_account,
     github_repositories,
+    issue_workspace,
     label,
     max_open_pull_requests,
     max_tokens_per_repository_per_day,
@@ -55,7 +56,6 @@ from wonka.settings import (
     reset_yolo,
     set_yolo,
     trust,
-    workspace_root,
     workspace_store,
 )
 from wonka.targets import (
@@ -357,7 +357,7 @@ def _work_on(
     github: GitHub, reference: IssueReference, *, commands_only: bool = False
 ) -> int:
     """Act on the issue's commands, take its next step, and show its status."""
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     with workspace.store.hold(reference):
         log = _open_log(github, reference, workspace)
         replan = partial(plan_held, reference)
@@ -419,7 +419,7 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
 
     The issue keeps its label: a person's comment or a new plan ends the stop.
     """
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     with workspace.store.hold(reference):
         log = workspace.read_log()
         if log is None or log.get("bot_stop") != "stopped":
@@ -455,7 +455,7 @@ def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference
 
 def _has_open_pull_request(reference: IssueReference) -> bool:
     """Whether the issue's last call left it with an open pull request."""
-    log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+    log = issue_workspace(reference).read_log()
     return bool(log and has_open_pull_request(log))
 
 

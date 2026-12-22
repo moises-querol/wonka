@@ -46,10 +46,10 @@ from wonka.settings import (
     command_timeout,
     github_account,
     github_host,
+    issue_workspace,
     model_settings,
     repository_scope,
     trust,
-    workspace_root,
     workspace_store,
 )
 from wonka.targets import candidate_repositories, new_issue_log
@@ -214,7 +214,7 @@ def plan_issue(reference: IssueReference) -> str:
         try:
             return _write_plan(reference, issue, github, None)
         finally:
-            workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+            workspace = issue_workspace(reference)
             if (log := workspace.read_log()) is not None:
                 record_usage(workspace, log)
 
@@ -336,7 +336,7 @@ def _write_plan(
     guidance: Comment | None,
 ) -> str:
     account = github.account
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     logger.info(
         "Started planning issue #%d %r (comments: %d) in workspace %s",
         reference.number,

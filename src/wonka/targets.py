@@ -16,11 +16,10 @@ from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.plan.sections import Piece, filed_pieces, pieces
 from wonka.settings import (
     code_repositories,
+    issue_workspace,
     label,
-    workspace_root,
     workspace_store,
 )
-from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import IssueDetails, Log, new_log
 
 # What follows Wonka's prefix in a branch name: the issue's repository when
@@ -202,7 +201,7 @@ def parent_title(filed: FiledPiece) -> str:
 def readable_log(issue: IssueReference) -> Log | None:
     """The issue's log, or None while it has none or it cannot be read."""
     try:
-        return IssueWorkspace.for_issue(workspace_root(), issue).read_log()
+        return issue_workspace(issue).read_log()
     except (OSError, ValueError):
         return None
 
@@ -269,5 +268,5 @@ def changes(issue: IssueReference, slug: str) -> bool:
     itself does, so a branch named after another repository's issue cannot
     lead Wonka to an issue it never took.
     """
-    log = IssueWorkspace.for_issue(workspace_root(), issue).read_log()
+    log = issue_workspace(issue).read_log()
     return (log["repository"] if log else issue.slug) == slug

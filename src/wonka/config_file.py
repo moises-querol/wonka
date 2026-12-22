@@ -102,7 +102,7 @@ _APPLY_FIELDS = {
     "work_filed_bugs",
 }
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
-_PATH_FIELDS = {"workspace", "prompts"}
+_PATH_FIELDS = {"workspace", "prompts", "database"}
 _RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
 _SANDBOX_FIELDS = {"runtime"}
 _DEPENDENCY_FIELDS = {"new_packages", "min_age_days", "refuse_severity"}
@@ -566,6 +566,7 @@ class _Parser:
             workspace=self.local_path("[paths]", "workspace", table)
             or defaults.workspace,
             prompts=self.local_path("[paths]", "prompts", table) or defaults.prompts,
+            database=self.local_path("[paths]", "database", table),
         )
 
     def repositories(self, data: dict[str, object]) -> dict[str, RepositorySettings]:

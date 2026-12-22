@@ -138,23 +138,33 @@ class IssueWorkspace:
     store: Store
 
     @classmethod
-    def for_issue(cls, base: Path, reference: IssueReference) -> IssueWorkspace:
+    def for_issue(
+        cls, base: Path, database: Path, reference: IssueReference
+    ) -> IssueWorkspace:
+        """The issue's folder in the workspace at `base`, and its state in the
+        store of `database`."""
         root = base / reference.owner / reference.repository / str(reference.number)
-        return cls(root, reference, open_store(base, reference.host))
+        return cls(root, reference, open_store(base, database, reference.host))
 
     @classmethod
-    def all(cls, base: Path, host: GitHubHost) -> Iterator[IssueWorkspace]:
+    def all(
+        cls, base: Path, database: Path, host: GitHubHost
+    ) -> Iterator[IssueWorkspace]:
         """Yield every issue the store holds a log or plan of, in repository
         and number order."""
-        for slug, number in open_store(base, host).issues():
-            yield cls.for_issue(base, IssueReference.from_slug(slug, number, host))
+        for slug, number in open_store(base, database, host).issues():
+            reference = IssueReference.from_slug(slug, number, host)
+            yield cls.for_issue(base, database, reference)
 
     @classmethod
-    def unfinished(cls, base: Path, host: GitHubHost) -> Iterator[IssueWorkspace]:
+    def unfinished(
+        cls, base: Path, database: Path, host: GitHubHost
+    ) -> Iterator[IssueWorkspace]:
         """Yield every issue the store holds a log or plan of that has not
         finished, in the order of `all`, choosing them without reading a log."""
-        for slug, number in open_store(base, host).unfinished():
-            yield cls.for_issue(base, IssueReference.from_slug(slug, number, host))
+        for slug, number in open_store(base, database, host).unfinished():
+            reference = IssueReference.from_slug(slug, number, host)
+            yield cls.for_issue(base, database, reference)
 
     @property
     def slug(self) -> str:

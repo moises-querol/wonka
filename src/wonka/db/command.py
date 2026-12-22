@@ -1,4 +1,4 @@
-"""Show, upgrade, or downgrade the schema of the workspace's database.
+"""Show, upgrade, or downgrade the schema of the configured database.
 
 A store upgrades an older database by itself when it opens it, so `upgrade`
 is needed only to upgrade ahead of that, or to a revision short of the head.
@@ -11,20 +11,26 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from wonka.settings import workspace_root
+from wonka.settings import database_path, workspace_root
 from wonka.setup import prompts
-from wonka.store import branch, schema
+from wonka.store import branch, check_not_moved, schema
 from wonka.store.sqlite import DATABASE, SQLiteStore
+from wonka.store.sqlite_base import LOCKS
 
 
 def _store(args: argparse.Namespace) -> SQLiteStore:
-    """The store of `--workspace`, or of the configured workspace.
+    """The store of `--workspace`'s `wonka.db`, or of the configured database.
 
     Its database is the one every other command uses: a branch's copy when
     `branch.database` chooses one.
     """
-    folder = Path(args.workspace or workspace_root()).expanduser()
-    return SQLiteStore(branch.database(folder / DATABASE))
+    if args.workspace:
+        folder = Path(args.workspace).expanduser()
+        database = folder / DATABASE
+    else:
+        folder, database = workspace_root(), database_path()
+        check_not_moved(folder, database)
+    return SQLiteStore(branch.database(database), locks=folder / LOCKS)
 
 
 def _named(revision: str | None) -> str:
@@ -118,7 +124,7 @@ def add_parser(
     workspace.add_argument(
         "--workspace",
         metavar="PATH",
-        help="the workspace whose database to use; the configured one by default",
+        help="the workspace whose wonka.db to use, not the configured database",
     )
     parents = [*parents, workspace]
     db = commands.add_parser("db", help=summary, description=summary)

@@ -9,6 +9,7 @@ import pytest
 from wonka.apply import rounds
 from wonka.apply.recheck import RECHECK
 from wonka.git import IssueReference
+from wonka.store import DATABASE
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import (
     CAUSES,
@@ -29,7 +30,7 @@ ISSUE = IssueReference("acme", "widgets", 42)
 
 
 def _log(tmp_path: Path) -> IssueLog:
-    workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
+    workspace = IssueWorkspace.for_issue(tmp_path, tmp_path / DATABASE, ISSUE)
     workspace.write_log(
         cast(Log, {"status": "new", "issue": {"number": 42}, "runs": []})
     )
@@ -37,8 +38,12 @@ def _log(tmp_path: Path) -> IssueLog:
 
 
 def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
-    first = IssueWorkspace.for_issue(tmp_path, IssueReference("acme", "widgets", 1))
-    second = IssueWorkspace.for_issue(tmp_path, IssueReference("acme", "widgets", 2))
+    first = IssueWorkspace.for_issue(
+        tmp_path, tmp_path / DATABASE, IssueReference("acme", "widgets", 1)
+    )
+    second = IssueWorkspace.for_issue(
+        tmp_path, tmp_path / DATABASE, IssueReference("acme", "widgets", 2)
+    )
 
     assert first.root == tmp_path / "acme" / "widgets" / "1"
     assert first.repository == first.root / "repo"
@@ -48,20 +53,20 @@ def test_each_issue_has_its_own_folder(tmp_path: Path) -> None:
 def test_all_lists_the_issues_of_the_store_in_order(tmp_path: Path) -> None:
     for number in (10, 2):
         reference = IssueReference("acme", "widgets", number)
-        IssueWorkspace.for_issue(tmp_path, reference).write_log(
+        IssueWorkspace.for_issue(tmp_path, tmp_path / DATABASE, reference).write_log(
             cast(Log, {"status": "new"})
         )
     # A folder the store knows nothing of is no issue.
     (tmp_path / "acme" / "widgets" / "12").mkdir(parents=True)
 
-    found = list(IssueWorkspace.all(tmp_path, ISSUE.host))
+    found = list(IssueWorkspace.all(tmp_path, tmp_path / DATABASE, ISSUE.host))
 
     assert [workspace.issue.number for workspace in found] == [2, 10]
     assert found[0].root == tmp_path / "acme" / "widgets" / "2"
 
 
 def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
-    workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
+    workspace = IssueWorkspace.for_issue(tmp_path, tmp_path / DATABASE, ISSUE)
     assert workspace.read_log() is None
 
     workspace.write_log(cast(Log, {"status": "planned"}))
@@ -75,7 +80,7 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
 
 
 def test_writing_a_log_untouched_keeps_its_time(tmp_path: Path) -> None:
-    workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
+    workspace = IssueWorkspace.for_issue(tmp_path, tmp_path / DATABASE, ISSUE)
     log = cast(Log, {"status": "new", "updated_at": "2020-01-01T00:00:00", "runs": []})
 
     workspace.write_log(log, touch=False)

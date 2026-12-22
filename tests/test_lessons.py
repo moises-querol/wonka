@@ -6,7 +6,7 @@ import pytest
 
 from wonka.git import IssueReference
 from wonka.lessons import MAX_LESSONS, WINDOW, Lessons, render
-from wonka.store import Lesson, open_store
+from wonka.store import DATABASE, Lesson, open_store
 from wonka.workspace.log import LessonKind
 
 SLUG = "acme/widgets"
@@ -18,7 +18,7 @@ def issue(number: int) -> IssueReference:
 
 @pytest.fixture
 def lessons(tmp_path: Path) -> Lessons:
-    return Lessons(open_store(tmp_path), SLUG)
+    return Lessons(open_store(tmp_path, tmp_path / DATABASE), SLUG)
 
 
 def seed(lessons: Lessons, kind: LessonKind, records: list[Lesson]) -> None:
@@ -105,11 +105,13 @@ def test_the_section_fences_each_kind_and_is_empty_without_lessons(
 def test_lessons_with_room_or_little_to_compile_need_no_compilation(
     tmp_path: Path,
 ) -> None:
-    roomy = Lessons(open_store(tmp_path / "roomy"), SLUG)
+    roomy = Lessons(open_store(tmp_path / "roomy", tmp_path / "roomy" / DATABASE), SLUG)
     seed(roomy, "implement", learned(MAX_LESSONS - 3))
     assert roomy.compilation("implement") is None
 
-    unsourced = Lessons(open_store(tmp_path / "unsourced"), SLUG)
+    unsourced = Lessons(
+        open_store(tmp_path / "unsourced", tmp_path / "unsourced" / DATABASE), SLUG
+    )
     seed(
         unsourced,
         "implement",

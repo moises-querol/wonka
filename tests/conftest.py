@@ -31,6 +31,7 @@ from wonka.clean import command as clean_command
 from wonka.clean import retention
 from wonka.dependencies import crates, goproxy, npm, osv, pypi, web
 from wonka.doctor import command as doctor_command
+from wonka.doctor import mounts as doctor_mounts
 from wonka.doctor import repository as doctor_repository
 from wonka.git import (
     Comment,
@@ -194,6 +195,14 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         monkeypatch.delenv(name, raising=False)
     # Tests that run in a container still check the sandbox as on a host.
     monkeypatch.setattr(doctor_command, "CONTAINER_MARKERS", ())
+    # And there, the test's folder is a mount from the host.
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        "1 0 0:1 / / rw - overlay overlay rw\n"
+        f"2 1 8:1 / {tmp_path.resolve()} rw - ext4 /dev/sda1 rw\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(doctor_mounts, "MOUNTINFO", mountinfo)
     config = settings / "config.toml"
     config.write_text(
         f'[paths]\nworkspace = "{tmp_path / "workspace"}"\n'

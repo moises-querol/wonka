@@ -36,9 +36,18 @@ from wonka.config import (
     ToolchainImage,
 )
 from wonka.config_file import ConfigError, load_config
-from wonka.git import Account, GitHubApp, GitHubHost, Trust, UpdateMethod, UserAccount
+from wonka.git import (
+    Account,
+    GitHubApp,
+    GitHubHost,
+    IssueReference,
+    Trust,
+    UpdateMethod,
+    UserAccount,
+)
 from wonka.providers import ModelSettings
-from wonka.store import Store, open_store
+from wonka.store import DATABASE, Store, open_store
+from wonka.workspace.issue import IssueWorkspace
 
 DEFAULT_MODEL = "gpt-5.6-Terra"
 
@@ -445,9 +454,20 @@ def workspace_root() -> Path:
     return config().paths.workspace
 
 
+def database_path() -> Path:
+    """Return the configured database file: `wonka.db` in the workspace by default."""
+    paths = config().paths
+    return paths.database or paths.workspace / DATABASE
+
+
+def issue_workspace(reference: IssueReference) -> IssueWorkspace:
+    """Return the issue's folder in the configured workspace, and its store."""
+    return IssueWorkspace.for_issue(workspace_root(), database_path(), reference)
+
+
 def workspace_store() -> Store:
-    """Return the store of the configured workspace."""
-    return open_store(workspace_root(), github_host())
+    """Return the store of the configured workspace and database."""
+    return open_store(workspace_root(), database_path(), github_host())
 
 
 def prompts_root() -> Path:

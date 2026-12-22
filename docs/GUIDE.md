@@ -1463,6 +1463,10 @@ below has `-v "$HOME/.wonka:$HOME/.wonka"` and `-e HOME="$HOME"`; keep both.
 - `setup`, `serve`, `work`, and a Wonka installed on the same host share that
   one database safely. Keep them on the same version.
 - To move to another host, stop every Wonka command and copy `~/.wonka`.
+- A `[paths]` `workspace` or `database` outside `~/.wonka` needs a mount of its
+  own, at the same path, in every command below. For a database in
+  `/srv/wonka`, add `-v /srv/wonka:/srv/wonka`. `doctor` fails in a container
+  when either path is not on a mount from the host, and names it.
 
 #### 9.2.3 Run the container
 
@@ -1948,6 +1952,13 @@ wonka status --history acme/widgets | jq '.issues[] | {number, size, outcome}'
 
 - Deleting an issue's folder only deletes its clones: the next call clones
   again and goes on from the issue's log.
+- `[paths]` `database` puts the database elsewhere, such as on a backed-up
+  disk while the clones stay on fast scratch space. Its backups, branch copies,
+  `-wal` and `-shm` files, and its schema locks go beside it; the clones and the
+  issue holds stay in the workspace.
+- When the configured database is missing but `<workspace>/wonka.db` exists,
+  every command stops with an error that names both, and starts no empty
+  database. Stop Wonka and copy the old file to the new path to move it.
 
 ### 12.2 The database
 
@@ -1999,8 +2010,8 @@ wonka status --history acme/widgets | jq '.issues[] | {number, size, outcome}'
 
 #### 12.3.1 Change the schema by hand
 
-`wonka db` shows and changes the schema revision of the configured workspace's
-database, or of `--workspace PATH`, and prints its path; in dev mode that is a
+`wonka db` shows and changes the schema revision of the configured database,
+or of `PATH/wonka.db` with `--workspace PATH`, and prints its path; in dev mode that is a
 branch's copy, when it uses one:
 
 ```bash
@@ -2896,7 +2907,8 @@ Any other field stops every command.
 
 | Setting in `[paths]` | Default | Meaning |
 | --- | --- | --- |
-| `workspace` | `~/.wonka/workspace` | Folder of the database and the issue folders, as [Workspace](#12-workspace) describes |
+| `workspace` | `~/.wonka/workspace` | Folder of the issue folders, and of the database unless `database` is set, as [Workspace](#12-workspace) describes |
+| `database` | `<workspace>/wonka.db` | The database file, which keeps every issue's log, history, and usage |
 | `prompts` | `~/.wonka/prompts` | Folder of [prompt overrides](#1621-prompts) |
 
 ### 16.20 A repository's own settings

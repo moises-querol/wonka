@@ -64,13 +64,13 @@ from wonka.settings import (
     command_timeout,
     github_account,
     github_host,
+    issue_workspace,
     max_bot_runs,
     model_settings,
     prefix,
     repository_scope,
     status_label_prefix,
     trust,
-    workspace_root,
     workspace_store,
 )
 from wonka.targets import branch_naming
@@ -634,7 +634,7 @@ def apply_held(reference: IssueReference, *, waiting: bool = False) -> int:
     waits for a person, so only a person's new comments on its pull request
     start a run, and a trusted person's push only starts a re-check.
     """
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     plan = workspace.store.plan(reference)
     if plan is None:
         raise ValueError(
@@ -696,5 +696,5 @@ def run(args: argparse.Namespace) -> int:
     reference = IssueReference.read(args.issue, github_host())
     with workspace_store().hold(reference):
         code = apply_held(reference)
-        finish(IssueWorkspace.for_issue(workspace_root(), reference))
+        finish(issue_workspace(reference))
         return code

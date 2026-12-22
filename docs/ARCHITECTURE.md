@@ -276,7 +276,10 @@ budget.
 - `store/` is the only code that reads or writes Wonka's state. Commands ask
   it for a log, plan, or lesson by name; it exposes no SQL, transaction, or
   connection, so moving to another database changes `store/` alone.
-- It keeps one SQLite database, `wonka.db`, at the root of the workspace.
+- It keeps one SQLite database: `[paths]` `database`, `wonka.db` at the root
+  of the workspace by default.
+- The issue holds stay in the workspace's `locks/` wherever the database is;
+  the schema locks, backups, and branch copies sit beside the database.
 - `SQLiteStore` in `store/sqlite.py` joins one class per concern:
   - `sqlite_base.py`: connections, transactions, schema upgrades, and the
     repository rows;

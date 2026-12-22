@@ -9,9 +9,8 @@ from split_fixtures import write_log
 
 from wonka import cli
 from wonka.git import Comment, GitError, IssueReference, LabelledIssue
-from wonka.settings import workspace_root
+from wonka.settings import issue_workspace
 from wonka.work import command as work_command
-from wonka.workspace.issue import IssueWorkspace
 
 ISSUE = IssueReference("acme", "widgets", 42)
 PARSER = IssueReference("acme", "widgets", 100)
@@ -54,7 +53,7 @@ def test_the_store_records_each_filed_piece_under_its_parent(
     labelled: Path, agent_runs: FakeAgentRuns
 ) -> None:
     assert _split(agent_runs) == 0
-    store = IssueWorkspace.for_issue(workspace_root(), ISSUE).store
+    store = issue_workspace(ISSUE).store
     store.save_log(PARSER, {"status": "merged"})
 
     store.forget(ISSUE)
@@ -84,7 +83,7 @@ def test_an_interrupted_filing_files_only_the_pieces_not_filed_yet(
     assert "### Add the command\n" in plan
     assert github.sub_issue_links == {}
     # The piece filed is one of the split's already, as deliveries find it.
-    store = IssueWorkspace.for_issue(workspace_root(), ISSUE).store
+    store = issue_workspace(ISSUE).store
     assert store.parent(PARSER) == ISSUE
     link = github.add_sub_issue
 
@@ -129,14 +128,14 @@ def test_the_sub_issues_are_worked_on_once_their_blockers_close(
 
     # The parser is planned as a labelled issue would be; the command waits.
     assert len(agent_runs.requests) == 2
-    parser = IssueWorkspace.for_issue(workspace_root(), PARSER)
+    parser = issue_workspace(PARSER)
     assert parser.store.plan(PARSER) == "## Refused\nNot now.\n"
     log = parser.read_log()
     assert log is not None
     assert log["repository"] == "acme/widgets"
     output = messages(capsys.readouterr().out)
     assert f"{COMMAND.slug}#{COMMAND.number} Issue is blocked by: #100" in output
-    assert IssueWorkspace.for_issue(workspace_root(), COMMAND).read_log() is None
+    assert issue_workspace(COMMAND).read_log() is None
 
 
 def test_the_parent_lists_its_sub_issues_and_closes_once_all_are_closed(

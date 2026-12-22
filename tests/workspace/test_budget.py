@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from helpers import spend
 
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.workspace import budget as budget_module
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
 
@@ -17,7 +17,7 @@ def test_a_new_utc_day_starts_the_daily_total_again(
 ) -> None:
     day = [date(2026, 1, 1)]
     monkeypatch.setattr(budget_module, "_today", lambda: day[0])
-    store = open_store(tmp_path)
+    store = open_store(tmp_path, tmp_path / DATABASE)
     spend(store, "acme/widgets", day[0], 100)
     assert daily_tokens_spent(store, "acme/widgets") == 100
     assert daily_tokens_spent(store, "other/gadgets") == 0

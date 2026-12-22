@@ -26,7 +26,7 @@ from wonka import cli, models, prompts, settings, toolchain
 from wonka.apply.review import SECURITY_CRITERION
 from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
-from wonka.store import HistoryRow, Store, UsageRow
+from wonka.store import DATABASE, HistoryRow, Store, UsageRow
 from wonka.store.history_rows import COLUMNS
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.issue import IssueWorkspace
@@ -358,7 +358,9 @@ def issue_at(folder: Path) -> IssueWorkspace:
         int(folder.name),
         settings.github_host(),
     )
-    return IssueWorkspace.for_issue(folder.parents[2], reference)
+    return IssueWorkspace.for_issue(
+        folder.parents[2], folder.parents[2] / DATABASE, reference
+    )
 
 
 @dataclass(frozen=True)

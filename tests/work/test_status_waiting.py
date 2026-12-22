@@ -9,6 +9,7 @@ import pytest
 from fake_github import FakeGitHub
 
 from wonka.git import IssueReference
+from wonka.store import DATABASE
 from wonka.work.status import Situation, publish
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import new_log
@@ -20,7 +21,9 @@ EARLIER = "2026-12-01T10:00:00+00:00"
 
 @pytest.fixture
 def log(tmp_path: Path) -> IssueLog:
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, ISSUE
+    )
     workspace.root.mkdir(parents=True)
     workspace.write_log(
         new_log("acme/widgets", {"url": ISSUE.url, "number": 42, "title": "x"})

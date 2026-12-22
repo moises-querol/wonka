@@ -9,6 +9,7 @@ from helpers import config_file, configure
 from wonka.config_file import ConfigError
 from wonka.git import GitError, IssueReference, NotFoundError
 from wonka.settings import status_label_prefix
+from wonka.store import DATABASE
 from wonka.work.status import Situation, publish
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import BUDGET, new_log
@@ -18,7 +19,9 @@ ISSUE = IssueReference("acme", "widgets", 42)
 
 @pytest.fixture
 def log(tmp_path: Path) -> IssueLog:
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, ISSUE
+    )
     workspace.root.mkdir(parents=True)
     workspace.write_log(
         new_log("acme/widgets", {"url": ISSUE.url, "number": 42, "title": "x"})
