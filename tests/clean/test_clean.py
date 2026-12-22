@@ -17,6 +17,7 @@ from helpers import (
 )
 
 from wonka import cli
+from wonka.clean import command
 from wonka.git import AppError, GitError, PullRequestFile
 from wonka.settings import workspace_store
 from wonka.store.sqlite import SQLiteStore
@@ -350,10 +351,34 @@ def test_clean_reports_an_empty_workspace(
     assert github.state_lookups == []
 
 
-def test_clean_keeps_when_it_finished(github: FakeGitHub) -> None:
+@pytest.mark.parametrize("arguments", [["clean"], ["clean", "--purge"]])
+def test_clean_keeps_when_it_started_before_it_cleans_up(
+    github: FakeGitHub, monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    seen: list[str | None] = []
+
+    def clean(purge: bool) -> None:
+        seen.append(workspace_store().last_clean())
+
+    monkeypatch.setattr(command, "clean", clean)
     assert workspace_store().last_clean() is None
 
-    assert cli.main(["clean"]) == 0
+    assert cli.main(arguments) == 0
+
+    assert seen == [workspace_store().last_clean()]
+    assert seen[0] is not None
+
+
+def test_a_failed_clean_still_keeps_when_it_started(
+    github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(purge: bool) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(command, "clean", fails)
+
+    with pytest.raises(SystemExit):
+        cli.main(["clean"])
 
     assert workspace_store().last_clean() is not None
 

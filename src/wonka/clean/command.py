@@ -121,9 +121,12 @@ def _mergeable(pull_request: PullRequest) -> Mergeable:
 
 
 def run(args: argparse.Namespace) -> int:
-    """Clean up, as `clean` says, and keep when it finished."""
-    clean(purge=args.purge)
+    """Keep when the clean-up starts, then clean up, as `clean` says.
+
+    The time is kept first, so a clean-up that fails counts as the day's.
+    """
     workspace_store().record_clean(policy.now())
+    clean(purge=args.purge)
     return 0
 
 

@@ -237,9 +237,9 @@ class SQLiteStore(SQLiteLessons, SQLiteLocks):
         with self._reading() as connection:
             return pass_rows.last(connection, "last_pass")
 
-    def record_clean(self, finished_at: datetime) -> None:
+    def record_clean(self, started_at: datetime) -> None:
         with self._writing() as connection:
-            pass_rows.record(connection, "last_clean", finished_at)
+            pass_rows.record(connection, "last_clean", started_at)
 
     def last_clean(self) -> str | None:
         with self._reading() as connection:
