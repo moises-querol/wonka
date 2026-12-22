@@ -40,6 +40,11 @@ _NAMES = {
         r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+(?:/[A-Za-z0-9_~][A-Za-z0-9._~-]*)*"
     ),
 }
+# The official public registries, normalized by `_normal`: a model that takes
+# "from PyPI" for a package asks for an unrelated one of that name.
+_REGISTRIES = frozenset({"pypi", "npmjs", "crates-io", "proxy-golang-org"})
+_SEPARATORS = re.compile(r"[-_.]+")
+_SEPARATOR = "-"
 # Each refuses, with `ValueError`, what is no range of its language.
 _SPECIFIERS = {
     PYTHON: python.specifier,
@@ -140,6 +145,11 @@ def _request(
             f"{label} is not a plain "
             f"{'module path' if toolchain.name == GO else 'registry name'}"
         )
+    if _normal(name) in _REGISTRIES:
+        raise ValueError(
+            f"{label} names a registry, not a package: the heading must name "
+            "the package itself"
+        )
     version = fields.get("version", "")
     if len(version) > _MAX_VERSION_CHARS:
         raise ValueError(f"{label} has {shown(version)}, which is no version range")
@@ -150,6 +160,11 @@ def _request(
     if len(fields["reason"]) > _MAX_REASON_CHARS:
         raise ValueError(f"{label} has a reason that is too long")
     return Request(name, version, folder, development=_USES[use])
+
+
+def _normal(name: str) -> str:
+    """Return a name as PEP 503 compares it: lowercase, one kind of separator."""
+    return _SEPARATORS.sub(_SEPARATOR, name.lower())
 
 
 def unavailable(toolchain: Toolchain) -> str | None:
@@ -203,7 +218,7 @@ leaving it out when there are none, with this form and nothing else in it:
 ```markdown
 {DEPENDENCIES}
 
-### <the registry's name, or for Go the module path, ending in `/v2` from v2 on>
+### <the package's name on its registry, or the Go module path, ending in `/v2` from v2>
 Version: <a range, as `>=1.2,<2` in Python, `^1.2` in Node, or `1.2` in Rust,
 or for Go one exact version, as `v1.2.3`; left out for any>
 Folder: <one of the folders above>
@@ -211,6 +226,14 @@ Use: <{{names}}>
 Reason: <one line: why what the repository has is not enough>
 ```
 
-A URL, a git reference, a path, an extra, or a command-line option makes the
-plan invalid. Wonka changes the manifest and the lock file itself, so no step
-does."""
+A registry the issue names only by name, such as PyPI, npm, crates.io or the Go
+proxy, is that toolchain's official public registry, and never a package. When
+the issue means another registry, or it is unclear which one, ask under
+`{FOR_A_PERSON}` for the registry's full URL, and ask Wonka for no package from
+it.
+
+A heading is the package's own name on its registry. To get a package through
+an extra or a feature, as `pyright[nodejs]`, name the package that the extra or
+feature adds. A URL, a git reference, a path, an extra, or a command-line
+option makes the plan invalid. Wonka changes the manifest and the lock file
+itself, so no step does."""

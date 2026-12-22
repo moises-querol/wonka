@@ -100,6 +100,7 @@ def resolve(
         with _working_folder(issue_folder) as folder:
             resolution = RESOLVERS[toolchain.name](read, toolchain, own, folder, builds)
         _check_files(toolchain, resolution.files)
+        _check_changes(own, resolution.files, read)
         for path in resolution.files:
             read_base(path)
         files.update(resolution.files)
@@ -135,6 +136,24 @@ def _check_files(toolchain: Toolchain, files: Mapping[str, str]) -> None:
             f"Resolving {toolchain.name} packages would change "
             f"{', '.join(map(shown, others))}, which is not its manifest or lock file."
         )
+
+
+def _check_changes(
+    requests: Sequence[Request], files: Mapping[str, str], read: Reader
+) -> None:
+    """Refuse a folder's requests when they change none of its files.
+
+    Only the folder as a whole is checked: a request already met beside one
+    that changes a file passes.
+    """
+    if any(read(path) != text for path, text in files.items()):
+        return
+    names = ", ".join(shown(request.name) for request in requests)
+    raise ValueError(
+        f"{names} {'is' if len(requests) == 1 else 'are'} already there in a "
+        "version the request allows, so the request changes nothing. Comment "
+        "`/wonka plan <guidance>` to plan afresh."
+    )
 
 
 def _facts(

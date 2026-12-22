@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -114,6 +115,51 @@ def test_anything_but_a_plain_name_makes_the_plan_invalid(
 ) -> None:
     with pytest.raises(ValueError, match=r"is not a plain (registry name|module path)"):
         requested(plan(entry(name, folder=FOLDERS[toolchain])), TOOLCHAINS)
+
+
+@pytest.mark.parametrize(
+    ("toolchain", "name"),
+    [
+        (PYTHON, "PyPI"),
+        (PYTHON, "pypi"),
+        (PYTHON, "PYPI"),
+        (PYTHON, "crates.io"),
+        (NODE, "npmjs"),
+        (NODE, "NpmJS"),
+        (RUST, "crates-io"),
+        (RUST, "crates_io"),
+        (GO, "proxy.golang.org"),
+    ],
+)
+def test_a_request_named_after_a_registry_makes_the_plan_invalid(
+    toolchain: str, name: str
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match=rf"{re.escape(name)} names a registry, .* name the package itself",
+    ):
+        requested(plan(entry(name, folder=FOLDERS[toolchain])), TOOLCHAINS)
+
+
+@pytest.mark.parametrize(
+    ("toolchain", "name"),
+    [
+        (PYTHON, "pip"),
+        (PYTHON, "pypi-simple"),
+        (NODE, "npm"),
+        (NODE, "yarn"),
+        (NODE, "npm-run-all"),
+        (RUST, "cargo"),
+    ],
+)
+def test_a_tool_named_like_its_registry_is_still_a_package(
+    toolchain: str, name: str
+) -> None:
+    folder = FOLDERS[toolchain]
+
+    found = requested(plan(entry(name, folder=folder)), TOOLCHAINS)
+
+    assert found == (Request(name, "", folder, development=False),)
 
 
 @pytest.mark.parametrize(
