@@ -76,7 +76,7 @@ def volumes(arguments: list[str]) -> list[str]:
 
 
 def clone(tmp_path: Path) -> Path:
-    repository = tmp_path / "acme" / "widgets" / "7" / "repo"
+    repository = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     repository.mkdir(parents=True)
     return repository
 
@@ -85,7 +85,7 @@ def test_the_install_fetches_locked_with_the_network_and_the_shared_cargo_home(
     tmp_path: Path, fake: FakePodman
 ) -> None:
     repository = clone(tmp_path)
-    cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
+    cache = tmp_path / "workspace" / "acme" / "widgets" / ".cargo-cache"
 
     install_dependencies(repository, (RUST,), 60, ())
 
@@ -118,7 +118,7 @@ def test_code_runs_offline_on_the_cache_and_the_images_toolchain(
     tmp_path: Path, fake: FakePodman, run: Callable[[Path], object]
 ) -> None:
     repository = clone(tmp_path)
-    cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
+    cache = tmp_path / "workspace" / "acme" / "widgets" / ".cargo-cache"
 
     run(repository)
 

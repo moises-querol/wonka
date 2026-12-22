@@ -16,7 +16,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,17 +25,20 @@ from wonka.git import IssueReference
 from wonka.output import print_warning
 from wonka.sandbox import output
 from wonka.sandbox.caches import (
-    NPM_VARIABLES,
-    cargo_cache,
-    go_cache,
-    install_cache,
+    Caches,
+    command_caches,
+    install_caches,
     is_go,
-    is_node,
     is_rust,
     uv_pythons,
 )
 from wonka.sandbox.rust import image_toolchain
-from wonka.settings import sandbox_runtime, serve_workers, workspace_store
+from wonka.settings import (
+    sandbox_runtime,
+    serve_workers,
+    workspace_root,
+    workspace_store,
+)
 from wonka.toolchain import Toolchain
 
 logger = logging.getLogger(__name__)
@@ -183,17 +186,17 @@ def _issue_identity(repository: Path) -> str:
     return f"{issue.parent.parent.name}/{issue.parent.name}/{issue.name}"
 
 
-def _mount_source(repository: Path, source: Path) -> str:
-    """Return a mount's source once no folder on its way is a link.
+def _mount_source(root: Path, source: Path) -> str:
+    """Return a mount's source once no folder on its way from `root` is a link.
 
-    Each source sits in the repository's folder, which holds its issues and
-    caches. No container can replace a folder on the way: only the clones and
-    caches themselves are mounted, and a clone's `.git` is a mount inside it.
-    What lies under a source, links included, the container resolves among its
-    own mounts, never on the host.
+    A clone sits in its repository's folder, which holds its issues, and a
+    cache in the workspace. No container can replace a folder on the way: only
+    the clones and caches themselves are mounted, and a clone's `.git` is a
+    mount inside it. What lies under a source, links included, the container
+    resolves among its own mounts, never on the host.
     """
     try:
-        confined.check_folder(repository.parent.parent, source)
+        confined.check_folder(root, source)
     except confined.UnsafePathError as error:
         raise SandboxError(f"Refusing to mount {source}: {error}.") from error
     return str(source)
@@ -236,8 +239,7 @@ def _sandbox_command(
     timeout: int,
     repository: Path | None = None,
     network: bool = False,
-    caches: Sequence[Path] = (),
-    readonly: Sequence[Path] = (),
+    caches: Caches | None = None,
     overlay: bool = False,
     workdir: Path | None = None,
 ) -> list[str]:
@@ -250,6 +252,7 @@ def _sandbox_command(
     and keeps the host's proxy variables, which it would pass on, out of it.
     A container that runs a clone's code carries the issue's label. With
     `overlay`, what the container writes to the clone is lost when it exits.
+    `caches` are mounted at their host paths too, as each says.
     """
     arguments = [
         *_podman(sandbox_runtime()),
@@ -268,8 +271,8 @@ def _sandbox_command(
         _SANDBOX_HOME,
     ]
     if repository is not None:
-        clone = _mount_source(repository, repository)
-        git = _mount_source(repository, repository / ".git")
+        clone = _mount_source(repository.parent.parent, repository)
+        git = _mount_source(repository.parent.parent, repository / ".git")
         arguments += [
             "--label",
             f"{ISSUE_LABEL}={_issue_identity(repository)}",
@@ -280,12 +283,11 @@ def _sandbox_command(
             "--workdir",
             str(workdir or repository),
         ]
-        for cache in caches:
-            source = _mount_source(repository, cache)
-            arguments += ["--volume", f"{source}:{source}:rw"]
-        for folder in readonly:
-            source = _mount_source(repository, folder)
-            arguments += ["--volume", f"{source}:{source}:ro"]
+        mounts = caches or Caches({})
+        for mode, folders in (("rw", mounts.writable), ("ro", mounts.readonly)):
+            for folder in folders:
+                source = _mount_source(workspace_root(), folder)
+                arguments += ["--volume", f"{source}:{source}:{mode}"]
     for name, value in variables.items():
         arguments += ["--env", f"{name}={value}"]
     return [*arguments, image, *command]
@@ -415,16 +417,18 @@ def _install_command(
     image: str,
     command: list[str],
     timeout: int,
-    toolchain: Toolchain | None = None,
+    toolchain: Toolchain,
 ) -> list[str]:
     """Return the podman command of an install: the only one with a network.
 
-    The cache is the repository's, next to its issues' folders, so their runs
-    reuse it and it needs no folder of the host's home. A Go install fills the
-    module and build caches its offline tests then read; a Python install may
-    download the interpreter the repository asks for into the uv cache.
+    The caches are those of the repository whose code it installs, so the
+    issues that run its code reuse them, and need no folder of the host's
+    home. A Go install fills the module cache its offline tests then read; a
+    Python install may download the interpreter the repository asks for into
+    the uv cache.
     """
-    cache, variables = install_cache(repository, toolchain)
+    caches = install_caches(repository, toolchain)
+    variables = dict(caches.variables)
     if is_rust(toolchain):
         variables |= _rust_variables(image)
     return _sandbox_command(
@@ -434,7 +438,7 @@ def _install_command(
         timeout=timeout,
         repository=repository,
         network=True,
-        caches=(cache,),
+        caches=caches,
         workdir=_directory(repository, toolchain),
     )
 
@@ -456,7 +460,7 @@ def run_module(
     image: str,
     arguments: list[str],
     timeout: int,
-    toolchain: Toolchain | None = None,
+    toolchain: Toolchain,
 ) -> subprocess.CompletedProcess[str]:
     """Run a Python module in the image, with the folder's own python.
 
@@ -466,14 +470,14 @@ def run_module(
     """
     directory = _directory(repository, toolchain)
     python = directory / ".venv" / "bin" / "python"
-    pythons, variables = uv_pythons(repository)
+    pythons = uv_pythons(toolchain)
     command = _sandbox_command(
         image,
         [str(python), "-m", *arguments],
-        _sandbox_variables(repository, toolchain) | variables,
+        _sandbox_variables(repository, toolchain) | pythons.variables,
         timeout=timeout,
         repository=repository,
-        readonly=pythons,
+        caches=pythons,
         workdir=directory,
     )
     return _podman_run(command, image, timeout)
@@ -485,36 +489,23 @@ def _program_command(
     arguments: list[str],
     timeout: int,
     *,
-    toolchain: Toolchain | None = None,
+    toolchain: Toolchain,
     variables: Mapping[str, str] | None = None,
     overlay: bool = False,
 ) -> list[str]:
     """Return the podman command of a program, the clone's tools first.
 
-    A Go toolchain also gets its shared module and build caches, since the
-    container is read-only and its tests run without a network, and a Rust one
-    its shared cargo home, read-only, on the image's own toolchain. Any other but
-    Node's gets the Pythons its install downloaded, read-only.
+    It gets the shared caches of its toolchain read-only, as
+    `command_caches` says, and a Rust one runs on the image's own toolchain.
     """
-    environment = _sandbox_variables(repository, toolchain) | {"UV_FROZEN": "1"}
-    caches: tuple[Path, ...] = ()
-    readonly: tuple[Path, ...] = ()
-    if is_go(toolchain):
-        cache, cache_variables = go_cache(repository)
-        environment |= cache_variables
-        caches = (cache,)
-    elif is_rust(toolchain):
-        cache, cache_variables = cargo_cache(repository)
-        environment |= cache_variables | {"CARGO_NET_OFFLINE": "true"}
+    caches = command_caches(repository, toolchain)
+    environment = (
+        _sandbox_variables(repository, toolchain)
+        | {"UV_FROZEN": "1"}
+        | caches.variables
+    )
+    if is_rust(toolchain):
         environment |= _rust_variables(image)
-        # cargo's configuration there can name programs, which the next install
-        # would run with a network, so no code of the clone may write it.
-        readonly = (cache,)
-    elif is_node(toolchain):
-        environment |= NPM_VARIABLES
-    else:
-        readonly, cache_variables = uv_pythons(repository)
-        environment |= cache_variables
     if variables:
         environment |= dict(variables)
     return _sandbox_command(
@@ -524,7 +515,6 @@ def _program_command(
         timeout=timeout,
         repository=repository,
         caches=caches,
-        readonly=readonly,
         overlay=overlay,
         workdir=_directory(repository, toolchain),
     )
@@ -536,14 +526,11 @@ def run_program(
     arguments: list[str],
     timeout: int,
     *,
-    toolchain: Toolchain | None = None,
+    toolchain: Toolchain,
     variables: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a program in the image, with the clone's tools first.
-
-    A Go toolchain also gets its shared module and build caches, since the
-    container is read-only and its tests run without a network.
-    """
+    """Run a program in the image, with the clone's tools first, as
+    `_program_command` says."""
     command = _program_command(
         repository,
         image,
@@ -563,7 +550,7 @@ def attach(
     install: bool,
     write: bool,
     timeout: int,
-    toolchain: Toolchain | None = None,
+    toolchain: Toolchain,
 ) -> int:
     """Run a command in the image on this terminal; return its exit code.
 

@@ -483,3 +483,13 @@ def test_uncovered_names_a_large_language_no_toolchain_runs(
     languages: dict[str, int], kinds: set[str], missing: list[str]
 ) -> None:
     assert uncovered(languages, kinds) == missing
+
+
+def test_every_toolchain_runs_the_code_of_the_repository_it_was_resolved_for(
+    tmp_path: Path,
+) -> None:
+    write_python_with_web(tmp_path, {"test": "vitest run"})
+
+    toolchains = resolve(tmp_path, "acme/gadgets")
+
+    assert [toolchain.slug for toolchain in toolchains] == ["acme/gadgets"] * 2

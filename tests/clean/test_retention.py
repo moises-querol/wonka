@@ -249,6 +249,19 @@ def test_leftover_caches_of_a_repository_without_clones_go(
     assert all(cache.exists() for cache in kept)
 
 
+def test_the_caches_stay_while_an_issue_of_another_repository_runs_their_code(
+    tmp_path: Path, github: FakeGitHub
+) -> None:
+    caches = _caches(tmp_path, "gadgets")
+    starting = tmp_path / "workspace" / "acme" / "widgets" / "2"
+    write_log(starting, {"status": "new", "repository": "acme/gadgets"})
+
+    with StoredPlan(starting).hold():
+        assert cli.main(["clean"]) == 0
+
+    assert all(cache.exists() for cache in caches)
+
+
 def _lessons(tmp_path: Path) -> SQLiteStore:
     store = _store(tmp_path)
     source = IssueReference("acme", "widgets", 1)
@@ -337,6 +350,20 @@ def test_finishing_deletes_the_clone_and_keeps_the_records_by_default(
     assert not folder.exists()
     assert not any(cache.exists() for cache in caches)
     assert read_log(folder)["status"] == "closed"
+
+
+def test_finishing_deletes_the_caches_of_the_repository_whose_code_it_ran(
+    tmp_path: Path,
+    github: FakeGitHub,
+) -> None:
+    caches = _caches(tmp_path, "gadgets")
+    folder = _finished_issue(tmp_path)
+    write_log(folder, {**read_log(folder), "repository": "acme/gadgets"})
+
+    retention.finish(issue_at(folder))
+
+    assert not folder.exists()
+    assert not any(cache.exists() for cache in caches)
 
 
 def test_finishing_with_zero_retention_forgets_the_records_too(
