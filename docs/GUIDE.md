@@ -452,12 +452,6 @@ or already names an issue, is not saved.
   closed, is a tracker: `work` and `serve` skip it and say why, and work its
   sub-issues instead. Closing it is left to you.
 
-#### 4.6.5 Plans from before splits
-
-A plan written before `## Split`, which ends in `## Too large`, counts as a
-split whose pieces Wonka cannot file: file them as issues, or comment
-`/wonka plan <guidance>` to plan it again.
-
 ### 4.7 Issues only a person can do
 
 When everything the issue asks for is out of the agents' reach, such as
@@ -930,11 +924,10 @@ A new plan with nothing to code keeps the open pull request instead:
   [Issues that need several pull requests](#46-issues-that-need-several-pull-requests)
   says; the issue closes once all of them are closed.
 - **A refused issue** gets `wk-stuck` and waits for `/wonka plan <guidance>`.
-- **An older `## Too large` plan** gets `wk-stuck` and its pieces in the
-  status comment, with a notice when that comment was edited, and `work` spends
-  nothing on it until a person acts on it. `/wonka apply` is refused too.
-- **A plan only a person can carry out** is handled the same way, with what
-  to do by hand in its status comment.
+- **A plan only a person can carry out** gets `wk-stuck` and what to do by
+  hand in its status comment, with a notice when that comment was edited, and
+  `work` spends nothing on it until a person acts on it. `/wonka apply` is
+  refused too.
 
 #### 7.2.6 Pause an issue
 
