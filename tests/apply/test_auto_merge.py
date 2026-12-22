@@ -377,20 +377,27 @@ def test_tests_do_not_count_toward_the_size_merged(
     assert len(github.merges) == 1
 
 
-def test_a_plan_with_a_for_a_person_section_is_left_open(
+@pytest.mark.parametrize(("policy", "merges"), [("M", False), ("yolo", True)])
+def test_a_for_a_person_section_is_left_open_unless_the_policy_is_yolo(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
+    policy: str,
+    merges: bool,
 ) -> None:
-    configure('[github]\nauto_merge = "M"\n')
+    configure(f'[github]\nauto_merge = "{policy}"\n')
     publish(plan, agent_runs, github, f"{PLAN}\n## For a person\n\n- Change the CI.\n")
     mark_ready(plan)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert_not_merged(plan, github, capsys.readouterr().out)
+    if merges:
+        assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
+        assert read_log(plan)["status"] == "merged"
+    else:
+        assert_not_merged(plan, github, capsys.readouterr().out)
 
 
 def test_auto_merge_yolo_merges_any_size(
@@ -406,24 +413,6 @@ def test_auto_merge_yolo_merges_any_size(
         PullRequestFile(f"src/wonka/work/part{number}.py", "added", 100, 0)
         for number in range(10)
     )
-    capsys.readouterr()
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert github.merges == [(7, TITLE, read_log(plan)["head_commit"])]
-    log = read_log(plan)
-    assert log["status"] == "merged"
-
-
-def test_auto_merge_yolo_skips_for_a_person(
-    plan: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    configure('[github]\nauto_merge = "yolo"\n')
-    publish(plan, agent_runs, github, f"{PLAN}\n## For a person\n\n- Change the CI.\n")
-    mark_ready(plan)
     capsys.readouterr()
 
     assert cli.main(["apply", str(plan)]) == 0
@@ -551,45 +540,35 @@ def test_auto_merge_never_merges_a_pull_request(
     assert_not_merged(plan, github, capsys.readouterr().out)
 
 
+@pytest.mark.parametrize(
+    ("results", "failed", "passed"),
+    [
+        ("checks_by_commit", FAILED, PASSED),
+        ("statuses_by_commit", FAILED_STATUS, PASSED_STATUS),
+    ],
+    ids=["check", "status"],
+)
 def test_a_ready_pull_request_is_not_merged_while_the_base_fails(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
+    results: str,
+    failed: object,
+    passed: object,
 ) -> None:
     configure('[github]\nauto_merge = "M"\n')
     publish(plan, agent_runs, github)
     mark_ready(plan)
     github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
-    github.checks_by_commit[github.latest_commit_sha] = [FAILED]
-    capsys.readouterr()
+    on_base = getattr(github, results)
+    on_base[github.latest_commit_sha] = [failed]
 
     assert cli.main(["apply", str(plan)]) == 0
 
     assert github.merges == []
     assert "merge_refused" not in read_log(plan)
 
-    github.checks_by_commit[github.latest_commit_sha] = [PASSED]
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert read_log(plan)["status"] == "merged"
-
-
-def test_a_ready_pull_request_is_not_merged_while_a_base_status_fails(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
-) -> None:
-    configure('[github]\nauto_merge = "M"\n')
-    publish(plan, agent_runs, github)
-    mark_ready(plan)
-    github.pull_request_file_list = (PullRequestFile("feature.py", "added", 1, 0),)
-    github.statuses_by_commit[github.latest_commit_sha] = [FAILED_STATUS]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert github.merges == []
-    assert "merge_refused" not in read_log(plan)
-
-    github.statuses_by_commit[github.latest_commit_sha] = [PASSED_STATUS]
+    on_base[github.latest_commit_sha] = [passed]
     assert cli.main(["apply", str(plan)]) == 0
 
     assert read_log(plan)["status"] == "merged"

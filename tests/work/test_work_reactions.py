@@ -59,6 +59,8 @@ def test_every_trusted_command_gets_one_thumbs_up(
         comment(101, "/wonka help"),
         comment(102, "/wonka frobnicate"),
         comment(103, "/wonka apply", "CONTRIBUTOR"),
+        # A command that also mentions Wonka is reacted to once, not twice.
+        comment(104, "/wonka help @wonka"),
     ]
 
     work()
@@ -67,6 +69,7 @@ def test_every_trusted_command_gets_one_thumbs_up(
     assert github.reactions == [
         ("conversation", 101, "+1"),
         ("conversation", 102, "+1"),
+        ("conversation", 104, "+1"),
     ]
 
 
@@ -119,16 +122,6 @@ def test_a_trusted_comment_mentioning_wonka_gets_one_thumbs_up(
         {"kind": "conversation", "id": 101},
         {"kind": "conversation", "id": 105},
     ]
-
-
-def test_a_command_mentioning_wonka_gets_one_thumbs_up(
-    labelled: StoredPlan, github: FakeGitHub
-) -> None:
-    github.on_issue = [comment(101, "/wonka help @wonka")]
-
-    work()
-
-    assert github.reactions == [("conversation", 101, "+1")]
 
 
 def test_mentions_on_the_pull_request_are_reacted_to_once(

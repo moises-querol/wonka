@@ -21,11 +21,9 @@ _TIMEOUT_SECONDS = 30
 _RACERS = 3
 
 
-def test_an_issue_no_one_holds_is_free(store: Store) -> None:
+def test_holding_an_issue_shows_while_the_block_runs(store: Store) -> None:
     assert store.held(ISSUE) is False
 
-
-def test_holding_an_issue_shows_while_the_block_runs(store: Store) -> None:
     with store.hold(ISSUE):
         assert store.held(ISSUE) is True
         assert store.held(IssueReference("acme", "widgets", 43)) is False
@@ -34,26 +32,18 @@ def test_holding_an_issue_shows_while_the_block_runs(store: Store) -> None:
 
 
 def test_a_second_hold_is_refused_and_names_the_holder(store: Store) -> None:
+    """Commands report a held issue as they report any other `ValueError`."""
     with (
         store.hold(ISSUE),
         pytest.raises(
-            IssueHeldError, match=rf"Another wonka process \({os.getpid()}\)"
+            ValueError,
+            match=rf"Another wonka process \({os.getpid()}\) is working on",
         ),
         store.hold(ISSUE),
     ):
         pass
 
     assert store.held(ISSUE) is False
-
-
-def test_a_refused_hold_is_a_value_error(store: Store) -> None:
-    """Commands report a held issue as they report any other refusal."""
-    with (
-        store.hold(ISSUE),
-        pytest.raises(ValueError, match="working on"),
-        store.hold(ISSUE),
-    ):
-        pass
 
 
 def test_an_issue_can_be_held_again_after_its_block_raised(store: Store) -> None:

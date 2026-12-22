@@ -11,7 +11,7 @@ from helpers import configure, write_profiles
 from langchain_anthropic import ChatAnthropic
 from langchain_core.callbacks.usage import get_usage_metadata_callback
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -327,31 +327,6 @@ def test_openrouter_names_its_model_once_and_shows_a_cut_off_answer(
     assert list(counted.usage_metadata) == [name]
 
 
-def test_deepseek_gets_its_reasoning_back_and_room_to_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "deepseek-key")
-    monkeypatch.setenv("WONKA_MODEL", "deepseek-v4-pro")
-    model = models.ModelFactory.create(settings.model_settings(["plan"])["plan"])
-    assert isinstance(model, ChatAnthropic)
-    thinking = {"type": "thinking", "thinking": "Read it first.", "signature": "s"}
-    path = {"path": "app.py"}
-    turn = AIMessage(
-        content=[
-            thinking,
-            {"type": "tool_use", "id": "t1", "name": "read_file", "input": path},
-        ],
-        tool_calls=[{"id": "t1", "name": "read_file", "args": path}],
-    )
-
-    payload = model._get_request_payload(
-        [HumanMessage("Plan it."), turn, ToolMessage("VALUE = 1", tool_call_id="t1")]
-    )
-
-    assert payload["max_tokens"] == 65_536
-    assert payload["messages"][1]["content"][0] == thinking
-
-
 # A streamed answer as the Anthropic API words it: reasoning with no signature
 # update, as Qwen Cloud's always-empty signature allows, then a tool call.
 _THINKING_THEN_TOOL_CALL = (
@@ -438,7 +413,11 @@ def read_file(path: str) -> str:
 
 @pytest.mark.parametrize(
     ("provider", "key", "model_name"),
-    [("qwen", "QWEN_API_KEY", "qwen3.8-max"), ("zai", "ZAI_API_KEY", "glm-5.3")],
+    [
+        ("qwen", "QWEN_API_KEY", "qwen3.8-max"),
+        ("zai", "ZAI_API_KEY", "glm-5.3"),
+        ("deepseek", "DEEPSEEK_API_KEY", "deepseek-v4-pro"),
+    ],
 )
 def test_streamed_reasoning_goes_back_with_room_to_answer(
     monkeypatch: pytest.MonkeyPatch, provider: str, key: str, model_name: str

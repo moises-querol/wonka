@@ -106,6 +106,14 @@ def test_work_closes_an_issue_its_plan_finds_already_done(
     assert "- `merge.py` dedupes predictions." in status
     assert notices(github) == []
 
+    # A person who reopens it keeps it open, and it is not planned again.
+    github.labelled.extend(github.closed_labelled)
+
+    assert cli.main(["work", "acme/widgets"]) == 0
+
+    assert github.closed_issue_numbers == [42]
+    assert len(agent_runs.requests) == 1
+
 
 LONG_TASKS_PLAN = (
     "## Summary\nAdd the packages.\n\n## For a person\n"
@@ -150,21 +158,6 @@ def test_a_terminal_shows_all_that_only_a_person_can_do(
     output = capsys.readouterr().out
     assert "Do these by hand and close it" in output
     assert "\n- Store the token.\n" in output
-
-
-def test_an_already_done_issue_a_person_reopens_stays_open(
-    labelled: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-) -> None:
-    agent_runs.script = [lambda tools: ALREADY_DONE_PLAN]
-    assert cli.main(["work", "acme/widgets"]) == 0
-    github.labelled.extend(github.closed_labelled)
-
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    assert github.closed_issue_numbers == [42]
-    assert len(agent_runs.requests) == 1
 
 
 def test_editing_the_section_out_of_a_split_plan_lets_work_go_on(

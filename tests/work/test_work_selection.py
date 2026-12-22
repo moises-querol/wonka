@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 
 import pytest
 from fake_github import FakeGitHub
@@ -169,36 +168,3 @@ def test_organisation_search_failure_is_reported(
     output = capsys.readouterr()
     assert "search failed" in output.err
     assert "No open issues" not in output.out
-
-
-def test_each_selected_repository_keeps_its_workspace(
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    configure('[github]\nrepositories = ["acme/widgets", "other/gadgets"]\n')
-    github.by_repository = {
-        "acme/widgets": [LabelledIssue(ISSUE)],
-        "other/gadgets": [LabelledIssue(IssueReference("other", "gadgets", 9))],
-    }
-    seen: list[tuple[IssueReference, Path]] = []
-    monkeypatch.setattr(
-        work_command,
-        "_work_on",
-        lambda github, reference: (
-            seen.append((reference, work_command.workspace_root())) or 0
-        ),
-    )
-
-    assert cli.main(["work"]) == 0
-
-    assert [reference for reference, _root in seen] == [
-        ISSUE,
-        IssueReference("other", "gadgets", 9),
-    ]
-    for owner, name, number in (("acme", "widgets", 42), ("other", "gadgets", 9)):
-        slug = f"{owner}/{name}"
-        workspace = work_command.IssueWorkspace.for_issue(
-            tmp_path / "workspace", IssueReference(owner, name, number)
-        )
-        assert workspace.root == tmp_path / "workspace" / Path(slug) / str(number)

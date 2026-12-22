@@ -28,6 +28,7 @@ class Container:
     """What one `podman run` was asked to run, and where."""
 
     command: list[str]
+    image: str
     workdir: Path
     variables: dict[str, str]
     arguments: list[str]
@@ -50,7 +51,9 @@ def container(arguments: list[str]) -> Container:
             index += 2
         else:
             index += 1
-    return Container(arguments[index + 1 :], workdir, variables, arguments)
+    return Container(
+        arguments[index + 1 :], arguments[index], workdir, variables, arguments
+    )
 
 
 Behaviour = Callable[[Container], subprocess.CompletedProcess[str]]
@@ -340,12 +343,17 @@ def test_run_command_runs_a_toolchain_command_in_the_folder_it_names(
     assert [ran.workdir for ran in podman.ran] == [tmp_path, tmp_path / "web"]
 
 
-def test_a_guideline_command_runs_at_the_root_whatever_the_toolchains(
+def test_a_guideline_command_runs_at_the_root_with_the_folders_image(
     tmp_path: Path, podman: FakeContainers
 ) -> None:
     (tmp_path / "AGENTS.md").write_text("Run `sh where.sh`.\n", encoding="utf-8")
     web = Toolchain("custom", SANDBOX_IMAGE, "", "true", folder="web")
+    tool = run_command(tmp_path, PYTHON_DEFAULTS, web)
 
-    run_command(tmp_path, web).invoke({"command": "sh where.sh", "folder": "web"})
+    tool.invoke({"command": "sh where.sh", "folder": "web"})
+    tool.invoke({"command": "sh where.sh"})
 
-    assert [ran.workdir for ran in podman.ran] == [tmp_path]
+    assert [(ran.image, ran.workdir) for ran in podman.ran] == [
+        (SANDBOX_IMAGE, tmp_path),
+        (PYTHON_IMAGE, tmp_path),
+    ]

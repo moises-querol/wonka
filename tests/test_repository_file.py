@@ -97,34 +97,24 @@ def test_the_yml_name_is_read_too(seed: Path, clone: Callable[[], Repository]) -
     assert loaded.file is not None
 
 
-def test_with_both_names_yaml_wins_and_the_log_notes_yml(
-    seed: Path, clone: Callable[[], Repository]
+def test_with_both_names_yaml_wins_and_yml_is_noted_as_ignored(
+    seed: Path, clone: Callable[[], Repository], caplog: pytest.LogCaptureFixture
 ) -> None:
     push(seed, ".wonka.yaml", GOOD)
     push(seed, ".wonka.yml", "version: 1\npull_requests:\n  draft: always\n")
-
-    loaded = load(clone(), "acme/widgets", settings.config())
     log: Any = {}
-    record(log, loaded)
+
+    with settings.repository_scope():
+        loaded = configure_step(clone(), "acme/widgets")
+        record(log, loaded)
 
     assert loaded.file is not None
     assert loaded.file.draft == "never"
     assert log["settings"]["notes"] == [
         ".wonka.yml was ignored: .wonka.yaml is there too."
     ]
-
-
-def test_the_log_says_which_settings_file_was_ignored(
-    seed: Path, clone: Callable[[], Repository], caplog: pytest.LogCaptureFixture
-) -> None:
-    push(seed, ".wonka.yaml", GOOD)
-    push(seed, ".wonka.yml", GOOD)
-
-    with settings.repository_scope():
-        configure_step(clone(), "acme/widgets")
-
-    (record,) = caplog.records
-    assert (record.levelname, record.getMessage()) == (
+    (warning,) = caplog.records
+    assert (warning.levelname, warning.getMessage()) == (
         "WARNING",
         "Ignored the settings file .wonka.yml because .wonka.yaml is there too",
     )

@@ -24,6 +24,7 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
                 "conclusion": "failure",
                 "output": {"title": None, "summary": None},
                 "app": {"slug": "github-actions"},
+                "html_url": "https://github.com/acme/widgets/runs/1",
             }
         ]
     }
@@ -56,6 +57,7 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
         True,
         "",
     )
+    assert lint.html_url == "https://github.com/acme/widgets/runs/1"
     assert (coverage.failed, coverage.actions) == (True, False)
     assert coverage.summary == "Coverage\nGave up."
     assert (tests.failed, tests.pending) == (False, True)
@@ -156,26 +158,3 @@ def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
     check = github.Check(1, "lint", "completed", "failure", actions=True)
 
     assert GitHub(ACCOUNT).check_log("acme/widgets", check) == "first\nlast"
-
-
-def test_a_check_keeps_the_link_to_its_run(gh: FakeGh) -> None:
-    gh.responses = {
-        "repos/acme/widgets/commits/abc123/check-runs?per_page=100": json.dumps(
-            {
-                "check_runs": [
-                    {
-                        "id": 1,
-                        "name": "lint",
-                        "status": "completed",
-                        "conclusion": "failure",
-                        "html_url": "https://github.com/acme/widgets/runs/1",
-                    }
-                ]
-            }
-        ),
-        "repos/acme/widgets/commits/abc123/statuses?per_page=100": "[]",
-    }
-
-    (lint,) = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
-
-    assert lint.html_url == "https://github.com/acme/widgets/runs/1"

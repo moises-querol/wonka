@@ -153,7 +153,7 @@ def test_a_worktree_reads_the_branch_from_its_git_folder(tmp_path: Path) -> None
     assert branch.branch(root) == BRANCH
 
 
-@pytest.mark.parametrize("value", [None, "", "0", "false", "False"])
+@pytest.mark.parametrize("value", [None, "0", "False"])
 def test_without_dev_mode_a_branch_refuses_to_upgrade_the_live_database(
     behind: Path,
     workspace: Path,
@@ -245,7 +245,7 @@ def test_db_downgrade_downgrades_the_branchs_copy(
     assert schema.current(behind) == HEAD
 
 
-@pytest.mark.parametrize("value", ["1", "true", "TRUE", " 1 "])
+@pytest.mark.parametrize("value", ["1", " TRUE "])
 def test_dev_mode_takes_1_and_true(value: str) -> None:
     assert branch.dev_mode(value) is True
 

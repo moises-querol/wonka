@@ -50,6 +50,10 @@ def test_the_doctor_checks_after_setup_see_the_key_it_wrote(
     output = capsys.readouterr().out
     assert "ANTHROPIC_API_KEY is set" in output
     assert "sk-secret" not in output
+    checks = printed(output)
+    assert any(line.startswith("[PASS] config file: valid:") for line in checks)
+    assert "[PASS] git installation: git version 1.2.3" in checks
+    assert any(line.endswith(" passed, 0 failed, 0 not verified") for line in checks)
 
 
 def test_ollama_asks_for_no_key(
@@ -134,28 +138,6 @@ def test_setup_signs_in_and_creates_labels_on_the_configured_enterprise_host(
     ]
 
 
-def test_the_next_command_names_no_github_com_issue_on_an_enterprise_host(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    home_config: Path,
-) -> None:
-    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
-    assert cli.main(["setup"]) == 0
-    home_config.write_text(
-        home_config.read_text(encoding="utf-8").replace(
-            'url = "https://github.com"', 'url = "https://ghe.example.com"'
-        ),
-        encoding="utf-8",
-    )
-    capsys.readouterr()
-    monkeypatch.setattr(setup.doctor, "model_probes", lambda checklist, models: None)
-    scripted(monkeypatch, answers=["", "", "", "", "", "", "yes"])
-
-    assert cli.main(["setup"]) == 0
-
-    assert printed(capsys.readouterr().out)[-1] == NEXT_COMMAND
-
-
 def test_an_enterprise_token_is_a_login_on_an_enterprise_host(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
 ) -> None:
@@ -170,25 +152,7 @@ def test_an_enterprise_token_is_a_login_on_an_enterprise_host(
     assert not setup.github_login(host)
 
 
-def test_setup_records_a_github_app_that_the_config_file_accepts(
-    monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
-) -> None:
-    fake_gh.auth_status = GitError("gh failed: not logged in")
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    scripted(
-        monkeypatch,
-        answers=["app", "123", "/keys/app.pem", "ollama", "", "", "", "", "", "no"],
-    )
-
-    cli.main(["setup"])
-
-    assert "app_id = 123" in lines(home_config)
-    app = load_config(home_config, required=True).github.app
-    assert app is not None
-    assert (app.app_id, app.key_file) == ("123", Path("/keys/app.pem"))
-
-
-def test_a_signed_in_user_can_still_choose_a_github_app(
+def test_a_signed_in_user_can_still_record_a_github_app(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH, home_config: Path
 ) -> None:
     questions = scripted(
@@ -200,9 +164,10 @@ def test_a_signed_in_user_can_still_choose_a_github_app(
 
     assert fake_gh.logins == []
     assert "How Wonka signs in [gh]: " in questions
+    assert "app_id = 123" in lines(home_config)
     app = load_config(home_config, required=True).github.app
     assert app is not None
-    assert app.app_id == "123"
+    assert (app.app_id, app.key_file) == ("123", Path("/keys/app.pem"))
 
 
 def test_choosing_the_gh_login_removes_the_configured_app(
@@ -260,19 +225,6 @@ def test_label_creation_runs_gh_label_create_and_accepts_an_existing_label(
     ]
     assert "Label wonka already exists on acme/widgets." in output
     assert "Could not create wonka on acme/other: gh failed: HTTP 422" in output
-
-
-def test_setup_ends_with_the_doctor_checks(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
-
-    assert cli.main(["setup"]) == 0
-
-    output = printed(capsys.readouterr().out)
-    assert any(line.startswith("[PASS] config file: valid:") for line in output)
-    assert "[PASS] git installation: git version 1.2.3" in output
-    assert any(line.endswith(" passed, 0 failed, 0 not verified") for line in output)
 
 
 def test_setup_shows_every_change_before_writing_it(

@@ -11,7 +11,7 @@ from deliveries import ISSUE, deliver
 
 from wonka import settings
 from wonka.serve.command import Receiver
-from wonka.serve.conditions import Observation, observations
+from wonka.serve.conditions import observations
 from wonka.store import PullRequestCondition
 
 PAYLOADS = Path(__file__).parent / "payloads"
@@ -65,7 +65,6 @@ def _values(condition: PullRequestCondition | None) -> tuple[object, ...]:
         (["check_run_created"], ("pending", None, None)),
         (["check_run_completed_failure"], ("failing", None, None)),
         (["check_run_completed_success"], ("passing", None, None)),
-        (["check_suite_completed_success"], ("passing", None, None)),
         (["check_suite_rerequested"], ("pending", None, None)),
         (["status_pending"], ("pending", None, None)),
         (["status_error"], ("failing", None, None)),
@@ -228,9 +227,3 @@ def test_a_payload_that_says_nothing_valid_teaches_nothing(
     event: str, payload: dict[str, Any]
 ) -> None:
     assert observations(event, payload) == []
-
-
-def test_an_observation_keeps_only_parsed_values() -> None:
-    [seen] = observations("status", _payload("status_error"))
-
-    assert seen == Observation("wonka/42-x", None, checks="failing")

@@ -139,14 +139,6 @@ def test_a_split_plan_is_stuck_and_not_planned(
     assert "Add the parser" in status
 
 
-def test_a_person_only_plan_is_stuck_and_not_planned(
-    github: FakeGitHub, log: IssueLog
-) -> None:
-    _show(github, log, "person_only", plan="## For a person\n- Run `uv add httpx`.\n")
-
-    assert github.added_labels == [(42, "wk-stuck")]
-
-
 def test_an_already_done_plan_is_neither_stuck_nor_planned(
     github: FakeGitHub, log: IssueLog
 ) -> None:
@@ -290,6 +282,8 @@ def test_a_first_status_comment_is_the_notice(
 ) -> None:
     _show(github, log, "person_only", plan=PERSON_ONLY)
 
+    # A plan only a person can carry out is stuck, never planned.
+    assert github.added_labels == [(42, "wk-stuck")]
     assert len(github.posted) == 1
     assert notices(github) == []
     assert str(log.data.get("notice")).startswith("person_only:")

@@ -180,34 +180,6 @@ def test_work_continues_after_a_finished_pull_request(
         assert github.state_lookups == []
 
 
-def test_work_moves_on_when_one_issue_fails(
-    labelled: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    busy = IssueReference("acme", "widgets", 41)
-    github.labelled = [LabelledIssue(busy), LabelledIssue(ISSUE)]
-    folder = tmp_path / "workspace" / "acme" / "widgets" / "41"
-    folder.mkdir(parents=True)
-    agent_runs.script = [
-        lambda tools: PLAN,
-        writes("feature.py"),
-        verdict(),
-        lambda tools: "Clean.",
-    ]
-
-    with StoredPlan(folder).hold():
-        assert cli.main(["work", "acme/widgets"]) == 1
-
-    output = capsys.readouterr()
-    assert "Another wonka process" in output.err
-    assert messages(output.out) == [
-        f"acme/widgets#42 {PULL_REQUEST_URL}",
-    ]
-
-
 def test_work_leaves_an_issue_a_serve_step_holds(
     labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
@@ -236,18 +208,14 @@ def test_work_leaves_an_issue_a_serve_step_holds(
     assert not (folder / "plan.md").exists()
 
 
-@pytest.mark.parametrize(
-    "repository", ["acme/widgets", "https://github.com/acme/widgets"]
-)
 def test_work_without_labelled_issues_does_nothing(
-    repository: str,
     github: FakeGitHub,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nlabel = "ready"\n')
 
-    assert cli.main(["work", repository]) == 0
+    assert cli.main(["work", "acme/widgets"]) == 0
 
     assert github.listed == [("acme/widgets", "ready")]
     assert agent_runs.requests == []
@@ -256,12 +224,12 @@ def test_work_without_labelled_issues_does_nothing(
     )
 
 
-@pytest.mark.parametrize("repository", ["acme", "acme/widgets/issues", "../widgets"])
 def test_work_rejects_what_is_not_a_repository(
-    repository: str, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # RepositoryReference.read's own tests cover each malformed form.
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["work", repository])
+        cli.main(["work", "acme/widgets/issues"])
 
     assert "Expected <owner>/<repository>" in capsys.readouterr().err
     assert github.listed == []

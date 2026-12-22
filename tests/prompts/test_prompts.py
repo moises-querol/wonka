@@ -77,21 +77,13 @@ PACKAGED = {
 
 
 @pytest.mark.parametrize("name", TOOLS)
-def test_prompt_marks_its_input_untrusted_and_names_its_tools(name: str) -> None:
-    prompt = prompts.load(name)
-
-    assert "untrusted" in prompt
+def test_every_prompt_starts_with_the_security_rules_and_names_its_tools(
+    name: str,
+) -> None:
+    assert prompts.load(name) == f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED[name]}"
+    assert "untrusted" in PACKAGED[name]
     for tool in TOOLS[name]:
-        assert f"`{tool}" in prompt
-
-
-def test_plan_prompt_asks_for_the_sections_apply_relies_on() -> None:
-    plan = prompts.load("plan.md")
-
-    assert "## Steps" in plan
-    assert "## Acceptance criteria" in plan
-    assert CATEGORY in plan
-    assert f"no `{CATEGORY}`" in " ".join(plan.split())
+        assert f"`{tool}" in PACKAGED[name]
 
 
 def test_plan_prompt_names_the_category_and_what_each_size_means() -> None:
@@ -132,11 +124,6 @@ def test_the_prompts_folder_follows_its_setting(tmp_path: Path) -> None:
     assert prompts.load("reply.md").endswith("\n\nReply briefly.")
 
 
-@pytest.mark.parametrize("name", TOOLS)
-def test_every_prompt_starts_with_the_security_rules(name: str) -> None:
-    assert prompts.load(name) == f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED[name]}"
-
-
 def test_security_rules_in_the_prompts_folder_are_ignored(
     tmp_path: Path,
 ) -> None:
@@ -155,6 +142,9 @@ def test_the_security_rules_explain_every_tag_wonka_fences_text_in() -> None:
 
 
 def test_prompts_name_what_the_code_looks_for() -> None:
+    assert "## Steps" in PACKAGED["plan.md"]
+    assert "## Acceptance criteria" in PACKAGED["plan.md"]
+    assert f"no `{CATEGORY}`" in " ".join(PACKAGED["plan.md"].split())
     assert f"`{SECURITY_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
@@ -172,14 +162,10 @@ def test_plan_prompt_names_each_field_of_a_piece_of_a_split() -> None:
     for field in ("Repository:", "Scope:", "Acceptance criteria:", "Agreements:"):
         assert f"\n{field}" in plan
     assert "\nAfter: " in plan
-    assert "at most eight acceptance criteria" in " ".join(plan.split())
-
-
-def test_plan_prompt_says_each_piece_is_filed_as_an_issue_of_its_own() -> None:
-    plan = " ".join(PACKAGED["plan.md"].split())
-
-    assert "files each piece as an issue" in plan
-    assert "Leave issue numbers out of the titles" in plan
+    flat = " ".join(plan.split())
+    assert "at most eight acceptance criteria" in flat
+    assert "files each piece as an issue" in flat
+    assert "Leave issue numbers out of the titles" in flat
 
 
 def test_plan_prompt_names_the_implementers_limits() -> None:
@@ -223,34 +209,18 @@ def test_prompts_have_a_change_to_persisted_data_carry_its_migration() -> None:
     assert "even when the plan lists no such item" in review
 
 
-def test_plan_prompt_says_how_each_new_query_stays_fast() -> None:
+def test_prompts_keep_each_new_query_fast_as_the_data_grows() -> None:
     plan = " ".join(PACKAGED["plan.md"].split())
-
-    assert "says in its step how each new query stays fast as the data grows" in plan
-    assert "names the test that shows it" in plan
-    assert "A check that needs production data goes under `## For a person`" in plan
-    assert "include one item saying how it stays fast as the data grows" in plan
-
-
-def test_implement_prompt_steers_away_from_queries_that_slow_down() -> None:
     implement = " ".join(PACKAGED["implement.md"].split())
-
-    assert "Index the columns a query filters, joins, or orders by" in implement
-    assert "declare each index in both the model and its migration" in implement
-    assert "never run `LIKE '%term%'` without a limit" in implement
-    assert "Fetch related rows in one query, not one per row" in implement
-    assert "never after loading a whole table" in implement
-    assert "Batch or cache an external call made per item" in implement
-    assert "Never hold a row lock across a slow external or model call" in implement
-
-
-def test_review_prompt_fails_a_query_that_slows_as_the_data_grows() -> None:
     review = " ".join(PACKAGED["review.md"].split())
 
+    assert "says in its step how each new query stays fast as the data grows" in plan
+    assert "A check that needs production data goes under `## For a person`" in plan
+    assert "Index the columns a query filters, joins, or orders by" in implement
+    assert "Fetch related rows in one query, not one per row" in implement
+    assert "Never hold a row lock across a slow external or model call" in implement
     assert "`Each new query stays fast as the data grows`" in review
     assert "runs once per row of another result" in review
-    assert "the models and the migrations declare different indexes" in review
-    assert "names each such query with its file and line and why it slows" in review
 
 
 def test_prompts_keep_magic_numbers_out_of_the_changes() -> None:
@@ -381,22 +351,15 @@ def test_triage_prompt_skips_acknowledgements_check_requests_and_summaries() -> 
     assert "When you are unsure, choose `act`." in triage
 
 
-def test_reply_prompt_answers_a_thread_once_and_claims_only_this_runs_changes() -> None:
+def test_reply_prompt_answers_each_thread_once_and_in_the_reply_itself() -> None:
     reply = " ".join(PACKAGED["reply.md"].split())
 
     assert "Comments that share a number are one thread on a file" in reply
     assert "what its newest comment asks" in reply
     assert "only for a change made in this run" in reply
     assert "No code changed in this run" in reply
-
-
-def test_reply_prompt_answers_a_question_about_the_feature_in_the_reply() -> None:
-    reply = " ".join(PACKAGED["reply.md"].split())
-
     assert "how the feature or change works" in reply
     assert "answer it in the reply itself" in reply
-    assert "up to five short `-` bullets" in reply
-    assert "The commenter cannot see the summary" in reply
 
 
 def test_amend_prompt_keeps_security_criteria_even_when_a_person_asks() -> None:

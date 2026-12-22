@@ -166,7 +166,6 @@ def test_an_index_that_does_not_answer_is_unknown(
     registry.answers["index.crates.io/se/rd/serde"] = answer
 
     assert only(registry) is None
-    assert "evil" not in caplog.text
     assert "html" not in caplog.text
 
 

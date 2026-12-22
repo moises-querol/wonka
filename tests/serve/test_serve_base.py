@@ -167,25 +167,14 @@ def test_a_base_delivery_handled_again_after_a_crash_opens_no_second_issue(
     assert restarted.pending() == []
 
 
-@pytest.mark.parametrize("checks", [[running()], [running(), passed()]])
-def test_a_base_branch_whose_checks_only_run_opens_nothing(
+@pytest.mark.parametrize("checks", [[], [running()], [running(), passed()]])
+def test_a_base_commit_without_finished_failing_checks_opens_nothing(
     receiver: Receiver, github: FakeGitHub, checks: list[Check]
 ) -> None:
     github.latest_commit_sha = COMMIT
     github.checks_by_commit[COMMIT] = checks
 
     assert deliver(receiver, payload_sha=ANOTHER) == "no step"
-
-    assert github.created_issues == []
-
-
-def test_a_base_commit_without_checks_opens_nothing(
-    receiver: Receiver, github: FakeGitHub
-) -> None:
-    github.latest_commit_sha = COMMIT
-    github.checks_by_commit[COMMIT] = []
-
-    assert deliver(receiver) == "no step"
 
     assert github.created_issues == []
 

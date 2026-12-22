@@ -122,7 +122,9 @@ def test_a_clean_run_prints_only_checks_a_summary_and_the_url_hint(
 ) -> None:
     assert cli.main(["doctor"]) == 0
 
-    *checks, summary, hint = capsys.readouterr().out.splitlines()
+    output = capsys.readouterr().out
+    *checks, summary, hint = output.splitlines()
+    assert "prompt overrides: none; directory" in output
     assert all(line.startswith("[PASS] ") for line in checks)
     assert summary == f"{len(checks)} passed, 0 failed, 0 not verified"
     assert hint == "Add an issue or repository URL to check repository access too."
@@ -160,12 +162,12 @@ def test_an_existing_workspace_is_writable_not_created(
     )
 
 
-@pytest.mark.parametrize("executable", ["git", "gh", "uv"])
 def test_one_missing_tool_does_not_stop_later_checks(
-    executable: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    executable = "gh"
+
     def run(arguments: list[str], **kwargs: object) -> str:
         if arguments[0] == executable:
             raise GitError(f"{executable} is not installed or not on PATH.")
@@ -313,13 +315,6 @@ def test_prompt_overrides_list_matches_and_reject_every_other_filename(
     assert "rename it to one of:" in output
     assert "[FAIL] prompt override security.md" in output
     assert "the security rules cannot be overridden" in output
-
-
-def test_absent_prompt_directory_is_not_a_failure(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert cli.main(["doctor"]) == 0
-    assert "prompt overrides: none; directory" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

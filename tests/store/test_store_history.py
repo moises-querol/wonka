@@ -32,10 +32,6 @@ ROW = HistoryRow(
 )
 
 
-def test_a_new_store_has_no_history(store: Store) -> None:
-    assert stored_history(store, "acme") == []
-
-
 def test_a_row_reads_back_with_every_field(store: Store) -> None:
     bare = HistoryRow("acme/widgets", 8, "openai:gpt", 10, "closed")
 

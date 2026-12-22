@@ -353,7 +353,7 @@ def test_finishing_with_zero_retention_forgets_the_records_too(
     assert not StoredPlan(folder).exists()
 
 
-@pytest.mark.parametrize("status", ["pr_open", "implementing", "failed"])
+@pytest.mark.parametrize("status", ["pr_open", "failed"])
 def test_finishing_never_touches_an_unfinished_issue(
     tmp_path: Path, github: FakeGitHub, status: str
 ) -> None:

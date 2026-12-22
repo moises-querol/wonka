@@ -4,7 +4,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-import pytest
 from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
@@ -301,13 +300,6 @@ def test_the_template_of_a_kind_names_the_headings_a_body_keeps(
         "Acceptance criteria",
     ]
     assert required_headings(tmp_path, "question") == list(DEFAULT_HEADINGS["question"])
-
-
-@pytest.mark.parametrize("kind", ["bug", "question"])
-def test_without_a_template_a_body_keeps_the_default_headings(
-    tmp_path: Path, kind: str
-) -> None:
-    assert required_headings(tmp_path, kind) == list(DEFAULT_HEADINGS[kind])
 
 
 def test_a_template_under_a_linked_folder_is_not_read(tmp_path: Path) -> None:

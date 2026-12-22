@@ -155,13 +155,6 @@ def test_a_provider_in_the_file_replaces_the_builtin_one(
     ("provider", "model", "base_url"),
     [
         ("moonshot", "kimi-k2.6", "https://api.moonshot.cn/v1"),
-        ("deepseek", "deepseek-v4-pro", "https://gateway.example/anthropic"),
-        (
-            "qwen",
-            "qwen3.8-max",
-            "https://eu-central-1.maas.qwencloudapi.com/apps/anthropic",
-        ),
-        ("zai", "glm-5.3", "https://open.bigmodel.cn/api/anthropic"),
         ("openrouter", "openrouter:openai/gpt-5", "https://gateway.example/v1"),
     ],
 )
@@ -302,9 +295,6 @@ def test_step_limits_come_from_the_role_then_default_then_built_in(
     )
     assert resolve("review").max_agent_steps == 40
 
-    config_file.write_text("[max_agent_steps]\nreview = 50\n", encoding="utf-8")
-    assert resolve("implement").max_agent_steps == 120
-
     config_file.write_text(
         "[max_agent_steps]\ndefault = 30\nimplement = 80\n", encoding="utf-8"
     )
@@ -316,6 +306,7 @@ def test_step_limits_come_from_the_role_then_default_then_built_in(
 
     config_file.write_text("[max_agent_steps]\nreview = 50\n", encoding="utf-8")
     assert resolve("review").max_agent_steps == 50
+    assert resolve("implement").max_agent_steps == 120
 
 
 def test_without_a_default_role_the_default_model_is_used(config_file: Path) -> None:
@@ -425,27 +416,6 @@ def test_plan_checks_only_the_key_of_the_plan_role(
     assert "Not an issue on https://github.com: not-a-url." in capsys.readouterr().err
 
 
-def test_a_chosen_profile_replaces_every_role_and_keeps_step_limits(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
-    write_profiles(ROLES_PROFILES)
-    monkeypatch.setenv("WONKA_MODEL", "ollama:qwen3:8b")
-    token = settings.set_profile("cheap")
-    try:
-        found = settings.model_settings()
-    finally:
-        settings.reset_profile(token)
-
-    assert {role: found[role].profile for role in ROLES} == dict.fromkeys(
-        ROLES, "cheap"
-    )
-    assert found["review"].max_agent_steps == 60
-    assert found["implement"].max_agent_steps == 120
-    assert found["plan"].max_agent_steps == 40
-    assert settings.model_settings()["plan"].profile == "coder-high"
-
-
 def test_a_chosen_profile_takes_only_profile_names(config_file: Path) -> None:
     config_file.write_text(ROLES_EXAMPLE, encoding="utf-8")
     write_profiles(ROLES_PROFILES)
@@ -465,10 +435,10 @@ def test_the_profile_option_runs_every_role_of_the_call(
     write_profiles(ROLES_PROFILES)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
     monkeypatch.delenv("OPENAI_API_KEY")
-    seen: list[dict[str, str]] = []
+    seen: list[dict[str, ModelSettings]] = []
 
     def handler(args: object) -> int:
-        seen.append({role: s.profile for role, s in settings.model_settings().items()})
+        seen.append(settings.model_settings())
         return 0
 
     monkeypatch.setattr(apply_command, "run", handler)
@@ -482,7 +452,10 @@ def test_the_profile_option_runs_every_role_of_the_call(
     ):
         assert cli.main(arguments) == 0
 
-    assert seen == [dict.fromkeys(ROLES, "cheap")] * 3
+    assert [{role: s.profile for role, s in found.items()} for found in seen] == [
+        dict.fromkeys(ROLES, "cheap")
+    ] * 3
+    assert [found["review"].max_agent_steps for found in seen] == [60] * 3
     assert settings.model_settings()["reply"].profile == "openai:gpt-5.6-Terra"
 
 

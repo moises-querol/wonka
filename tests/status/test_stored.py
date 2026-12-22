@@ -79,7 +79,8 @@ def test_status_of_an_issue_needs_no_model_key(
     write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", log)
 
     assert cli.main(["status", ISSUE_URL]) == 0
-
+    assert json.loads(capsys.readouterr().out) == log
+    assert cli.main(["status", ISSUE_URL, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == log
 
 
@@ -148,19 +149,10 @@ def test_status_lessons_leaves_out_a_kind_without_any(
     assert capsys.readouterr().out == "Review lessons:\n- Never b.\n"
 
 
-def test_status_lessons_says_when_a_repository_has_none(
+def test_status_lessons_takes_a_repository_or_its_url_but_not_an_issue(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-
-    assert cli.main(["status", "--lessons", "acme/widgets"]) == 0
-
-    assert capsys.readouterr().out == "acme/widgets has no lessons yet.\n"
-
-
-def test_status_lessons_takes_a_repository_or_its_url_but_not_an_issue(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
     assert cli.main(["status", "--lessons", "https://github.com/acme/widgets"]) == 0
     assert capsys.readouterr().out == "acme/widgets has no lessons yet.\n"
     with pytest.raises(SystemExit, match="2"):
@@ -175,9 +167,7 @@ def test_status_lessons_takes_a_repository_or_its_url_but_not_an_issue(
     "argv",
     [
         [ISSUE_URL, "--lessons", "acme/widgets"],
-        [ISSUE_URL, "--all"],
         ["--lessons", "acme/widgets", "--all"],
-        ["--history", "acme/widgets", "--lessons", "acme/widgets"],
         ["--history", "acme/widgets", "--all"],
     ],
     ids=" ".join,
@@ -196,14 +186,3 @@ def test_status_lessons_are_text_not_json(capsys: pytest.CaptureFixture[str]) ->
         cli.main(["status", "--lessons", "acme/widgets", "--json"])
 
     assert "--lessons prints text: leave out --json." in capsys.readouterr().err
-
-
-def test_status_of_an_issue_with_json_prints_the_same_log(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    log = {"status": "new", "updated_at": UPDATED, "runs": []}
-    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", log)
-
-    assert cli.main(["status", ISSUE_URL, "--json"]) == 0
-
-    assert json.loads(capsys.readouterr().out) == log

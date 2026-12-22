@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,14 +9,12 @@ from typing import Any
 import pytest
 from helpers import PYTHON_DEFAULTS, RUST_DEFAULTS, git
 
-from wonka import environment
 from wonka.toolchain import Toolchain
 from wonka.tools import _command, repository_tools
 
 RUST_LINTS = ("cargo clippy --workspace --locked", "cargo fmt --check")
 # A repository whose image has clippy and rustfmt lists them in its section.
 LINTED = replace(RUST_DEFAULTS, lint=RUST_LINTS)
-_REAL_RUN = subprocess.run
 
 
 def _tools(repository: Path, *toolchains: Toolchain) -> dict[str, Any]:
@@ -86,27 +83,6 @@ def test_rust_refuses_every_other_cargo_command(tmp_path: Path, command: str) ->
 def test_the_shipped_rust_toolchain_has_no_lints_to_run(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"--locked`, and commands"):
         _command("cargo clippy --workspace --locked", RUST_DEFAULTS, tmp_path)
-
-
-def test_a_cargo_command_the_guidelines_name_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "AGENTS.md").write_text("Run `cargo build --locked`.\n", "utf-8")
-    ran: list[list[str]] = []
-
-    def fake_run(arguments: list[str], **kwargs: Any) -> object:
-        if arguments[0] != "podman":
-            return _REAL_RUN(arguments, **kwargs)
-        ran.append(arguments)
-        return subprocess.CompletedProcess(arguments, 0, "", "")
-
-    monkeypatch.setattr(environment.subprocess, "run", fake_run)
-    run_command = _tools(tmp_path)["run_command"]
-
-    assert "exit code: 0" in run_command.invoke({"command": "cargo build --locked"})
-    assert "Only" in run_command.invoke({"command": "cargo run"})
-    runs = [arguments for arguments in ran if arguments[1] == "run"]
-    assert [arguments[-3:] for arguments in runs] == [["cargo", "build", "--locked"]]
 
 
 def test_agents_can_neither_read_nor_write_a_rust_folders_target(

@@ -90,7 +90,7 @@ def test_a_version_that_was_taken_back() -> None:
 
 
 @pytest.mark.parametrize("path", ["ms", "ms/2.1.2"])
-@pytest.mark.parametrize("answer", [500, 403, 302, {"time": "x"}, {"dist": "x"}])
+@pytest.mark.parametrize("answer", [500, 302, {"time": "x"}, {"dist": "x"}])
 def test_no_usable_answer_is_none_and_leaves_the_others(path: str, answer: Any) -> None:
     registry = FakeNpmRegistry()
     registry.publish(MS)

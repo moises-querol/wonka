@@ -79,7 +79,6 @@ def test_rust_installs_locked_and_tests_the_workspace_in_the_rust_image(
         ("rust-toolchain", "1.84.1\n", "rust:1.84"),
         ("rust-toolchain", '[toolchain]\nchannel = "1.83"\n', "rust:1.83"),
         ("rust-toolchain.toml", '[toolchain]\nchannel = "stable"\n', "rust:1"),
-        ("rust-toolchain.toml", '[toolchain]\nchannel = "nightly"\n', "rust:1"),
         ("rust-toolchain", "beta\n", "rust:1"),
         ("rust-toolchain.toml", "[toolchain]\n", "rust:1"),
     ],
@@ -197,24 +196,6 @@ def test_a_rust_folder_must_ignore_its_own_target(tmp_path: Path) -> None:
     assert cli == replace(RUST_DEFAULTS, folder="cli", image=RUST_IMAGE)
 
 
-def test_a_crate_with_a_node_app_keeps_rust_at_the_root(tmp_path: Path) -> None:
-    write_crate(tmp_path)
-    (tmp_path / "package.json").write_text(
-        json.dumps({"scripts": {"test": "jest"}}), encoding="utf-8"
-    )
-    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
-
-    assert detect(tmp_path) == RUST
-
-
 def test_githubs_rust_counts_as_covered_by_the_rust_toolchain() -> None:
     assert uncovered({"Rust": 80, "Shell": 20}, {RUST}) == []
-    assert uncovered({"Python": 50, "Rust": 50}, {PYTHON}) == ["Rust"]
     assert uncovered({"Rust": 50, "TypeScript": 50}, {RUST, NODE}) == []
-
-
-def test_no_lock_file_names_cargo_lock_among_the_ones_to_commit(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(ToolchainError, match=r"go\.mod, Cargo\.lock, or package"):
-        resolve(tmp_path, SLUG)

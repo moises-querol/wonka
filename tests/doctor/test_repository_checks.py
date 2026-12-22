@@ -331,20 +331,6 @@ def test_a_node_repository_without_a_test_script_fails(
     assert "Add scripts.test" in output
 
 
-def test_a_package_json_without_its_lock_fails_naming_the_setting(
-    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
-    diagnostics.repository_contents[("acme/widgets", "package.json", "main")] = b"{}"
-
-    assert cli.main(["doctor", ISSUE_URL]) == 1
-
-    output = capsys.readouterr().out
-    assert "[FAIL] toolchain detected" in output
-    assert "no package-lock.json" in output
-    assert '[repositories."acme/widgets"]' in output
-
-
 def test_a_top_level_folders_toolchain_is_reported(
     diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -499,17 +485,26 @@ def test_a_rust_repository_checks_its_cargo_lock_and_names_its_image(
     assert check_lines(output, "languages have toolchains")[0].startswith("[PASS]")
 
 
-def test_a_cargo_toml_without_its_lock_fails_naming_the_lock_and_the_setting(
-    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("manifest", "content", "lock"),
+    [
+        ("package.json", b"{}", "package-lock.json"),
+        ("Cargo.toml", b'[package]\nname = "widgets"\n', "Cargo.lock"),
+    ],
+)
+def test_a_manifest_without_its_lock_fails_naming_the_lock_and_the_setting(
+    manifest: str,
+    content: bytes,
+    lock: str,
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     del diagnostics.repository_contents[("acme/widgets", "uv.lock", "main")]
-    diagnostics.repository_contents[("acme/widgets", "Cargo.toml", "main")] = (
-        b'[package]\nname = "widgets"\n'
-    )
+    diagnostics.repository_contents[("acme/widgets", manifest, "main")] = content
 
     assert cli.main(["doctor", ISSUE_URL]) == 1
 
     (line,) = check_lines(capsys.readouterr().out, "toolchain detected")
     assert line.startswith("[FAIL] toolchain detected")
-    assert "no Cargo.lock" in line
+    assert f"no {lock}" in line
     assert '[repositories."acme/widgets"]' in line

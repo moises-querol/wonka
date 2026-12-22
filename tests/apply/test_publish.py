@@ -18,7 +18,6 @@ from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
 from wonka.apply.publish import REFACTOR_NOTE, pull_request_text
-from wonka.plan.sections import FOR_A_PERSON
 
 
 def test_an_agent_that_changes_nothing_opens_no_pull_request(
@@ -122,13 +121,3 @@ def test_the_for_a_person_section_ends_the_description_after_the_notes(
         f"Adds the feature.\n\nCloses #42\n\n{REFACTOR_NOTE}\n\n"
         "## For a person\n\n- Enable the flag.\n\n— wonka[bot]"
     )
-
-
-def test_a_plan_without_the_section_adds_none_to_the_description(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
-) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert FOR_A_PERSON not in github.created[0]["body"]

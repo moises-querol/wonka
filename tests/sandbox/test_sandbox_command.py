@@ -108,22 +108,6 @@ def test_a_command_after_the_separator_runs_with_its_own_flags(
     assert podman_calls[0]["arguments"][-4:] == [SANDBOX_IMAGE, "pytest", "-x", "--lf"]
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"],
-        ["sandbox", "--install", "acme/widgets/42", "--", "uv", "sync"],
-    ],
-)
-def test_an_option_goes_before_or_after_the_issue(
-    argv: list[str], podman_calls: list[dict[str, Any]]
-) -> None:
-    cli.main(argv)
-
-    assert podman._INSTALL_NETWORK in podman_calls[0]["arguments"]
-    assert podman_calls[0]["arguments"][-3:] == [SANDBOX_IMAGE, "uv", "sync"]
-
-
 def test_a_later_separator_belongs_to_the_command(
     podman_calls: list[dict[str, Any]],
 ) -> None:
@@ -173,23 +157,15 @@ def test_write_and_install_keep_what_they_write_to_the_clone(
     assert f"{repository}:{repository}:O" not in arguments
 
 
-def test_a_guideline_command_keeps_what_it_writes_to_the_clone(
-    podman_calls: list[dict[str, Any]], issue_folder: Path
-) -> None:
-    repository = issue_folder / "repo"
-
-    podman.run_program(repository, SANDBOX_IMAGE, ["make", "format"], 60)
-
-    assert f"{repository}:{repository}:rw" in podman_calls[0]["arguments"]
-
-
 def test_install_has_the_network_and_cache_of_an_install(
     podman_calls: list[dict[str, Any]], issue_folder: Path
 ) -> None:
-    cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+    # An option may come before the issue as well as after it.
+    cli.main(["sandbox", "--install", "acme/widgets/42", "--", "uv", "sync"])
 
     arguments = podman_calls[0]["arguments"]
     cache = issue_folder.parent / ".uv-cache"
+    assert arguments[-3:] == [SANDBOX_IMAGE, "uv", "sync"]
     assert "--network=none" not in arguments
     assert podman._INSTALL_NETWORK in arguments
     assert f"{cache}:{cache}:rw" in arguments

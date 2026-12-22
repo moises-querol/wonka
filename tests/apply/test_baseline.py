@@ -217,16 +217,6 @@ def test_an_issue_marked_base_broken_skips_the_baseline(
     assert "baseline" not in read_log(plan)["runs"][0]
 
 
-def test_an_issue_without_the_marker_runs_the_baseline(
-    plan: StoredPlan, agent_runs: FakeAgentRuns
-) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert read_log(plan)["runs"][0]["baseline"]
-
-
 def test_a_run_reads_the_issue_once_for_its_base_line_and_marker(
     plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:

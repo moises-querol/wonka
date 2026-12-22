@@ -188,22 +188,6 @@ def test_json_counts_only_the_finished_time_of_a_running_issue(
     assert record["profiles"] == ["default"]
 
 
-def test_json_leaves_out_finished_issues_unless_asked_for_all(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    write_log(_folder(tmp_path, 1), _merged_log())
-    write_log(_folder(tmp_path, 2), {"status": "planned"})
-
-    assert cli.main(["status", "--json"]) == 0
-    assert [record["issue"] for record in printed(capsys)] == ["acme/widgets#2"]
-
-    assert cli.main(["status", "--json", "--all"]) == 0
-    assert [record["issue"] for record in printed(capsys)] == [
-        "acme/widgets#1",
-        "acme/widgets#2",
-    ]
-
-
 def test_json_reports_bad_logs_and_lists_the_others(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

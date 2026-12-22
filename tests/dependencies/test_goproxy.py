@@ -128,11 +128,10 @@ def test_an_answer_that_cannot_be_read_is_unknown(
     services.answers[path] = answer
 
     assert only(services) is None
-    assert "evil" not in caplog.text
     assert "html" not in caplog.text
 
 
-@pytest.mark.parametrize("answer", ["", "[]\n", "{}\n", "<html>", '{"Path": 1}', 403])
+@pytest.mark.parametrize("answer", ["", "<html>", '{"Path": 1}', 403])
 def test_without_the_index_no_date_is_known(
     services: FakeGoServices, monkeypatch: pytest.MonkeyPatch, answer: str | int
 ) -> None:

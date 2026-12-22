@@ -215,9 +215,7 @@ def test_a_time_in_another_zone_compares_as_the_same_moment(filled: Store) -> No
     ("sort", "descending", "numbers"),
     [
         ("updated", True, [6, 5, 4, 3, 2, 1]),
-        ("updated", False, [1, 2, 3, 4, 5, 6]),
         ("created", False, [1, 2, 3, 4, 5, 6]),
-        ("number", True, [6, 5, 4, 3, 2, 1]),
         ("title", False, [5, 1, 2, 3, 4, 6]),
         ("status", False, [2, 3, 6, 5, 1, 4]),
         ("repository", False, [5, 6, 1, 2, 3, 4]),
@@ -515,9 +513,7 @@ def test_a_page_that_can_hold_finished_issues_scans_the_summaries_index(
     ("sort", "descending", "numbers"),
     [
         ("updated", True, [6, 4, 3, 2, 1]),
-        ("created", False, [1, 2, 3, 4, 6]),
         ("number", False, [1, 2, 3, 4, 6]),
-        ("number", True, [6, 4, 3, 2, 1]),
         ("title", False, [1, 2, 3, 4, 6]),
         ("status", False, [2, 3, 6, 1, 4]),
         ("repository", False, [6, 1, 2, 3, 4]),

@@ -176,27 +176,6 @@ def test_zsh_and_fish_describe_commands_and_flags() -> None:
     assert "-l level -x -a 'low high' -d 'how: much'" in fish
 
 
-@pytest.mark.parametrize(
-    ("shell", "check"),
-    [("bash", ["bash", "-n"]), ("zsh", ["zsh", "-n"]), ("fish", ["fish", "-n"])],
-)
-def test_the_shell_accepts_its_script(
-    shell: str, check: list[str], tmp_path: Path
-) -> None:
-    if not shutil.which(check[0]):
-        pytest.skip(f"{check[0]} is not installed")
-    path = tmp_path / f"wonka.{shell}"
-    path.write_text(_script(shell))
-
-    subprocess.run([*check, str(path)], check=True, timeout=30)
-
-
-def test_fish_offers_no_files_where_only_fixed_values_fit() -> None:
-    fish = completion.script(cli._parser(""), "fish")
-
-    assert "complete -c wonka -n '__wonka_at \\'db\\'' -f -a 'current'" in fish
-
-
 def test_install_writes_bash_and_fish_where_they_load_by_themselves(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

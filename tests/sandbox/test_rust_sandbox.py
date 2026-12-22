@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -101,19 +102,32 @@ def test_the_install_fetches_locked_with_the_network_and_the_shared_cargo_home(
     assert "CARGO_NET_OFFLINE" not in passed
 
 
-def test_tests_run_offline_on_the_cache_and_the_images_toolchain(
-    tmp_path: Path, fake: FakePodman
+@pytest.mark.parametrize(
+    "run",
+    [
+        lambda repository: environment.run_tests(
+            repository, RUST, "cargo test --workspace --locked", 30
+        ),
+        lambda repository: environment.run_program(
+            repository, RUST, ["make", "check"], 30
+        ),
+    ],
+    ids=["tests", "guideline"],
+)
+def test_code_runs_offline_on_the_cache_and_the_images_toolchain(
+    tmp_path: Path, fake: FakePodman, run: Callable[[Path], object]
 ) -> None:
     repository = clone(tmp_path)
     cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
 
-    environment.run_tests(repository, RUST, "cargo test --workspace --locked", 30)
+    run(repository)
 
-    (run,) = fake.runs()
-    assert run[-5:] == [RUST_IMAGE, "cargo", "test", "--workspace", "--locked"]
-    assert "--network=none" in run
-    assert f"{cache}:{cache}:ro" in volumes(run)
-    passed = variables(run)
+    (call,) = fake.runs()
+    assert "--network=none" in call
+    # Code that could write there could have the next install run a program.
+    assert f"{cache}:{cache}:ro" in volumes(call)
+    assert f"{cache}:{cache}:rw" not in volumes(call)
+    passed = variables(call)
     assert {
         name: passed[name]
         for name in (
@@ -130,23 +144,6 @@ def test_tests_run_offline_on_the_cache_and_the_images_toolchain(
         "CARGO_BUILD_JOBS": "6",
         "PATH": RUST_PATH,
     }
-
-
-def test_a_guideline_command_gets_the_same_offline_cargo_home(
-    tmp_path: Path, fake: FakePodman
-) -> None:
-    repository = clone(tmp_path)
-    cache = tmp_path / "acme" / "widgets" / ".cargo-cache"
-
-    environment.run_program(repository, RUST, ["make", "check"], 30)
-
-    (run,) = fake.runs()
-    # Code that could write there could have the next install run a program.
-    assert f"{cache}:{cache}:ro" in volumes(run)
-    assert f"{cache}:{cache}:rw" not in volumes(run)
-    passed = variables(run)
-    assert passed["CARGO_NET_OFFLINE"] == "true"
-    assert passed["RUSTUP_TOOLCHAIN"] == "1.100.0"
 
 
 def test_an_image_not_here_yet_is_pulled_to_read_its_toolchain(
@@ -176,12 +173,6 @@ def test_an_image_that_names_no_toolchain_leaves_rustup_to_choose(
 
     assert "RUSTUP_TOOLCHAIN" not in variables(command)
     assert variables(command)["CARGO_NET_OFFLINE"] == "true"
-
-
-def test_only_rust_gets_the_cargo_folder_and_jobs() -> None:
-    assert podman._sandbox_variables(None, RUST)["PATH"] == RUST_PATH
-    assert "CARGO_BUILD_JOBS" not in podman._sandbox_variables(None)
-    assert "/usr/local/cargo/bin" not in podman._sandbox_variables(None)["PATH"]
 
 
 def test_the_probe_of_the_rust_image_falls_back_to_bash(

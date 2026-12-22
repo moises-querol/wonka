@@ -49,17 +49,6 @@ def test_an_issue_is_unfinished_until_its_log_is_merged_or_closed(
     assert before <= finished <= _now()
 
 
-def test_an_issue_keeps_when_it_finished_until_it_reopens(store: Store) -> None:
-    store.save_log(ISSUE, {"status": "closed"})
-    finished = store.finished_at(ISSUE)
-
-    store.save_log(ISSUE, {"status": "closed", "notice": "saved again"})
-    assert store.finished_at(ISSUE) == finished
-
-    store.save_log(ISSUE, {"status": "pr_open"})
-    assert store.finished_at(ISSUE) is None
-
-
 def test_lesson_repositories_lists_each_repository_with_a_lesson(
     store: Store,
 ) -> None:

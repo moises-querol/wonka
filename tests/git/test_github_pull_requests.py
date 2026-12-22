@@ -39,13 +39,19 @@ def test_pull_request_listing_reads_open_pull_requests(gh: FakeGh) -> None:
     assert "--paginate" in gh.calls[0]
 
 
-def test_read_pull_request_reads_its_head_branch(gh: FakeGh) -> None:
+@pytest.mark.parametrize(
+    ("answer", "mergeable"), [(True, True), (False, False), ("yes", None)]
+)
+def test_read_pull_request_reads_its_head_and_whether_it_merges_cleanly(
+    gh: FakeGh, answer: object, mergeable: bool | None
+) -> None:
     gh.responses = {
         "repos/acme/widgets/pulls/7": json.dumps(
             {
                 "number": 7,
                 "html_url": "https://github.com/acme/widgets/pull/7",
                 "head": {"ref": "wonka/42-x", "sha": "abc"},
+                "mergeable": answer,
             }
         )
     }
@@ -53,22 +59,7 @@ def test_read_pull_request_reads_its_head_branch(gh: FakeGh) -> None:
     pull_request = GitHub(ACCOUNT).read_pull_request("acme/widgets", 7)
 
     assert (pull_request.branch, pull_request.head_commit) == ("wonka/42-x", "abc")
-    assert pull_request.mergeable is None
-
-
-@pytest.mark.parametrize(
-    ("answer", "mergeable"), [(True, True), (False, False), ("yes", None)]
-)
-def test_read_pull_request_reads_whether_it_merges_cleanly(
-    gh: FakeGh, answer: object, mergeable: bool | None
-) -> None:
-    gh.responses = {
-        "repos/acme/widgets/pulls/7": json.dumps(
-            {"number": 7, "html_url": "u", "mergeable": answer}
-        )
-    }
-
-    assert GitHub(ACCOUNT).read_pull_request("acme/widgets", 7).mergeable is mergeable
+    assert pull_request.mergeable is mergeable
 
 
 def test_reply_in_thread_posts_to_the_comments_replies(gh: FakeGh) -> None:

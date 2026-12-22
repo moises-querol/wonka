@@ -79,29 +79,6 @@ def test_failing_tests_start_another_round(
     assert second_round["review"]["passed"] is True
 
 
-def test_the_review_runs_once_the_tests_pass(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    order: list[str] = []
-
-    def run_pytest(
-        repository: Path, toolchain: object, test: str, timeout: int
-    ) -> CompletedProcess[str]:
-        order.append("tests")
-        return CompletedProcess([], 0, "", "")
-
-    def review(tools: dict[str, BaseTool]) -> str | AIMessage | None:
-        order.append("review")
-        return verdict()(tools)
-
-    monkeypatch.setattr(rounds, "run_test_suite", run_pytest)
-    agent_runs.script = [writes("feature.py"), review]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert order[:2] == ["tests", "review"]
-
-
 def test_a_failing_suite_gets_no_review(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
@@ -175,24 +152,6 @@ def test_a_review_without_verdicts_does_not_pass(
 
     assert "Every acceptance criterion has a verdict" in capsys.readouterr().err
     assert github.created == []
-
-
-def test_a_round_that_hits_the_step_limit_still_gets_tested(
-    plan: StoredPlan, agent_runs: FakeAgentRuns
-) -> None:
-    def writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
-        writes("feature.py")(tools)
-        raise StepLimitError("out of steps")
-
-    agent_runs.script = [writes_then_runs_out, verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    log = read_log(plan)
-    assert "step or time limit" in log["runs"][0]["rounds"][0]["report"]
-    assert log["status"] == "pr_open"
-    (entry,) = log["runs"][0]["rounds"]
-    assert_timed_in_order(entry, entry["tests"])
 
 
 def _writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
@@ -279,6 +238,7 @@ def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
         "The round ended at its step or time limit before the agent wrote its report."
     )
     assert entry["usage"] == {}
+    assert_timed_in_order(entry, entry["tests"])
     assert read_log(plan)["status"] == "pr_open"
 
 

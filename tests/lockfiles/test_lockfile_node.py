@@ -118,14 +118,18 @@ def test_the_lock_file_of_a_folder_above_counts_since_it_may_be_a_workspace() ->
         "..",
     ],
 )
-@pytest.mark.parametrize("section", ["dependencies", "overrides"])
-def test_a_dependency_from_outside_the_registry_is_a_package(
-    section: str, spec: str
+def test_a_dependency_or_override_from_outside_the_registry_is_a_package(
+    spec: str,
 ) -> None:
-    (package,) = packages({"package.json": json.dumps({section: {"a": spec}})})
+    manifest = {"dependencies": {"a": spec}, "overrides": {"b": spec}}
 
-    assert (package.name, package.version) == ("a", "")
-    assert spec in package.source
+    found = packages({"package.json": json.dumps(manifest)})
+
+    assert sorted((package.name, package.version) for package in found) == [
+        ("a", ""),
+        ("b", ""),
+    ]
+    assert all(spec in package.source for package in found)
 
 
 @pytest.mark.parametrize(

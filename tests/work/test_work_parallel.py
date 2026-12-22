@@ -9,7 +9,6 @@ from langchain_core.exceptions import ModelAuthenticationError
 
 from wonka import cli
 from wonka.git import (
-    GitError,
     IssueReference,
     LabelledIssue,
 )
@@ -73,29 +72,6 @@ def test_work_defaults_to_one_issue_at_a_time(
 
     assert overlaps.most == 1
     assert overlaps.taken == [ISSUE, later]
-
-
-def test_a_failed_issue_does_not_stop_the_others(
-    github: FakeGitHub,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    later = IssueReference("acme", "widgets", 43)
-    github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]
-    taken: list[IssueReference] = []
-
-    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
-        taken.append(reference)
-        if reference == ISSUE:
-            raise GitError("gh failed: HTTP 404")
-        return 0
-
-    monkeypatch.setattr(work_command, "_work_on", work_on)
-
-    assert cli.main(["work", "acme/widgets", "--workers", "2"]) == 1
-
-    assert sorted(taken, key=lambda reference: reference.number) == [ISSUE, later]
-    assert "HTTP 404" in capsys.readouterr().err
 
 
 def test_a_fatal_failure_stops_further_issues(

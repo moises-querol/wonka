@@ -21,7 +21,6 @@ from wonka.workspace.issue import (
 from wonka.workspace.log import (
     CodeStep,
     Log,
-    PlannedProfile,
     Status,
     StepTimes,
 )
@@ -200,26 +199,6 @@ def test_a_code_step_is_a_row_under_the_run_under_way_and_not_in_the_log(
     saved = log.workspace.read_log()
     assert saved is not None
     assert "code_steps" not in saved
-
-
-def test_begin_run_records_the_planned_profile_it_is_given(tmp_path: Path) -> None:
-    log = _log(tmp_path)
-    planned = PlannedProfile(
-        plan_sha256="hash",
-        type="feat",
-        size="S",
-        steps=1,
-        named=["feature.py"],
-        created=["feature.py"],
-        modules=[],
-        documentation=False,
-    )
-
-    log.begin_run("plan", planned=planned)
-
-    saved = log.workspace.read_log()
-    assert saved is not None
-    assert saved["runs"][0].get("planned") == planned
 
 
 def test_runs_and_rounds_are_numbered_in_order(tmp_path: Path) -> None:

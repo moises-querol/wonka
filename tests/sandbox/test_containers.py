@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -46,27 +47,19 @@ def test_a_failed_listing_names_no_container(fake_podman: FakePodman) -> None:
     assert labelled_containers() == []
 
 
-def test_a_garbled_listing_names_no_container(
-    monkeypatch: pytest.MonkeyPatch,
+def _garbled(arguments: list[str], **kwargs: object) -> object:
+    return subprocess.CompletedProcess(arguments, 0, "not a listing", "")
+
+
+def _missing(arguments: list[str], **kwargs: object) -> object:
+    raise FileNotFoundError(arguments[0])
+
+
+@pytest.mark.parametrize("run", [_garbled, _missing], ids=["garbled", "missing"])
+def test_a_garbled_listing_or_missing_podman_names_no_container(
+    monkeypatch: pytest.MonkeyPatch, run: Callable[..., object]
 ) -> None:
-    monkeypatch.setattr(
-        podman.subprocess,
-        "run",
-        lambda arguments, **kwargs: subprocess.CompletedProcess(
-            arguments, 0, "not a listing", ""
-        ),
-    )
-
-    assert labelled_containers() == []
-
-
-def test_a_missing_podman_names_no_container(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def missing(arguments: list[str], **kwargs: object) -> None:
-        raise FileNotFoundError(arguments[0])
-
-    monkeypatch.setattr(podman.subprocess, "run", missing)
+    monkeypatch.setattr(podman.subprocess, "run", run)
 
     assert labelled_containers() == []
 

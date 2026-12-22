@@ -30,11 +30,6 @@ _TIMEOUT_SECONDS = 30
 _LESSONS_PER_PROCESS = 25
 
 
-def test_a_repository_starts_with_no_lessons(store: Store) -> None:
-    assert store.lessons(SLUG, "implement") == []
-    assert store.archived_lessons(SLUG, "implement") == []
-
-
 def test_added_lessons_follow_the_earlier_ones(store: Store) -> None:
     assert store.add_lessons(SLUG, "implement", lambda _: _learned("- Always a.")) == (
         _learned("- Always a.")

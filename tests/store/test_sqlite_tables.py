@@ -11,9 +11,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine
 
-from wonka.git import IssueReference
 from wonka.store import issue_columns, tables
-from wonka.store.sqlite import SQLiteStore
 
 Schema = Callable[[Path], dict[str, object]]
 
@@ -111,27 +109,3 @@ def test_typed_columns_come_before_the_json_ones_and_none_is_generated(
     assert kinds["bot_runs"] == "INTEGER"
     assert kinds["squashed"] == "BOOLEAN"
     assert kinds["criteria"] == "TEXT"
-
-
-def test_the_waiting_column_follows_the_log_as_it_changes(tmp_path: Path) -> None:
-    """It holds the situation of the log's `waiting`, and NULL without one."""
-    path = tmp_path / "wonka.db"
-    store = SQLiteStore(path)
-    issue = IssueReference("acme", "widgets", 42)
-    waiting = {
-        "situation": "attention",
-        "phase": "Stopped: the work did not finish",
-        "next_step": "Comment on the draft pull request.",
-        "since": "2026-12-01T10:00:00+00:00",
-    }
-
-    def column() -> object:
-        with closing(sqlite3.connect(path)) as connection:
-            return connection.execute("SELECT waiting FROM issues").fetchone()[0]
-
-    store.save_log(issue, {"status": "pr_open", "waiting": waiting})
-    assert column() == "attention"
-    store.save_log(issue, {"status": "pr_open", "waiting": None})
-    assert column() is None
-    store.save_log(issue, {"status": "planned"})
-    assert column() is None

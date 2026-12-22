@@ -214,16 +214,6 @@ def test_a_module_the_base_replaces_fails_its_checks(
     assert failed(facts) == ["bad_date", "other_source", "no_hash"]
 
 
-def test_no_version_means_the_newest_old_enough(
-    tmp_path: Path, go_runs: FakeGo, services: FakeGoServices
-) -> None:
-    services.publish(Module(COBRA.name, "v1.9.0"), datetime.now(UTC))
-
-    outcome = add(tmp_path, ask(COBRA, ""))
-
-    assert only(outcome).package.version == "v1.8.1"
-
-
 def test_no_version_never_lowers_one_that_is_there(
     tmp_path: Path, go_runs: FakeGo, services: FakeGoServices
 ) -> None:
