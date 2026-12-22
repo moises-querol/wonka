@@ -66,7 +66,7 @@ class FakeGH:
     `gh label create` calls; a name in `existing_labels` makes one fail with
     GitHub's "already exists" message, and an `(label, repository)` pair in
     `errors` fails with that error's message. `gh repo list` names
-    `repositories`.
+    `repositories`. This user has no crontab.
     """
 
     def __init__(self) -> None:
@@ -103,6 +103,8 @@ class FakeGH:
             return ""
         if arguments[:3] == ["gh", "repo", "list"]:
             return "\n".join(self.repositories)
+        if arguments == ["crontab", "-l"]:
+            raise GitError("crontab failed: no crontab for user")
         if arguments[:2] == ["gh", "api"]:
             # `GitHub.current_user` asks for the login behind the `gh` session.
             return '{"login": "octocat"}'

@@ -21,7 +21,7 @@ from langchain_core.exceptions import (
 )
 from langchain_core.tools import tool
 
-from wonka import sandbox, settings
+from wonka import sandbox, services, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
 from wonka.dependencies import crates, goproxy, npm, pypi
 from wonka.dependencies.osv import OSV_URL, known_reports
@@ -32,6 +32,7 @@ from wonka.git import (
     ISSUE_FORM,
     REPOSITORY_FORM,
     Account,
+    GitError,
     GitHub,
     GitHubApp,
     GitHubHost,
@@ -447,6 +448,31 @@ def _leftover_containers(checklist: Checklist, loaded: Config | None) -> None:
     )
 
 
+def _services(checklist: Checklist) -> None:
+    """Report the systemd units that run Wonka; having none is fine."""
+    name = "background services"
+    units = services.installed()
+    if not units:
+        checklist.add(
+            State.PASS,
+            name,
+            "your crontab runs `wonka work`"
+            if services.cron_runs_work()
+            else "none; `wonka setup` can install the systemd units",
+        )
+        return
+    try:
+        problems = services.problems(units)
+    except GitError as error:
+        checklist.add(State.NOT_VERIFIED, name, f"systemd does not answer: {error}")
+        return
+    checklist.add(
+        State.WARN if problems else State.PASS,
+        name,
+        "; ".join(problems) or f"systemd runs {', '.join(units)}",
+    )
+
+
 def _models(checklist: Checklist) -> dict[str, ModelSettings]:
     resolved: dict[str, ModelSettings] = {}
     try:
@@ -579,6 +605,7 @@ def local_checks(
     _sandbox(checklist, loaded)
     _leftover_containers(checklist, loaded)
     _package_sources(checklist, loaded)
+    _services(checklist)
     return account, _models(checklist)
 
 
