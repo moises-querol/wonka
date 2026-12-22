@@ -1754,7 +1754,8 @@ result, review verdict, and commit.
 #### 11.1.1 The issue's log
 
 Follow a run in the issue's log as it is written. `wonka status <issue>`
-prints it as JSON:
+prints it as JSON, with no `version`: the database's schema revision says
+which shape it has. A field with no value is left out:
 
 ```bash
 wonka status acme/widgets#42 | jq '{status, updated_at}'
@@ -1778,6 +1779,8 @@ wonka status acme/widgets#42 | jq '{status, updated_at}'
 - `code_steps` holds every process that ran the repository's code, on this
   machine or in the sandbox: the dependency install, the tests, and the agents'
   commands, with the exit code, whether it timed out, and any failure's output.
+  The database keeps them in a table of their own, which
+  `wonka status <issue>` adds to the log it prints.
 
 ### 11.2 Token usage
 
@@ -1951,10 +1954,12 @@ wonka status --history acme/widgets | jq '.issues[] | {number, size, outcome}'
 `wonka.db` is SQLite. Its tables, for a look with `sqlite3`:
 
 - `repositories`: each repository, by host, owner, and name.
-- `issues`: each issue's log and plan, its parent issue when Wonka filed it
-  for a split, and when it was first saved, last saved, and finished; its
-  `title`, `status`, `branch`, and `pull_request` columns are read from the
-  log.
+- `issues`: each issue's log, one column per field, and its plan, its parent
+  issue when Wonka filed it for a split, and when it was first saved, last
+  saved, and finished. A list or larger field, such as `criteria`, is JSON.
+- `runs`: each run of an issue's log.
+- `code_steps`: each process that ran an issue's code, with the run it ran
+  in, if any.
 - `issues.plan`: the plan split at its `## ` headings, as JSON, so
   `sqlite3 wonka.db "SELECT json_extract(value, '$.title') FROM issues,
   json_each(plan, '$.sections') WHERE number = 42"` lists a plan's

@@ -15,7 +15,6 @@ ISSUE = IssueReference("acme", "widgets", 1)
 
 def _log(pull_request: int | None, **fields: object) -> dict[str, object]:
     log: dict[str, object] = {
-        "version": 1,
         "repository": SLUG,
         "status": "pr_open",
         "runs": [

@@ -26,7 +26,6 @@ from wonka.workspace.log import (
     Run,
     Status,
     StepTimes,
-    unread_version,
 )
 
 # The statuses of an issue no call is working on.
@@ -167,11 +166,7 @@ class IssueWorkspace:
     def read_log(self) -> Log | None:
         """Return the issue's log, or None when none was saved yet."""
         data = self.store.log(self.issue)
-        if data is None:
-            return None
-        if (problem := unread_version(data)) is not None:
-            raise ValueError(f"The log of {self.slug}#{self.issue.number} {problem}.")
-        return cast(Log, data)
+        return None if data is None else cast(Log, data)
 
     def write_log(self, log: Log, *, touch: bool = True) -> None:
         """Save the log as a whole, so readers never see part of a change.
@@ -267,13 +262,23 @@ class IssueLog:
 
     @contextmanager
     def code_step(self, entry: CodeStep) -> Iterator[None]:
-        """Log one process that runs the clone's code, as `record_times` does.
-
-        Steps are kept at the top level, since the install and the baseline come
-        before a run exists.
+        """Keep one process that runs the clone's code, timed as `record_times`
+        times it, in a row of its own: added as it starts and updated as it
+        ends, under the run under way, or under none for the install and the
+        baseline that come before a run exists. The log is not saved.
         """
-        self.data.setdefault("code_steps", []).append(entry)
-        with record_times(entry, self.save):
+        store, issue = self.workspace.store, self.workspace.issue
+        runs = self.data.get("runs", [])
+        run = runs[-1]["run"] if runs and runs[-1].get("finished_at") is None else None
+        added: list[int] = []
+
+        def save() -> None:
+            if added:
+                store.update_code_step(issue, added[0], entry)
+            else:
+                added.append(store.add_code_step(issue, entry, run))
+
+        with record_times(entry, save):
             yield
 
     def reload(self) -> None:

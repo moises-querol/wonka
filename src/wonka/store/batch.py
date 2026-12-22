@@ -2,7 +2,8 @@
 
 A batch operation alters a SQLite table by copying it to a new one, and
 Alembic's copy inserts into every column, which SQLite refuses for a
-generated one, such as those `issues` reads from its log. Importing this
+generated one, such as those `issues` read from its log until revision
+0016. Importing this
 module puts this implementation in the place of Alembic's for SQLite, as
 `migrations/env.py` does, so a copy leaves generated columns to SQLite.
 """

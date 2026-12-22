@@ -39,9 +39,8 @@ from typing import Any
 
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.plan.document import encode_plan
-from wonka.store import DATABASE, HistoryKey, history_rows, schema
+from wonka.store import DATABASE, HistoryKey, history_rows, issue_columns, schema
 from wonka.store.sqlite import SQLiteStore
-from wonka.workspace.log import LOG_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "reports"
@@ -77,10 +76,11 @@ class Shape:
     runs: int = 9
     # History rows of each finished issue, one per model.
     models: int = 3
-    # Real logs average 58 KB and runs 14 KB; shorter texts keep a year of
-    # rows near 10 GB, with every row and index entry still there.
-    log_bytes: int = 2000
-    run_bytes: int = 300
+    # Real logs average 11 KB without their code steps, which have a table
+    # of their own, and runs 14 KB; texts as many times shorter keep a year
+    # of rows near 10 GB, with every row and index entry still there.
+    log_bytes: int = 400
+    run_bytes: int = 500
     plan_bytes: int = 1000
 
     @property
@@ -102,7 +102,12 @@ UNFINISHED_STATUSES = (
     ("pr_open", 4),
     ("failed", 1),
 )
-TRIGGERS = (("resume", 205), ("pr_comments", 98), ("conflicts", 39), ("ci_failures", 22))
+TRIGGERS = (
+    ("resume", 205),
+    ("pr_comments", 98),
+    ("conflicts", 39),
+    ("ci_failures", 22),
+)
 OUTCOMES = (("published", 6), ("updated", 2), ("error", 1), ("stalled", 1))
 CHECKS = (("passing", 6), ("failing", 2), ("pending", 2))
 REVIEWS = (("approved", 3), ("changes_requested", 2), ("none", 5))
@@ -202,16 +207,17 @@ class _Builder:
         waiting = not finished and _share(index - shape.finished, shape.waiting_share)
         identifier = self.counts["issues"] + 1
         log = self._log(index, number, status, updated, pull_request, waiting)
+        values, _ = issue_columns.split(f"#{number}", log)
         rows.issues.append(
             (
                 identifier,
                 repository,
                 number,
-                json.dumps(log),
                 self._plan,
                 _time(created),
                 _time(updated),
                 _time(updated) if finished else None,
+                *values,
             )
         )
         self.counts["issues"] += 1
@@ -238,7 +244,9 @@ class _Builder:
             return number + 100_000
         if status in ("new", "planned"):
             return None
-        return number + 100_000 if _share(index, self.shape.pull_request_share) else None
+        return (
+            number + 100_000 if _share(index, self.shape.pull_request_share) else None
+        )
 
     def _log(
         self,
@@ -251,7 +259,6 @@ class _Builder:
     ) -> dict[str, object]:
         slug_url = f"https://github.com/{self.shape.owner}/generated"
         log: dict[str, object] = {
-            "version": LOG_VERSION,
             "issue": {
                 "title": f"{VERBS[index % len(VERBS)]} the "
                 f"{NOUNS[index % len(NOUNS)]} {number}",
@@ -259,7 +266,9 @@ class _Builder:
             },
             "status": status,
             "updated_at": _time(updated),
-            "notes": "x" * self.shape.log_bytes,
+            "criteria": [
+                {"criterion": "x" * self.shape.log_bytes, "met": True, "evidence": ""}
+            ],
         }
         if pull_request is not None:
             log["pull_request"] = {
@@ -335,9 +344,21 @@ class _Builder:
         self.counts["history"] += self.shape.models
 
 
+# The columns of an issue's row, in the order `_Builder` lists them: the row's
+# own, then those of its log.
+_ISSUE_COLUMNS = (
+    "id",
+    "repository_id",
+    "number",
+    "plan",
+    "created_at",
+    "updated_at",
+    "finished_at",
+    *issue_columns.COLUMNS,
+)
 _INSERT = {
-    "issues": "INSERT INTO issues (id, repository_id, number, log, plan, "
-    "created_at, updated_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "issues": f"INSERT INTO issues ({', '.join(_ISSUE_COLUMNS)}) "  # noqa: S608
+    f"VALUES ({', '.join('?' * len(_ISSUE_COLUMNS))})",
     "runs": "INSERT INTO runs (issue_id, run, trigger, started_at, finished_at, "
     "outcome, body) VALUES (?, ?, ?, ?, ?, ?, ?)",
     "pull_requests": "INSERT INTO pull_requests (issue_id, number, checks, "
@@ -406,9 +427,7 @@ def _record(statement: str) -> None:
         _recorded.append(statement)
 
 
-def _timed(
-    call: Callable[[], object], calls: int, path: Path
-) -> dict[str, object]:
+def _timed(call: Callable[[], object], calls: int, path: Path) -> dict[str, object]:
     """The median and slowest of `calls` calls after one that warms up, and
     the plan of each statement they ran."""
     global _recorded
@@ -452,8 +471,7 @@ def _planned(statement: str, path: Path) -> dict[str, object]:
     or index instead of searching it."""
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as connection:
         plan = [
-            str(row[3])
-            for row in connection.execute(f"EXPLAIN QUERY PLAN {statement}")
+            str(row[3]) for row in connection.execute(f"EXPLAIN QUERY PLAN {statement}")
         ]
     return {
         "plan": plan,
@@ -473,7 +491,9 @@ def _sizes(path: Path) -> dict[str, int]:
 def _counts(path: Path) -> dict[str, int]:
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as connection:
         return {
-            table: int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])  # noqa: S608
+            table: int(
+                connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            )  # noqa: S608
             for table in ("repositories", "issues", "runs", "pull_requests", "history")
         }
 
@@ -555,7 +575,6 @@ def _history_reads(
 
 def _new_log() -> dict[str, object]:
     return {
-        "version": LOG_VERSION,
         "issue": {"title": "A new issue", "url": "https://github.com/new"},
         "status": "new",
         "updated_at": _time(datetime.now(UTC)),
@@ -569,7 +588,11 @@ def _existing(store: SQLiteStore, shape: Shape) -> IssueReference:
         issue = IssueReference.from_slug(listed, number, GITHUB_COM)
         log = store.log(issue)
         runs = log.get("runs", []) if log else []
-        if isinstance(runs, list) and len(runs) > 1 and store.finished_at(issue) is None:
+        if (
+            isinstance(runs, list)
+            and len(runs) > 1
+            and store.finished_at(issue) is None
+        ):
             return issue
     raise ValueError(f"{slug} has no unfinished issue with runs.")
 

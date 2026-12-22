@@ -72,7 +72,6 @@ def _rows(path: Path) -> dict[str, list[tuple[object, ...]]]:
 
 def _log(title: str, runs: int) -> dict[str, object]:
     return {
-        "version": 1,
         "issue": {"title": title},
         "status": "planned",
         "runs": [
@@ -94,6 +93,17 @@ def _populated(path: Path) -> SQLiteStore:
     """A store at the head with rows in every table, markers among them."""
     store = SQLiteStore(path)
     store.save_log(ISSUE, _log("Fix it", 2))
+    step = {
+        "step": "program",
+        "command": ["pytest"],
+        "image": "python:3.13",
+        "exit_code": 1,
+        "timed_out": False,
+        "output_tail": "failed\n",
+        "started_at": "2026-01-02T00:00:00+00:00",
+    }
+    store.add_code_step(ISSUE, {**step, "step": "install", "exit_code": 0}, None)
+    store.add_code_step(ISSUE, step, 2)
     # Its usage is what the revision of the `usage` table fills its rows from.
     planning = {
         "model": "m",

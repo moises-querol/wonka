@@ -18,7 +18,7 @@ WAITING = {
 
 def _save(store: Store, slug: str, number: int, **fields: Any) -> None:
     owner, name = slug.split("/")
-    log = {"version": 1, "status": "implementing", **fields}
+    log = {"status": "implementing", **fields}
     store.save_log(IssueReference(owner, name, number), log)
 
 
@@ -34,7 +34,7 @@ def test_each_unfinished_waiting_issue_holds_what_its_log_records(
         waiting=WAITING,
     )
     _save(store, "acme/gadgets", 2, waiting={"situation": "refused"})
-    _save(store, "acme/gadgets", 1, waiting=WAITING, version=2)
+    _save(store, "acme/gadgets", 1, waiting=WAITING)
 
     assert store.waiting_issues() == [
         WaitingIssue(
@@ -47,7 +47,6 @@ def test_each_unfinished_waiting_issue_holds_what_its_log_records(
             since=WAITING["since"],
             issue_url=None,
             pull_request_url=None,
-            log_version=2,
         ),
         WaitingIssue(
             slug="acme/widgets",
@@ -59,7 +58,6 @@ def test_each_unfinished_waiting_issue_holds_what_its_log_records(
             since=WAITING["since"],
             issue_url="https://github.com/acme/widgets/issues/2",
             pull_request_url="https://github.com/acme/widgets/pull/9",
-            log_version=1,
         ),
         WaitingIssue(
             slug="acme/gadgets",
@@ -71,7 +69,6 @@ def test_each_unfinished_waiting_issue_holds_what_its_log_records(
             since=None,
             issue_url=None,
             pull_request_url=None,
-            log_version=1,
         ),
     ]
 

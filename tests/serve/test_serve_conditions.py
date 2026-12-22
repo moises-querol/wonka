@@ -41,7 +41,6 @@ def in_store() -> None:
     settings.workspace_store().save_log(
         ISSUE,
         {
-            "version": 1,
             "repository": "acme/widgets",
             "status": "pr_open",
             "pull_request": {"number": 7, "url": "u"},

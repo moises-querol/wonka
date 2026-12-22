@@ -5,13 +5,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from helpers import PULL_REQUEST_URL, StoredPlan, write_log
+from helpers import PULL_REQUEST_URL, StoredPlan, corrupt_log, write_log
 
 from wonka import cli
 from wonka.settings import workspace_store
 from wonka.status.command import _ago
 from wonka.table import count
-from wonka.workspace.log import LOG_VERSION
 
 
 def _folder(tmp_path: Path, number: int | str, repository: str = "widgets") -> Path:
@@ -26,7 +25,7 @@ def _log(
     pull_request: bool = False,
     updated_at: str | None = None,
 ) -> None:
-    data: dict[str, object] = {"version": LOG_VERSION, "status": status}
+    data: dict[str, object] = {"status": status}
     if updated_at is not None:
         data["updated_at"] = updated_at
     if pull_request:
@@ -63,9 +62,9 @@ def test_status_lists_every_issue_in_sorted_order(
             "CACHE WRITE",
             "OUTPUT",
         ],
-        ["acme/gadgets#3", "failed", "0", "0", "0", "0"],
-        ["acme/widgets#2", "planned", "0", "0", "0", "0"],
-        ["acme/widgets#9", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"],
+        ["acme/gadgets#3", "failed", "just now", "0", "0", "0", "0"],
+        ["acme/widgets#2", "planned", "just now", "0", "0", "0", "0"],
+        ["acme/widgets#9", "pr_open", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
     ]
 
 
@@ -117,7 +116,8 @@ def test_status_aligns_its_columns_under_the_header(
     )
     assert rows[1] == (
         "acme/widgets#10".ljust(starts[0])
-        + "planned".ljust(starts[3] - starts[0])
+        + "planned".ljust(starts[2] - starts[0])
+        + "just now".ljust(starts[3] - starts[2])
         + "0".ljust(starts[4] - starts[3])
         + "0".ljust(starts[5] - starts[4])
         + "0".ljust(starts[6] - starts[5])
@@ -130,7 +130,6 @@ def test_status_adds_up_the_tokens_of_every_model_request(
 ) -> None:
     usage = {"input_tokens": 1_000_000, "output_tokens": 200_000}
     log = {
-        "version": LOG_VERSION,
         "status": "pr_open",
         "planning": [{"usage": {"model-a": usage}}],
         "runs": [
@@ -156,6 +155,7 @@ def test_status_adds_up_the_tokens_of_every_model_request(
     assert table(capsys)[1] == [
         "acme/widgets#4",
         "pr_open",
+        "just now",
         "4.0M",
         "0",
         "0",
@@ -177,7 +177,6 @@ def test_status_takes_cache_reads_and_writes_out_of_the_input(
         "input_token_details": {"cache_read": None},
     }
     log = {
-        "version": LOG_VERSION,
         "status": "pr_open",
         "runs": [
             {"run": 1, "rounds": [{"usage": {"model-a": cached, "model-b": uncached}}]}
@@ -191,6 +190,7 @@ def test_status_takes_cache_reads_and_writes_out_of_the_input(
     assert table(capsys)[1] == [
         "acme/widgets#4",
         "pr_open",
+        "just now",
         "45.0K",
         "900.0K",
         "60.0K",
@@ -236,14 +236,14 @@ def test_status_leaves_out_finished_issues_unless_asked_for_all(
 
     assert cli.main(["status"]) == 0
     assert table(capsys)[1:] == [
-        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"]
+        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"]
     ]
 
     assert cli.main(["status", "--all"]) == 0
     assert table(capsys)[1:] == [
-        ["acme/widgets#1", "merged", PULL_REQUEST_URL, "0", "0", "0", "0"],
-        ["acme/widgets#2", "closed", PULL_REQUEST_URL, "0", "0", "0", "0"],
-        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "0", "0", "0", "0"],
+        ["acme/widgets#1", "merged", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
+        ["acme/widgets#2", "closed", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
+        ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
     ]
 
 
@@ -252,17 +252,12 @@ def test_status_reports_bad_logs_and_continues(
 ) -> None:
     # A plan without a log, as an interrupted first `plan` may leave.
     StoredPlan(_folder(tmp_path, 1)).write_text("## Summary\n")
-    write_log(_folder(tmp_path, 2), {"version": 99, "status": "planned"})
-    write_log(_folder(tmp_path, 3), {"version": LOG_VERSION})
+    corrupt_log(_folder(tmp_path, 2))
     write_log(
-        _folder(tmp_path, 4),
-        {"version": LOG_VERSION, "status": "pr_open", "pull_request": 7},
+        _folder(tmp_path, 3),
+        {"status": "pr_open", "pull_request": {"number": 7}},
     )
-    write_log(
-        _folder(tmp_path, 5),
-        {"version": LOG_VERSION, "status": "pr_open", "pull_request": {"number": 7}},
-    )
-    _log(_folder(tmp_path, 6), "planned")
+    _log(_folder(tmp_path, 4), "planned")
 
     assert cli.main(["status"]) == 0
 
@@ -270,7 +265,5 @@ def test_status_reports_bad_logs_and_continues(
         ["acme/widgets#1", "log missing"],
         ["acme/widgets#2", "log unreadable"],
         ["acme/widgets#3", "log unreadable"],
-        ["acme/widgets#4", "log unreadable"],
-        ["acme/widgets#5", "log unreadable"],
-        ["acme/widgets#6", "planned", "0", "0", "0", "0"],
+        ["acme/widgets#4", "planned", "just now", "0", "0", "0", "0"],
     ]

@@ -49,7 +49,6 @@ def _save(
     clock(time)
     owner, name = slug.split("/")
     log: dict[str, object] = {
-        "version": 1,
         "status": status,
         "issue": {"title": f"Issue {number}"},
         **fields,

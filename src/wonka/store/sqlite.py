@@ -7,17 +7,18 @@ holds. This module serves the rest: summaries, pull requests, baselines,
 usage, history, outages, messages, and the times of the last pass and
 clean-up.
 
-These modules, `history_rows`, `lesson_rows`, `message_rows`,
-`outage_rows`, `pass_rows`, `pull_requests`, `runs`, `summaries`,
-`usage_rows`, `waiting_rows`, `schema`, and the revisions in `migrations/`
-are the only modules that import `sqlite3` or hold SQL. The schema stays
-portable to Postgres: a log and a plan are JSON text, the plan as
-`wonka.plan.document` encodes it, a log's runs are rows of `runs`, times are
-ISO 8601 UTC text, ids are plain integer keys, and conflicts use `ON
-CONFLICT`, never `INSERT OR`. Every value is bound with the type its column
-declares, so nothing relies on SQLite's type affinity. Holding an issue
-keeps a `flock` on a file beside the database, which the kernel releases
-when the holder dies.
+These modules, `code_steps`, `history_rows`, `issue_columns`,
+`lesson_rows`, `message_rows`, `outage_rows`, `pass_rows`, `pull_requests`,
+`runs`, `summaries`, `usage_rows`, `waiting_rows`, `schema`, and the
+revisions in `migrations/` are the only modules that import `sqlite3` or
+hold SQL. The schema stays portable to Postgres: each field of a log is a
+column of `issues`, as `issue_columns` says, a log's runs are rows of `runs`
+and the processes that ran its code rows of `code_steps`, a plan is JSON
+text as `wonka.plan.document` encodes it, times are ISO 8601 UTC text, ids
+are plain integer keys, and conflicts use `ON CONFLICT`, never `INSERT OR`.
+Every value is bound with the type its column declares, so nothing relies
+on SQLite's type affinity. Holding an issue keeps a `flock` on a file beside
+the database, which the kernel releases when the holder dies.
 
 A repository is named by its host, owner, and name. The host is the store's
 own, the one GitHub host Wonka is configured with, so callers name

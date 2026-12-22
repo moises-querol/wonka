@@ -13,7 +13,6 @@ from wonka.apply.ending import record_ending
 from wonka.git import GitError, GitHub, PullRequestFile
 from wonka.store import HistoryRow
 from wonka.workspace.issue import IssueLog, IssueWorkspace
-from wonka.workspace.log import LOG_VERSION
 
 UPDATED = "2026-01-01T12:00:00+00:00"
 
@@ -26,7 +25,6 @@ def folder(tmp_path: Path) -> Path:
     write_log(
         folder,
         {
-            "version": LOG_VERSION,
             "repository": "acme/widgets",
             "status": "pr_open",
             "updated_at": UPDATED,

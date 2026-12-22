@@ -319,8 +319,6 @@ class WaitingIssue:
     `situation` is what it waits in; `phase`, `next_step`, and `since` (when
     it began to wait, ISO 8601) are None where its `waiting` lacks them.
     `issue_url` and `pull_request_url` are the URLs its log records, if any.
-    `log_version` is the log's `version`, by which a reader leaves out a log
-    it cannot read.
     """
 
     slug: str
@@ -332,7 +330,6 @@ class WaitingIssue:
     since: str | None
     issue_url: str | None
     pull_request_url: str | None
-    log_version: object
 
 
 class Store(ABC):
@@ -364,6 +361,26 @@ class Store(ABC):
         """Replace the issue's log as a whole."""
 
     @abstractmethod
+    def add_code_step(
+        self, issue: IssueReference, step: Mapping[str, object], run: int | None
+    ) -> int:
+        """Keep a process that started running the issue's code, under its run
+        `run` or outside any run, and return the id that updates it."""
+
+    @abstractmethod
+    def update_code_step(
+        self, issue: IssueReference, step_id: int, step: Mapping[str, object]
+    ) -> None:
+        """Save how the issue's code step `step_id` ended, or got to."""
+
+    @abstractmethod
+    def code_steps(
+        self, issue: IssueReference
+    ) -> list[tuple[int | None, dict[str, object]]]:
+        """The issue's code steps in the order they started, each with the
+        number of the run it ran in, or None outside one. No log has them."""
+
+    @abstractmethod
     def plan(self, issue: IssueReference) -> str | None:
         """The issue's plan, or None when none was saved."""
 
@@ -377,7 +394,8 @@ class Store(ABC):
 
     @abstractmethod
     def forget(self, issue: IssueReference) -> None:
-        """Delete the log and plan of the issue and of its sub-issues.
+        """Delete the log, plan, and code steps of the issue and of its
+        sub-issues.
 
         An issue a lesson names as its source stays as an empty record, and
         so does its parent, so the lesson still names it.

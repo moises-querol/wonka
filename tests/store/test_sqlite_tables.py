@@ -12,7 +12,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine
 
 from wonka.git import IssueReference
-from wonka.store import tables
+from wonka.store import issue_columns, tables
 from wonka.store.sqlite import SQLiteStore
 
 Schema = Callable[[Path], dict[str, object]]
@@ -85,39 +85,32 @@ def test_the_lessons_of_a_source_issue_are_found_by_index(
     assert not any(detail.startswith("SCAN lessons") for detail in details), details
 
 
-def test_no_index_covers_a_column_computed_as_it_is_read(
+def test_typed_columns_come_before_the_json_ones_and_none_is_generated(
     tmp_path: Path, database_at: Callable[[Path, str], None]
 ) -> None:
-    """Each would parse the whole log on every save; stored ones parse it once."""
+    """SQLite reads a row from its start, so a typed column after JSON would
+    be slower to read; no column is computed from a log any more."""
     path = tmp_path / "wonka.db"
     database_at(path, "head")
 
     with closing(sqlite3.connect(path)) as connection:
-        indexed = {
-            str(row[2])
-            for (index,) in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'index' "
-                "AND tbl_name = 'issues'"
-            ).fetchall()
-            for row in connection.execute(f"PRAGMA index_info({index})")
-        }
-        # `hidden` is 2 for a column computed as it is read, 3 for a stored one.
-        kept = {
-            str(row[1]): int(row[6])
+        found = [
+            (str(row[1]), str(row[2]), int(row[6]))
             for row in connection.execute("PRAGMA table_xinfo(issues)")
-        }
-    read = {name for name, hidden in kept.items() if hidden == 2}
-    assert read == {
-        "branch",
-        "waiting_phase",
-        "waiting_next_step",
-        "waiting_since",
-        "issue_url",
-        "pull_request_url",
-        "log_version",
-    }
-    assert {"status", "updated_at", "waiting"} <= indexed
-    assert not read & indexed
+        ]
+    names = [name for name, _, _ in found]
+    json_columns = [names.index(name) for name in issue_columns.DOCUMENTS]
+    typed = [names.index(name) for name in issue_columns.TYPES]
+    assert "log" not in names
+    assert names[-1] == "plan"
+    assert max(typed) < min(json_columns)
+    assert json_columns == sorted(json_columns)
+    assert all(hidden == 0 for _, _, hidden in found)
+    kinds = {name: kind for name, kind, _ in found}
+    assert kinds["status"] == "TEXT"
+    assert kinds["bot_runs"] == "INTEGER"
+    assert kinds["squashed"] == "BOOLEAN"
+    assert kinds["criteria"] == "TEXT"
 
 
 def test_the_waiting_column_follows_the_log_as_it_changes(tmp_path: Path) -> None:
@@ -136,9 +129,9 @@ def test_the_waiting_column_follows_the_log_as_it_changes(tmp_path: Path) -> Non
         with closing(sqlite3.connect(path)) as connection:
             return connection.execute("SELECT waiting FROM issues").fetchone()[0]
 
-    store.save_log(issue, {"version": 1, "status": "pr_open", "waiting": waiting})
+    store.save_log(issue, {"status": "pr_open", "waiting": waiting})
     assert column() == "attention"
-    store.save_log(issue, {"version": 1, "status": "pr_open", "waiting": None})
+    store.save_log(issue, {"status": "pr_open", "waiting": None})
     assert column() is None
-    store.save_log(issue, {"version": 1, "status": "planned"})
+    store.save_log(issue, {"status": "planned"})
     assert column() is None

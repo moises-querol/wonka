@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Literal, NotRequired, TypedDict
 
 from wonka.config import SettingSource, Severity
 from wonka.providers import LoggedSettings, ModelSettings
 
-LOG_VERSION = 1
 # Statuses `clean` records once an issue's pull request is over.
 FINISHED = ("merged", "closed")
 # What reading a log, or a field of the wrong type in it, raises; a reader
@@ -512,7 +511,6 @@ class LogFields(TypedDict, total=False):
     merged_lessons: list[LearnedLesson]
     fresh_branch: bool
     superseded_work: LogFields
-    code_steps: list[CodeStep]
     last_step: LastStep
     candidates: list[str]
     settings: SettingsRecord
@@ -525,23 +523,16 @@ class LogFields(TypedDict, total=False):
 class Log(LogFields):
     """An issue's whole log, as the store saves and returns it.
 
+    The store's schema revision says which shape it has, so it has no version.
+
     `repository` is the `<owner>/<repository>` the issue's changes go to.
     `candidates`, when the issue may change several repositories, lists them
     until a run starts; the plan names the one in `repository`.
     """
 
-    version: int
     repository: str
     issue: IssueDetails
     runs: list[Run]
-
-
-def unread_version(log: Mapping[str, object]) -> str | None:
-    """Why this Wonka cannot read a log of another version, or None if it can."""
-    version = log.get("version")
-    if version == LOG_VERSION:
-        return None
-    return f"has log version {version}; this Wonka reads version {LOG_VERSION}"
 
 
 def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> Log:
@@ -551,7 +542,6 @@ def new_log(slug: str, issue: IssueDetails, candidates: Sequence[str] = ()) -> L
     when the issue may change several.
     """
     log: Log = {
-        "version": LOG_VERSION,
         "repository": slug,
         "issue": issue,
         "branch": None,
