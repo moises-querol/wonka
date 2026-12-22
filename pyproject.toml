@@ -100,5 +100,6 @@ select = [
 # `wonka setup` reads them with `importlib.resources`.
 [tool.hatch.build.targets.wheel.force-include]
 "config.example.toml" = "wonka/config.example.toml"
+"profiles/example.toml" = "wonka/profiles/example.toml"
 ".env.example" = "wonka/.env.example"
 "deploy" = "wonka/deploy"

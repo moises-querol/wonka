@@ -56,6 +56,7 @@ _SECTIONS = {
     "retention",
     "dependencies",
 }
+PROFILES_FOLDER = "profiles"  # beside the config file
 _PROVIDER_FIELDS = {"api", "base_url", "api_key_env"}
 _PROFILE_FIELDS = {
     "provider",
@@ -145,7 +146,7 @@ def load_config(path: Path, required: bool) -> Config:
     providers = builtin_providers()
     for name, table in parser.tables("providers", data).items():
         providers[name] = parser.provider(providers.get(name), name, table)
-    profiles = _profiles(path.parent / "profiles", providers)
+    profiles = _profiles(path.parent / PROFILES_FOLDER, providers)
     return parser.parse(data, Config(providers=providers, profiles=profiles))
 
 

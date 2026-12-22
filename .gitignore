@@ -14,9 +14,11 @@ site/
 .env.*
 !.env.example
 *_PLAN.md
-# Config files hold real settings; never track them
+# Config files hold real settings; never track them, only the profiles example
 /config.toml
-/profiles/
+/profiles/*
+!/profiles/example.toml
+!/profiles/README.md
 *.pem
 # The scratch database alembic.ini points at
 /alembic-scratch.db*

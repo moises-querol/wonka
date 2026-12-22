@@ -154,6 +154,32 @@ def test_the_wheel_ships_the_examples_and_units_in_the_package(tmp_path: Path) -
 
     with zipfile.ZipFile(wheel) as archive:
         units = [f"deploy/{path.name}" for path in (root / "deploy").iterdir()]
-        for name in (files.CONFIG_EXAMPLE, files.ENV_EXAMPLE, *units):
+        shipped = (files.CONFIG_EXAMPLE, files.ENV_EXAMPLE, files.PROFILES_EXAMPLE)
+        for name in (*shipped, *units):
             packaged = archive.read(f"wonka/{name}").decode("utf-8")
             assert packaged == (root / name).read_text("utf-8")
+
+
+def test_setup_creates_the_profiles_folder_with_the_example_beside_the_config(
+    monkeypatch: pytest.MonkeyPatch, home_config: Path
+) -> None:
+    scripted(monkeypatch, answers=["", "ollama", "", "", "", "", "", "no"])
+
+    assert cli.main(["setup"]) == 0
+
+    example = home_config.parent / files.PROFILES_EXAMPLE
+    assert example.read_text("utf-8") == files.example(files.PROFILES_EXAMPLE)
+    assert load_config(home_config, required=True).profiles == {}
+
+
+def test_setup_never_replaces_a_file_of_an_existing_profiles_folder(
+    home_config: Path,
+) -> None:
+    folder = home_config.parent / "profiles"
+    folder.mkdir(parents=True)
+    (folder / "example.toml").write_text("# mine\n", encoding="utf-8")
+
+    assert files.write_profiles_example(home_config) == folder
+
+    assert [path.name for path in folder.iterdir()] == ["example.toml"]
+    assert (folder / "example.toml").read_text("utf-8") == "# mine\n"

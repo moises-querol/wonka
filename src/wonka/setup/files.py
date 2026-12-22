@@ -1,4 +1,4 @@
-"""The files setup writes: the config file and ~/.wonka/.env."""
+"""The files setup writes: the config file, its profiles folder, and ~/.wonka/.env."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ from importlib.resources import files
 from pathlib import Path
 
 from wonka.config import Config
-from wonka.config_file import load_config
+from wonka.config_file import PROFILES_FOLDER, load_config
 from wonka.providers import Provider
 
 CONFIG_EXAMPLE = "config.example.toml"
 ENV_EXAMPLE = ".env.example"
+PROFILES_EXAMPLE = f"{PROFILES_FOLDER}/example.toml"
 
 
 class SetupError(ValueError):
@@ -191,6 +192,21 @@ def write_config(changes: dict[tuple[str, str], str | None], path: Path) -> None
         raise
     staged.replace(path)
     print(f"Wrote {path}.")
+
+
+def write_profiles_example(config: Path) -> Path:
+    """Create the profiles folder beside `config`, holding the example, if missing.
+
+    Return the folder. One that exists is left as it is, so no file in it is
+    ever replaced.
+    """
+    folder = config.parent / PROFILES_FOLDER
+    if not folder.exists():
+        target = config.parent / PROFILES_EXAMPLE
+        folder.mkdir(parents=True)
+        target.write_text(example(PROFILES_EXAMPLE), encoding="utf-8")
+        print(f"Wrote {target}.")
+    return folder
 
 
 def env_lines(path: Path, variable: str, key: str) -> list[str] | None:

@@ -47,6 +47,8 @@ whole team. If yours already runs it, skip to
 2. **Answer the setup questions:** your GitHub login, your model and its key,
    how pull requests open, the repositories to create the issue label on, and
    whether systemd keeps Wonka running, which you can leave for later.
+   Every role runs that model; profiles let plan, review, and the others
+   run different ones, and setup says where they go.
    To change an answer later, run setup again:
 
    ```bash

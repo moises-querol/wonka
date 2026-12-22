@@ -1,0 +1,33 @@
+## Profiles: a model and its tuning, one table each, named after the profile.
+## Wonka reads every *.toml file in this folder. This one holds only comments,
+## so it adds no profile. To use it, copy it to another name in this folder,
+## such as models.toml, and remove the "# " at the start of each line.
+## docs/GUIDE.md, "Profiles", says what each setting does and its default.
+
+## A strong model for the roles that plan and review.
+# [opus-high]
+# provider = "anthropic"
+# model = "claude-opus-5-5"
+# reasoning_effort = "high"
+# timeout_seconds = 300
+# max_retries = 3
+# max_output_tokens = 32768
+# efforts = { xhigh = "high", max = "high" }
+
+## A cheap model for the small roles.
+# [haiku-low]
+# provider = "anthropic"
+# model = "claude-haiku-5-5"
+# reasoning_effort = "low"
+# timeout_seconds = 120
+# max_retries = 3
+# max_output_tokens = 8192
+# efforts = {}
+
+## Then name the profiles in the [roles] table of the config file beside this
+## folder. `default` covers every role the table does not list:
+##   [roles]
+##   default = "opus-high"
+##   triage = "haiku-low"
+##   commit = "haiku-low"
+##   pull_request = "haiku-low"

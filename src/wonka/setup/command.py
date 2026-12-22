@@ -11,12 +11,13 @@ from dotenv import dotenv_values
 
 from wonka import completion, services, settings
 from wonka.config import DRAFT_MODES, AppCredentials, Config
-from wonka.config_file import load_config
+from wonka.config_file import PROFILES_FOLDER, load_config
 from wonka.doctor import command as doctor
 from wonka.doctor.checklist import Checklist
 from wonka.git import GITHUB_COM, ISSUE_FORM, GitError, GitHubHost, process
 from wonka.providers import builtin_providers
 from wonka.setup.files import (
+    PROFILES_EXAMPLE,
     Answers,
     SetupError,
     config_changes,
@@ -24,6 +25,7 @@ from wonka.setup.files import (
     replaces_a_key,
     write_config,
     write_env,
+    write_profiles_example,
 )
 from wonka.setup.prompts import InputEndedError, Option, Prompts, prompts
 
@@ -319,6 +321,8 @@ def _review(
             for (_, name), value in changes.items()
         )
         review.append(f"{path}: {assigned}")
+    if not (path.parent / PROFILES_FOLDER).exists():
+        review.append(f"{path.parent / PROFILES_EXAMPLE}: the profiles example")
     if variable:
         replacing = (
             " (replaces its current value)" if replaces_a_key(env, variable) else ""
@@ -346,6 +350,19 @@ def _install_services(units: tuple[str, ...]) -> None:
         print(f"Could not start the systemd units: {error}")
     else:
         print(f"systemd runs {', '.join(units)}.")
+
+
+def _point_to_profiles(answers: Answers, config: Path) -> None:
+    """Say that one model runs every role, and where profiles change that."""
+    folder = config.parent / PROFILES_FOLDER
+    example = config.parent / PROFILES_EXAMPLE
+    shows = f"; {example} shows how." if example.is_file() else "."
+    print(
+        f"\nEvery role runs {answers.provider.name}:{answers.model} unless"
+        " [roles] names another."
+    )
+    print(f"Profiles in {folder}, named in [roles], give a role its own model")
+    print(f"and tuning{shows}")
 
 
 def _given_answers(args: argparse.Namespace) -> Answers:
@@ -408,6 +425,8 @@ def run(args: argparse.Namespace) -> int:
         return 130
     if write:
         write_config(changes, path)
+        write_profiles_example(path)
+        _point_to_profiles(answers, path)
         if variable and new_env is not None:
             write_env(env, variable, new_env)
             # The checks below and a command setup was offered from use the key.
@@ -418,6 +437,8 @@ def run(args: argparse.Namespace) -> int:
             print(create_label(slug, answers.label, _host(loaded)))
         if answers.services:
             _install_services(answers.services)
+    elif not review:
+        _point_to_profiles(answers, path)
     _install_completion(args.parser)
     print("\nRunning the doctor's local checks.")
     checklist = Checklist()
