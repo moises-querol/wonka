@@ -121,6 +121,7 @@ scripts/            # development scripts
 deploy/             # systemd units for `serve`, `work`, and `clean`
 dockerfiles/        # the optional image of Wonka itself
 .github/workflows/  # CI, releases, and the documentation site
+SECURITY.md         # how to report a vulnerability
 ```
 
 ## 3. Configuration and models
