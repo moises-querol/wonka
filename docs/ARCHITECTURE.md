@@ -275,6 +275,16 @@ budget.
   it for a log, plan, or lesson by name; it exposes no SQL, transaction, or
   connection, so moving to another database changes `store/` alone.
 - It keeps one SQLite database, `wonka.db`, at the root of the workspace.
+- `SQLiteStore` in `store/sqlite.py` joins one class per concern:
+  - `sqlite_base.py`: connections, transactions, schema upgrades, and the
+    repository rows;
+  - `sqlite_issues.py`: the issue rows, with their logs, plans, and parents;
+  - `sqlite_lessons.py`: the lessons;
+  - `sqlite_locks.py`: the holds;
+  - `sqlite.py` itself: summaries, pull requests, baselines, usage, history,
+    outages, messages, and the last pass and clean-up.
+- The SQL of single tables lives in modules beside them, such as
+  `lesson_rows.py` and `pass_rows.py`.
 - Readers never wait for a writer, and each operation that reads before it
   writes is one transaction, so concurrent `serve` workers and `work` passes
   never lose each other's writes.
@@ -427,6 +437,10 @@ erDiagram
         text version_num PK
     }
 ```
+
+- `last_pass` keeps when the last `work` pass finished, in one row.
+- `last_clean` keeps when the last clean-up started, by `work` or by `wonka
+  clean`, in one row; migration `0014` adds it.
 
 ### 5.3 The hold
 

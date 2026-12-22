@@ -1393,6 +1393,7 @@ On a Debian or Ubuntu host:
 | --- | --- |
 | The log of `serve` | `journalctl --user -u wonka-serve` |
 | The log of `work` | `journalctl --user -u wonka-work` |
+| The daily clean-up | `journalctl --user -u wonka-work`, in the lines marked `clean-up` |
 | When the next pass runs | `systemctl --user list-timers` |
 
 [Read the log of a pass](#94-read-the-log-of-a-pass) explains the lines.
@@ -1545,6 +1546,8 @@ nothing did:
 - The level (`INFO`, `WARNING`, or `ERROR`) and the issue or repository
   follow; a message about neither names none. The other lines of a message
   with several are indented under its first.
+- A line of the daily clean-up says `clean-up` between its level and the
+  issue or repository; `wonka clean` run by hand leaves it out.
 - An `INFO` or `WARNING` message over 200 characters is cut between words and
   put on one line; a link at its end is kept. An `ERROR` is never cut, and
   `--debug` shows every message whole.
@@ -2019,6 +2022,8 @@ deletes what [Data Wonka keeps](#13-data-wonka-keeps) says is due.
   none ran in the last 24 hours, by `work` or by `wonka clean`.
 - A clean-up that fails in `work` is logged, fails neither the pass nor its
   issues, and runs again a day later.
+- Each clean-up, by `work` or by `wonka clean`, counts from when it started,
+  whether it then succeeded or failed.
 - Run `wonka clean` yourself to clean up now, or with `--purge`.
 
 The clean-up also:
