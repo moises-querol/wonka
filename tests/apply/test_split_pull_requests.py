@@ -33,6 +33,8 @@ def _split_issue_42() -> None:
     )
     parent = write_log(PARENT, "acme/widgets", "Ship the tool")
     parent.store.save_plan(parent.issue, f"## Split\n\n{pieces}")
+    for number in (42, 43):
+        parent.store.set_parent(IssueReference("acme", "widgets", number), PARENT)
     pull_request = {"number": 3, "url": SIBLING_PR}
     write_log(SIBLING, "acme/widgets", pull_request=pull_request)
 

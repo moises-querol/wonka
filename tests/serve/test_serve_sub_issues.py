@@ -27,7 +27,10 @@ def router(github: FakeGitHub) -> Router:
     """Issue 42 is split into the parser, #100, and the command after it, #101."""
     plan = with_filed_piece(SPLIT, "Add the parser", "acme/widgets#100")
     plan = with_filed_piece(plan, "Add the command", "acme/widgets#101")
-    workspace_store().save_plan(ISSUE, plan)
+    store = workspace_store()
+    store.save_plan(ISSUE, plan)
+    for piece in (PARSER, COMMAND):
+        store.set_parent(piece, ISSUE)
     return Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
 
 
@@ -115,7 +118,7 @@ def test_a_sub_issue_with_an_open_pull_request_is_in_review(
     assert issues_in_review(github, "acme/widgets") == [ISSUE, PARSER]  # type: ignore[arg-type]
 
 
-def test_a_delivery_reads_each_plan_once_for_every_issue_it_concerns(
+def test_a_delivery_reads_only_the_plan_of_the_split_it_concerns_once(
     router: Router, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     others = [IssueReference("acme", "widgets", number) for number in (7, 8)]
@@ -134,4 +137,5 @@ def test_a_delivery_reads_each_plan_once_for_every_issue_it_concerns(
     payload = {"repository": REPOSITORY, "ref": "refs/heads/main"}
 
     assert pushed.route("push", payload) == [*others, PARSER, ISSUE]
-    assert reads == {7: 1, 8: 1, 42: 1}
+    # Neither other issue was filed by a split, so their plans stay unread.
+    assert reads == {42: 1}

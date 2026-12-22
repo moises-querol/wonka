@@ -50,8 +50,10 @@ def file_pieces(
     that is interrupted files only the rest when it runs again. A piece is
     made a sub-issue last, after its blocked-by links, so one GitHub lists as
     a sub-issue never starts before the pieces it waits for. The store records
-    each filed piece's parent, so forgetting the parent forgets the pieces
-    too. Returns every piece with its sub-issue.
+    each filed piece's parent as it is filed, which is how Wonka finds a
+    piece's split, and again for every piece, in case an earlier `work`
+    stopped between the two; forgetting the parent forgets the pieces too.
+    Returns every piece with its sub-issue.
     """
     plan = workspace.store.plan(workspace.issue) or ""
     for piece in pieces(plan):
@@ -60,6 +62,7 @@ def file_pieces(
         filed = github.create_issue(parent.slug, piece.title, piece_body(piece, parent))
         plan = with_filed_piece(plan, piece.title, issue_name(filed))
         workspace.store.save_plan(workspace.issue, plan)
+        workspace.store.set_parent(filed, parent)
         print(f"Filed {filed.url} for the piece {piece.title!r}.")
     listed = github.sub_issues(parent)
     linked = {issue.reference for issue in listed}

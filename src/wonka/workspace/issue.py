@@ -149,6 +149,13 @@ class IssueWorkspace:
         for slug, number in open_store(base, host).issues():
             yield cls.for_issue(base, IssueReference.from_slug(slug, number, host))
 
+    @classmethod
+    def unfinished(cls, base: Path, host: GitHubHost) -> Iterator[IssueWorkspace]:
+        """Yield every issue the store holds a log or plan of that has not
+        finished, in the order of `all`, choosing them without reading a log."""
+        for slug, number in open_store(base, host).unfinished():
+            yield cls.for_issue(base, IssueReference.from_slug(slug, number, host))
+
     @property
     def slug(self) -> str:
         """The `<owner>/<repository>` of the issue itself."""

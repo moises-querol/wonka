@@ -23,6 +23,8 @@ from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import FINISHED, Log
 
 logger = logging.getLogger(__name__)
+# Each issue's folder in the workspace: `<owner>/<repository>/<number>`.
+_ISSUE_FOLDERS = "*/*/*"
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,38 @@ def expiry(
     return Expiry(clone=clone, records=records)
 
 
+def may_expire(
+    store: Store,
+    base: Path,
+    host: GitHubHost,
+    settings: RetentionSettings,
+    now: datetime,
+) -> set[tuple[str, int]]:
+    """The `(slug, number)` of the finished issues `expiry` may find something
+    due of at `now`, chosen without reading a log.
+
+    They are those last updated `record_days` ago or more, and those whose
+    folder in the workspace at `base` is still there `clone_days` after they
+    finished. Only the issues with a folder are looked at one by one, and
+    they are few, as finishing deletes most folders.
+    """
+    records = (
+        None
+        if settings.record_days == 0
+        else now - timedelta(days=settings.record_days)
+    )
+    chosen = set(store.finished(records))
+    for folder in base.glob(_ISSUE_FOLDERS):
+        if not folder.name.isdecimal() or not folder.is_dir():
+            continue
+        slug = f"{folder.parent.parent.name}/{folder.parent.name}"
+        issue = IssueReference.from_slug(slug, int(folder.name), host)
+        finished = store.finished_at(issue)
+        if finished is not None and _older(finished, settings.clone_days, now):
+            chosen.add((slug, issue.number))
+    return chosen
+
+
 def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
     """Run `wonka.apply.learn.learn_merged`, importing it only now.
 
@@ -139,14 +173,15 @@ def drop_caches(
     """Delete the caches in a repository's folder once it holds nothing else.
 
     `folder` is `<workspace>/<owner>/<repository>`. The caches stay while an
-    issue of the repository other than `own` is held, as its step may be
-    about to clone and install. Returns the caches deleted.
+    unfinished issue of the repository other than `own` is held, as its step
+    may be about to clone and install; a finished one has no step left to
+    run. Returns the caches deleted.
     """
     caches = [folder / name for name in CACHE_DIRECTORIES if (folder / name).exists()]
     if not caches or any(child not in caches for child in folder.iterdir()):
         return []
     slug = f"{folder.parent.name}/{folder.name}"
-    for _, number in store.issues(slug):
+    for _, number in store.unfinished(slug):
         reference = IssueReference.from_slug(slug, number, host)
         if reference != own and store.held(reference):
             return []

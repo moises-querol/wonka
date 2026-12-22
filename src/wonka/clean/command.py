@@ -4,16 +4,31 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from wonka import sandbox
 from wonka.apply.ending import record_ending
 from wonka.clean import retention as policy
-from wonka.clean.retention import drop_caches, expire, expiry, is_finished, learned
+from wonka.clean.retention import (
+    drop_caches,
+    expire,
+    expiry,
+    is_finished,
+    learned,
+    may_expire,
+)
 from wonka.config import RetentionSettings
-from wonka.git import AppError, Check, Comment, GitError, GitHub, PullRequest
+from wonka.git import (
+    AppError,
+    Check,
+    Comment,
+    GitError,
+    GitHub,
+    IssueReference,
+    PullRequest,
+)
 from wonka.output import about, is_stamped, print_at, print_warning
 from wonka.settings import (
     configured_images,
@@ -153,19 +168,8 @@ def clean(purge: bool) -> None:
     now = policy.now()
     deleted = 0
     github: GitHub | None = None
-    for workspace in IssueWorkspace.all(workspace_root(), github_host()):
+    for workspace in cleanable(settings, now, purge=purge):
         with about(workspace.issue):
-            found = _recorded_pull_request(workspace)
-            if found is None:
-                continue
-            log, number = found
-            due = expiry(workspace, log, settings, now, purge=purge)
-            # A finished issue with nothing due is not held, so it never shows
-            # in use.
-            if is_finished(log) and not (
-                due.records or (due.clone and workspace.root.exists())
-            ):
-                continue
             try:
                 with workspace.store.hold(workspace.issue):
                     # Read again under the hold: another process may have
@@ -217,6 +221,42 @@ def clean(purge: bool) -> None:
     except (OSError, ValueError) as error:
         logger.warning("Could not optimize the store: %s", error)
     sandbox.refresh(configured_images())
+
+
+def cleanable(
+    settings: RetentionSettings, now: datetime, *, purge: bool
+) -> Iterator[IssueWorkspace]:
+    """Yield each issue `clean` holds: an unfinished one with a recorded pull
+    request, or a finished one with something due at `now`.
+
+    Only the logs of unfinished issues and of those `may_expire` chooses are
+    read, or of every finished one with `purge`. A finished issue with
+    nothing due is not held, so it never shows in use.
+    """
+    base, host = workspace_root(), github_host()
+    store = workspace_store()
+    chosen = (
+        store.issues()
+        if purge
+        else sorted(
+            {*store.unfinished(), *may_expire(store, base, host, settings, now)}
+        )
+    )
+    for slug, number in chosen:
+        workspace = IssueWorkspace.for_issue(
+            base, IssueReference.from_slug(slug, number, host)
+        )
+        with about(workspace.issue):
+            found = _recorded_pull_request(workspace)
+            if found is None:
+                continue
+            log, _ = found
+            due = expiry(workspace, log, settings, now, purge=purge)
+            if is_finished(log) and not (
+                due.records or (due.clone and workspace.root.exists())
+            ):
+                continue
+        yield workspace
 
 
 def _print_deleted(kind: str, path: Path | str) -> None:

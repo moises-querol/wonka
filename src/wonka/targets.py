@@ -10,14 +10,12 @@ piece of a split changes the repository its piece names.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from wonka.git import GitHubHost, Issue, IssueReference, is_slug
 from wonka.plan.sections import Piece, filed_pieces, pieces
 from wonka.settings import (
     code_repositories,
-    github_host,
     label,
     workspace_root,
     workspace_store,
@@ -66,44 +64,31 @@ def piece_issue(piece: Piece, host: GitHubHost) -> IssueReference | None:
 
 
 class WorkspacePlans:
-    """The stored plans, by repository and number, each read at most once.
+    """The plans of the splits that filed issues, each read at most once.
 
-    A delivery or a label check that looks up several issues reads every plan
-    once, not once per issue.
+    The store records the parent of each piece Wonka files, so finding a
+    piece's split reads that parent's plan alone, and a delivery or a label
+    check that looks up several pieces of one split reads it once.
     """
 
     def __init__(self) -> None:
         self._store = workspace_store()
-        self._issues = iter(self._store.issues())
-        self._read: list[tuple[IssueReference, str]] = []
-
-    def __iter__(self) -> Iterator[tuple[IssueReference, str]]:
-        index = 0
-        while True:
-            if index < len(self._read):
-                yield self._read[index]
-                index += 1
-                continue
-            listed = next(self._issues, None)
-            if listed is None:
-                return
-            issue = IssueReference.from_slug(*listed, github_host())
-            plan = self._store.plan(issue)
-            if plan is not None:
-                self._read.append((issue, plan))
+        self._plans: dict[IssueReference, str | None] = {}
 
     def filed_piece(self, reference: IssueReference) -> FiledPiece | None:
-        """Return the piece the first plan naming the issue filed it as."""
+        """Return the piece the plan of the issue's parent filed it as."""
+        parent = self._store.parent(reference)
+        if parent is None:
+            return None
+        if parent not in self._plans:
+            self._plans[parent] = self._store.plan(parent)
+        plan = self._plans[parent]
+        if plan is None:
+            return None
         name = issue_name(reference)
-        for issue, plan in self:
-            if name not in plan:
-                continue
-            for piece in filed_pieces(plan):
-                if piece.issue == name:
-                    parent = IssueReference.from_slug(
-                        issue.slug, issue.number, reference.host
-                    )
-                    return FiledPiece(parent, piece, plan)
+        for piece in filed_pieces(plan):
+            if piece.issue == name:
+                return FiledPiece(parent, piece, plan)
         return None
 
 
@@ -112,9 +97,9 @@ def filed_piece(
 ) -> FiledPiece | None:
     """Return the piece of a split Wonka filed as this issue, if it did.
 
-    The stored plans say so, since Wonka names each piece it files
-    after its issue there; an issue's own text could claim anything. `plans`
-    are those already read for other issues.
+    The store says so: it records the parent of each piece Wonka files, and
+    the parent's plan names the piece after its issue; an issue's own text
+    could claim anything. `plans` are those already read for other issues.
     """
     return (WorkspacePlans() if plans is None else plans).filed_piece(reference)
 

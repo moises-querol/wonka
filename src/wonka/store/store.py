@@ -353,6 +353,23 @@ class Store(ABC):
         slug and then number; only those of the repository `slug` if given."""
 
     @abstractmethod
+    def unfinished(self, slug: str | None = None) -> list[tuple[str, int]]:
+        """The `(slug, number)` of every issue with a stored log or plan that
+        has not finished, ordered as `issues`; only those of the repository
+        `slug` if given. No log is read."""
+
+    @abstractmethod
+    def finished(self, updated_before: datetime | None = None) -> list[tuple[str, int]]:
+        """The `(slug, number)` of every finished issue, ordered as `issues`;
+        only those last updated at or before `updated_before` if given. No log
+        is read."""
+
+    @abstractmethod
+    def parent(self, issue: IssueReference) -> IssueReference | None:
+        """The issue `set_parent` made `issue` a sub-issue of, on the host of
+        `issue`, or None."""
+
+    @abstractmethod
     def log(self, issue: IssueReference) -> dict[str, object] | None:
         """The issue's log, or None when none was saved."""
 
