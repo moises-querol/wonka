@@ -121,17 +121,24 @@ def _mergeable(pull_request: PullRequest) -> Mergeable:
 
 
 def run(args: argparse.Namespace) -> int:
+    """Clean up, as `clean` says, and keep when it finished."""
+    clean(purge=args.purge)
+    workspace_store().record_clean(policy.now())
+    return 0
+
+
+def clean(purge: bool) -> None:
     """Delete what finished issues leave once `[retention]` says, and refresh.
 
     An issue whose recorded pull request ended is recorded as finished first:
     a merge with its merged profile, read from its files on GitHub, once its
     unfinished work is learned from. A read or a lesson that fails is printed
     and keeps everything for the next call. Then each finished issue's folder
-    and records go when due, as `retention` says; `--purge` makes them due
+    and records go when due, as `retention` says; `purge` makes them due
     now. Unfinished issues, and issues another process holds, are skipped.
 
     Then the store forgets lessons, as `_forget_lessons` says, and the copies
-    of the database older than `record_days`, or all with `--purge`, and each
+    of the database older than `record_days`, or all with `purge`, and each
     repository's caches go once no issue folder of it is left. The store
     refreshes what keeps its lookups fast, and a failure there is logged
     only. Last, every tag of a configured or shipped image found on this
@@ -149,7 +156,7 @@ def run(args: argparse.Namespace) -> int:
             if found is None:
                 continue
             log, number = found
-            due = expiry(workspace, log, settings, now, purge=args.purge)
+            due = expiry(workspace, log, settings, now, purge=purge)
             # A finished issue with nothing due is not held, so it never shows
             # in use.
             if is_finished(log) and not (
@@ -168,7 +175,7 @@ def run(args: argparse.Namespace) -> int:
                         github = github or GitHub(github_account())
                         if not _record_ending(workspace, log, number, github):
                             continue
-                    due = expiry(workspace, log, settings, now, purge=args.purge)
+                    due = expiry(workspace, log, settings, now, purge=purge)
                     if not learned(workspace, log):
                         continue
                     removed = expire(workspace, due)
@@ -190,7 +197,7 @@ def run(args: argparse.Namespace) -> int:
                 deleted += 1
     store = workspace_store()
     deleted += _forget_lessons(store, settings, now)
-    before = None if args.purge else now - timedelta(days=settings.record_days)
+    before = None if purge else now - timedelta(days=settings.record_days)
     for backup in store.forget_backups(before):
         _print_deleted("database copy", backup)
         deleted += 1
@@ -207,7 +214,6 @@ def run(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         logger.warning("Could not optimize the store: %s", error)
     sandbox.refresh(configured_images())
-    return 0
 
 
 def _print_deleted(kind: str, path: Path | str) -> None:

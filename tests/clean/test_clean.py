@@ -18,6 +18,7 @@ from helpers import (
 
 from wonka import cli
 from wonka.git import AppError, GitError, PullRequestFile
+from wonka.settings import workspace_store
 from wonka.store.sqlite import SQLiteStore
 from wonka.workspace.log import LOG_VERSION
 
@@ -347,6 +348,14 @@ def test_clean_reports_an_empty_workspace(
 
     assert stamped(capsys.readouterr().out) == ["INFO Nothing to delete."]
     assert github.state_lookups == []
+
+
+def test_clean_keeps_when_it_finished(github: FakeGitHub) -> None:
+    assert workspace_store().last_clean() is None
+
+    assert cli.main(["clean"]) == 0
+
+    assert workspace_store().last_clean() is not None
 
 
 def test_clean_optimizes_the_store_at_its_end(

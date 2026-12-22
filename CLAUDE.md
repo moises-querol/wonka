@@ -46,7 +46,7 @@ or label.
 
 - Read its state: `wonka status --json` (`--all` adds finished issues),
   `wonka usage` (today's tokens and limit; `--by model`),
-  `wonka log <issue-url>`, `wonka lessons <owner>/<repository>`,
+  `wonka status <issue-url>`, `wonka status --lessons <owner>/<repository>`,
   `wonka doctor [<url>]`, `wonka estimate [--milestone <name>] <owner>/<repository>`.
 - Hand over an issue: add the `wonka` label.
 - Steer it: a comment whose first line is `/wonka apply`, `/wonka plan

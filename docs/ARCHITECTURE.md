@@ -38,10 +38,10 @@ the work on one issue; `work` and `serve` drive them for many.
 | --- | --- | --- |
 | `plan` | One issue | Writes the plan and saves it in the store |
 | `apply` | One issue | Carries out the plan, then follows up on its pull request |
-| `work` | Every labelled issue | Takes the next action on each, once |
+| `work` | Every labelled issue | Takes the next action on each, once, then cleans up as `clean` does once a day |
 | `serve` | The issues a webhook delivery concerns | Takes the next action on each as deliveries arrive |
 | `estimate` | A repository's open issues | Forecasts the work left from the history of finished issues |
-| `status`, `usage`, `log`, `lessons` | The store | Print what it holds |
+| `status`, `usage` | The store | Print what it holds |
 | `clean` | Finished issues | Deletes what they leave behind |
 | `sandbox` | One issue's clone | Opens it in its container |
 | `db` | The store's database | Shows or changes its schema revision |
@@ -102,7 +102,7 @@ src/wonka/          # the package
   lessons.py        # the lessons learned on a repository
   plan/             # the `plan` command, and reading a plan
   apply/            # the `apply` command
-  work/             # the `work` command, and an issue's status comment
+  work/             # the `work` command, its daily clean-up, and status comments
   serve/            # the `serve` command: webhooks, queue, and workers
   estimate/         # the `estimate` command
   clean/            # the `clean` command, and retention
@@ -118,7 +118,7 @@ skills/             # Agent Skills for people's coding agents
 tests/              # the tests, in the same folders as the package
 docs/               # this site, and the `.wonka.yaml` schema
 scripts/            # development scripts
-deploy/             # systemd units for `serve`, `work`, and `clean`
+deploy/             # systemd units for `serve` and `work`
 dockerfiles/        # the optional image of Wonka itself
 .github/workflows/  # CI, releases, and the documentation site
 SECURITY.md         # how to report a vulnerability
@@ -303,6 +303,10 @@ erDiagram
     issues |o--o{ lessons : source_issue_id
     issues ||--o| pull_requests : issue_id
     issues ||--o{ runs : issue_id
+    last_clean {
+        integer id PK
+        text finished_at
+    }
     last_pass {
         integer id PK
         text finished_at
@@ -1603,7 +1607,7 @@ output, plans, reports, the audit log, lessons, and repository files.
   credentials, the environment, the network, CI workflows, Wonka's tools, or its
   security rules.
 - Lessons live in the store, outside the clone, so no agent can write them, and
-  `wonka lessons` shows them.
+  `wonka status --lessons` shows them.
 
 ### 15.3 Repository files read on the host
 

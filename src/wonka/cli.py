@@ -29,7 +29,6 @@ from wonka.settings import (
 )
 from wonka.setup import prompts
 from wonka.spinner import CLEAR_LINE
-from wonka.status import stored
 from wonka.store import SchemaChangedError, UsageGroup, branch
 
 # The commands a timer, cron, or a service manager runs, so their output is a log.
@@ -38,8 +37,6 @@ _LOGGED = ("work", "serve", "clean")
 _LOCAL = (
     "status",
     "usage",
-    "log",
-    "lessons",
     "clean",
     "doctor",
     "setup",
@@ -72,8 +69,6 @@ COMMANDS = {
     "estimate": "Estimate the tokens and timeline of a repository's open issues",
     "status": "List the issues Wonka is working on",
     "usage": "Show the tokens used per day, hour, model, role, or issue",
-    "log": "Print an issue's log as JSON",
-    "lessons": "Print the lessons Wonka learned on a repository",
     "clean": "Delete the clones of issues whose pull request is merged or closed",
     "sandbox": "Open an issue's clone in its sandbox, or run a command there",
     "db": "Show, upgrade, or downgrade the schema of Wonka's database",
@@ -256,7 +251,16 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
     )
     doctor.set_defaults(dotenv=dotenv)
     status = commands.add_parser("status", parents=[debug], help=COMMANDS["status"])
-    status.add_argument(
+    shown = status.add_mutually_exclusive_group()
+    shown.add_argument(
+        "issue", nargs="?", help="URL of a GitHub issue: print its log as JSON"
+    )
+    shown.add_argument(
+        "--lessons",
+        metavar="OWNER/REPOSITORY",
+        help="print the lessons Wonka learned on a repository",
+    )
+    shown.add_argument(
         "--all",
         action="store_true",
         help="also list issues whose pull request is merged or closed",
@@ -285,12 +289,6 @@ def _parser(dotenv: str) -> argparse.ArgumentParser:
         action="store_true",
         help="print a JSON list with exact token counts, for scripts",
     )
-    log = commands.add_parser("log", parents=[debug], help=COMMANDS["log"])
-    log.add_argument("issue", help="URL of the GitHub issue")
-    log.set_defaults(handler=stored.print_log)
-    lessons = commands.add_parser("lessons", parents=[debug], help=COMMANDS["lessons"])
-    lessons.add_argument("repository", help="<owner>/<repository>")
-    lessons.set_defaults(handler=stored.print_lessons)
     clean = commands.add_parser("clean", parents=[debug], help=COMMANDS["clean"])
     clean.add_argument(
         "--purge",

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from wonka.settings import github_host, workspace_root, workspace_store
+from wonka.status.stored import print_lessons, print_log
 from wonka.status.summary import TOKEN_NAMES, summary
 from wonka.table import aligned, count
 from wonka.workspace.issue import IssueWorkspace, tokens
@@ -111,6 +112,18 @@ def _last_pass() -> str | None:
 
 
 def run(args: argparse.Namespace) -> int:
+    """Print an issue's log or a repository's lessons, if named, or else the
+    issues, as `_list` says."""
+    if args.issue:
+        return print_log(args.issue)
+    if args.lessons:
+        if args.json:
+            raise ValueError("--lessons prints text: leave out --json.")
+        return print_lessons(args.lessons)
+    return _list(args)
+
+
+def _list(args: argparse.Namespace) -> int:
     """Print the recorded state of every issue in the store, as a table or JSON.
 
     Both also say when the last `work` pass finished, since its log is silent
