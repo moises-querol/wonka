@@ -1,5 +1,5 @@
-"""The SQL of `last_pass` and `last_clean`: when the last `work` pass, or the
-last clean-up, finished, each in one row."""
+"""The SQL of `last_pass` and `last_clean`: when the last `work` pass
+finished, and when the last clean-up started, each in one row."""
 
 from __future__ import annotations
 
