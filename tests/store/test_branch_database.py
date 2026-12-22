@@ -10,7 +10,8 @@ import pytest
 from revisions import HEAD, NEXT
 
 from wonka import cli
-from wonka.store import branch, open_store, schema
+from wonka.settings import workspace_store
+from wonka.store import DATABASE, branch, open_store, schema
 from wonka.store.sqlite import SQLiteStore
 
 SLUG = "acme/widgets"
@@ -69,7 +70,7 @@ def test_a_branch_works_on_a_copy_and_leaves_the_live_database(
     on_branch(f"ref: refs/heads/{BRANCH}")
     copy = workspace / "wonka.db.branch-feat-93-pull-request-state"
 
-    store = open_store(workspace)
+    store = open_store(workspace, workspace / DATABASE)
 
     assert store.baseline(SLUG) == "abc123"
     assert schema.current(behind) == HEAD
@@ -114,7 +115,7 @@ def test_main_and_an_installed_package_upgrade_the_live_database(
     if head is not None:
         on_branch(head)
 
-    assert open_store(workspace).baseline(SLUG) == "abc123"
+    assert open_store(workspace, workspace / DATABASE).baseline(SLUG) == "abc123"
 
     assert schema.current(behind) == NEXT
     assert list(behind.parent.glob("*.branch-*")) == []
@@ -127,7 +128,7 @@ def test_a_branch_at_the_live_databases_revision_uses_it(
     SQLiteStore(live).save_baseline(SLUG, "abc123")
     on_branch(f"ref: refs/heads/{BRANCH}")
 
-    assert open_store(workspace).baseline(SLUG) == "abc123"
+    assert open_store(workspace, workspace / DATABASE).baseline(SLUG) == "abc123"
 
     assert list(workspace.glob("*.branch-*")) == []
 
@@ -262,3 +263,41 @@ def test_an_unknown_dev_mode_value_stops_the_command(
     assert capsys.readouterr().err == (
         "wonka: error: WONKA_DEV='yes' is neither 1, true, 0, false, nor empty.\n"
     )
+
+
+@pytest.fixture
+def elsewhere(
+    tmp_path: Path, config_file: Path, add_revision: Callable[..., None]
+) -> Path:
+    """A configured database outside the workspace, behind a branch head."""
+    database = tmp_path / "data" / "state.db"
+    with config_file.open("a", encoding="utf-8") as config:
+        config.write(f'database = "{database}"\n')
+    SQLiteStore(database).save_baseline(SLUG, "abc123")
+    add_revision(NEXT, HEAD, "note baselines", NOTE_UPGRADE, NOTE_DOWNGRADE)
+    return database
+
+
+def test_a_branchs_copy_sits_beside_the_configured_database(
+    elsewhere: Path, workspace: Path, on_branch: Callable[[str], None]
+) -> None:
+    on_branch(f"ref: refs/heads/{BRANCH}")
+    copy = elsewhere.with_name("state.db.branch-feat-93-pull-request-state")
+
+    assert workspace_store().baseline(SLUG) == "abc123"
+
+    assert schema.current(copy) == NEXT
+    assert (elsewhere.parent / "locks" / copy.name).is_dir()
+    assert list(workspace.glob("*.branch-*")) == []
+
+
+def test_an_upgrade_backs_up_beside_the_configured_database(
+    elsewhere: Path, workspace: Path
+) -> None:
+    assert workspace_store().baseline(SLUG) == "abc123"
+
+    assert schema.current(elsewhere) == NEXT
+    assert schema.backups(elsewhere) == [
+        elsewhere.with_name(f"state.db.v{HEAD}.backup")
+    ]
+    assert not workspace.exists()

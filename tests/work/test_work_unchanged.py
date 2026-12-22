@@ -22,7 +22,7 @@ from helpers import (
 from wonka import bot, cli, output
 from wonka.git import GitError, IssueReference, LabelledIssue
 from wonka.settings import workspace_store
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.work import command as work_command
 
 ISSUE = IssueReference("acme", "widgets", 42)
@@ -292,7 +292,12 @@ def test_a_repository_at_its_daily_budget_gets_one_line_for_all_its_issues(
     configure("[budget]\nmax_tokens_per_repository_per_day = 100\n")
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(OTHER)]
     today = datetime.now(UTC).date()
-    spend(open_store(tmp_path / "workspace"), "acme/widgets", today, 100)
+    spend(
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE),
+        "acme/widgets",
+        today,
+        100,
+    )
 
     (line,) = _pass(capsys)
 

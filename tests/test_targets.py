@@ -20,7 +20,7 @@ from wonka.git import (
 )
 from wonka.plan import command as plan_command
 from wonka.serve.events import Router
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.targets import (
     branch_issue,
     candidate_repositories,
@@ -125,7 +125,9 @@ def test_only_an_issue_whose_log_says_so_changes_another_repository(
     assert changes(widgets_issue, "acme/widgets")
     assert not changes(TRACKER_ISSUE, "acme/widgets")
 
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", TRACKER_ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, TRACKER_ISSUE
+    )
     workspace.root.mkdir(parents=True)
     workspace.write_log(
         new_log("acme/widgets", {"url": TRACKER_ISSUE.url, "number": 5, "title": "x"})
@@ -211,7 +213,7 @@ def test_work_implements_a_tracker_issue_in_the_repository_it_names(
     assert "Closes acme/tracker#5" in str(created["body"])
     # The tests that passed before any change are remembered for the
     # repository changed, beside its own issues.
-    store = open_store(workspace)
+    store = open_store(workspace, workspace / DATABASE)
     assert store.baseline("acme/widgets") is not None
     assert store.baseline("acme/tracker") is None
     # The status comment stays on the issue.
@@ -404,7 +406,9 @@ def test_the_limit_counts_the_pull_requests_of_the_repository_changed(
 def test_issues_in_review_follow_their_branches_into_the_tracker(
     tracker_issue: Issue, github: FakeGitHub, tmp_path: Path
 ) -> None:
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", TRACKER_ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, TRACKER_ISSUE
+    )
     workspace.root.mkdir(parents=True)
     workspace.write_log(
         new_log("acme/widgets", {"url": TRACKER_ISSUE.url, "number": 5, "title": "x"})
@@ -428,7 +432,9 @@ def test_issues_in_review_follow_their_branches_into_the_tracker(
 def test_a_review_on_a_tracker_issue_s_branch_routes_to_the_tracker_issue(
     github: FakeGitHub, tmp_path: Path
 ) -> None:
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", TRACKER_ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, TRACKER_ISSUE
+    )
     workspace.root.mkdir(parents=True)
     workspace.write_log(
         new_log("acme/widgets", {"url": TRACKER_ISSUE.url, "number": 5, "title": "x"})

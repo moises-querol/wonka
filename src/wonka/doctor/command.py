@@ -25,6 +25,7 @@ from wonka import sandbox, services, settings
 from wonka.config import ROLES, SINGLE_CALL_ROLES, Config, RetentionSettings
 from wonka.dependencies import crates, goproxy, npm, pypi
 from wonka.dependencies.osv import OSV_URL, known_reports
+from wonka.doctor import mounts
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
@@ -45,6 +46,7 @@ from wonka.model_errors import explained
 from wonka.models import ModelFactory
 from wonka.prompts import SECURITY
 from wonka.providers import ModelSettings
+from wonka.store import DATABASE
 from wonka.toolchain import GO, NODE, PYTHON, RUST, ToolchainError, fill_version
 
 logger = logging.getLogger(__name__)
@@ -262,6 +264,54 @@ CONTAINER_MARKERS = (Path("/run/.containerenv"), Path("/.dockerenv"))
 def _in_a_container() -> bool:
     """Whether Wonka itself runs in a Podman or Docker container."""
     return any(marker.exists() for marker in CONTAINER_MARKERS)
+
+
+HOST_MOUNTS = "host mounts"
+
+
+def _host_mounts(checklist: Checklist, loaded: Config | None) -> None:
+    """In a container, check the workspace and the database are on mounts
+    from the host, since everything else is deleted with the container."""
+    if not _in_a_container():
+        return
+    if loaded is None:
+        checklist.add(
+            State.NOT_VERIFIED,
+            HOST_MOUNTS,
+            "the config file is invalid, so its paths cannot be checked",
+        )
+        return
+    try:
+        listed = mounts.mounts(mounts.MOUNTINFO.read_text(encoding="utf-8"))
+    except OSError as error:
+        checklist.add(
+            State.NOT_VERIFIED, HOST_MOUNTS, f"cannot read {mounts.MOUNTINFO}: {error}"
+        )
+        return
+    paths = {
+        "[paths] workspace": loaded.paths.workspace,
+        "[paths] database": loaded.paths.database or loaded.paths.workspace / DATABASE,
+    }
+    lost = []
+    for name, path in paths.items():
+        mount = mounts.covering(path, listed)
+        if mount is None or not mount.from_host:
+            lost.append(f"{name} {path}")
+    if lost:
+        checklist.add(
+            State.FAIL,
+            HOST_MOUNTS,
+            f"{' and '.join(lost)} {'is' if len(lost) == 1 else 'are'} not on "
+            "a mount from the host, so removing the container deletes what Wonka "
+            "keeps there. Mount each path from the host at the same path, with "
+            "`-v <path>:<path>`.",
+        )
+        return
+    checklist.add(
+        State.PASS,
+        HOST_MOUNTS,
+        "the workspace and the database are on mounts from the host",
+    )
 
 
 def _podman_problem() -> str | None:
@@ -600,6 +650,7 @@ def local_checks(
         _version(checklist, executable)
     account = _identity(checklist)
     _workspace(checklist, loaded)
+    _host_mounts(checklist, loaded)
     _retention(checklist, loaded)
     _prompts(checklist, loaded)
     _sandbox(checklist, loaded)

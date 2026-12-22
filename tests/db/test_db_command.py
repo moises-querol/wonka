@@ -198,3 +198,48 @@ def test_a_workspace_can_be_named(
     assert schema.current(other / "wonka.db") == schema.head()
     assert not (tmp_path / "workspace" / "wonka.db").exists()
     assert str(other / "wonka.db") in capsys.readouterr().out
+
+
+@pytest.fixture
+def elsewhere(tmp_path: Path, config_file: Path) -> Path:
+    """A database set outside the workspace."""
+    database = tmp_path / "data" / "state.db"
+    with config_file.open("a", encoding="utf-8") as config:
+        config.write(f'database = "{database}"\n')
+    return database
+
+
+def test_the_configured_database_is_the_one_upgraded(
+    tmp_path: Path, elsewhere: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["db", "upgrade"]) == 0
+
+    assert schema.current(elsewhere) == schema.head()
+    assert not (tmp_path / "workspace" / "wonka.db").exists()
+    assert str(elsewhere) in capsys.readouterr().out
+
+
+def test_a_named_workspace_opens_its_wonka_db_whatever_the_configured_one(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    other = tmp_path / "other"
+
+    assert cli.main(["db", "upgrade", "--workspace", str(other)]) == 0
+
+    assert schema.current(other / "wonka.db") == schema.head()
+    assert not elsewhere.exists()
+
+
+def test_a_missing_configured_database_beside_an_old_one_is_refused(
+    database: Path, elsewhere: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    SQLiteStore(database).save_baseline(SLUG, "abc123")
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["db", "upgrade"])
+
+    assert raised.value.code == 2
+    error = capsys.readouterr().err
+    assert str(elsewhere) in error
+    assert str(database) in error
+    assert not elsewhere.parent.exists()

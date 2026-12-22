@@ -22,7 +22,7 @@ from helpers import (
 from wonka import settings
 from wonka.git import Comment, IssueReference
 from wonka.serve.command import Receiver, StepQueue
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.work.command import commands_step, step
 from wonka.workspace.issue import IssueWorkspace
 
@@ -178,19 +178,27 @@ def test_a_spent_balance_pauses_serve_steps_until_it_is_topped_up(
     queue.run_next()
 
     assert capsys.readouterr().out.count("Paused: the provider account of") == 2
-    workspace = IssueWorkspace.for_issue(tmp_path / "workspace", ISSUE)
+    workspace = IssueWorkspace.for_issue(
+        tmp_path / "workspace", tmp_path / "workspace" / DATABASE, ISSUE
+    )
     log = workspace.read_log()
     assert log is not None
     assert [run["outcome"] for run in log["runs"]] == ["out_of_credit"]
     assert len(github.blocking_lookups) == lookups
-    assert open_store(tmp_path / "workspace").outages() != []
+    assert (
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE).outages()
+        != []
+    )
 
     agent_runs.model.probe_outcome = "tool_call"
     queue.add(ISSUE)
     queue.run_next()
 
     assert len(github.created) == 1
-    assert open_store(tmp_path / "workspace").outages() == []
+    assert (
+        open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE).outages()
+        == []
+    )
 
 
 @pytest.mark.parametrize("association", ["OWNER", "NONE"])
@@ -226,7 +234,7 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
     assert receiver.queue.controls == [ISSUE]
     receiver.queue.run_next()
     assert agent_runs.requests == []
-    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    log = settings.issue_workspace(ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is True
     assert [(e["id"], e["outcome"]) for e in log.get("commands", [])] == [(101, "done")]
@@ -253,7 +261,7 @@ def test_cancel_removes_waiting_work_and_acknowledges_the_hold(
         lambda tools: "Clean.",
     ]
     receiver.queue.run_next()
-    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    log = settings.issue_workspace(ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is False
     assert len(github.created) == 1
@@ -286,7 +294,7 @@ def test_cancel_on_an_issue_without_the_label_is_still_acknowledged(
     assert receiver.queue.controls == [ISSUE]
     receiver.queue.run_next()
     assert agent_runs.requests == []
-    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    log = settings.issue_workspace(ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is True
     assert [(e["id"], e["outcome"]) for e in log.get("commands", [])] == [(101, "done")]
@@ -343,7 +351,7 @@ def test_cancel_supersedes_a_plan_that_has_not_started(
     assert waiting(receiver) == []
     receiver.queue.run_next()
     assert agent_runs.requests == []
-    log = IssueWorkspace.for_issue(settings.workspace_root(), ISSUE).read_log()
+    log = settings.issue_workspace(ISSUE).read_log()
     assert log is not None
     assert log.get("cancelled") is True
     assert [entry["outcome"] for entry in log.get("commands", [])] == [

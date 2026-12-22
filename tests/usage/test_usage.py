@@ -14,7 +14,7 @@ from helpers import configure
 
 from wonka import cli
 from wonka.git import IssueReference
-from wonka.store import Store, UsageRow, open_store
+from wonka.store import DATABASE, Store, UsageRow, open_store
 from wonka.workspace import budget as budget_module
 
 TODAY = date(2026, 1, 15)
@@ -47,7 +47,7 @@ def _host_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def store(tmp_path: Path) -> Store:
     """Two repositories used today, one of them on earlier days too."""
-    store = open_store(tmp_path / "workspace")
+    store = open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE)
     store.save_usage(
         IssueReference("acme", "widgets", 42),
         "acme/widgets",

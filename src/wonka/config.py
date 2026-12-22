@@ -277,10 +277,12 @@ class SandboxSettings:
 
 @dataclass(frozen=True)
 class Paths:
-    """The folder of one sub-folder per issue, and of prompts that replace ours."""
+    """The folder of one sub-folder per issue, of prompts that replace ours,
+    and the database file: `wonka.db` at the workspace's root when None."""
 
     workspace: Path = field(default_factory=lambda: _home_path("workspace"))
     prompts: Path = field(default_factory=lambda: _home_path("prompts"))
+    database: Path | None = None
 
 
 @dataclass(frozen=True)

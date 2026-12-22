@@ -32,6 +32,7 @@ from wonka.git import (
 from wonka.output import about, is_stamped, print_at, print_warning
 from wonka.settings import (
     configured_images,
+    database_path,
     github_account,
     github_host,
     retention,
@@ -244,7 +245,7 @@ def cleanable(
     )
     for slug, number in chosen:
         workspace = IssueWorkspace.for_issue(
-            base, IssueReference.from_slug(slug, number, host)
+            base, database_path(), IssueReference.from_slug(slug, number, host)
         )
         with about(workspace.issue):
             found = _recorded_pull_request(workspace)

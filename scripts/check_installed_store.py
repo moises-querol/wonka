@@ -13,13 +13,13 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from wonka.store import open_store
+from wonka.store import DATABASE, open_store
 from wonka.store.schema import head
 
 
 def main(workspace: Path) -> int:
-    open_store(workspace).save_baseline("acme/widgets", "abc")
-    with closing(sqlite3.connect(workspace / "wonka.db")) as database:
+    open_store(workspace, workspace / DATABASE).save_baseline("acme/widgets", "abc")
+    with closing(sqlite3.connect(workspace / DATABASE)) as database:
         (revision,) = database.execute(
             "SELECT version_num FROM alembic_version"
         ).fetchone()

@@ -7,7 +7,7 @@ to acme/gadgets, in that order.
 from __future__ import annotations
 
 from wonka.git import IssueReference
-from wonka.settings import workspace_root
+from wonka.settings import issue_workspace
 from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import new_log
 
@@ -41,7 +41,7 @@ def write_log(
     reference: IssueReference, repository: str, title: str = "x", **fields: object
 ) -> IssueWorkspace:
     """Give the issue a workspace whose log says it changes `repository`."""
-    workspace = IssueWorkspace.for_issue(workspace_root(), reference)
+    workspace = issue_workspace(reference)
     workspace.root.mkdir(parents=True, exist_ok=True)
     log = new_log(
         repository,

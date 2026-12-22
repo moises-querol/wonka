@@ -8,7 +8,7 @@ from helpers import ISSUE_URL, configure, write_log
 
 from wonka import cli
 from wonka.git import IssueReference
-from wonka.store import Lesson, Store, open_store
+from wonka.store import DATABASE, Lesson, Store, open_store
 
 ISSUE = IssueReference("acme", "widgets", 42)
 UPDATED = "2026-01-01T00:00:00+00:00"
@@ -28,7 +28,7 @@ def _step(name: str) -> dict[str, object]:
 
 
 def _store(tmp_path: Path) -> Store:
-    return open_store(tmp_path / "workspace")
+    return open_store(tmp_path / "workspace", tmp_path / "workspace" / DATABASE)
 
 
 def _learned(text: str, number: int, repository: str = "widgets") -> Lesson:

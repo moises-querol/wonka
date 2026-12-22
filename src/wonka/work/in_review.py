@@ -11,14 +11,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from wonka.git import GitHub, IssueReference
-from wonka.settings import code_repositories, label, prefix, workspace_root
+from wonka.settings import code_repositories, issue_workspace, label, prefix
 from wonka.targets import (
     WorkspacePlans,
     branch_issue,
     candidate_repositories,
     changes,
 )
-from wonka.workspace.issue import IssueWorkspace
 
 
 def reviewed_issues(github: GitHub, slug: str) -> set[IssueReference]:
@@ -89,7 +88,7 @@ class InReview:
 
     def slug_of(self, reference: IssueReference) -> str:
         """The repository `reference` changes, as its log or its labels say."""
-        log = IssueWorkspace.for_issue(workspace_root(), reference).read_log()
+        log = issue_workspace(reference).read_log()
         if log:
             return log["repository"]
         if code_repositories():

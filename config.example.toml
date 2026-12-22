@@ -122,6 +122,7 @@ shutdown_seconds = 60            # how long running steps get to finish on SIGTE
 [paths]
 workspace = "~/.wonka/workspace"
 prompts = "~/.wonka/prompts"     # prompt files that replace Wonka's own
+# database = "~/.wonka/workspace/wonka.db"   # default: wonka.db in the workspace; keep it on a backed-up disk
 
 [retention]
 # How long Wonka keeps what a finished issue leaves.
