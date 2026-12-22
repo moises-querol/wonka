@@ -36,6 +36,15 @@ SHAPE = store_scale.Shape(
     plan_bytes=10,
 )
 
+# The reads that select issues, by the command that runs each.
+SELECTIONS = (
+    "filed_piece issue not filed",
+    "filed_piece filed piece",
+    "status unfinished issues",
+    "clean selection",
+    "drop_caches busiest repository",
+)
+
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, int]]:
@@ -158,6 +167,7 @@ def test_the_report_times_every_read_and_plans_its_statements(
         "save_log new issue",
         "save_log existing issue",
         *history,
+        *SELECTIONS,
     }
     for name, timing in report["timings"].items():
         assert timing["statements"], name
@@ -182,3 +192,20 @@ def test_the_report_times_every_read_and_plans_its_statements(
             assert not any("TEMP B-TREE" in step for step in statement["plan"]), name
     assert report["rows"]["issues"] >= 240
     assert {"issues", "runs", "history"} <= set(report["sizes"])
+    # The caches it made to time their clean-up are gone with their folder.
+    assert not (workspace / "acme").exists()
+
+
+def test_a_store_is_measured_again_with_the_same_split(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    store_scale.build(workspace, SHAPE, NOW)
+
+    for _ in range(2):
+        store_scale.measure(workspace, calls=1)
+
+    parent = store_scale._SPLIT_PARENT
+    assert _query(
+        workspace,
+        "SELECT child.number, parent.number FROM issues AS child "
+        "JOIN issues AS parent ON parent.id = child.parent_id",
+    ) == [(parent + 1, parent)]
