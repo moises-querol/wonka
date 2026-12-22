@@ -290,7 +290,34 @@ budget.
   writes is one transaction, so concurrent `serve` workers and `work` passes
   never lose each other's writes.
 - `status`, `clean`, and `work` find issues in the store, never by walking
-  folders.
+  folders. `clean` lists the issue folders still on disk only to find
+  clones that may be due, and touches one only if the store holds its issue
+  as finished.
+- A read that selects issues costs the rows it returns, not the store:
+  - `status`, without `--all`, and the cache clean-up read the unfinished
+    issues through the `issues_unfinished` index;
+  - `clean` reads the logs of those, of the finished issues last updated
+    `record_days` ago or more, through `issues_by_repository`, and of those
+    with a folder left;
+  - a piece's split is found from its `parent_id`, reading that parent's
+    plan alone.
+- These selections name their index with `INDEXED BY`, as the planner would
+  rather read a repository's issues in number order, all of them.
+- The store's queries are `sqlite3` strings, not SQLAlchemy Core
+  expressions. Core would have been used only if it was easier to review
+  and type-check and no query was more than 10% slower. Measured on a
+  generated store of 1.47 million issues, it fails both conditions:
+  - Core renders no `INDEXED BY` for SQLite, so its query for one
+    repository's unfinished issues reads the whole repository: 643 ms,
+    against 4.6 ms for the string.
+  - Compiled on each call, Core turns a 0.024 ms parent lookup into
+    0.26 ms. On a SQLAlchemy connection, which caches what it compiles,
+    the 11.3 ms query of old finished issues takes 13.2 ms.
+  - Its columns are no better typed than the strings: `tables.py` builds
+    most of them from names, and rows come back untyped.
+  - The ORM is not used: Core covers every query, and no query needs a
+    mapped object.
+  - `tables.py` declares the schema as Core tables for Alembic only.
 - The sandbox mounts only the clone and caches, so no agent can reach the
   database. Agents get the plan, lessons, and audit log in their requests.
 
@@ -1314,15 +1341,16 @@ collides with that repository's own branches.
 
 ### 11.5 Split issues
 
-The parent's stored plan is the only record of a split's sub-issues.
+The parent's stored plan records a split's pieces and the issue filed for each.
 
 - Each piece's heading is renamed after its issue as soon as the issue exists, so a
   call that was interrupted files only the rest.
 - A piece becomes a sub-issue only after its blocked-by links are in place, so it
   never starts before the pieces it waits for. A filed piece missing from GitHub's
   list is linked again.
-- A sub-issue is recognised by a workspace plan naming it, never by its own text,
-  which anyone could write. So a person still decides what Wonka works on by
+- A sub-issue is recognised by the parent the store records for it, which Wonka
+  sets as it files the piece, and by that parent's plan naming it, never by its
+  own text, which anyone could write. So a person still decides what Wonka works on by
   labelling the parent.
 - The label check follows a sub-issue to its parent and ignores the sub-issue's own
   label, so taking the label off the parent stops its sub-issues.
@@ -1586,7 +1614,7 @@ and deletes it, and nothing else does.
 - **History stays.** Its rows were written as the ending was recorded, so
   `status --history` keeps them.
 - **Shared caches** go once the repository's folder holds nothing else and no other
-  issue of it is held, as that issue's step may be about to install.
+  unfinished issue of it is held, as that issue's step may be about to install.
 - **As a step ends.** `apply` and `work`'s step call `finish` last, still holding the
   issue, once the status comment is posted, so nothing reads the log after it is
   forgotten.
