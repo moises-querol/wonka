@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="240">
+  <img src="https://raw.githubusercontent.com/moises-querol/wonka/main/assets/wonka.png" alt="Wonka logo: a gold top hat with a W" width="240">
 </p>
 
 <h1 align="center">Wonka</h1>
