@@ -1,4 +1,4 @@
-"""The GitHub reads an estimate of a milestone needs."""
+"""The GitHub reads the history of a finished issue needs."""
 
 from __future__ import annotations
 
@@ -44,31 +44,6 @@ def test_pull_request_times_read_the_state_and_when_it_opened_and_ended(
     gh.responses = {"repos/acme/widgets/pulls/7": json.dumps(response)}
 
     assert GitHub(ACCOUNT).pull_request_times("acme/widgets", 7) == times
-
-
-def test_milestones_lists_every_title_open_or_closed(gh: FakeGh) -> None:
-    gh.responses = {
-        "repos/acme/widgets/milestones?state=all&per_page=100": json.dumps(
-            [{"title": "v1", "number": 1}]
-        )
-        + json.dumps([{"title": "v2", "number": 2}])
-    }
-
-    assert GitHub(ACCOUNT).milestones("acme/widgets") == ("v1", "v2")
-    assert "--paginate" in gh.calls[0]
-
-
-def test_a_listed_issue_names_its_milestone(gh: FakeGh) -> None:
-    issue = {"html_url": "https://github.com/acme/widgets/issues/3", "state": "open"}
-    gh.responses = {
-        "repos/acme/widgets/issues": json.dumps(
-            [{**issue, "milestone": {"title": "v1"}}, {**issue, "milestone": None}]
-        )
-    }
-
-    listed = GitHub(ACCOUNT).labelled_issues("acme/widgets", "wonka")
-
-    assert [item.milestone for item in listed] == ["v1", ""]
 
 
 def test_issue_details_read_when_the_issue_was_opened(gh: FakeGh) -> None:

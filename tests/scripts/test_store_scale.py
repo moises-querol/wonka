@@ -151,7 +151,7 @@ def test_the_report_times_every_read_and_plans_its_statements(
             for key in keys
         ),
         *(f"Store.owner_history {key}" for key in keys),
-        f"History figures {busiest}",
+        f"Store.history {busiest}",
     ]
     assert len(keys) == 4 * SHAPE.models
     assert set(report["timings"]) == {

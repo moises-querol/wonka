@@ -12,10 +12,13 @@ import pytest
 
 from wonka import cli
 from wonka.apply.issues import FILED_MARKER
+from wonka.apply.notice import NOTICE_END, NOTICE_START
 from wonka.config import GitHubSettings
+from wonka.plan.sections import FOR_A_PERSON
 from wonka.skills import frontmatter
 from wonka.work.commands import HELP
 from wonka.work.status import STATUS_MARKER
+from wonka.workspace.log import Criterion
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
@@ -23,6 +26,19 @@ GUIDE = ROOT / "docs" / "GUIDE.md"
 INSTALL = SKILLS / "install.sh"
 CREATE_ISSUES = SKILLS / "plan-to-issues" / "scripts" / "create_issues.py"
 MARKER = ".installed-by-wonka"
+MANAGE = "manage-wonka"
+REVIEW = "review-wonka-pr"
+# The fewest `wonka ...` calls a skill that reaches Wonka writes.
+MIN_WONKA_CALLS = {MANAGE: 6, REVIEW: 1}
+# The `/wonka` commands each skill posts, and status labels it must name.
+SLASH_COMMANDS = {
+    MANAGE: {"/wonka plan", "/wonka apply", "/wonka cancel"},
+    REVIEW: {"/wonka plan"},
+}
+LABELS = {
+    MANAGE: {"wk-stuck", "wk-planned", "wk-base-broken", "wk-cancelled"},
+    REVIEW: {"wk-size-*"},
+}
 # The Agent Skills format (https://agentskills.io/specification).
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_NAME_CHARS = 64
@@ -62,6 +78,7 @@ def test_wonka_ships_skills() -> None:
         "new-project",
         "open-issue",
         "plan-to-issues",
+        "review-wonka-pr",
     ]
 
 
@@ -108,11 +125,12 @@ def _guide_section(heading: str) -> str:
     return guide[found.start() : guide.index("\n#", found.end())]
 
 
-def test_manage_wonka_names_only_commands_and_options_wonka_has() -> None:
+@pytest.mark.parametrize("name", [MANAGE, REVIEW])
+def test_skill_names_only_commands_and_options_wonka_has(name: str) -> None:
     subcommands = _subcommands()
-    calls = _wonka_calls(_skill_text(SKILLS / "manage-wonka"))
+    calls = _wonka_calls(_skill_text(SKILLS / name))
 
-    assert len(calls) > 5
+    assert len(calls) >= MIN_WONKA_CALLS[name]
     for call in calls:
         words = call.split()
         assert words[1] in subcommands, call
@@ -122,16 +140,17 @@ def test_manage_wonka_names_only_commands_and_options_wonka_has() -> None:
                 assert word in options, call
 
 
-def test_manage_wonka_names_only_real_slash_commands_and_labels() -> None:
-    text = _skill_text(SKILLS / "manage-wonka")
+@pytest.mark.parametrize("name", [MANAGE, REVIEW])
+def test_skill_names_only_real_slash_commands_and_labels(name: str) -> None:
+    text = _skill_text(SKILLS / name)
     labels = _guide_section("Status labels")
 
     commands = set(re.findall(r"/wonka [a-z]+", text))
-    assert commands == {"/wonka plan", "/wonka apply", "/wonka cancel"}
+    assert commands == SLASH_COMMANDS[name]
     for command in commands:
         assert f"`{command}" in HELP, command
     named = set(re.findall(r"`(wk-[a-zA-Z-]+\*?)`", text))
-    assert named >= {"wk-stuck", "wk-planned", "wk-base-broken", "wk-cancelled"}
+    assert named >= LABELS[name]
     for label in named:
         assert f"`{label.removesuffix('*')}" in labels, label
 
@@ -147,6 +166,39 @@ def test_manage_wonka_finds_wonka_by_its_markers_and_defaults() -> None:
     assert f"`{defaults.status_label_prefix}`" in text
     assert "WONKA_COMMAND" in text
     assert "wait for the user's approval before each one" in text
+
+
+def test_review_wonka_pr_reads_what_wonka_writes_and_asks_before_posting() -> None:
+    text = _skill_text(SKILLS / REVIEW)
+    defaults = GitHubSettings()
+
+    assert f'startswith("{defaults.branch_prefix}")' in text
+    assert NOTICE_START in text
+    assert NOTICE_END in text
+    assert f"`{FOR_A_PERSON}`" in text
+    assert "`Closes #<n>`" in text
+    for field in Criterion.__annotations__:
+        assert f".{field}" in text, field
+    assert "WONKA_COMMAND" in text
+    assert "wait for the user's approval before each one" in text
+    assert "trusted_associations" in text
+
+
+def test_review_wonka_pr_merges_only_when_every_condition_holds() -> None:
+    text = _skill_text(SKILLS / REVIEW)
+
+    for refusal in (
+        "it is a draft",
+        "a check failed",
+        "a check is still pending",
+        "GitHub reports it not mergeable",
+        "a `## For a person` step the user has not confirmed",
+    ):
+        assert refusal in text, refusal
+    assert "--squash --match-head-commit" in text
+    assert "mergeQueue(branch: $branch)" in text
+    assert "--admin" not in text
+    assert "--auto" not in text
 
 
 @pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)

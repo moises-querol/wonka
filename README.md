@@ -8,6 +8,7 @@
   <a href="https://github.com/moises-querol/wonka/actions/workflows/ci.yml"><img src="https://github.com/moises-querol/wonka/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
   <a href="https://github.com/moises-querol/wonka/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache 2.0 License"></a>
+  <a href="https://ko-fi.com/m__s_s"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
 Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
@@ -56,14 +57,14 @@ whole team. If yours already runs it, skip to
    to fix.
 
    ```bash
-   wonka doctor https://github.com/<owner>/<repository>
+   wonka doctor <owner>/<repository>
    ```
 
 4. **Plan one issue.** Wonka prints the plan and changes nothing on GitHub. To
-   change the plan, run `wonka plan --edit <issue-url>`.
+   change the plan, run `wonka plan --edit <owner>/<repository>#<number>`.
 
    ```bash
-   wonka plan https://github.com/<owner>/<repository>/issues/<number>
+   wonka plan <owner>/<repository>#<number>
    ```
 
 5. **Carry out the plan.** This takes a few minutes and ends with the URL of
@@ -71,7 +72,7 @@ whole team. If yours already runs it, skip to
    Wonka address your comments.
 
    ```bash
-   wonka apply https://github.com/<owner>/<repository>/issues/<number>
+   wonka apply <owner>/<repository>#<number>
    ```
 
 Once that works, [keep Wonka running](#keep-wonka-running) so it picks up
@@ -153,7 +154,8 @@ guide's safety rules say what the container can reach.
 
 `wonka work` takes the next action on every open issue labelled `wonka`, and
 on the sub-issues it filed for them: it plans and implements new issues, and
-follows up on pull requests. `wonka serve` acts on GitHub webhooks as they
+follows up on pull requests. Once a day it also deletes what finished issues
+leave behind. `wonka serve` acts on GitHub webhooks as they
 arrive. Try a pass by hand:
 
 ```bash
@@ -169,27 +171,31 @@ it.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `wonka setup` | Asks for your settings, writes the config, and can keep Wonka running with systemd |
-| `wonka doctor [<url>]` | Checks the setup, and access to a repository |
-| `wonka plan <issue-url>` | Writes and prints an issue's plan |
-| `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
-| `wonka status` | Lists the issues in progress, with their pull requests and tokens |
+| Command | Short | What it does |
+| --- | --- | --- |
+| `wonka setup` | | Asks for your settings, writes the config, and can keep Wonka running with systemd |
+| `wonka doctor [<owner>/<repository>]` | `-d` | Checks the setup, and access to a repository |
+| `wonka plan <owner>/<repository>#<number>` | `-p` | Writes and prints an issue's plan |
+| `wonka apply <owner>/<repository>#<number>` | `-a` | Carries out the plan, or follows up on its pull request |
+| `wonka work [<owner>/<repository>]` | `-w` | Takes the next action on every issue labelled `wonka` |
+| `wonka status [<owner>/<repository>#<number>]` | `-s` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| `wonka usage` | `-u` | Shows the tokens used today |
 
-`wonka --help` lists every command, and `wonka <command> --help` its options.
+A short flag stands for its command, so `wonka -p acme/widgets#42` is
+`wonka plan acme/widgets#42`. `wonka --help` lists the everyday commands, and
+`wonka <command> --help` a command's options.
 The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)
-explains them, with the ones for token usage, estimates, logs, lessons, and
-cleaning up.
+explains every command, with the ones for token usage, the history of
+finished issues, logs, lessons, cleaning up, and the database.
 
 ## Use Wonka's skills in your own agent
 
 Wonka's skills, such as filing a bug for later, starting a project in a
 repository Wonka can reach, turning a project idea into milestones of
-issues for Wonka, or handing issues to Wonka, steering and following its work,
-work in Claude Code, Codex, Gemini CLI, Kimi
-Code CLI, and other agents that read the open Agent Skills format. Install them with any POSIX shell:
+issues for Wonka, handing issues to Wonka, steering and following its work,
+or reviewing and merging its pull requests, work in Claude Code, Codex,
+Gemini CLI, Kimi Code CLI, and other agents that read the open Agent Skills
+format. Install them with any POSIX shell:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/skills/install.sh | sh

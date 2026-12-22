@@ -5,7 +5,7 @@ from typing import cast
 import pytest
 from fake_github import FakeGitHub
 
-from wonka.estimate.history import finished_rows, model_tokens, working_time
+from wonka.apply.history import finished_rows, model_tokens, working_time
 from wonka.git import GitHub, IssueReference
 from wonka.workspace.log import Log
 

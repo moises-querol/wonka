@@ -1,7 +1,0 @@
-[Unit]
-Description=Delete the clones of finished issues (wonka clean)
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h
-ExecStart=%h/.local/bin/wonka clean

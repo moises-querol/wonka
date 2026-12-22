@@ -18,7 +18,7 @@ def test_apply_takes_an_issue_url_not_a_plan_file(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["apply", str(plan)])
 
-    assert "Not a GitHub issue URL" in capsys.readouterr().err
+    assert f"Not an issue on https://github.com: {plan}." in capsys.readouterr().err
 
 
 def test_apply_requires_a_plan(capsys: pytest.CaptureFixture[str]) -> None:

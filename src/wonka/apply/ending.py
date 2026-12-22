@@ -10,8 +10,8 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
+from wonka.apply.history import finished_rows
 from wonka.clean import retention
-from wonka.estimate.history import finished_rows
 from wonka.git import AppError, GitError, GitHub
 from wonka.output import print_warning
 from wonka.profiles import read_merged_profile

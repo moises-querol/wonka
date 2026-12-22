@@ -193,3 +193,14 @@ def test_the_last_pass_is_kept_in_utc_and_replaced_by_the_next(store: Store) -> 
 
     store.record_pass(noon + timedelta(minutes=5))
     assert store.last_pass() == "2026-12-19T11:05:00+00:00"
+
+
+def test_the_last_clean_is_kept_apart_from_the_last_pass(store: Store) -> None:
+    assert store.last_clean() is None
+    noon = datetime(2026, 12, 22, 12, tzinfo=timezone(timedelta(hours=1)))
+
+    store.record_clean(noon)
+    store.record_clean(noon + timedelta(minutes=5))
+
+    assert store.last_clean() == "2026-12-22T11:05:00+00:00"
+    assert store.last_pass() is None

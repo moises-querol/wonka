@@ -9,8 +9,14 @@ from datetime import datetime
 import pytest
 
 from wonka.git import GitHubHost, IssueReference
-from wonka.store import IssueSummary, RunSummary, Store, SummaryFilter, SummarySort
-from wonka.store import sqlite as sqlite_store
+from wonka.store import (
+    IssueSummary,
+    RunSummary,
+    Store,
+    SummaryFilter,
+    SummarySort,
+    sqlite_base,
+)
 from wonka.store.sqlite import SQLiteStore
 
 Clock = Callable[[str], None]
@@ -22,7 +28,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     """Set the time the store records as `T<HH:MM>` of `DAY`."""
 
     def at(time: str) -> None:
-        monkeypatch.setattr(sqlite_store, "_now", lambda: f"{DAY}T{time}:00+00:00")
+        monkeypatch.setattr(sqlite_base, "now", lambda: f"{DAY}T{time}:00+00:00")
 
     return at
 

@@ -41,6 +41,44 @@ README lists both. Then:
 
 When a command fails, see the FAQ.
 
+### 1.3 Short flags and hidden commands
+
+- A short flag runs its command with the arguments after it, so
+  `wonka -p <issue> --edit` is `wonka plan <issue> --edit`:
+
+  | Flag | Command |
+  | --- | --- |
+  | `-p` | `plan` |
+  | `-a` | `apply` |
+  | `-w` | `work` |
+  | `-s` | `status` |
+  | `-d` | `doctor` |
+  | `-u` | `usage` |
+
+- A short flag comes first, on its own: `wonka -p plan <issue>` and
+  `wonka -p -a <issue>` fail naming both. `-h` and `-v` keep their meaning.
+- `wonka --help` shows each short flag beside its command, such as `plan, -p`.
+- `wonka --help` leaves out `db` and `clean`. Each still runs, shows its own
+  `--help`, and completes on Tab:
+  - the schema upgrades itself, so `db` is only for downgrades and repairs,
+    as [Change the schema by hand](#1231-change-the-schema-by-hand) says;
+  - `clean` is for a clean-up by hand and for `--purge`, since a `work`
+    pass cleans up once a day, as [Clean up](#124-clean-up) says.
+
+### 1.4 Name an issue or a repository
+
+- A command that takes an issue takes `<owner>/<repository>#<number>`,
+  `<owner>/<repository>/<number>`, or the issue's URL, such as
+  `https://github.com/acme/widgets/issues/42`.
+- A command that takes a repository takes `<owner>/<repository>`, or its URL
+  with or without `.git`.
+- Both are on the host `[github]` `url` names, github.com by default, as
+  [GitHub access](#18-github-access) says. A URL on another host is refused,
+  and the error names both.
+- `acme/widgets#42` needs no quotes in bash or zsh, since `#` starts a
+  comment only at the start of a word. Quote it in zsh with `EXTENDED_GLOB`
+  set: `wonka plan 'acme/widgets#42'`.
+
 ## 2. How Wonka works
 
 Wonka plans an issue, implements the plan, tests and reviews its own work, and
@@ -257,9 +295,10 @@ prove them.
 
 Tab completes the commands, `db` actions, flags, and fixed flag values such as
 `setup --provider` or `setup --draft=always`, for `bash`, `zsh`, or `fish`.
+After a short flag such as `-p`, it completes as after its command.
 The script holds them all, so Tab never starts Wonka. A flag already on the
 line is not offered again, and only a flag that takes a local path, such as
-`db --workspace`, completes file names: issue URLs and repositories complete
+`db --workspace`, completes file names: issues and repositories complete
 nothing.
 
 `wonka setup` installs the script for the shell `$SHELL` names, where the
@@ -296,11 +335,11 @@ rm -rf ~/.wonka
 
 ### 4.1 Write and edit a plan
 
-`wonka plan <issue-url>` writes the plan, saves it in Wonka's database, and
+`wonka plan <issue>` writes the plan, saves it in Wonka's database, and
 prints it. `apply` carries out whatever the plan says, and running `plan` again
 replaces it.
 
-The plan is yours to edit: `wonka plan --edit <issue-url>` opens it in
+The plan is yours to edit: `wonka plan --edit <issue>` opens it in
 `$VISUAL` or `$EDITOR` (`vi` without either) and saves it when the editor exits
 successfully, unless you left it empty. Editing holds the issue, so no other
 command works on it until the editor closes.
@@ -437,7 +476,7 @@ When the repository already does everything the issue asks for, the plan has no
 
 ## 5. Pull requests
 
-`wonka apply <issue-url>` carries out the issue's plan. The pull request opens once the
+`wonka apply <issue>` carries out the issue's plan. The pull request opens once the
 tests pass and every acceptance criterion is met. A cleanup of the code that
 keeps everything passing follows as a second commit.
 
@@ -1083,7 +1122,8 @@ Once a run has started, the repository stays, even if the labels change.
 - The pull request names the issue as `acme/tracker#42`, in its title and in
   its `Closes` line.
 - Wonka's GitHub login or App needs access to both repositories, and `wonka
-  serve` needs the webhook on both. Run `wonka doctor <url>` for each.
+  serve` needs the webhook on both. Run `wonka doctor <owner>/<repository>`
+  for each.
 
 #### 7.9.3 Branches of a split
 
@@ -1292,19 +1332,17 @@ For Rust, Wonka runs `cargo add` and `cargo update` on the base branch's
 
 ### 9.1 On a server
 
-The repository's `deploy/` folder holds five systemd units:
+The repository's `deploy/` folder holds three systemd units:
 
 | Unit | Does |
 | --- | --- |
 | `wonka-serve.service` | Runs `wonka serve` and restarts it when it fails |
 | `wonka-work.timer` | Starts `wonka-work.service`, one `wonka work` pass, every 10 minutes |
-| `wonka-clean.timer` | Starts `wonka-clean.service`, one `wonka clean`, once a day; when the host was off at midnight, at the next boot |
 
-- systemd never starts a pass while the last one runs, so the timers need no
+- systemd never starts a pass while the last one runs, so the timer needs no
   `flock`.
-- `wonka clean` deletes what finished issues leave once
-  [Data Wonka keeps](#13-data-wonka-keeps) says it is due; it skips an issue that a
-  running `work` or `serve` step holds.
+- No unit runs `wonka clean`: a `work` pass cleans up once a day, as
+  [Clean up](#124-clean-up) says.
 - They are user units, not system ones, because the sandbox is rootless Podman
   run as the user Wonka works as.
 - They run `~/.local/bin/wonka` from that user's home folder and set no paths,
@@ -1342,11 +1380,11 @@ On a Debian or Ubuntu host:
    [Act on webhooks](#95-act-on-webhooks) says. The timer runs `wonka work`
    without a repository, so set `[github]` `repositories` or `org`, as
    [Which repositories](#77-which-repositories) says. After either change, run
-   `wonka setup` again to choose `serve` or the timers.
+   `wonka setup` again to choose `serve` or the timer.
 3. Check that they run:
 
    ```bash
-   systemctl --user status wonka-serve.service wonka-work.timer wonka-clean.timer
+   systemctl --user status wonka-serve.service wonka-work.timer
    curl -i http://127.0.0.1:8080/healthz
    ```
 
@@ -1362,8 +1400,8 @@ On a Debian or Ubuntu host:
 | --- | --- |
 | The log of `serve` | `journalctl --user -u wonka-serve` |
 | The log of `work` | `journalctl --user -u wonka-work` |
-| The log of `clean` | `journalctl --user -u wonka-clean` |
-| When the next pass and clean run | `systemctl --user list-timers` |
+| The daily clean-up | `journalctl --user -u wonka-work`, in the lines marked `clean-up` |
+| When the next pass runs | `systemctl --user list-timers` |
 
 [Read the log of a pass](#94-read-the-log-of-a-pass) explains the lines.
 
@@ -1492,11 +1530,10 @@ folder. With `[github]` `repositories` set, one line covers them all:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
-0 4 * * * /home/ubuntu/.local/bin/wonka clean >> /home/ubuntu/wonka-work.log 2>&1
 ```
 
-The second line deletes the clones of finished issues each day, so they do not
-fill the disk.
+A pass also cleans up once a day, as [Clean up](#124-clean-up) says, so the
+clones of finished issues do not fill the disk.
 
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#14-safety)).
@@ -1520,6 +1557,8 @@ nothing did:
 - The level (`INFO`, `WARNING`, or `ERROR`) and the issue or repository
   follow; a message about neither names none. The other lines of a message
   with several are indented under its first.
+- A line of the daily clean-up says `clean-up` between its level and the
+  issue or repository; `wonka clean` run by hand leaves it out.
 - An `INFO` or `WARNING` message over 200 characters is cut between words and
   put on one line; a link at its end is kept. An `ERROR` is never cut, and
   `--debug` shows every message whole.
@@ -1674,8 +1713,8 @@ database for the repository the issue changed, in one of two kinds:
 - Every agent follows them, and the review checks the review lessons as one
   more criterion.
 
-`wonka lessons <owner>/<repository>` prints a repository's lessons of each
-kind. They cannot be edited for now. Wonka keeps at most 40 of each kind.
+`wonka status --lessons <owner>/<repository>` prints a repository's lessons
+of each kind. They cannot be edited for now. Wonka keeps at most 40 of each kind.
 
 ### 10.2 How lessons are compiled
 
@@ -1714,11 +1753,11 @@ result, review verdict, and commit.
 
 #### 11.1.1 The issue's log
 
-Follow a run in the issue's log as it is written. `wonka log <issue-url>`
+Follow a run in the issue's log as it is written. `wonka status <issue>`
 prints it as JSON:
 
 ```bash
-wonka log https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
+wonka status acme/widgets#42 | jq '{status, updated_at}'
 ```
 
 - `status` is the current phase, such as `implementing`, `testing`, or
@@ -1756,7 +1795,7 @@ prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:
 
 ```bash
-wonka log https://github.com/<owner>/<repository>/issues/<number> \
+wonka status <owner>/<repository>#<number> \
   | jq '[.. | objects | select(has("input_tokens"))]
     | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}'
 ```
@@ -1859,68 +1898,32 @@ A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
 a run, the issue's status comment shows the tokens counted for it.
 
-### 11.3 Estimate a milestone
+### 11.3 History of finished issues
 
-`wonka estimate` tells how many tokens a repository's open issues labelled
-`wonka` will use, and when they will be merged:
+`wonka status --history <owner>/<repository>` prints, as JSON, what each of
+the repository's finished issues took, for estimating the next ones; the
+manage-wonka skill estimates a milestone from it:
 
 ```bash
-wonka estimate --milestone "v1" --workers 2 <owner>/<repository>
+wonka status --history acme/widgets | jq '.issues[] | {number, size, outcome}'
 ```
 
-- `--milestone` keeps one milestone's issues, and fails naming the milestones
-  there are when the name is not one of them.
-- `--workers` is how many issues Wonka works on at once, `[serve] workers` by
-  default. An issue holds a worker only while Wonka works on it, not while
-  its pull request waits for review.
-- It needs the `plan` role's key: an issue with no plan yet is sized by one
-  call of that model on the issue's text, by the planner's size rules. The
-  answer is not kept, and the issue is planned as usual when its turn comes.
-- It only reads: an issue's history is recorded as its pull request's
-  merge or close is, by `serve`, `work`, `apply`, or `clean`.
-
-#### 11.3.1 Read the estimate
-
-It prints one row per issue, then the totals:
-
-```text
-Issue   Size   Toolchain   Blocked by           Tokens openai:gpt-5.6   Work   Review wait   Finish             Finish (80%)       Source
-#1      M      python      -                    2.0M                    2.0h   1.0d          2026-12-08 11:00   2026-12-08 11:00   project
-#2      S*     python      #1, acme/widgets#9   1.5M                    20m    1.0d          2026-12-09 11:20   2026-12-09 11:20   built-in
-
-Total tokens: openai:gpt-5.6 3.5M
-Finish: 2026-12-09 11:20 (median), 2026-12-09 11:20 (80th percentile)
-Longest blocked chain: #1 -> #2
-```
-
-- **Size** is the plan's `## Category` size; `*` marks one the model gave an
-  issue without a plan. A plan that splits its issue shows each piece not yet
-  filed as an issue, such as `#4.1`, as an `L`.
-- **Toolchain** is that of the folders the plan names, or else the
-  repository's; a repository with no toolchain files yet takes its main
-  language's, as GitHub counts it.
-- **Blocked by** lists the issue's open "blocked by" issues. One the
-  estimate does not cover is assumed to finish first, and the totals name it.
-- **Tokens** has one column per model the roles run. A model's figure is the
-  median of what it spent on merged issues of the same planned size and
-  toolchain, the newest 1,000 of them.
-- **Work** is Wonka's own working time and **Review wait** the rest of the
-  time until the merge, both medians. **Finish** is when the pull request
-  merges if every issue takes its median time, and **Finish (80%)** if every
-  issue takes its 80th percentile.
-- **Source** says where the row's figures came from, the least trusted of
-  them:
-  - `project`: five or more merged issues of the same size, model, and
-    toolchain in this repository;
-  - `owner`: five or more in the repositories of the same owner this Wonka
-    worked on, never another owner's;
-  - `built-in`: neither, so a table built into Wonka gives the figures, with
-    the 80th percentile equal to the median. It holds a whole issue's tokens,
-    counted against the `implement` role's model.
-- **Longest blocked chain** is the chain of blockers that ends with the last
-  merge: the issues that hold the finish back.
-
-Running the estimate again as issues merge moves rows towards `project`.
+- `workers` is the `[serve] workers` setting: how many issues Wonka works on
+  at once.
+- `issues` holds one object per finished issue, by number, issues whose log
+  `clean` deleted included:
+  - `number`, and `outcome`: `merged` or `closed`;
+  - `size`, the plan's `## Category` size, and `measured_size`, the size its
+    pull request [measured](#542-how-a-change-is-measured), each null when
+    unknown;
+  - `kind`, the toolchains its runs used;
+  - `tokens`: the `total`, and `by_model`, by the model label the log names;
+  - `seconds`: `working`, Wonka's own time on it, and `elapsed`, from
+    Wonka's first start to the merge or close, null when either is unknown;
+  - `runs`, `review_rounds`, `pull_request`, and the times `issue_opened_at`,
+    `started_at`, `pull_request_opened_at`, and `ended_at`.
+- The history is written as the pull request's merge or close is recorded,
+  by `serve`, `work`, `apply`, or `clean`.
 
 ## 12. Workspace
 
@@ -1963,8 +1966,9 @@ Running the estimate again as issues merge moves rows towards `project`.
 - `usage`: what model calls used per UTC hour, issue, role, model, and effort.
 - `outages`: each model whose provider refused, why, and since when.
 - `messages`: a digest of the last message `work` printed on each issue.
-- `history`: one row per finished issue and model, which `wonka estimate`
-  reads; written as the pull request's merge or close is recorded.
+- `history`: one row per finished issue and model, which
+  `wonka status --history` reads; written as the pull request's merge or
+  close is recorded.
 - `alembic_version`: the revision of the schema.
 - An issue a lesson was learned on keeps an empty row after `clean --purge`,
   so the lesson still names it.
@@ -2011,7 +2015,7 @@ wonka db downgrade <rev>    # take it back to an older <rev>, or to base
 
 #### 12.3.2 Go back to an older Wonka
 
-1. Stop `wonka serve` and the `work` and `clean` timers.
+1. Stop `wonka serve` and the `work` timer.
 2. Run `wonka db downgrade <rev>` with the newer Wonka, naming the revision the
    older Wonka's `wonka db current` printed as its head.
 3. Install the older Wonka and start them again.
@@ -2023,7 +2027,17 @@ naming both revisions and exits 1.
 ### 12.4 Clean up
 
 `wonka clean` looks up the pull request of each issue not yet finished, and
-deletes what [Data Wonka keeps](#13-data-wonka-keeps) says is due. It also:
+deletes what [Data Wonka keeps](#13-data-wonka-keeps) says is due.
+
+- `wonka work` runs the same clean-up after a pass has taken its issues, when
+  none ran in the last 24 hours, by `work` or by `wonka clean`.
+- A clean-up that fails in `work` is logged, fails neither the pass nor its
+  issues, and runs again a day later.
+- Each clean-up, by `work` or by `wonka clean`, counts from when it started,
+  whether it then succeeded or failed.
+- Run `wonka clean` yourself to clean up now, or with `--purge`.
+
+The clean-up also:
 
 - reads the checks, reviews, and mergeability of each pull request still open
   from GitHub, which replace what `serve` recorded;
@@ -2051,11 +2065,10 @@ wonka clean --purge
 ### 12.5 Debug in the sandbox
 
 `wonka sandbox` opens an issue's clone in the container Wonka runs its code in,
-so you can see what a run saw. It needs a clone of the issue. Name the issue by
-its URL or as `<owner>/<repository>/<number>`:
+so you can see what a run saw. It needs a clone of the issue:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number>
+wonka sandbox <owner>/<repository>#<number>
 ```
 
 #### 12.5.1 Run one command
@@ -2064,22 +2077,22 @@ Leave the shell with `exit`. To run one command instead, and exit with its exit
 code, put it after `--`. Shell syntax such as `&&` needs its own `bash -c`:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> -- make test
-wonka sandbox <owner>/<repository>/<number> -- bash -c 'make lint && make test'
+wonka sandbox <owner>/<repository>#<number> -- make test
+wonka sandbox <owner>/<repository>#<number> -- bash -c 'make lint && make test'
 ```
 
 In a repository with several toolchains, `--folder` opens the container of
 one folder's toolchain, working in that folder; the root's is the default:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> --folder web -- npm test
+wonka sandbox <owner>/<repository>#<number> --folder web -- npm test
 ```
 
 The container has no network, as for tests. Add `--install` for the network and
 uv cache of a dependency install:
 
 ```bash
-wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
+wonka sandbox <owner>/<repository>#<number> --install -- uv sync --frozen
 ```
 
 #### 12.5.2 What the sandbox keeps and locks
@@ -2095,7 +2108,7 @@ wonka sandbox <owner>/<repository>/<number> --install -- uv sync --frozen
   changes to the clone, for the next run to work on; `--install` keeps them too:
 
   ```bash
-  wonka sandbox <owner>/<repository>/<number> --write -- ruff format .
+  wonka sandbox <owner>/<repository>#<number> --write -- ruff format .
   ```
 
 - **`.git` is read-only,** so commit from the clone on this machine.
@@ -2112,7 +2125,7 @@ merged or closed.
 | --- | --- | --- |
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
 | Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the issue last made progress |
-| History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
+| History of finished issues: tokens per model, sizes, runs, and times, which `wonka status --history` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
 | Usage of model calls: requests, seconds, and tokens per hour, issue number, role, model, and effort, which `wonka usage` reads | `wonka.db` | Never |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
@@ -2159,8 +2172,8 @@ lessons as above, database copies older than `record_days`, and the caches of a
 repository with no issue folder left. With `--purge`, every finished issue's
 folder and records are due at once, and every database copy goes.
 
-The `deploy/` timer runs `clean` once a day, so records expire within a day of
-their limit.
+A `work` pass cleans up once a day, so records expire within a day of their
+limit.
 
 ### 13.4 What model providers keep
 
@@ -2285,8 +2298,8 @@ model into breaking them. So:
 Wonka ships agent skills in the open Agent Skills format
 (<https://agentskills.io>), so the coding agent you use beside it, such as
 Claude Code, Codex, Gemini CLI, or Kimi Code CLI, can do the same jobs. They
-need neither Wonka nor its Python packages; `manage-wonka` reads more when it
-can reach a `wonka` command.
+need neither Wonka nor its Python packages; `manage-wonka` and
+`review-wonka-pr` read more when they can reach a `wonka` command.
 
 | Skill | What it does |
 | --- | --- |
@@ -2294,6 +2307,7 @@ can reach a `wonka` command.
 | `new-project` | Creates a repository for Wonka in an organization where you may create repositories and Wonka's GitHub App is installed, with `AGENTS.md`, `CONTRIBUTING.md`, a `Makefile`, CI, the `wonka` and `question` labels and the first milestone's dependencies, then hands over to `plan-to-issues`; it creates nothing until you approve |
 | `open-issue` | Opens a GitHub issue labelled `bug` or `question` for a problem to look at later, following the repository's issue template, after checking for an open duplicate |
 | `plan-to-issues` | Turns a project idea into `docs/architecture.md` and GitHub issues grouped into milestones, each an MVP that works end to end, with "blocked by" links so Wonka can work independent issues in parallel; it shows the plan and creates nothing until you approve |
+| `review-wonka-pr` | Reviews one of Wonka's pull requests against its issue's acceptance criteria, flags changes nothing asked for and criteria nothing addresses, then approves it, requests changes, has Wonka replan it, or squash-merges it when every merge condition holds; it posts nothing until you approve |
 
 ### 15.1 Install the skills
 
@@ -2320,7 +2334,9 @@ The skills run `gh` for GitHub, with your own login. Besides that:
 - `plan-to-issues` runs `python3`, standard library only;
 - `new-project` runs `git` and the new project's own tools, such as `uv` for
   Python;
-- `manage-wonka` runs the `wonka` command below when there is one.
+- `manage-wonka` runs the `wonka` command below when there is one;
+- `review-wonka-pr` runs that command's `status <issue>` when there is one,
+  and `jq` or `python3` to read it.
 
 An agent that cannot run commands gives you the finished text, and for
 `open-issue` a link to open it yourself.
@@ -2342,9 +2358,13 @@ labelling and commenting on GitHub yourself.
   workspace; the skill warns when its `wonka status` misses issues GitHub
   shows Wonka working on.
 - **With neither,** everything below still works from `gh` alone, except
-  the estimate, logs and lessons.
-- **Reads only.** Through the command it runs only `status --json`, `log`,
-  `lessons`, `estimate` and `doctor`; it never starts `work` or `serve`,
+  the estimate, logs and lessons, and the skill says so.
+- **Estimates.** The skill estimates a milestone itself, from
+  `status --history` and the issues and "blocked by" links `gh` reads; Wonka
+  makes no model call for it.
+- **Reads only.** Through the command it runs only `status`, with
+  `--json`, `--history`, `--lessons` or an issue, and `doctor`; it never
+  starts `work` or `serve`,
   edits config or lessons, merges, or approves.
 
 #### 15.3.1 Prompts to try
@@ -2362,6 +2382,53 @@ Prompts for Claude Code, and what the skill does with each:
 | "Answer Wonka's question in #57: keep the old endpoint" | Shows the answer as a comment, and posts it once you approve |
 
 Every label and comment waits for your approval; reading never does.
+
+### 15.4 Review Wonka's pull requests
+
+With `review-wonka-pr`, ask your agent to review one of Wonka's pull
+requests, and to approve, change, replan or merge it, instead of opening
+GitHub. It sets up as "Manage Wonka from your agent" says, and posts as you.
+
+- **What it reads.** The pull request's issue, size label, checks and
+  mergeability; the unmet items of Wonka's unfinished notice; the
+  `## For a person` steps; and the diff. It checks out nothing and runs no
+  tests.
+- **Where the criteria come from.** With `WONKA_COMMAND` set, or `wonka` on
+  `PATH`, from the plan in the issue's log, `wonka status <issue>`, with
+  any amendments people's comments made; otherwise from the issue body's
+  `## Acceptance criteria`. The summary says which.
+- **What it flags.** Changes no criterion asks for, criteria no change
+  addresses, and changed files outside the scope the issue names.
+- **Your own pull requests.** When Wonka runs with your login, GitHub lets
+  you neither approve nor request changes on its pull requests; the skill
+  says so, and offers a comment review instead.
+- **Whose reviews count.** Wonka follows up only on reviews from the roles in
+  `[github]` `trusted_associations`.
+
+#### 15.4.1 When it refuses to merge
+
+It merges one pull request per approval, by squash, at the commit it
+reviewed, or adds it to the merge queue when the base branch requires one.
+It refuses, and names the condition, when:
+
+- the pull request is a draft;
+- a check failed or is still pending; with none reported, it waits when the
+  base branch has workflows, and asks you otherwise;
+- GitHub reports it not mergeable, or a branch protection rule blocks it;
+- a reviewer's latest review asks for changes;
+- a `## For a person` step is left that you have not confirmed done.
+
+#### 15.4.2 Prompts to try
+
+| Prompt | What it does |
+| --- | --- |
+| "Review Wonka's next pull request in acme/shop" | Takes the oldest of Wonka's pull requests ready for review, and shows its summary: each criterion with the changes that address it, what is unmet, the steps left to you, and the flags |
+| "Review https://github.com/acme/shop/pull/57" | Shows the same summary for that pull request, and refuses one Wonka did not open |
+| "Request changes on #57: keep the old endpoint, and test the empty cart" | Writes a review that requests changes with your comments on the lines they concern, shows it, and posts it once you approve |
+| "Wonka went the wrong way on #57; replan it to reuse the cart service" | Writes `/wonka plan` with guidance from what you said, shows the comment, and posts it in the pull request's conversation once you approve |
+| "Approve and merge #57" | Approves it, then checks every merge condition again; shows the merge and squash-merges it once you approve, or names the condition that fails |
+
+Every review, comment and merge waits for your approval; reading never does.
 
 ## 16. Configuration
 
@@ -2609,8 +2676,8 @@ with one profile of `profiles/*.toml`, whatever `[roles]`, a repository's
 issues:
 
 ```bash
-wonka plan --profile glm-high https://github.com/acme/widgets/issues/42
-wonka apply --profile glm-high https://github.com/acme/widgets/issues/42
+wonka plan --profile glm-high acme/widgets#42
+wonka apply --profile glm-high acme/widgets#42
 ```
 
 - It takes only a profile's name, not `<provider>:<model>` or a bare model
@@ -2720,7 +2787,7 @@ It counts every kind of token, as [Token usage](#112-token-usage) explains.
 | Setting in `[serve]` | Default | Meaning |
 | --- | --- | --- |
 | `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
-| `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time. `wonka estimate` assumes it too |
+| `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time. `wonka status --history` reports it |
 | `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
 
 ### 16.14 Retention
@@ -2869,7 +2936,8 @@ toolchains:
 - **What applied.** The `settings` entry of the issue's `log.json` holds each
   setting the last step used and its source: `default`, `config`, or
   `repository`, with the image each toolchain ran in and its source.
-  `wonka doctor <url>` prints the same for a repository, or the file's errors.
+  `wonka doctor <owner>/<repository>` prints the same for a repository, or
+  the file's errors.
 - **Schema.** Editors that read the comment above check the file against the
   schema at that address.
 

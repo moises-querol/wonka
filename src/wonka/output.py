@@ -23,6 +23,8 @@ from wonka.git import IssueReference
 # What the messages of this context are about: an issue, or a repository's slug.
 # A context variable also reaches the threads an agent runs its tools on.
 _subject: ContextVar[IssueReference | str | None] = ContextVar("subject", default=None)
+# The part of a command the lines come from, such as `work`'s clean-up.
+_part: ContextVar[str | None] = ContextVar("part", default=None)
 _CONTINUATION = "  "
 # The longest message a log shows whole, without its header.
 MAX_MESSAGE_CHARS = 200
@@ -53,6 +55,16 @@ def about(subject: IssueReference | str | None) -> Iterator[None]:
         _subject.reset(token)
 
 
+@contextmanager
+def within(part: str) -> Iterator[None]:
+    """Mark each line the block logs as coming from `part` of the command."""
+    token = _part.set(part)
+    try:
+        yield
+    finally:
+        _part.reset(token)
+
+
 def _cut(text: str) -> str:
     """Cut a long message between words, on one line, and keep the link it ends with."""
     if len(text) <= MAX_MESSAGE_CHARS:
@@ -81,7 +93,7 @@ def _stamped(level: int, text: str, at: datetime | None = None) -> str:
         text = _cut(text)
     time = (at or datetime.now()).astimezone().isoformat(timespec="seconds")
     first, newline, rest = text.partition("\n")
-    header = [time, logging.getLevelName(level), _subject_name(), first]
+    header = [time, logging.getLevelName(level), _part.get(), _subject_name(), first]
     return " ".join(filter(None, header)) + newline + indent(rest, _CONTINUATION)
 
 

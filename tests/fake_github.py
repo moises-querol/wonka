@@ -155,7 +155,6 @@ class FakeGitHub:
         # When each pull request opened and ended, beyond its state.
         self.pull_request_opened_at = "2026-01-01T00:00:00Z"
         self.pull_request_ended_at = "2026-01-02T00:00:00Z"
-        self.milestone_titles: list[str] = []
         self.current_login = "octocat"
         self.diagnostic_issue = Issue(
             IssueReference.parse(ISSUE_URL),
@@ -512,9 +511,6 @@ class FakeGitHub:
         return PullRequestTimes(
             cast(PullRequestState, state), self.pull_request_opened_at, ended
         )
-
-    def milestones(self, slug: str) -> tuple[str, ...]:
-        return tuple(self.milestone_titles)
 
     def pull_request_files(self, slug: str, number: int) -> tuple[PullRequestFile, ...]:
         self.file_lookups.append((slug, number))

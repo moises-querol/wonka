@@ -236,14 +236,18 @@ def test_work_leaves_an_issue_a_serve_step_holds(
     assert not (folder / "plan.md").exists()
 
 
+@pytest.mark.parametrize(
+    "repository", ["acme/widgets", "https://github.com/acme/widgets"]
+)
 def test_work_without_labelled_issues_does_nothing(
+    repository: str,
     github: FakeGitHub,
     agent_runs: FakeAgentRuns,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure('[github]\nlabel = "ready"\n')
 
-    assert cli.main(["work", "acme/widgets"]) == 0
+    assert cli.main(["work", repository]) == 0
 
     assert github.listed == [("acme/widgets", "ready")]
     assert agent_runs.requests == []

@@ -15,6 +15,10 @@ _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
+# The short forms a person may type instead of a URL on the configured host.
+_SHORT_ISSUE = re.compile(_SLUG.pattern + r"[#/](?P<number>\d+)")
+REPOSITORY_FORM = "<owner>/<repository>"
+ISSUE_FORM = f"{REPOSITORY_FORM}#<number>"
 # Names that would lead a path out of its folder, which no repository has.
 _DOTS = {".", ".."}
 
@@ -23,6 +27,30 @@ def is_slug(text: str) -> bool:
     """Whether text names a repository as `<owner>/<repository>`."""
     match = _SLUG.fullmatch(text)
     return match is not None and not {match["owner"], match["repository"]} & _DOTS
+
+
+def repository_url_form(host: GitHubHost) -> str:
+    """The URL form of a repository on `host`, for messages."""
+    return f"{host.web_url}/{REPOSITORY_FORM}"
+
+
+def issue_url_form(host: GitHubHost) -> str:
+    """The URL form of an issue on `host`, for messages."""
+    return f"{repository_url_form(host)}/issues/<number>"
+
+
+def _issue_url(text: str, host: GitHubHost) -> re.Match[str] | None:
+    """Match an issue's full URL on `host`, unless it names a dot folder."""
+    match = re.fullmatch(
+        re.escape(host.web_url)
+        + "/"
+        + _SLUG.pattern
+        + r"/issues/(?P<number>\d+)(?:[/?#].*)?",
+        text.strip(),
+    )
+    if not match or {match["owner"], match["repository"]} & _DOTS:
+        return None
+    return match
 
 
 @dataclass(frozen=True)
@@ -34,16 +62,19 @@ class RepositoryReference:
     host: GitHubHost = GITHUB_COM
 
     @classmethod
-    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
-        match = re.fullmatch(
+    def read(cls, text: str, host: GitHubHost) -> RepositoryReference:
+        """Read a repository a person typed: `<owner>/<repository>`, or its URL
+        on `host`, with or without .git."""
+        value = text.strip()
+        match = _SLUG.fullmatch(value) or re.fullmatch(
             re.escape(host.web_url)
             + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+?)(?:\.git)?/?",
-            url.strip(),
+            value,
         )
         if not match or {match["owner"], match["repository"]} & _DOTS:
             raise ValueError(
-                f"Not a GitHub repository URL on {host.hostname}: {url}. Expected "
-                f"{host.web_url}/<owner>/<repository> or an issue URL."
+                f"Not a repository on {host.web_url}: {text}. Expected "
+                f"{REPOSITORY_FORM} or {repository_url_form(host)}."
             )
         return cls(match["owner"], match["repository"], host)
 
@@ -51,9 +82,7 @@ class RepositoryReference:
     def from_slug(cls, slug: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
         """Name a repository given as `<owner>/<repository>`."""
         if not is_slug(slug):
-            raise ValueError(
-                f"Not a repository: {slug}. Expected <owner>/<repository>."
-            )
+            raise ValueError(f"Not a repository: {slug}. Expected {REPOSITORY_FORM}.")
         owner, repository = slug.split("/")
         return cls(owner, repository, host)
 
@@ -83,16 +112,25 @@ class IssueReference:
 
     @classmethod
     def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> IssueReference:
-        match = re.fullmatch(
-            re.escape(host.web_url)
-            + r"/(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)"
-            + r"/issues/(?P<number>\d+)(?:[/?#].*)?",
-            url.strip(),
-        )
-        if not match or {match["owner"], match["repository"]} & _DOTS:
+        """Read an issue's full URL on `host`, as GitHub and Wonka's logs give it."""
+        match = _issue_url(url, host)
+        if not match:
             raise ValueError(
                 f"Not a GitHub issue URL on {host.hostname}: {url}. Expected "
-                f"{host.web_url}/<owner>/<repository>/issues/<number>."
+                f"{issue_url_form(host)}."
+            )
+        return cls(match["owner"], match["repository"], int(match["number"]), host)
+
+    @classmethod
+    def read(cls, text: str, host: GitHubHost) -> IssueReference:
+        """Read an issue a person typed: `<owner>/<repository>#<number>`,
+        `<owner>/<repository>/<number>`, or its full URL on `host`."""
+        value = text.strip()
+        match = _SHORT_ISSUE.fullmatch(value) or _issue_url(value, host)
+        if not match or {match["owner"], match["repository"]} & _DOTS:
+            raise ValueError(
+                f"Not an issue on {host.web_url}: {text}. Expected "
+                f"{ISSUE_FORM} or {issue_url_form(host)}."
             )
         return cls(match["owner"], match["repository"], int(match["number"]), host)
 
@@ -111,8 +149,8 @@ class IssueReference:
 
 @dataclass(frozen=True)
 class LabelledIssue:
-    """An issue from a listing: its blocker count, body, state, comments, labels,
-    and the title of its milestone, empty without one."""
+    """An issue from a listing: its blocker count, body, state, comments, and
+    labels."""
 
     reference: IssueReference
     total_blocked_by: int = 0
@@ -122,7 +160,6 @@ class LabelledIssue:
     open: bool = True
     comments: int = 0
     labels: tuple[str, ...] = ()
-    milestone: str = ""
 
 
 @dataclass(frozen=True)

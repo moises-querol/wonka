@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from wonka.store import Lesson
-from wonka.store import sqlite as sqlite_store
+from wonka.store import Lesson, sqlite_base
 from wonka.store.sqlite import SQLiteStore
 
 SLUG = "acme/widgets"
@@ -21,13 +20,13 @@ SLUG = "acme/widgets"
 def opened(monkeypatch: pytest.MonkeyPatch) -> list[sqlite3.Connection]:
     """Every connection the store opens, in order."""
     connections: list[sqlite3.Connection] = []
-    connect = sqlite_store.schema.connect
+    connect = sqlite_base.schema.connect
 
     def counting(path: Path) -> sqlite3.Connection:
         connections.append(connect(path))
         return connections[-1]
 
-    monkeypatch.setattr(sqlite_store.schema, "connect", counting)
+    monkeypatch.setattr(sqlite_base.schema, "connect", counting)
     return connections
 
 
@@ -82,7 +81,7 @@ def test_a_forked_process_opens_its_own_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     parent = os.getpid()
-    monkeypatch.setattr(sqlite_store.os, "getpid", lambda: parent + 1)
+    monkeypatch.setattr(sqlite_base.os, "getpid", lambda: parent + 1)
 
     assert store.baseline(SLUG) == "abc123"
 

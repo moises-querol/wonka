@@ -472,7 +472,7 @@ def edit_plan(reference: IssueReference) -> int:
 
 @explained
 def run(args: argparse.Namespace) -> int:
-    reference = IssueReference.parse(args.issue, github_host())
+    reference = IssueReference.read(args.issue, github_host())
     if args.edit:
         return edit_plan(reference)
     plan = plan_issue(reference)

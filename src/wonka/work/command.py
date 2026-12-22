@@ -64,6 +64,7 @@ from wonka.targets import (
 )
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
+from wonka.work.daily_clean import clean_when_due
 from wonka.work.endings import record_endings
 from wonka.work.in_review import InReview, Place
 from wonka.work.status import Situation, last_failure, publish
@@ -598,7 +599,7 @@ def _labelled_issues(
         grouped = groupby(ordered, key=lambda issue: issue.reference.slug)
         return [(slug, list(issues)) for slug, issues in grouped], 0
     slugs = (
-        [RepositoryReference.from_slug(argument.strip()).slug]
+        [RepositoryReference.read(argument, github.host).slug]
         if argument
         else list(github_repositories())
     )
@@ -719,6 +720,7 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
             )
             failures = 1
     store.record_pass(datetime.now(UTC))
+    clean_when_due(store)
     return 1 if failures else 0
 
 

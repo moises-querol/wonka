@@ -24,6 +24,8 @@ from wonka.git.process import (
 from wonka.git.protected import ProtectedChangeError, is_protected
 from wonka.git.records import (
     ASSOCIATIONS,
+    ISSUE_FORM,
+    REPOSITORY_FORM,
     Check,
     Comment,
     Issue,
@@ -46,6 +48,8 @@ __all__ = [
     "ASSOCIATIONS",
     "FINAL_STATUS_STATES",
     "GITHUB_COM",
+    "ISSUE_FORM",
+    "REPOSITORY_FORM",
     "Account",
     "AppError",
     "Check",

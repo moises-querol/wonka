@@ -58,7 +58,6 @@ def labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
             str(label["name"] if isinstance(label, dict) else label)
             for label in payload.get("labels") or []
         ),
-        milestone=str((payload.get("milestone") or {}).get("title") or ""),
     )
 
 

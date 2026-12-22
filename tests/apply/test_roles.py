@@ -79,10 +79,14 @@ def steps(agent_runs: FakeAgentRuns) -> list[int]:
     return [config["recursion_limit"] for config in agent_runs.configs]
 
 
+@pytest.mark.parametrize("typed", [ISSUE_URL, "acme/widgets#42"])
 def test_planning_uses_the_plan_role(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, used: list[ModelSettings]
+    typed: str,
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    used: list[ModelSettings],
 ) -> None:
-    assert cli.main(["plan", ISSUE_URL]) == 0
+    assert cli.main(["plan", typed]) == 0
 
     (settings,) = used
     assert (settings.label, settings.reasoning_effort) == (CODER, "high")

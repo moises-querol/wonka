@@ -4,11 +4,11 @@ The store is built at the head schema straight in SQL, not through
 `save_log` once per issue, so a year of 4,000 pull requests a day builds in
 minutes. Its rows are as many as that volume makes; its texts are shorter
 than real ones, which `Shape` states with every other proportion. Then
-`save_log` and the estimate's history reads are timed on it:
+`save_log` and the history reads are timed on it:
 each key read for the busiest and the quietest repository and for the owner,
-then every figure of the busiest repository. The report records each call's
-timings, the plan of every statement it ran, and the size of each table and
-index:
+then the whole history of the busiest repository, as `status --history`
+reads it. The report records each call's timings, the plan of every
+statement it ran, and the size of each table and index:
 
     python scripts/store_scale.py build <workspace> [--pull-requests-per-day N]
         [--log-days N] [--history-days N] [--repositories N]
@@ -37,7 +37,6 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from wonka.estimate.figures import SAMPLE, History
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.plan.document import encode_plan
 from wonka.store import DATABASE, HistoryKey, history_rows, schema
@@ -46,6 +45,8 @@ from wonka.workspace.log import LOG_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "reports"
+# The newest merged rows of a key each timed read takes.
+SAMPLE = 1000
 # The build's shape and moment, beside the database, for `measure`.
 SHAPE_FILE = "store-scale.json"
 _DAY = 86400
@@ -529,7 +530,7 @@ def _keys(shape: Shape) -> list[HistoryKey]:
 def _history_reads(
     store: SQLiteStore, shape: Shape, calls: int, path: Path
 ) -> dict[str, object]:
-    """The estimate's read of each key, then all of its figures at once."""
+    """The read of each key, then the busiest repository's whole history."""
     busiest, quietest = (
         f"{shape.owner}/repository-{index}" for index in (0, shape.repositories - 1)
     )
@@ -546,13 +547,9 @@ def _history_reads(
             lambda key=key: store.owner_history(shape.owner, key, SAMPLE), calls, path
         )
 
-    def figures() -> None:
-        history = History(store, busiest)
-        for key in _keys(shape):
-            history.tokens(key.size, key.model, key.toolchain)
-            history.time(key.size, key.model, key.toolchain)
-
-    timings[f"History figures {busiest}"] = _timed(figures, calls, path)
+    timings[f"Store.history {busiest}"] = _timed(
+        lambda: store.history(busiest), calls, path
+    )
     return timings
 
 

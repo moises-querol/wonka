@@ -51,7 +51,12 @@ def podman_calls(
 
 
 @pytest.mark.parametrize(
-    "issue", ["acme/widgets/42", "https://github.com/acme/widgets/issues/42"]
+    "issue",
+    [
+        "acme/widgets#42",
+        "acme/widgets/42",
+        "https://github.com/acme/widgets/issues/42",
+    ],
 )
 def test_an_issue_is_named_by_its_url_or_its_short_form(
     issue: str, podman_calls: list[dict[str, Any]]
@@ -68,7 +73,9 @@ def test_a_short_form_cannot_lead_out_of_the_workspace(
         cli.main(["sandbox", "../widgets/42"])
 
     assert stopped.value.code == 2
-    assert "Not a GitHub issue URL" in capsys.readouterr().err
+    assert "Not an issue on https://github.com: ../widgets/42." in (
+        capsys.readouterr().err
+    )
 
 
 def test_a_session_is_a_shell_without_network_in_the_labelled_container(

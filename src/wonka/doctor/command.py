@@ -29,6 +29,8 @@ from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
     GITHUB_COM,
+    ISSUE_FORM,
+    REPOSITORY_FORM,
     Account,
     GitError,
     GitHub,
@@ -65,10 +67,18 @@ def _host() -> GitHubHost:
         return GITHUB_COM
 
 
-def _parse_reference(url: str) -> IssueReference | RepositoryReference:
-    if "/issues/" in url:
-        return IssueReference.parse(url, _host())
-    return RepositoryReference.parse(url, _host())
+def _parse_reference(text: str) -> IssueReference | RepositoryReference:
+    """Read the issue or repository a person typed, in short form or as a URL."""
+    host = _host()
+    for read in (IssueReference.read, RepositoryReference.read):
+        try:
+            return read(text, host)
+        except ValueError:
+            continue
+    raise ValueError(
+        f"Not an issue or a repository on {host.web_url}: {text}. Expected "
+        f"{ISSUE_FORM}, {REPOSITORY_FORM}, or the URL of either."
+    )
 
 
 def _version(checklist: Checklist, executable: str) -> None:

@@ -5,7 +5,8 @@ the parser knows, so pressing Tab never starts Python. Each shell walks the
 words typed so far to find the command they name, its "node", such as "" for
 `wonka` or "db upgrade" for `wonka db upgrade`, skipping the value after a
 flag that takes one, and stops at `--`, after which `wonka sandbox` takes a
-command of its own.
+command of its own. A `CommandFlag`, such as `-p` for `plan`, leads to its
+command's node as the command's name does.
 """
 
 from __future__ import annotations
@@ -15,8 +16,36 @@ import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, NoReturn
 
 SHELLS = ("bash", "zsh", "fish")
+
+
+class CommandFlag(argparse.Action):
+    """A flag of the program that stands for one of its commands, such as `-p`.
+
+    The CLI turns the flag into its command's name before parsing, so this
+    action runs only when the flag comes anywhere but first, which it refuses.
+    """
+
+    def __init__(
+        self, option_strings: list[str], dest: str, command: str, **kwargs: Any
+    ) -> None:
+        super().__init__(
+            option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kwargs
+        )
+        self.command = command
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> NoReturn:
+        parser.error(
+            f"{option_string} stands for `{self.command}` and comes first, on its own"
+        )
 
 
 @dataclass(frozen=True)
@@ -42,6 +71,8 @@ class Node:
     # Subcommands, and the fixed values of a positional, with their summaries.
     words: tuple[tuple[str, str], ...]
     children: tuple[Node, ...]
+    # Each `CommandFlag` and the name of the child it leads to.
+    aliases: tuple[tuple[str, str], ...] = ()
 
     @property
     def key(self) -> str:
@@ -68,6 +99,7 @@ def walk(parser: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> Node:
     flags: list[Flag] = []
     words: list[tuple[str, str]] = []
     children: list[Node] = []
+    aliases: list[tuple[str, str]] = []
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             summaries = {
@@ -79,6 +111,8 @@ def walk(parser: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> Node:
         elif action.option_strings:
             if action.help == argparse.SUPPRESS:
                 continue
+            if isinstance(action, CommandFlag):
+                aliases.extend((name, action.command) for name in action.option_strings)
             flags.append(
                 Flag(
                     names=tuple(action.option_strings),
@@ -91,7 +125,9 @@ def walk(parser: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> Node:
             )
         elif action.choices:
             words.extend((str(choice), _summary(action)) for choice in action.choices)
-    return Node(tuple(path), tuple(flags), tuple(words), tuple(children))
+    return Node(
+        tuple(path), tuple(flags), tuple(words), tuple(children), tuple(aliases)
+    )
 
 
 def _nodes(root: Node) -> Iterator[Node]:
@@ -113,9 +149,15 @@ def _walk_arms(root: Node) -> list[str]:
     """The arms, shared by bash and zsh, that find the node a word leads to.
 
     A flag given its value in the next word makes the walk skip that word;
-    `--flag=value` is one word and skips nothing.
+    `--flag=value` is one word and skips nothing. A `CommandFlag` comes
+    first, so its arms lead from the program itself to its command.
     """
     nodes = list(_nodes(root))
+    aliases = [
+        line
+        for flag, command in root.aliases
+        for line in _arm([_pattern(root.key, flag)], f'node="{command}"; used=" "', 12)
+    ]
     children = [
         _pattern(node.key, child.path[-1]) for node in nodes for child in node.children
     ]
@@ -127,6 +169,7 @@ def _walk_arms(root: Node) -> list[str]:
         for name in flag.names
     ]
     return [
+        *aliases,
         *_arm(children, 'node="${node:+$node }$word"; used=" "', 12),
         *_arm(valued, "skip=1", 12),
     ]
@@ -393,6 +436,11 @@ def _fish(root: Node) -> str:
         lines += [
             f"            case {' '.join(children)}",
             '                set node (string trim -- "$node $word")',
+        ]
+    for flag, command in root.aliases:
+        lines += [
+            f"            case {_fish_quote(f'{root.key}:{flag}')}",
+            f"                set node {_fish_quote(command)}",
         ]
     if valued:
         lines += [f"            case {' '.join(valued)}", "                set skip 1"]

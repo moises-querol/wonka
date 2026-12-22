@@ -38,10 +38,9 @@ the work on one issue; `work` and `serve` drive them for many.
 | --- | --- | --- |
 | `plan` | One issue | Writes the plan and saves it in the store |
 | `apply` | One issue | Carries out the plan, then follows up on its pull request |
-| `work` | Every labelled issue | Takes the next action on each, once |
+| `work` | Every labelled issue | Takes the next action on each, once, then cleans up as `clean` does once a day |
 | `serve` | The issues a webhook delivery concerns | Takes the next action on each as deliveries arrive |
-| `estimate` | A repository's open issues | Forecasts the work left from the history of finished issues |
-| `status`, `usage`, `log`, `lessons` | The store | Print what it holds |
+| `status`, `usage` | The store | Print what it holds |
 | `clean` | Finished issues | Deletes what they leave behind |
 | `sandbox` | One issue's clone | Opens it in its container |
 | `db` | The store's database | Shows or changes its schema revision |
@@ -89,7 +88,8 @@ are listed; each module's docstring says what it does.
 
 ```text
 src/wonka/          # the package
-  cli.py            # the command-line interface
+  cli.py            # the command-line interface, its short flags, and hidden commands
+  completion.py     # the Tab completion scripts, built from cli.py's parser
   config.py         # the settings the config file gives
   settings.py       # the settings shared by the commands
   defaults.toml     # the shipped config: each toolchain's image and version
@@ -103,9 +103,8 @@ src/wonka/          # the package
   lessons.py        # the lessons learned on a repository
   plan/             # the `plan` command, and reading a plan
   apply/            # the `apply` command
-  work/             # the `work` command, and an issue's status comment
+  work/             # the `work` command, its daily clean-up, and status comments
   serve/            # the `serve` command: webhooks, queue, and workers
-  estimate/         # the `estimate` command
   clean/            # the `clean` command, and retention
   status/ usage/ db/ setup/ doctor/  # the other commands
   git/              # the only code that runs git and gh
@@ -119,7 +118,7 @@ skills/             # Agent Skills for people's coding agents
 tests/              # the tests, in the same folders as the package
 docs/               # this site, and the `.wonka.yaml` schema
 scripts/            # development scripts
-deploy/             # systemd units for `serve`, `work`, and `clean`
+deploy/             # systemd units for `serve` and `work`
 dockerfiles/        # the optional image of Wonka itself
 .github/workflows/  # CI, releases, and the documentation site
 SECURITY.md         # how to report a vulnerability
@@ -277,6 +276,16 @@ budget.
   it for a log, plan, or lesson by name; it exposes no SQL, transaction, or
   connection, so moving to another database changes `store/` alone.
 - It keeps one SQLite database, `wonka.db`, at the root of the workspace.
+- `SQLiteStore` in `store/sqlite.py` joins one class per concern:
+  - `sqlite_base.py`: connections, transactions, schema upgrades, and the
+    repository rows;
+  - `sqlite_issues.py`: the issue rows, with their logs, plans, and parents;
+  - `sqlite_lessons.py`: the lessons;
+  - `sqlite_locks.py`: the holds;
+  - `sqlite.py` itself: summaries, pull requests, baselines, usage, history,
+    outages, messages, and the last pass and clean-up.
+- The SQL of single tables lives in modules beside them, such as
+  `lesson_rows.py` and `pass_rows.py`.
 - Readers never wait for a writer, and each operation that reads before it
   writes is one transaction, so concurrent `serve` workers and `work` passes
   never lose each other's writes.
@@ -304,6 +313,10 @@ erDiagram
     issues |o--o{ lessons : source_issue_id
     issues ||--o| pull_requests : issue_id
     issues ||--o{ runs : issue_id
+    last_clean {
+        integer id PK
+        text finished_at
+    }
     last_pass {
         integer id PK
         text finished_at
@@ -425,6 +438,10 @@ erDiagram
         text version_num PK
     }
 ```
+
+- `last_pass` keeps when the last `work` pass finished, in one row.
+- `last_clean` keeps when the last clean-up started, by `work` or by `wonka
+  clean`, in one row; migration `0014` adds it.
 
 ### 5.3 The hold
 
@@ -1336,7 +1353,7 @@ branch.
     its plan says wait for it.
 - **Closed pull requests.** One from a branch under the prefix queues that
   branch's issue alone, and `apply` records the ending, as
-  [Pull request endings](#132-pull-request-endings) says. A step that stops before `apply`
+  [Pull request endings](#133-pull-request-endings) says. A step that stops before `apply`
   leaves it to the next `work` pass.
 - **Pushes to a pull request.** A `synchronize` a person's account sent, to a
   branch under the prefix, queues that branch's issue alone. The action reads who
@@ -1420,8 +1437,21 @@ store keeps it only for an issue whose log records that pull request.
 - An unreadable log is named on its line and does not stop the others.
 - Its token columns come from the same counter the budget checks use, so both report
   one number for each issue.
+- `--history` reads only the `history` rows of one repository, never a log, so it
+  lists issues whose log retention deleted.
 
-### 13.2 Pull request endings
+### 13.2 The command line
+
+- `cli.py` turns a leading short flag, such as `-p`, into its command's name
+  before argparse parses, and refuses a command or a second short flag right
+  after it, naming both.
+- Each short flag is also a `completion.CommandFlag` on the top-level parser, so the
+  completion scripts lead from it to its command's node. It refuses to run
+  anywhere but first.
+- `wonka --help` lists every command but those in `HIDDEN`; a hidden command keeps
+  its parser, its own help, and its completion.
+
+### 13.3 Pull request endings
 
 `apply/ending.py`'s `record_ending` is the one way an issue's pull request is
 recorded merged or closed, always under the issue's hold. It imports no model SDK,
@@ -1439,7 +1469,7 @@ and reads the state from GitHub.
 - **Wonka's own merge** records its status and profile as it merges, then learns and
   writes the rows through `record_merge` in the same call.
 
-### 13.3 Who records an ending
+### 13.4 Who records an ending
 
 The callers are `apply`'s first check, which covers `serve`'s step for a closed pull
 request; each `work` pass; and `clean`, as a last resort.
@@ -1452,7 +1482,7 @@ request; each `work` pass; and `clean`, as a last resort.
 - `clean` and a `work` pass do not move the log's `updated_at`: noticing an ending is
   no progress on the issue.
 
-### 13.4 `clean`
+### 13.5 `clean`
 
 - It records an issue as finished only when GitHub says its pull request is merged or
   closed, holding the issue's lock throughout, so a lookup failure never deletes
@@ -1460,7 +1490,7 @@ request; each `work` pass; and `clean`, as a last resort.
 - It first clears the sandbox's [leftover containers](#163-containers).
 - A merge whose lessons fail keeps the clone, so the next call can try again.
 
-### 13.5 Retention
+### 13.6 Retention
 
 `clean/retention.py` decides what of a finished issue is due under `[retention]`
 and deletes it, and nothing else does.
@@ -1470,8 +1500,8 @@ and deletes it, and nothing else does.
 - **The order.** `expire` runs under the caller's hold, and deletes the issue's folder
   before its records, so a folder that cannot be deleted keeps the records that let
   `clean` find it again.
-- **History stays.** Its rows were written as the ending was recorded, so `estimate`
-  keeps them.
+- **History stays.** Its rows were written as the ending was recorded, so
+  `status --history` keeps them.
 - **Shared caches** go once the repository's folder holds nothing else and no other
   issue of it is held, as that issue's step may be about to install.
 - **As a step ends.** `apply` and `work`'s step call `finish` last, still holding the
@@ -1481,28 +1511,6 @@ and deletes it, and nothing else does.
   database copies, and sweeps caches left without clones.
 - **Lessons turned off.** `lessons = false` is read in `Lessons.section`, the one place
   lessons reach a prompt, and at the start of `learn` and `learn_merged`.
-
-### 13.6 `estimate`
-
-It writes nothing, and works in two phases on the history of
-[finished issues](#132-pull-request-endings).
-
-**Size.** Each open issue in scope takes its stored plan's size, or one from a
-sizing-only call of the `plan` role's model.
-
-- That call's system prompt is `prompts/size.md` followed by `plan.md`'s
-  `## Category` rules, so the planner's rules stay the one source. Nothing is kept.
-- A split counts as its unfiled pieces.
-- The toolchain comes from the folders the plan names, read from GitHub's tree, else
-  from GitHub's main language.
-
-**Estimate.** Each figure comes from the newest 1,000 merged rows of the same planned
-size, model, and toolchain.
-
-- They are the project's when it has five, else the owner's, else the built-in table
-  in `figures.py`.
-- Issues are scheduled over their open "blocked by" links, holding a worker only for
-  Wonka's working time, once with median times and once with 80th percentiles.
 
 ### 13.7 `setup`
 
@@ -1604,7 +1612,7 @@ output, plans, reports, the audit log, lessons, and repository files.
   credentials, the environment, the network, CI workflows, Wonka's tools, or its
   security rules.
 - Lessons live in the store, outside the clone, so no agent can write them, and
-  `wonka lessons` shows them.
+  `wonka status --lessons` shows them.
 
 ### 15.3 Repository files read on the host
 
