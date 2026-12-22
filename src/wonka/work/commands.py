@@ -75,6 +75,7 @@ _WORK_FIELDS = (
     "squashed",
     "measured",
     "ci_reviewed_commit",
+    "checks_not_reported",
     "criteria",
     "bot_runs",
     "bot_stop",

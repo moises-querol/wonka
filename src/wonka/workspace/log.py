@@ -481,6 +481,9 @@ class LogFields(TypedDict, total=False):
     criteria_conflicts: list[str]
     head_commit: str
     ci_reviewed_commit: str
+    # The required checks that had not reported on the pull request's head
+    # when its checks were last read, which the status comment names.
+    checks_not_reported: list[str]
     pull_request: PullRequestDetails
     criteria: list[Criterion]
     reviewed: ReviewedWork

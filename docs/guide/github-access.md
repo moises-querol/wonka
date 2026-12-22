@@ -9,6 +9,9 @@ A token needs:
   needs at least the triage role for those links.
 - **Commit statuses read.** Without it, Wonka treats the CI results as
   unreadable.
+- **Contents and Metadata read,** which the access above includes, to read the
+  checks the base branch requires from the branch and its rulesets. Neither
+  needs admin rights.
 
 A fine-grained token works except for CI checks, which it cannot read: Wonka
 then skips fixing failed checks and, under `until-green`, leaves the pull

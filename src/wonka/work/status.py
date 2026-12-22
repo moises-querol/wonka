@@ -261,6 +261,13 @@ def render(
     recorded = log.data.get("pull_request")
     if recorded:
         pieces.append(f"**Pull request:** {recorded['url']}")
+    if waiting := log.data.get("checks_not_reported"):
+        names = ", ".join(f"`{name}`" for name in waiting)
+        verb = "has" if len(waiting) == 1 else "have"
+        pieces.append(
+            f"**Waiting for required checks:** {names} {verb} not reported on "
+            "the pull request's latest commit yet."
+        )
     reason = refusal(plan) if plan else None
     if reason:
         pieces.append(f"**Refused:** {reason}")

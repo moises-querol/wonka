@@ -217,6 +217,14 @@ have no access to it.
   GraphQL, since REST can neither change a draft nor show threads.
 - A commit's checks are its check runs together with the latest commit status
   of each context, which has no Actions log.
+- The checks a base branch requires come from two reads that need no admin
+  rights:
+  - `GET /repos/{owner}/{repo}/branches/{branch}`, whose `protection` summary
+    holds classic protection's required checks;
+  - `GET /repos/{owner}/{repo}/rules/branches/{branch}`, whose
+    `required_status_checks` rules come from every active ruleset.
+- A required check that no check of its name, and of its App when it names
+  one, meets joins the head's checks as pending, with the status `expected`.
 - A failed Actions job's log is cut to the part before its last error, since the
   steps after a failure say nothing about it.
 - One command, installation, and workspace work with one GitHub host, github.com
@@ -454,6 +462,7 @@ erDiagram
         text dependencies "JSON"
         text decisions "JSON"
         text superseded_work "JSON"
+        text checks_not_reported "JSON"
         text plan
     }
     usage {

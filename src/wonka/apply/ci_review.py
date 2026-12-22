@@ -7,11 +7,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from wonka import prompts
-from wonka.git import Check, GitError, GitHub, PullRequest
+from wonka.git import Check, GitError, GitHub, PullRequest, RequiredCheck
+from wonka.git.records import EXPECTED_STATUS
 from wonka.settings import is_skipped_check
 from wonka.workspace.issue import IssueLog
 
 MAX_LOGGED_CHECKS = 5
+NOT_REPORTED = "The base branch requires it, and it has not reported on this commit."
+# A required check that has not reported has no run, so no id of its own.
+_NO_RUN_ID = 0
 logger = logging.getLogger(__name__)
 
 
@@ -22,9 +26,10 @@ class CiReview:
     `passed` says whether every check on the pull request's head that
     `skip_checks` does not name passed, and is vacuously true when there are
     none, so `has_checks` says whether GitHub reported any check on the head,
-    skipped ones included. `unreadable` is why the checks could not be read, if
-    they could not. `unfixed` holds the failed checks a run already worked on,
-    which start no other run.
+    skipped ones included, or the base branch requires one that has not
+    reported and is not skipped. Such a check is pending. `unreadable` is why
+    the checks could not be read, if they could not. `unfixed` holds the
+    failed checks a run already worked on, which start no other run.
     """
 
     failed: list[Check] = field(default_factory=list)
@@ -64,15 +69,54 @@ def _log(github: GitHub, slug: str, check: Check) -> str:
         return ""
 
 
+def _required(github: GitHub, slug: str, base: str) -> tuple[RequiredCheck, ...]:
+    """Read the checks the base branch requires; unreadable ones require none."""
+    try:
+        return github.required_checks(slug, base)
+    except GitError as error:
+        logger.debug("checks: those %s requires could not be read: %s", base, error)
+        return ()
+
+
+def _not_reported(
+    checks: Sequence[Check], required: Sequence[RequiredCheck]
+) -> list[Check]:
+    """A pending check for each required one no check on the commit meets."""
+    return [
+        Check(_NO_RUN_ID, wanted.name, EXPECTED_STATUS, None, summary=NOT_REPORTED)
+        for wanted in required
+        if not any(wanted.met_by(check) for check in checks)
+        and not is_skipped_check(wanted.name)
+    ]
+
+
+def _record_not_reported(log: IssueLog, missing: Sequence[Check]) -> None:
+    """Keep the names of required checks not reported yet, for the status comment."""
+    names = [check.name for check in missing]
+    if names == log.data.get("checks_not_reported", []):
+        return
+    if names:
+        log.set(checks_not_reported=names)
+    else:
+        log.data.pop("checks_not_reported", None)
+        log.save()
+
+
 def review_ci(
-    *, github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
+    *,
+    github: GitHub,
+    slug: str,
+    pull_request: PullRequest | None,
+    log: IssueLog,
+    base: str,
 ) -> CiReview:
     """Read the checks of the pull request's head and keep those needing work.
 
     The head is judged whoever pushed it, Wonka or a person or GitHub updating
     the branch, since only those who may write to the repository can. Checks
     already worked on once are not taken up again, and neither are checks the
-    token may not read or those `skip_checks` of `[github]` names.
+    token may not read or those `skip_checks` of `[github]` names. A check the
+    `base` branch requires counts as pending until it reports.
     """
     commit = pull_request.head_commit if pull_request else ""
     if not commit:
@@ -82,8 +126,13 @@ def review_ci(
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
-    has_checks = bool(checks)
-    checks = tuple(check for check in checks if not is_skipped_check(check.name))
+    missing = _not_reported(checks, _required(github, slug, base))
+    _record_not_reported(log, missing)
+    has_checks = bool(checks) or bool(missing)
+    checks = (
+        *(check for check in checks if not is_skipped_check(check.name)),
+        *missing,
+    )
     passed = all(check.passed for check in checks)
     if commit == log.data.get("ci_reviewed_commit"):
         logger.debug("checks: those of %s were already worked on", commit[:7])

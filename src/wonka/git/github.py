@@ -28,6 +28,7 @@ from wonka.git.records import (
     PullRequestTimes,
     ReviewThread,
 )
+from wonka.git.required_checks import RequiredChecks
 
 # Where each kind of comment takes reactions; a review summary takes none.
 _REACTION_ENDPOINTS = {
@@ -87,7 +88,7 @@ def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
     return method in _REPEATABLE_METHODS
 
 
-class GitHub(Merging, Pushes):
+class GitHub(Merging, Pushes, RequiredChecks):
     """Read and write GitHub issues and pull requests with `gh`.
 
     `gh` authenticates as the account: with the variables it gives for each

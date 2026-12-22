@@ -103,6 +103,7 @@ DOCUMENTS = (
     "dependencies",
     "decisions",
     "superseded_work",
+    "checks_not_reported",
 )
 # The log's field the row's own `updated_at` keeps.
 UPDATED_AT = "updated_at"
