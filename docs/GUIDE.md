@@ -1371,9 +1371,10 @@ version by itself. Upgrading is safe while Wonka runs, as
 ### 9.2 In a container
 
 Each release is also published as the image `ghcr.io/moises-querol/wonka`,
-tagged with its version and `latest`, an alternative to installing the package.
-It holds Wonka from the same wheel as PyPI, with git, `gh`, uv, and the Podman
-client, and runs `wonka` as a non-root user.
+tagged with its version and `latest`, an alternative to the installer. It holds
+that release of Wonka, with git, `gh`, uv, and the Podman client, and runs
+`wonka` as a non-root user. No release is published yet, so there is no image
+to pull until the first one.
 
 While the repository is private, run `podman login ghcr.io` with a token that
 can read packages before you pull it.
