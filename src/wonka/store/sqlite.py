@@ -719,6 +719,10 @@ class SQLiteStore(Store):
                     (repository, *history_rows.values(row), recorded),
                 )
 
+    def history(self, slug: str) -> list[HistoryRow]:
+        with self._reading() as connection:
+            return history_rows.repository(connection, slug, self._names(slug))
+
     def project_history(
         self, slug: str, key: HistoryKey, limit: int
     ) -> list[MergedRow]:

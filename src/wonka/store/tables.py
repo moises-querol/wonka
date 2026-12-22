@@ -319,9 +319,9 @@ last_clean = sa.Table(
     sa.CheckConstraint("id = 1", name="id"),
 )
 
-# One row per finished issue and model: derived data an estimate reads, which
-# the logs and GitHub can rebuild. It names its issue by number, not by an
-# `issues` row, so it outlives the issue's log and plan. `toolchains` is a
+# One row per finished issue and model: derived data `status --history` reads,
+# which the logs and GitHub can rebuild. It names its issue by number, not by
+# an `issues` row, so it outlives the issue's log and plan. `toolchains` is a
 # comma-separated, sorted list; the issue-wide columns repeat on each model's
 # row.
 history = sa.Table(
@@ -351,9 +351,9 @@ history = sa.Table(
         "tokens >= 0 AND runs >= 0 AND working_seconds >= 0 AND review_rounds >= 0",
         name="counts",
     ),
-    # An estimate reads a key's newest merged rows: a repository's through
-    # the first, an owner's through the second, each already in `ended_at`
-    # order so the read stops at its limit.
+    # A key's newest merged rows are read through these: a repository's
+    # through the first, an owner's through the second, each already in
+    # `ended_at` order so the read stops at its limit.
     # Only merged rows: a key whose rows all closed then reads none.
     sa.Index(
         "history_by_repository",

@@ -111,8 +111,8 @@ class IssueReference:
 
 @dataclass(frozen=True)
 class LabelledIssue:
-    """An issue from a listing: its blocker count, body, state, comments, labels,
-    and the title of its milestone, empty without one."""
+    """An issue from a listing: its blocker count, body, state, comments, and
+    labels."""
 
     reference: IssueReference
     total_blocked_by: int = 0
@@ -122,7 +122,6 @@ class LabelledIssue:
     open: bool = True
     comments: int = 0
     labels: tuple[str, ...] = ()
-    milestone: str = ""
 
 
 @dataclass(frozen=True)

@@ -45,9 +45,12 @@ from anywhere. `docs/GUIDE.md` holds the details: search it for the command
 or label.
 
 - Read its state: `wonka status --json` (`--all` adds finished issues),
-  `wonka usage` (today's tokens and limit; `--by model`),
-  `wonka status <issue-url>`, `wonka status --lessons <owner>/<repository>`,
-  `wonka doctor [<url>]`, `wonka estimate [--milestone <name>] <owner>/<repository>`.
+  `wonka status --history <owner>/<repository>` (finished issues' figures,
+  to estimate a milestone from), `wonka usage` (today's tokens and limit;
+  `--by model`), `wonka status <issue-url>`,
+  `wonka status --lessons <owner>/<repository>`, `wonka doctor [<url>]`.
+- Short flags: `-p` plan, `-a` apply, `-w` work, `-s` status, `-d` doctor,
+  `-u` usage, as in `wonka -s --json`.
 - Hand over an issue: add the `wonka` label.
 - Steer it: a comment whose first line is `/wonka apply`, `/wonka plan
   <guidance>`, `/wonka cancel` or `/wonka help`.

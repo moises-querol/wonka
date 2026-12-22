@@ -170,19 +170,22 @@ it.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `wonka setup` | Asks for your settings and writes the config |
-| `wonka doctor [<url>]` | Checks the setup, and access to a repository |
-| `wonka plan <issue-url>` | Writes and prints an issue's plan |
-| `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
-| `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
-| `wonka status [<issue-url>]` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| Command | Short | What it does |
+| --- | --- | --- |
+| `wonka setup` | | Asks for your settings and writes the config |
+| `wonka doctor [<url>]` | `-d` | Checks the setup, and access to a repository |
+| `wonka plan <issue-url>` | `-p` | Writes and prints an issue's plan |
+| `wonka apply <issue-url>` | `-a` | Carries out the plan, or follows up on its pull request |
+| `wonka work [<owner>/<repository>]` | `-w` | Takes the next action on every issue labelled `wonka` |
+| `wonka status [<issue-url>]` | `-s` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
+| `wonka usage` | `-u` | Shows the tokens used today |
 
-`wonka --help` lists every command, and `wonka <command> --help` its options.
+A short flag stands for its command, so `wonka -p <issue-url>` is
+`wonka plan <issue-url>`. `wonka --help` lists the everyday commands, and
+`wonka <command> --help` a command's options.
 The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)
-explains them, with the ones for token usage, estimates, logs, lessons, and
-cleaning up.
+explains every command, with the ones for token usage, the history of
+finished issues, logs, lessons, cleaning up, and the database.
 
 ## Use Wonka's skills in your own agent
 

@@ -41,6 +41,30 @@ README lists both. Then:
 
 When a command fails, see the FAQ.
 
+### 1.3 Short flags and hidden commands
+
+- A short flag runs its command with the arguments after it, so
+  `wonka -p <issue-url> --edit` is `wonka plan <issue-url> --edit`:
+
+  | Flag | Command |
+  | --- | --- |
+  | `-p` | `plan` |
+  | `-a` | `apply` |
+  | `-w` | `work` |
+  | `-s` | `status` |
+  | `-d` | `doctor` |
+  | `-u` | `usage` |
+
+- A short flag comes first, on its own: `wonka -p plan <url>` and
+  `wonka -p -a <url>` fail naming both. `-h` and `-v` keep their meaning.
+- `wonka --help` shows each short flag beside its command, such as `plan, -p`.
+- `wonka --help` leaves out `db` and `clean`. Each still runs, shows its own
+  `--help`, and completes on Tab:
+  - the schema upgrades itself, so `db` is only for downgrades and repairs,
+    as [Change the schema by hand](#1231-change-the-schema-by-hand) says;
+  - `clean` is for a clean-up by hand and for `--purge`, as
+    [Clean up](#124-clean-up) says.
+
 ## 2. How Wonka works
 
 Wonka plans an issue, implements the plan, tests and reviews its own work, and
@@ -246,6 +270,7 @@ prove them.
 
 Tab completes the commands, `db` actions, flags, and fixed flag values such as
 `setup --provider` or `setup --draft=always`, for `bash`, `zsh`, or `fish`.
+After a short flag such as `-p`, it completes as after its command.
 The script holds them all, so Tab never starts Wonka. A flag already on the
 line is not offered again, and only a flag that takes a local path, such as
 `db --workspace`, completes file names: issue URLs and repositories complete
@@ -1844,68 +1869,32 @@ A token budget counts every kind of token, `CACHE READ` included, since
 providers bill them all. When a daily budget stops
 a run, the issue's status comment shows the tokens counted for it.
 
-### 11.3 Estimate a milestone
+### 11.3 History of finished issues
 
-`wonka estimate` tells how many tokens a repository's open issues labelled
-`wonka` will use, and when they will be merged:
+`wonka status --history <owner>/<repository>` prints, as JSON, what each of
+the repository's finished issues took, for estimating the next ones; the
+manage-wonka skill estimates a milestone from it:
 
 ```bash
-wonka estimate --milestone "v1" --workers 2 <owner>/<repository>
+wonka status --history acme/widgets | jq '.issues[] | {number, size, outcome}'
 ```
 
-- `--milestone` keeps one milestone's issues, and fails naming the milestones
-  there are when the name is not one of them.
-- `--workers` is how many issues Wonka works on at once, `[serve] workers` by
-  default. An issue holds a worker only while Wonka works on it, not while
-  its pull request waits for review.
-- It needs the `plan` role's key: an issue with no plan yet is sized by one
-  call of that model on the issue's text, by the planner's size rules. The
-  answer is not kept, and the issue is planned as usual when its turn comes.
-- It only reads: an issue's history is recorded as its pull request's
-  merge or close is, by `serve`, `work`, `apply`, or `clean`.
-
-#### 11.3.1 Read the estimate
-
-It prints one row per issue, then the totals:
-
-```text
-Issue   Size   Toolchain   Blocked by           Tokens openai:gpt-5.6   Work   Review wait   Finish             Finish (80%)       Source
-#1      M      python      -                    2.0M                    2.0h   1.0d          2026-12-08 11:00   2026-12-08 11:00   project
-#2      S*     python      #1, acme/widgets#9   1.5M                    20m    1.0d          2026-12-09 11:20   2026-12-09 11:20   built-in
-
-Total tokens: openai:gpt-5.6 3.5M
-Finish: 2026-12-09 11:20 (median), 2026-12-09 11:20 (80th percentile)
-Longest blocked chain: #1 -> #2
-```
-
-- **Size** is the plan's `## Category` size; `*` marks one the model gave an
-  issue without a plan. A plan that splits its issue shows each piece not yet
-  filed as an issue, such as `#4.1`, as an `L`.
-- **Toolchain** is that of the folders the plan names, or else the
-  repository's; a repository with no toolchain files yet takes its main
-  language's, as GitHub counts it.
-- **Blocked by** lists the issue's open "blocked by" issues. One the
-  estimate does not cover is assumed to finish first, and the totals name it.
-- **Tokens** has one column per model the roles run. A model's figure is the
-  median of what it spent on merged issues of the same planned size and
-  toolchain, the newest 1,000 of them.
-- **Work** is Wonka's own working time and **Review wait** the rest of the
-  time until the merge, both medians. **Finish** is when the pull request
-  merges if every issue takes its median time, and **Finish (80%)** if every
-  issue takes its 80th percentile.
-- **Source** says where the row's figures came from, the least trusted of
-  them:
-  - `project`: five or more merged issues of the same size, model, and
-    toolchain in this repository;
-  - `owner`: five or more in the repositories of the same owner this Wonka
-    worked on, never another owner's;
-  - `built-in`: neither, so a table built into Wonka gives the figures, with
-    the 80th percentile equal to the median. It holds a whole issue's tokens,
-    counted against the `implement` role's model.
-- **Longest blocked chain** is the chain of blockers that ends with the last
-  merge: the issues that hold the finish back.
-
-Running the estimate again as issues merge moves rows towards `project`.
+- `workers` is the `[serve] workers` setting: how many issues Wonka works on
+  at once.
+- `issues` holds one object per finished issue, by number, issues whose log
+  `clean` deleted included:
+  - `number`, and `outcome`: `merged` or `closed`;
+  - `size`, the plan's `## Category` size, and `measured_size`, the size its
+    pull request [measured](#542-how-a-change-is-measured), each null when
+    unknown;
+  - `kind`, the toolchains its runs used;
+  - `tokens`: the `total`, and `by_model`, by the model label the log names;
+  - `seconds`: `working`, Wonka's own time on it, and `elapsed`, from
+    Wonka's first start to the merge or close, null when either is unknown;
+  - `runs`, `review_rounds`, `pull_request`, and the times `issue_opened_at`,
+    `started_at`, `pull_request_opened_at`, and `ended_at`.
+- The history is written as the pull request's merge or close is recorded,
+  by `serve`, `work`, `apply`, or `clean`.
 
 ## 12. Workspace
 
@@ -1948,8 +1937,9 @@ Running the estimate again as issues merge moves rows towards `project`.
 - `usage`: what model calls used per UTC hour, issue, role, model, and effort.
 - `outages`: each model whose provider refused, why, and since when.
 - `messages`: a digest of the last message `work` printed on each issue.
-- `history`: one row per finished issue and model, which `wonka estimate`
-  reads; written as the pull request's merge or close is recorded.
+- `history`: one row per finished issue and model, which
+  `wonka status --history` reads; written as the pull request's merge or
+  close is recorded.
 - `alembic_version`: the revision of the schema.
 - An issue a lesson was learned on keeps an empty row after `clean --purge`,
   so the lesson still names it.
@@ -2105,7 +2095,7 @@ merged or closed.
 | --- | --- | --- |
 | Clones of target repositories: code, history, commit authors' names and emails | `<workspace>/<owner>/<repository>/<number>/` | When the step that finishes the issue ends, or `clone_days` after it finished |
 | Issue logs (URL, title, runs, CI and test failure tails, addressed comment ids) and plans | `wonka.db` | `record_days` after the issue last made progress |
-| History of finished issues: tokens per model, sizes, runs, and times, which `wonka estimate` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
+| History of finished issues: tokens per model, sizes, runs, and times, which `wonka status --history` reads | `wonka.db` | Never; written as the pull request's merge or close is recorded |
 | Usage of model calls: requests, seconds, and tokens per hour, issue number, role, model, and effort, which `wonka usage` reads | `wonka.db` | Never |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
@@ -2338,9 +2328,13 @@ labelling and commenting on GitHub yourself.
   workspace; the skill warns when its `wonka status` misses issues GitHub
   shows Wonka working on.
 - **With neither,** everything below still works from `gh` alone, except
-  the estimate, logs and lessons.
-- **Reads only.** Through the command it runs only `status`, `estimate` and
-  `doctor`; it never starts `work` or `serve`,
+  the estimate, logs and lessons, and the skill says so.
+- **Estimates.** The skill estimates a milestone itself, from
+  `status --history` and the issues and "blocked by" links `gh` reads; Wonka
+  makes no model call for it.
+- **Reads only.** Through the command it runs only `status`, with
+  `--json`, `--history`, `--lessons` or an issue, and `doctor`; it never
+  starts `work` or `serve`,
   edits config or lessons, merges, or approves.
 
 #### 15.3.1 Prompts to try
@@ -2763,7 +2757,7 @@ It counts every kind of token, as [Token usage](#112-token-usage) explains.
 | Setting in `[serve]` | Default | Meaning |
 | --- | --- | --- |
 | `address` | `127.0.0.1:8080` | Host and port `wonka serve` listens on |
-| `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time. `wonka estimate` assumes it too |
+| `workers` | `2` | Issues `wonka serve` acts on at once; `1` takes them one at a time. `wonka status --history` reports it |
 | `shutdown_seconds` | `60` | Seconds running actions get to finish once `wonka serve` is asked to stop |
 
 ### 16.14 Retention

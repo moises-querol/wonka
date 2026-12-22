@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 
-from wonka.estimate.history import span_seconds
+from wonka.apply.history import span_seconds
 from wonka.workspace.audit import last_review
 from wonka.workspace.issue import tokens
 from wonka.workspace.log import Log

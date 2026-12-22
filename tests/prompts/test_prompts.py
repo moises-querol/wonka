@@ -67,7 +67,6 @@ TOOLS = {
     "lessons.md": (),
     "compile_lessons.md": (),
     "step_report.md": (),
-    "size.md": (),
 }
 
 
