@@ -293,11 +293,12 @@ def test_setup_shows_every_change_before_writing_it(
 
     output = printed(capsys.readouterr().out)
     review = [
-        line.strip() for line in output[output.index("Setup will write:") + 1 :][:3]
+        line.strip() for line in output[output.index("Setup will write:") + 1 :][:4]
     ]
     assert review == [
         f"{home_config}: default = "
         '"anthropic:claude-opus-5-5", label = "widgets", draft = "until-green"',
+        f"{home_config.parent / 'profiles' / 'example.toml'}: the profiles example",
         f"{home_env}: ANTHROPIC_API_KEY (replaces its current value)",
         "label widgets on acme/widgets",
     ]
@@ -435,6 +436,54 @@ def test_setup_says_where_profiles_give_roles_their_own_model(
         f"Profiles in {folder}, named in [roles], give a role its own model",
         f"and tuning; {folder / 'example.toml'} shows how.",
     ]
+
+
+# Signs in, provider, model, drafts, label, repositories, confirm, model probe.
+FIRST_RUN = ["", "anthropic", "", "", "widgets", "", "", "no"]
+# The same answers again: with nothing to change, setup asks no confirmation.
+SAME_AGAIN = ["", "anthropic", "", "", "widgets", "", "no"]
+
+
+def test_setup_again_with_nothing_to_change_adds_a_missing_profiles_folder(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    scripted(monkeypatch, answers=FIRST_RUN, secrets=[""])
+    assert cli.main(["setup"]) == 0
+    example = home_config.parent / "profiles" / "example.toml"
+    example.unlink()
+    example.parent.rmdir()
+    capsys.readouterr()
+
+    questions = scripted(monkeypatch, answers=FIRST_RUN, secrets=[""])
+    assert cli.main(["setup"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    review = output[output.index("Setup will write:") + 1].strip()
+    assert review == f"{example}: the profiles example"
+    assert "Write these changes? [yes/no] [yes]: " in questions
+    assert example.is_file()
+    assert any(line.startswith("Every role runs ") for line in output)
+
+
+def test_setup_with_nothing_to_change_still_says_where_profiles_go(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    scripted(monkeypatch, answers=FIRST_RUN, secrets=[""])
+    assert cli.main(["setup"]) == 0
+    capsys.readouterr()
+
+    scripted(monkeypatch, answers=SAME_AGAIN, secrets=[""])
+    assert cli.main(["setup"]) == 0
+
+    output = printed(capsys.readouterr().out)
+    assert "Nothing to change: the files already hold these answers." in output
+    assert any(line.startswith("Every role runs ") for line in output)
 
 
 def test_non_interactive_exits_1_naming_each_missing_value(

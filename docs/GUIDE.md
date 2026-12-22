@@ -187,10 +187,11 @@ Ctrl+C before then leaves every file as it was.
 | `~/.wonka/.env`, readable by you alone (mode 0600) | The key; keys never go in the config file | `.env.example` |
 | `profiles/example.toml` beside the config file, only when the `profiles` folder is missing | Commented-out profiles, which add none until you copy them | `profiles/example.toml` |
 
-After writing the config file, it says that every role runs the model you
-chose, and names the `profiles` folder where [Profiles](#164-profiles), named
-in `[roles]`, give a role its own model and tuning. It never replaces a file
-already in that folder.
+After writing the config file, or finding nothing to change, it says that
+every role runs the model you chose, and names the `profiles` folder where
+[Profiles](#164-profiles), named in `[roles]`, give a role its own model and
+tuning. A missing folder is a change it lists before writing; it never
+replaces a file already in that folder.
 
 It installs Tab completion for your shell, as
 [Shell completion](#34-shell-completion) says, then ends with the local
