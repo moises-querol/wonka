@@ -3,8 +3,8 @@
 Alembic compares these tables with a database to autogenerate a revision and
 to check that the revisions build exactly this schema. Nothing queries
 through them: the store's queries stay `sqlite3`. Types stay portable: ids
-and counts are INTEGER, and texts, JSON logs, and ISO 8601 UTC times are
-TEXT.
+and counts are INTEGER, flags BOOLEAN, and texts, JSON, and ISO 8601 UTC
+times TEXT.
 
 A change to the schema changes this module first, then adds a revision that
 takes a database there. Every revision ships a `downgrade()` that restores the
@@ -14,6 +14,8 @@ schema before it, keeping the data that schema can hold.
 from __future__ import annotations
 
 import sqlalchemy as sa
+
+from wonka.store import issue_columns
 
 # Names every constraint, so a revision can drop or alter it by name and
 # autogenerate renders the same names each time.
@@ -27,13 +29,11 @@ NAMING_CONVENTION = {
 metadata = sa.MetaData(naming_convention=NAMING_CONVENTION)
 
 
-def _from_log(path: str, *, stored: bool = False) -> sa.Computed:
-    """A column SQLite computes from the issue's JSON log.
-
-    A stored one is computed as the log is written and can be indexed; any
-    other is computed as it is read.
-    """
-    return sa.Computed(f"json_extract(log, '{path}')", persisted=stored)
+def _column(name: str) -> sa.Column[object]:
+    """The column of `issues` that keeps one field, or one value of an object,
+    of an issue's log, typed as `issue_columns` types it; JSON is TEXT."""
+    kind = issue_columns.TYPES.get(name)
+    return sa.Column(name, {int: sa.Integer, bool: sa.Boolean}.get(kind, sa.Text))
 
 
 repositories = sa.Table(
@@ -48,10 +48,11 @@ repositories = sa.Table(
 )
 
 # An issue row without a log or plan is a marker that keeps the issue a
-# lesson names, or the parent of such an issue. The columns the issue
-# summaries filter, sort, and count by are computed from the log as it is
-# saved, so a summary of thousands of issues parses no log; `branch`, which
-# none reads, is computed as it is read and has no index.
+# lesson names, or the parent of such an issue. Each field of a log has a
+# column, as `issue_columns` says: those of one value first, then JSON ones,
+# then the plan, so a summary reads its columns without skipping any JSON.
+# A row holds a log when its `status` is not NULL.
+_STORED = "status IS NOT NULL OR plan IS NOT NULL"
 issues = sa.Table(
     "issues",
     metadata,
@@ -61,29 +62,13 @@ issues = sa.Table(
     ),
     sa.Column("number", sa.Integer, nullable=False),
     sa.Column("parent_id", sa.Integer, sa.ForeignKey("issues.id", ondelete="CASCADE")),
-    sa.Column("log", sa.Text),
-    # The plan as JSON sections; `wonka/plan/document.py` describes it.
-    sa.Column("plan", sa.Text),
     sa.Column("created_at", sa.Text, nullable=False),
+    # The log's `updated_at`, or when the plan was last saved if that was later.
     sa.Column("updated_at", sa.Text, nullable=False),
     sa.Column("finished_at", sa.Text),
-    sa.Column("title", sa.Text, _from_log("$.issue.title", stored=True)),
-    sa.Column("status", sa.Text, _from_log("$.status", stored=True)),
-    sa.Column("branch", sa.Text, _from_log("$.branch")),
-    sa.Column(
-        "pull_request", sa.Integer, _from_log("$.pull_request.number", stored=True)
-    ),
-    # The situation of an issue that waits for a person; NULL when none does.
-    sa.Column("waiting", sa.Text, _from_log("$.waiting.situation", stored=True)),
-    # What the inbox shows of a waiting issue, computed as it is read: the
-    # inbox reads them for the few unfinished issues that wait, parsing no
-    # log in Python. `log_version` lets it leave out a log it cannot read.
-    sa.Column("waiting_phase", sa.Text, _from_log("$.waiting.phase")),
-    sa.Column("waiting_next_step", sa.Text, _from_log("$.waiting.next_step")),
-    sa.Column("waiting_since", sa.Text, _from_log("$.waiting.since")),
-    sa.Column("issue_url", sa.Text, _from_log("$.issue.url")),
-    sa.Column("pull_request_url", sa.Text, _from_log("$.pull_request.url")),
-    sa.Column("log_version", sa.Integer, _from_log("$.version")),
+    *(_column(name) for name in issue_columns.COLUMNS),
+    # The plan as JSON sections; `wonka/plan/document.py` describes it.
+    sa.Column("plan", sa.Text),
     sa.UniqueConstraint("repository_id", "number"),
     # The issues with a log or plan that finished, by when, so a count of
     # those finished since a moment reads only them.
@@ -92,16 +77,13 @@ issues = sa.Table(
         "finished_at",
         "repository_id",
         "status",
-        sqlite_where=sa.text(
-            "finished_at IS NOT NULL AND (log IS NOT NULL OR plan IS NOT NULL)"
-        ),
+        sqlite_where=sa.text(f"finished_at IS NOT NULL AND ({_STORED})"),
     ),
     sa.Index(
         "issues_by_parent", "parent_id", sqlite_where=sa.text("parent_id IS NOT NULL")
     ),
     # Every column an issue summary filters or sorts by, for the issues with
-    # a log or plan, so a page scans this index and reads only its shown
-    # rows: a log spills each row over several pages.
+    # a log or plan, so a page scans this index and reads only its shown rows.
     # Newest first is the summaries' usual order.
     sa.Index(
         "issues_summarized",
@@ -114,7 +96,7 @@ issues = sa.Table(
         "number",
         "created_at",
         "title",
-        sqlite_where=sa.text("log IS NOT NULL OR plan IS NOT NULL"),
+        sqlite_where=sa.text(_STORED),
     ),
     # How many issues with a log or plan each repository has, and its last
     # save, read in the repository's order with no other column.
@@ -122,7 +104,7 @@ issues = sa.Table(
         "issues_by_repository",
         "repository_id",
         "updated_at",
-        sqlite_where=sa.text("log IS NOT NULL OR plan IS NOT NULL"),
+        sqlite_where=sa.text(_STORED),
     ),
     # The few unfinished issues with every column a count of them reads, so
     # counting them skips the finished ones that are most of the table.
@@ -135,13 +117,11 @@ issues = sa.Table(
         "updated_at",
         "finished_at",
         "title",
-        sqlite_where=sa.text(
-            "finished_at IS NULL AND (log IS NOT NULL OR plan IS NOT NULL)"
-        ),
+        sqlite_where=sa.text(f"finished_at IS NULL AND ({_STORED})"),
     ),
 )
 
-# Each run of an issue's log, which `issues.log` no longer holds. `body` is
+# Each run of an issue's log, which `issues` does not hold. `body` is
 # the run's JSON without the keys its columns hold, so no fact is kept twice.
 # Its unique index also serves reading an issue's runs in order.
 runs = sa.Table(
@@ -161,6 +141,35 @@ runs = sa.Table(
     sa.Column("outcome", sa.Text),
     sa.Column("body", sa.Text, nullable=False),
     sa.UniqueConstraint("issue_id", "run"),
+)
+
+# Each process that ran an issue's clone's code, saved as it starts and again
+# as it ends: `run_id` is the run under way, NULL for one outside any run,
+# such as an install or the baseline tests. `command` is a JSON list. No
+# load or save of the issue's log reads or writes these rows; the indexes let
+# deleting an issue or a run find its rows without a scan.
+code_steps = sa.Table(
+    "code_steps",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column(
+        "issue_id",
+        sa.Integer,
+        sa.ForeignKey("issues.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    sa.Column("run_id", sa.Integer, sa.ForeignKey("runs.id", ondelete="CASCADE")),
+    sa.Column("step", sa.Text, nullable=False),
+    sa.Column("command", sa.Text, nullable=False),
+    sa.Column("image", sa.Text, nullable=False),
+    sa.Column("exit_code", sa.Integer),
+    sa.Column("timed_out", sa.Boolean, nullable=False),
+    sa.Column("output_tail", sa.Text, nullable=False),
+    sa.Column("error", sa.Text),
+    sa.Column("started_at", sa.Text),
+    sa.Column("finished_at", sa.Text),
+    sa.Index("code_steps_by_issue", "issue_id"),
+    sa.Index("code_steps_by_run", "run_id"),
 )
 
 # What Wonka last learned of an issue's pull request `number`: its checks,

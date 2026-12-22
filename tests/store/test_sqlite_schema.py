@@ -61,7 +61,7 @@ def test_repositories_are_keyed_by_the_store_host_owner_and_name(
     assert SQLiteStore(store.path).issues() == []
 
 
-def test_generated_columns_read_the_log(
+def test_a_log_s_fields_are_columns(
     store: SQLiteStore, database: sqlite3.Connection
 ) -> None:
     store.save_log(
@@ -148,20 +148,20 @@ def test_a_marker_row_starts_over_at_its_first_text(
 ) -> None:
     store.set_parent(CHILD, ISSUE)
     marker = _issue(database, 43)
-    store.save_log(CHILD, {})
+    store.save_log(CHILD, {"status": "new"})
     started = _issue(database, 43)
 
     assert marker is not None
     assert started is not None
-    assert (marker["log"], marker["plan"]) == (None, None)
+    assert (marker["status"], marker["plan"]) == (None, None)
     assert started["created_at"] != marker["created_at"]
 
 
 def test_deleting_a_parent_deletes_its_sub_issues(
     store: SQLiteStore, database: sqlite3.Connection
 ) -> None:
-    store.save_log(ISSUE, {})
-    store.save_log(CHILD, {})
+    store.save_log(ISSUE, {"status": "new"})
+    store.save_log(CHILD, {"status": "new"})
     store.set_parent(CHILD, ISSUE)
 
     database.execute("DELETE FROM issues WHERE number = 42")
@@ -195,14 +195,16 @@ def test_a_referenced_sub_issue_and_its_parent_stay_as_markers(
     parent, child = _issue(database, 42), _issue(database, 43)
     assert parent is not None
     assert child is not None
-    assert (parent["log"], parent["plan"], child["log"], child["plan"]) == (None,) * 4
+    assert (parent["status"], parent["plan"], child["status"], child["plan"]) == (
+        None,
+    ) * 4
     assert child["parent_id"] == parent["id"]
 
 
 def test_forgetting_removes_unreferenced_rows(
     store: SQLiteStore, database: sqlite3.Connection
 ) -> None:
-    store.save_log(ISSUE, {})
+    store.save_log(ISSUE, {"status": "new"})
     store.set_parent(CHILD, ISSUE)
 
     store.forget(ISSUE)
@@ -216,7 +218,7 @@ def test_forgetting_removes_unreferenced_rows(
 def test_only_a_learned_lesson_has_a_source_row(
     store: SQLiteStore, database: sqlite3.Connection, origin: str, source: int | None
 ) -> None:
-    store.save_log(ISSUE, {})
+    store.save_log(ISSUE, {"status": "new"})
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         database.execute(
             "INSERT INTO lessons (repository_id, kind, origin, position, lesson, "

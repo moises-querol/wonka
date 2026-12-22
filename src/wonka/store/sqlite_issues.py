@@ -3,38 +3,49 @@ finished, and forgetting an issue with its sub-issues."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Literal
 
 from wonka.git import IssueReference
 from wonka.plan.document import decode_plan, encode_plan
-from wonka.store import runs, sqlite_base
+from wonka.store import code_steps, issue_columns, runs, sqlite_base
 from wonka.store.sqlite_base import BY_REPOSITORY, REPOSITORY, SQLiteBase
 from wonka.workspace.log import FINISHED
 
-# The texts kept per issue, each in its own column.
-IssueText = Literal["log", "plan"]
 ISSUE = f"FROM {BY_REPOSITORY['issues']} WHERE {REPOSITORY} AND issues.number = ?"
 ISSUE_ID = f"SELECT issues.id {ISSUE}"
-_READ_ISSUE: dict[IssueText, str] = {
-    column: f"SELECT issues.{column} {ISSUE}" for column in ("log", "plan")
-}
-# A row without a log or plan is a marker, so the first text saved starts it.
-_SAVE_ISSUE: dict[IssueText, str] = {
-    column: (
-        f"INSERT INTO issues (repository_id, number, {column}, created_at, "  # noqa: S608
-        "updated_at) VALUES (?, ?, ?, ?, ?) "
+_READ_LOG = (
+    "SELECT issues.id, issues.updated_at, "
+    + ", ".join(f"issues.{column}" for column in issue_columns.COLUMNS)
+    + f" {ISSUE}"
+)
+# A row without a log or plan is a marker, so the first one saved starts it.
+_STARTED = (
+    "created_at = CASE WHEN issues.status IS NULL AND issues.plan IS NULL "
+    "THEN excluded.created_at ELSE issues.created_at END, "
+    "updated_at = excluded.updated_at"
+)
+
+
+def _upsert(columns: tuple[str, ...]) -> str:
+    """Save `columns` of an issue's row, adding the row if there is none."""
+    return (
+        "INSERT INTO issues (repository_id, number, created_at, updated_at, "  # noqa: S608
+        f"{', '.join(columns)}) VALUES (?, ?, ?, ?, {', '.join('?' * len(columns))}) "
         "ON CONFLICT (repository_id, number) DO UPDATE SET "
-        f"{column} = excluded.{column}, "
-        "created_at = CASE WHEN issues.log IS NULL AND issues.plan IS NULL "
-        "THEN excluded.created_at ELSE issues.created_at END, "
-        "updated_at = excluded.updated_at"
+        + "".join(f"{column} = excluded.{column}, " for column in columns)
+        + _STARTED
     )
-    for column in ("log", "plan")
-}
+
+
+_SAVE_LOG = _upsert(issue_columns.COLUMNS)
+_SAVE_PLAN = _upsert(("plan",))
+_FORGET = (
+    "UPDATE issues SET "  # noqa: S608
+    + "".join(f"{column} = NULL, " for column in issue_columns.COLUMNS)
+    + "plan = NULL WHERE id = ?"
+)
 
 
 class SQLiteIssues(SQLiteBase):
@@ -54,19 +65,12 @@ class SQLiteIssues(SQLiteBase):
         ).fetchone()
         return int(row[0])
 
-    def _issue_value(self, issue: IssueReference, column: IssueText) -> str | None:
-        with self._reading() as connection:
-            row = connection.execute(
-                _READ_ISSUE[column], (*self._names(issue.slug), issue.number)
-            ).fetchone()
-        return None if row is None else row[0]
-
     def _save(
         self,
         connection: sqlite3.Connection,
         issue: IssueReference,
-        column: IssueText,
-        value: str,
+        statement: str,
+        values: Sequence[object],
         now: str,
         updated_at: str | None = None,
     ) -> None:
@@ -74,8 +78,7 @@ class SQLiteIssues(SQLiteBase):
         says when."""
         repository = self._repository(connection, issue.slug)
         connection.execute(
-            _SAVE_ISSUE[column],
-            (repository, issue.number, value, now, updated_at or now),
+            statement, (repository, issue.number, now, updated_at or now, *values)
         )
 
     def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
@@ -88,46 +91,39 @@ class SQLiteIssues(SQLiteBase):
             rows = connection.execute(
                 "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
                 f"issues.number FROM {BY_REPOSITORY['issues']} WHERE {where} "
-                "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
-                "ORDER BY 1, issues.number",
+                f"AND {issue_columns.STORED} ORDER BY 1, issues.number",
                 names,
             ).fetchall()
         return [(slug, int(number)) for slug, number in rows]
 
     def log(self, issue: IssueReference) -> dict[str, object] | None:
-        """The log with its runs, which `runs` keeps, back in it."""
+        """The log, joined from its columns, with its runs, which `runs`
+        keeps, back in it."""
         with self._reading() as connection:
             row = connection.execute(
-                f"SELECT issues.id, issues.log {ISSUE}",
-                (*self._names(issue.slug), issue.number),
+                _READ_LOG, (*self._names(issue.slug), issue.number)
             ).fetchone()
-            if row is None or row[1] is None:
+            if row is None:
                 return None
-            log = json.loads(row[1])
-            if not isinstance(log, dict):
-                raise ValueError(
-                    f"The log of {issue.slug}#{issue.number} is no object."
-                )
-            runs.join(log, runs.read(connection, int(row[0])))
+            identifier, updated_at, *values = row
+            if values[issue_columns.COLUMNS.index("status")] is None:
+                return None
+            log = issue_columns.join(values, str(updated_at))
+            runs.join(log, runs.read(connection, int(identifier)))
         return log
 
     def save_log(self, issue: IssueReference, log: Mapping[str, object]) -> None:
-        """Save the log, its runs in `runs`, and when the issue finished: at
-        the first save of a merged or closed status, until a later save has
-        neither. The issue changed when the log's `updated_at` says."""
+        """Save the log's columns, the runs of it that changed, and when the
+        issue finished: at the first save of a merged or closed status, until
+        a later save has neither. The issue changed when the log's
+        `updated_at` says."""
         finished = log.get("status") in FINISHED
-        updated_at = log.get("updated_at")
         now = sqlite_base.now()
-        fields, rows = runs.split(f"{issue.slug}#{issue.number}", log)
+        name = f"{issue.slug}#{issue.number}"
+        fields, rows = runs.split(name, log)
+        values, updated_at = issue_columns.split(name, fields)
         with self._writing() as connection:
-            self._save(
-                connection,
-                issue,
-                "log",
-                json.dumps(fields),
-                now,
-                updated_at if isinstance(updated_at, str) else None,
-            )
+            self._save(connection, issue, _SAVE_LOG, values, now, updated_at)
             runs.save(connection, self._issue_row(connection, issue), rows)
             connection.execute(
                 "UPDATE issues SET finished_at = CASE WHEN ? "  # noqa: S608
@@ -136,13 +132,51 @@ class SQLiteIssues(SQLiteBase):
                 (finished, now, *self._names(issue.slug), issue.number),
             )
 
+    def add_code_step(
+        self, issue: IssueReference, step: Mapping[str, object], run: int | None
+    ) -> int:
+        with self._writing() as connection:
+            return code_steps.add(
+                connection,
+                f"{issue.slug}#{issue.number}",
+                self._issue_row(connection, issue),
+                run,
+                step,
+            )
+
+    def update_code_step(
+        self, issue: IssueReference, step_id: int, step: Mapping[str, object]
+    ) -> None:
+        with self._writing() as connection:
+            code_steps.update(
+                connection,
+                f"{issue.slug}#{issue.number}",
+                self._issue_row(connection, issue),
+                step_id,
+                step,
+            )
+
+    def code_steps(
+        self, issue: IssueReference
+    ) -> list[tuple[int | None, dict[str, object]]]:
+        with self._reading() as connection:
+            row = connection.execute(
+                ISSUE_ID, (*self._names(issue.slug), issue.number)
+            ).fetchone()
+            return [] if row is None else code_steps.read(connection, int(row[0]))
+
     def plan(self, issue: IssueReference) -> str | None:
-        document = self._issue_value(issue, "plan")
-        return None if document is None else decode_plan(document)
+        with self._reading() as connection:
+            row = connection.execute(
+                f"SELECT issues.plan {ISSUE}", (*self._names(issue.slug), issue.number)
+            ).fetchone()
+        return None if row is None or row[0] is None else decode_plan(row[0])
 
     def save_plan(self, issue: IssueReference, plan: str) -> None:
         with self._writing() as connection:
-            self._save(connection, issue, "plan", encode_plan(plan), sqlite_base.now())
+            self._save(
+                connection, issue, _SAVE_PLAN, (encode_plan(plan),), sqlite_base.now()
+            )
 
     def set_parent(self, issue: IssueReference, parent: IssueReference) -> None:
         with self._writing() as connection:
@@ -181,9 +215,9 @@ class SQLiteIssues(SQLiteBase):
                 "SELECT id FROM tree ORDER BY depth DESC",
                 (int(row[0]),),
             ).fetchall()
-            connection.executemany(
-                "UPDATE issues SET log = NULL, plan = NULL WHERE id = ?", tree
-            )
+            connection.executemany(_FORGET, tree)
+            # Deleted here, as a row kept for a lesson would keep them.
+            connection.executemany("DELETE FROM code_steps WHERE issue_id = ?", tree)
             connection.executemany("DELETE FROM runs WHERE issue_id = ?", tree)
             connection.executemany("DELETE FROM pull_requests WHERE issue_id = ?", tree)
             connection.executemany(
@@ -217,7 +251,7 @@ def drop_markers(connection: sqlite3.Connection, ids: Iterable[int]) -> None:
                 "SELECT parent_id FROM issues WHERE id = ?", (identifier,)
             ).fetchone()
             deleted = connection.execute(
-                "DELETE FROM issues WHERE id = ? AND log IS NULL AND plan IS NULL "
+                "DELETE FROM issues WHERE id = ? AND status IS NULL AND plan IS NULL "
                 "AND NOT EXISTS (SELECT 1 FROM lessons "
                 "WHERE lessons.source_issue_id = issues.id) "
                 "AND NOT EXISTS (SELECT 1 FROM issues AS child "

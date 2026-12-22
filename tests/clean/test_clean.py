@@ -10,6 +10,7 @@ from helpers import (
     StoredPlan,
     configure,
     container,
+    corrupt_log,
     messages,
     read_log,
     stamped,
@@ -21,7 +22,6 @@ from wonka.clean import command
 from wonka.git import AppError, GitError, PullRequestFile
 from wonka.settings import workspace_store
 from wonka.store.sqlite import SQLiteStore
-from wonka.workspace.log import LOG_VERSION
 
 
 def _folder(tmp_path: Path, number: int | str) -> Path:
@@ -38,7 +38,6 @@ def _status(folder: Path) -> str:
 
 def _log(folder: Path, pull_request: int | None = 7) -> None:
     data: dict[str, object] = {
-        "version": LOG_VERSION,
         "repository": "acme/widgets",
         "status": "pr_open",
     }
@@ -301,9 +300,9 @@ def test_clean_keeps_folders_without_a_usable_pull_request_log(
 ) -> None:
     folders = [_folder(tmp_path, number) for number in range(1, 6)]
     _log(folders[0], pull_request=None)
-    write_log(folders[2], {"version": LOG_VERSION, "pull_request": "none"})
-    write_log(folders[3], {"version": 99, "pull_request": {"number": 7}})
-    write_log(folders[4], {"version": LOG_VERSION, "pull_request": {}})
+    corrupt_log(folders[2])
+    write_log(folders[3], {"status": "pr_open", "pull_request": {"url": "none"}})
+    write_log(folders[4], {"status": "pr_open", "pull_request": {}})
 
     assert cli.main(["clean"]) == 0
 

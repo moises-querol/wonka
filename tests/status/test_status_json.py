@@ -5,12 +5,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from helpers import PULL_REQUEST_URL, StoredPlan, write_log
+from helpers import PULL_REQUEST_URL, StoredPlan, corrupt_log, write_log
 
 from wonka import cli
 from wonka.settings import workspace_store
 from wonka.table import count as short_count
-from wonka.workspace.log import LOG_VERSION
 
 SETTINGS = {"profile": "default", "effort": None}
 CHEAP = {"profile": "cheap", "effort": "low"}
@@ -55,7 +54,6 @@ def _round(number: int, review: dict[str, object] | None) -> dict[str, object]:
 def _merged_log() -> dict[str, object]:
     """A log whose plan call and two runs finished, and whose pull request merged."""
     return {
-        "version": LOG_VERSION,
         "status": "merged",
         "updated_at": "2026-12-01T10:00:00+00:00",
         "pull_request": {"number": 7, "url": PULL_REQUEST_URL},
@@ -156,8 +154,8 @@ def test_json_counts_only_the_finished_time_of_a_running_issue(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     log = {
-        "version": LOG_VERSION,
         "status": "testing",
+        "updated_at": "2026-12-01T09:03:00+00:00",
         "planning": [
             {
                 "usage": {},
@@ -183,7 +181,7 @@ def test_json_counts_only_the_finished_time_of_a_running_issue(
     [record] = printed(capsys)
     assert record["status"] == "testing"
     assert record["pull_request"] is None
-    assert record["updated_at"] is None
+    assert record["updated_at"] == "2026-12-01T09:03:00+00:00"
     assert record["seconds"] == 45
     assert (record["runs"], record["rounds"], record["steps"]) == (1, 1, 2)
     assert record["criteria"] is None
@@ -194,7 +192,7 @@ def test_json_leaves_out_finished_issues_unless_asked_for_all(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_log(_folder(tmp_path, 1), _merged_log())
-    write_log(_folder(tmp_path, 2), {"version": LOG_VERSION, "status": "planned"})
+    write_log(_folder(tmp_path, 2), {"status": "planned"})
 
     assert cli.main(["status", "--json"]) == 0
     assert [record["issue"] for record in printed(capsys)] == ["acme/widgets#2"]
@@ -211,12 +209,12 @@ def test_json_reports_bad_logs_and_lists_the_others(
 ) -> None:
     # A plan without a log, as an interrupted first `plan` may leave.
     StoredPlan(_folder(tmp_path, 1)).write_text("## Summary\n")
-    write_log(_folder(tmp_path, 2), {"version": 99, "status": "planned"})
+    corrupt_log(_folder(tmp_path, 2))
     write_log(
         _folder(tmp_path, 3),
-        {"version": LOG_VERSION, "status": "pr_open", "pull_request": 7},
+        {"status": "pr_open", "pull_request": {"number": 7}},
     )
-    write_log(_folder(tmp_path, 4), {"version": LOG_VERSION, "status": "planned"})
+    write_log(_folder(tmp_path, 4), {"status": "planned"})
 
     assert cli.main(["status", "--json"]) == 0
 
@@ -224,6 +222,5 @@ def test_json_reports_bad_logs_and_lists_the_others(
     assert records[0] == {"issue": "acme/widgets#1", "error": "log missing"}
     assert [set(record) for record in records[1:3]] == [{"issue", "error"}] * 2
     assert str(records[1]["error"]).startswith("log unreadable: ")
-    assert "log version 99" in str(records[1]["error"])
     assert records[3]["issue"] == "acme/widgets#4"
     assert records[3]["runs"] == 0

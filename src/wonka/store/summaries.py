@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from wonka.store import pull_requests
+from wonka.store.issue_columns import STORED
 from wonka.store.store import (
     EVERY_ISSUE,
     IssueSummary,
@@ -50,7 +51,6 @@ _REPOSITORY_ID = (
 )
 
 
-_SUMMARIZED = "(issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
 # A page scans `issues` first, by the index it names, whose condition it
 # repeats. A filter that can match a finished issue scans `issues_summarized`,
 # in the page's order where its columns lead: unnamed, the planner would sort
@@ -60,7 +60,7 @@ _SUMMARIZED = "(issues.log IS NOT NULL OR issues.plan IS NOT NULL)"
 _FROM = (
     "FROM issues INDEXED BY {index} CROSS JOIN repositories "
     "ON repositories.id = issues.repository_id "
-    f"{pull_requests.JOIN} WHERE repositories.host = ? AND {_SUMMARIZED}"
+    f"{pull_requests.JOIN} WHERE repositories.host = ? AND {STORED}"
     "{unfinished}"
 )
 _FROM_ANY = _FROM.format(index="issues_summarized", unfinished="")
@@ -305,7 +305,7 @@ def _grouped(
         f"SELECT counted.*, {_SLUG} FROM (SELECT issues.repository_id"  # noqa: S608
         f"{head}{''.join(sums)} FROM issues{indexed}"
         f"{' ' + pull_requests.JOIN if joined else ''} "
-        f"WHERE {_SUMMARIZED} AND {scope[0]} AND {condition} "
+        f"WHERE {STORED} AND {scope[0]} AND {condition} "
         "GROUP BY issues.repository_id) AS counted "
         "JOIN repositories ON repositories.id = counted.repository_id "
         "WHERE repositories.host = ?",

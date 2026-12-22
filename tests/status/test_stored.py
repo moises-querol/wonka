@@ -9,7 +9,22 @@ from helpers import ISSUE_URL, configure, write_log
 from wonka import cli
 from wonka.git import IssueReference
 from wonka.store import Lesson, Store, open_store
-from wonka.workspace.log import LOG_VERSION
+
+ISSUE = IssueReference("acme", "widgets", 42)
+UPDATED = "2026-01-01T00:00:00+00:00"
+
+
+def _step(name: str) -> dict[str, object]:
+    return {
+        "step": name,
+        "command": ["make", name],
+        "image": "python:3.13",
+        "exit_code": 0,
+        "timed_out": False,
+        "output_tail": "",
+        "started_at": UPDATED,
+        "finished_at": UPDATED,
+    }
 
 
 def _store(tmp_path: Path) -> Store:
@@ -23,25 +38,49 @@ def _learned(text: str, number: int, repository: str = "widgets") -> Lesson:
 def test_status_of_an_issue_prints_its_log_as_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    log = {"version": LOG_VERSION, "status": "pr_open", "runs": [{"run": 1}]}
+    log = {
+        "repository": "acme/widgets",
+        "issue": {"url": ISSUE_URL, "number": 42, "title": "Fix it"},
+        "status": "pr_open",
+        "updated_at": UPDATED,
+        "squashed": False,
+        "pull_request": {"number": 7, "url": "https://github.com/acme/widgets/pull/7"},
+        "criteria": [{"criterion": "It works.", "met": True, "evidence": "tests"}],
+        "runs": [
+            {
+                "run": 1,
+                "trigger": "plan",
+                "started_at": UPDATED,
+                "finished_at": None,
+                "outcome": None,
+                "rounds": [],
+            }
+        ],
+    }
     write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", log)
+    store = _store(tmp_path)
+    steps = [_step("install"), {**_step("program"), "exit_code": 1, "error": "x"}]
+    store.add_code_step(ISSUE, steps[0], None)
+    store.add_code_step(ISSUE, steps[1], 1)
 
     assert cli.main(["status", ISSUE_URL]) == 0
 
-    assert json.loads(capsys.readouterr().out) == log
+    # The code steps, kept apart from the log, are printed as part of it.
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {**log, "code_steps": steps}
+    assert "version" not in printed
 
 
 def test_status_of_an_issue_needs_no_model_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("OPENAI_API_KEY")
-    write_log(
-        tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1, "runs": []}
-    )
+    log = {"status": "new", "updated_at": UPDATED, "runs": []}
+    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", log)
 
     assert cli.main(["status", ISSUE_URL]) == 0
 
-    assert json.loads(capsys.readouterr().out) == {"version": 1, "runs": []}
+    assert json.loads(capsys.readouterr().out) == log
 
 
 def test_status_of_an_issue_wonka_never_took_is_refused(
@@ -57,7 +96,7 @@ def test_status_of_an_issue_takes_an_issue_on_the_configured_host(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[github]\nurl = "https://ghe.example.com"\n')
-    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1})
+    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", {"status": "new"})
 
     assert cli.main(["status", "https://ghe.example.com/acme/widgets/issues/42"]) == 0
     assert cli.main(["status", "acme/widgets#42"]) == 0
@@ -162,10 +201,9 @@ def test_status_lessons_are_text_not_json(capsys: pytest.CaptureFixture[str]) ->
 def test_status_of_an_issue_with_json_prints_the_same_log(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write_log(
-        tmp_path / "workspace" / "acme" / "widgets" / "42", {"version": 1, "runs": []}
-    )
+    log = {"status": "new", "updated_at": UPDATED, "runs": []}
+    write_log(tmp_path / "workspace" / "acme" / "widgets" / "42", log)
 
     assert cli.main(["status", ISSUE_URL, "--json"]) == 0
 
-    assert json.loads(capsys.readouterr().out) == {"version": 1, "runs": []}
+    assert json.loads(capsys.readouterr().out) == log

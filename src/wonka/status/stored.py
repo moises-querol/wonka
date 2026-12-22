@@ -12,11 +12,15 @@ from wonka.workspace.log import LessonKind
 
 
 def print_log(issue: str) -> int:
-    """Print the log of the issue a person named as JSON."""
+    """Print the log of the issue a person named as JSON, with the processes
+    that ran its code under `code_steps`, as a log once held them."""
     reference = IssueReference.read(issue, github_host())
-    log = workspace_store().log(reference)
+    store = workspace_store()
+    log = store.log(reference)
     if log is None:
         raise ValueError(f"{reference.url} has no log: Wonka never took it.")
+    if steps := store.code_steps(reference):
+        log["code_steps"] = [step for _, step in steps]
     print(json.dumps(log, indent=2))
     return 0
 

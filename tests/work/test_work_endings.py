@@ -29,7 +29,6 @@ from wonka.settings import workspace_store
 from wonka.store import IssueHeldError
 from wonka.store.sqlite import SQLiteStore
 from wonka.work import command as work_command
-from wonka.workspace.log import LOG_VERSION
 
 ISSUE = IssueReference("acme", "widgets", 42)
 URL = "https://github.com/acme/widgets/pull/7"
@@ -44,7 +43,6 @@ def folder(tmp_path: Path) -> Path:
     write_log(
         folder,
         {
-            "version": LOG_VERSION,
             "repository": "acme/widgets",
             "status": "pr_open",
             "updated_at": UPDATED,

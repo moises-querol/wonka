@@ -17,7 +17,6 @@ from wonka.config import RetentionSettings
 from wonka.git import IssueReference
 from wonka.store import Lesson, schema
 from wonka.store.sqlite import SQLiteStore
-from wonka.workspace.log import LOG_VERSION
 
 ZERO = "[retention]\nrecord_days = 0\nlessons = false\n"
 URL = "https://github.com/acme/widgets/issues"
@@ -36,7 +35,6 @@ def _log(folder: Path, status: str, updated_at: str = LONG_AGO) -> None:
     write_log(
         folder,
         {
-            "version": LOG_VERSION,
             "repository": "acme/widgets",
             "status": status,
             "pull_request": {"number": 7, "url": "https://example/pr"},
@@ -86,7 +84,7 @@ def test_an_unfinished_issue_past_both_limits_is_kept(
     without_pull_request = _folder(tmp_path, 43)
     write_log(
         without_pull_request,
-        {"version": LOG_VERSION, "status": "implementing", "updated_at": LONG_AGO},
+        {"status": "implementing", "updated_at": LONG_AGO},
     )
 
     assert cli.main(["clean", *(["--purge"] if purge else [])]) == 0
@@ -228,7 +226,7 @@ def test_the_caches_stay_while_another_issue_of_the_repository_is_held(
     finished = _folder(tmp_path, 1)
     _log(finished, "closed")
     starting = tmp_path / "workspace" / "acme" / "widgets" / "2"
-    write_log(starting, {"version": LOG_VERSION, "status": "new"})
+    write_log(starting, {"status": "new"})
 
     with StoredPlan(starting).hold():
         assert cli.main(["clean"]) == 0
@@ -309,7 +307,7 @@ def test_clean_deletes_database_copies_older_than_record_days(
     capsys: pytest.CaptureFixture[str],
     purge: bool,
 ) -> None:
-    _store(tmp_path).save_log(IssueReference("acme", "widgets", 1), {})
+    _store(tmp_path).save_log(IssueReference("acme", "widgets", 1), {"status": "new"})
     old = _backup(tmp_path, "0001", days=31)
     new = _backup(tmp_path, "0002", days=1)
     _at(monkeypatch, datetime.now(UTC))

@@ -296,9 +296,8 @@ budget.
 ### 5.2 The database schema
 
 Times are ISO 8601 UTC text. The `UK` columns of a table are unique together.
-A column marked "from log" is computed from the issue's JSON log, which stays
-the one source. Usage and history name their issue by number, so they outlive
-it.
+A column marked "JSON" holds a list or a larger document of the issue's log as
+JSON text. Usage and history name their issue by number, so they outlive it.
 
 ```mermaid
 erDiagram
@@ -312,6 +311,8 @@ erDiagram
     issues |o--o{ lessons : source_issue_id
     issues ||--o| pull_requests : issue_id
     issues ||--o{ runs : issue_id
+    issues ||--o{ code_steps : issue_id
+    runs |o--o{ code_steps : run_id
     last_clean {
         integer id PK
         text finished_at
@@ -365,22 +366,66 @@ erDiagram
         integer repository_id FK, UK
         integer number UK
         integer parent_id FK
-        text log
-        text plan
         text created_at
         text updated_at
         text finished_at
-        text title "from log"
-        text status "from log"
-        text branch "from log"
-        integer pull_request "from log"
-        text waiting "from log"
-        text waiting_phase "from log"
-        text waiting_next_step "from log"
-        text waiting_since "from log"
-        text issue_url "from log"
-        text pull_request_url "from log"
-        integer log_version "from log"
+        text code_repository
+        text status
+        text branch
+        text base
+        text base_reported
+        text plan_sha256
+        text issue_sha256
+        text head_commit
+        text ci_reviewed_commit
+        text draft_state
+        text draft_pending
+        boolean squashed
+        boolean merge_refused
+        integer bot_runs
+        text bot_stop
+        integer status_comment_id
+        integer retry_after_run
+        boolean cancelled
+        text notice
+        boolean issue_closed
+        boolean history_recorded
+        text closed_as_done
+        boolean fresh_branch
+        text repository_file_reported
+        integer issue_number
+        text issue_url
+        text title
+        integer pull_request
+        text pull_request_url
+        text waiting
+        text waiting_phase
+        text waiting_next_step
+        text waiting_since
+        text last_step
+        text last_step_started_at
+        text last_step_finished_at
+        text last_step_error
+        text reviewed_tree
+        text reviewed_plan_sha256
+        text measured_commit
+        text measured_size
+        text candidates "JSON"
+        text criteria "JSON"
+        text criteria_conflicts "JSON"
+        text addressed_comments "JSON"
+        text commands "JSON"
+        text reacted_mentions "JSON"
+        text planning "JSON"
+        text status_labels "JSON"
+        text settings "JSON"
+        text merge_queue "JSON"
+        text merged "JSON"
+        text merged_lessons "JSON"
+        text dependencies "JSON"
+        text decisions "JSON"
+        text superseded_work "JSON"
+        text plan
     }
     usage {
         integer issue_repository_id PK, FK
@@ -433,10 +478,44 @@ erDiagram
         text outcome
         text body
     }
+    code_steps {
+        integer id PK
+        integer issue_id FK
+        integer run_id FK
+        text step
+        text command "JSON"
+        text image
+        integer exit_code
+        boolean timed_out
+        text output_tail
+        text error
+        text started_at
+        text finished_at
+    }
     alembic_version {
         text version_num PK
     }
 ```
+
+- Each field of an issue's log is a column of `issues`, as
+  `store/issue_columns.py` lists them; migration `0016` moves them out of the
+  JSON column `log`, which it drops.
+  - A field of one value has a typed column, such as `status`; a small object
+    has one column per value, such as `last_step` and `last_step_error`; a list
+    or larger document is a JSON column, such as `criteria`.
+  - The typed columns come first, then the JSON ones, then `plan`, as SQLite
+    reads a row from its start.
+  - A row holds a log when `status` is not NULL; the partial indexes of
+    `issues` say `status IS NOT NULL OR plan IS NOT NULL`.
+  - `updated_at` is the log's `updated_at`, or when the plan was last saved
+    if that is later.
+  - `code_repository` is the log's `repository`, the one its changes go to.
+- `code_steps` holds each process that ran an issue's clone's code, one row
+  each; migration `0015` moves them out of the log, with no run.
+  - `run_id` is the run under way, or NULL for one outside any run, such as
+    an install or the baseline tests.
+  - Its indexes on `issue_id` and `run_id` let deleting an issue or a run find
+    its rows without a scan.
 
 - `last_pass` keeps when the last `work` pass finished, in one row.
 - `last_clean` keeps when the last clean-up started, by `work` or by `wonka
@@ -459,12 +538,16 @@ memory.
   token usage.
 - `status` decides what the next call does; `last_step` only names where the
   last call got to and any error it stopped on.
-- `code_steps` records every process Wonka runs of the clone's code. A
-  person's `wonka sandbox` session stays out of it.
+- The store keeps it in the columns of `issues` and the rows of `runs`, and
+  returns it as one JSON object; `wonka status <issue>` prints it.
+- Each process Wonka runs of the clone's code is a row of `code_steps`,
+  saved as it starts and again as it ends; no load or save of the log reads
+  or writes them. A person's `wonka sandbox` session stays out of it.
 - Saved command output is cut to its last 4000 characters, after removing the
   credentials Wonka can recognize; that is a net, not a boundary.
-- It is saved whole after every agent step and phase change, so a crash loses
-  at most one step. A log of another version is refused.
+- Its row and the runs that changed are saved in one transaction after every
+  agent step and phase change, so a crash loses at most one step. The schema
+  revision replaces a version of the log.
 - It records a profile of the plan, and of the pull request once merged. Both
   classify files by the same rules, so the two compare directly.
 - **The audit log** is what every implementation and review agent receives of

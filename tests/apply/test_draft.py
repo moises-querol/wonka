@@ -302,7 +302,7 @@ def test_a_change_github_applied_but_reported_as_failed_stays_wonkas(
     assert cli.main(["apply", str(published)]) == 0
 
     log = read_log(published)
-    assert (log["draft_state"], log["draft_pending"]) == ("draft", None)
+    assert (log["draft_state"], log.get("draft_pending")) == ("draft", None)
     github.checks_ran_on(log["head_commit"])
     assert cli.main(["apply", str(published)]) == 0
     assert github.drafts == [False, True, False]

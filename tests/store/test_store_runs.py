@@ -29,7 +29,11 @@ def _run(number: int, outcome: str | None = None) -> dict[str, object]:
 
 
 def _log(*runs: dict[str, object]) -> dict[str, object]:
-    return {"version": 1, "status": "implementing", "runs": list(runs)}
+    return {
+        "status": "implementing",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "runs": list(runs),
+    }
 
 
 def _stored(path: Path) -> list[tuple[object, ...]]:
@@ -42,14 +46,6 @@ def _stored(path: Path) -> list[tuple[object, ...]]:
         ).fetchall()
 
 
-def _log_text(path: Path, number: int) -> str:
-    with closing(sqlite3.connect(path)) as connection:
-        (text,) = connection.execute(
-            "SELECT log FROM issues WHERE number = ?", (number,)
-        ).fetchone()
-    return str(text)
-
-
 def test_a_log_s_runs_are_rows_and_read_back_in_run_order(tmp_path: Path) -> None:
     path = tmp_path / "wonka.db"
     store = SQLiteStore(path)
@@ -57,7 +53,6 @@ def test_a_log_s_runs_are_rows_and_read_back_in_run_order(tmp_path: Path) -> Non
 
     store.save_log(ISSUE, log)
 
-    assert '"runs"' not in _log_text(path, 42)
     assert [(row[2], row[3]) for row in _stored(path)] == [
         (1, "failed"),
         (2, "failed"),
@@ -126,7 +121,7 @@ def test_a_log_whose_runs_cannot_be_kept_is_refused(
     store.save_log(ISSUE, _log(_run(1)))
 
     with pytest.raises(ValueError, match=message):
-        store.save_log(ISSUE, {"status": "new", "runs": runs})
+        store.save_log(ISSUE, {**_log(), "runs": runs})
 
     assert store.log(ISSUE) == _log(_run(1))
 

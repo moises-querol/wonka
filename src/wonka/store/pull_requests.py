@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from typing import get_args
 
+from wonka.store.issue_columns import STORED
 from wonka.store.store import Checks, Mergeable, PullRequestCondition, Review
 
 # The condition's fields, in its order, which are also the row's columns.
@@ -28,15 +29,14 @@ JOIN = (
     "AND pull_requests.number = issues.pull_request"
 )
 # The pull request each unfinished issue's log records, read through the
-# `issues_unfinished` index; only their logs are read, for the repository
-# each pull request is in.
+# `issues_unfinished` index, with the repository each pull request is in.
 UNFINISHED = (
-    "SELECT repositories.owner, repositories.name, issues.number, "
-    "json_extract(issues.log, '$.repository'), issues.pull_request "
+    "SELECT repositories.owner, repositories.name, issues.number, "  # noqa: S608
+    "issues.code_repository, issues.pull_request "
     "FROM issues INDEXED BY issues_unfinished CROSS JOIN repositories "
     "ON repositories.id = issues.repository_id "
     "WHERE repositories.host = ? AND issues.finished_at IS NULL "
-    "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
+    f"AND {STORED} "
     "AND issues.pull_request IS NOT NULL "
     "ORDER BY repositories.owner, repositories.name, issues.number"
 )
@@ -78,7 +78,7 @@ def learn(
     """Keep what `change` makes of the issue's condition, as
     `Store.learn_pull_request` says; `name` is the issue in an error."""
     row = connection.execute(
-        "SELECT pull_request FROM issues WHERE id = ? AND log IS NOT NULL",
+        "SELECT pull_request FROM issues WHERE id = ? AND status IS NOT NULL",
         (issue_id,),
     ).fetchone()
     current = None if row is None else row[0]

@@ -11,7 +11,6 @@ from helpers import write_log
 from wonka import cli, settings
 from wonka.git import Check, Comment, GitError, IssueReference, PullRequest
 from wonka.store import PullRequestCondition
-from wonka.workspace.log import LOG_VERSION
 
 ISSUE = IssueReference("acme", "widgets", 42)
 HEAD = "b" * 40
@@ -31,7 +30,6 @@ def open_pull_request(tmp_path: Path, github: FakeGitHub) -> FakeGitHub:
     write_log(
         folder,
         {
-            "version": LOG_VERSION,
             "repository": "acme/widgets",
             "status": "pr_open",
             "pull_request": {"number": 7, "url": "https://example/pr"},

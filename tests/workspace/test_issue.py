@@ -18,7 +18,13 @@ from wonka.workspace.issue import (
     record_times,
     tokens,
 )
-from wonka.workspace.log import LOG_VERSION, Log, PlannedProfile, Status, StepTimes
+from wonka.workspace.log import (
+    CodeStep,
+    Log,
+    PlannedProfile,
+    Status,
+    StepTimes,
+)
 
 ISSUE = IssueReference("acme", "widgets", 42)
 
@@ -26,7 +32,7 @@ ISSUE = IssueReference("acme", "widgets", 42)
 def _log(tmp_path: Path) -> IssueLog:
     workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
     workspace.write_log(
-        cast(Log, {"version": LOG_VERSION, "issue": {"number": 42}, "runs": []})
+        cast(Log, {"status": "new", "issue": {"number": 42}, "runs": []})
     )
     return IssueLog.load(workspace)
 
@@ -44,7 +50,7 @@ def test_all_lists_the_issues_of_the_store_in_order(tmp_path: Path) -> None:
     for number in (10, 2):
         reference = IssueReference("acme", "widgets", number)
         IssueWorkspace.for_issue(tmp_path, reference).write_log(
-            cast(Log, {"version": LOG_VERSION})
+            cast(Log, {"status": "new"})
         )
     # A folder the store knows nothing of is no issue.
     (tmp_path / "acme" / "widgets" / "12").mkdir(parents=True)
@@ -59,7 +65,7 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
     workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
     assert workspace.read_log() is None
 
-    workspace.write_log(cast(Log, {"version": LOG_VERSION, "status": "planned"}))
+    workspace.write_log(cast(Log, {"status": "planned"}))
 
     log = workspace.read_log()
     assert log is not None
@@ -71,9 +77,7 @@ def test_log_round_trips_and_records_when_it_changed(tmp_path: Path) -> None:
 
 def test_writing_a_log_untouched_keeps_its_time(tmp_path: Path) -> None:
     workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
-    log = cast(
-        Log, {"version": LOG_VERSION, "updated_at": "2020-01-01T00:00:00", "runs": []}
-    )
+    log = cast(Log, {"status": "new", "updated_at": "2020-01-01T00:00:00", "runs": []})
 
     workspace.write_log(log, touch=False)
 
@@ -121,14 +125,6 @@ def test_a_log_that_holds_its_time_keeps_it_through_bookkeeping(
     assert saved["updated_at"] == "2020-01-01T00:00:00+00:00"
 
 
-def test_log_of_another_version_is_rejected(tmp_path: Path) -> None:
-    workspace = IssueWorkspace.for_issue(tmp_path, ISSUE)
-    workspace.store.save_log(ISSUE, {"version": 99})
-
-    with pytest.raises(ValueError, match="log version 99"):
-        workspace.read_log()
-
-
 def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     log = _log(tmp_path)
 
@@ -162,6 +158,48 @@ def test_issue_log_writes_every_change_at_once(tmp_path: Path) -> None:
     assert saved["runs"][0]["finished_at"]
     assert run["run"] == 1
     assert "planned" not in saved["runs"][0]
+
+
+def test_a_code_step_is_a_row_under_the_run_under_way_and_not_in_the_log(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+
+    def step(name: str) -> CodeStep:
+        return {
+            "step": name,
+            "command": [name],
+            "image": "python:3.13",
+            "exit_code": None,
+            "timed_out": False,
+            "output_tail": "",
+        }
+
+    with log.code_step(step("install")):
+        pass
+    log.begin_run("plan")
+    running = step("program")
+    with log.code_step(running):
+        assert log.workspace.store.code_steps(ISSUE)[-1] == (
+            1,
+            {**step("program"), "started_at": running.get("started_at")},
+        )
+        running["exit_code"] = 3
+    log.finish_run("failed", status="failed")
+    with pytest.raises(RuntimeError), log.code_step(step("module")):
+        raise RuntimeError
+
+    stored = log.workspace.store.code_steps(ISSUE)
+    assert [(run, entry["step"]) for run, entry in stored] == [
+        (None, "install"),
+        (1, "program"),
+        (None, "module"),
+    ]
+    assert stored[1][1] == running
+    assert all("finished_at" in entry for _, entry in stored)
+    saved = log.workspace.read_log()
+    assert saved is not None
+    assert "code_steps" not in saved
 
 
 def test_begin_run_records_the_planned_profile_it_is_given(tmp_path: Path) -> None:

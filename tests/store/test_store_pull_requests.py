@@ -36,7 +36,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
 
 
 def _save(store: Store, issue: IssueReference, pull_request: int | None) -> None:
-    log: dict[str, object] = {"version": 1, "status": "pr_open", "issue": {}}
+    log: dict[str, object] = {"status": "pr_open", "issue": {}}
     if pull_request is not None:
         log["pull_request"] = {"number": pull_request, "url": "u"}
     store.save_log(issue, log)

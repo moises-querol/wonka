@@ -10,6 +10,7 @@ from helpers import (
     PYTHON_IMAGE,
     FakeAgentRuns,
     StoredPlan,
+    code_steps,
     read_log,
     steps,
     verdict,
@@ -48,8 +49,9 @@ def test_a_run_records_each_process_that_ran_the_clones_code(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    log = read_log(plan)
-    (step,) = log["code_steps"]
+    assert "code_steps" not in read_log(plan)
+    ((run, step),) = code_steps(plan)
+    assert run is None  # The install comes before the run.
     assert step["step"] == "program"
     assert step["image"] == PYTHON_IMAGE
     assert step["exit_code"] == 3

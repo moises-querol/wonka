@@ -53,7 +53,7 @@ def test_an_issue_keeps_when_it_finished_until_it_reopens(store: Store) -> None:
     store.save_log(ISSUE, {"status": "closed"})
     finished = store.finished_at(ISSUE)
 
-    store.save_log(ISSUE, {"status": "closed", "note": "saved again"})
+    store.save_log(ISSUE, {"status": "closed", "notice": "saved again"})
     assert store.finished_at(ISSUE) == finished
 
     store.save_log(ISSUE, {"status": "pr_open"})
@@ -64,7 +64,7 @@ def test_lesson_repositories_lists_each_repository_with_a_lesson(
     store: Store,
 ) -> None:
     assert store.lesson_repositories() == []
-    store.save_log(IssueReference("acme", "other", 1), {})
+    store.save_log(IssueReference("acme", "other", 1), {"status": "new"})
     _archive_one(store, SLUG)
     store.add_archived_lessons(OTHER_SLUG, "review", lambda _: [_learned("- Never c.")])
 
@@ -88,12 +88,13 @@ def test_forgetting_a_repository_s_lessons_keeps_the_other_repositories(
 
 
 def test_forgetting_lessons_keeps_their_source_issue_s_log(store: Store) -> None:
-    store.save_log(ISSUE, {"status": "merged"})
+    log = {"status": "merged", "updated_at": "2026-01-01T00:00:00+00:00"}
+    store.save_log(ISSUE, log)
     _archive_one(store, SLUG)
 
     store.forget_lessons(SLUG)
 
-    assert store.log(ISSUE) == {"status": "merged", "runs": []}
+    assert store.log(ISSUE) == {**log, "runs": []}
     assert store.issues() == [(SLUG, 42)]
 
 
@@ -126,8 +127,8 @@ def test_forgetting_lessons_drops_the_issues_only_they_kept(tmp_path: Path) -> N
     """A forgotten issue a lesson named, and its parent, go with the lesson;
     a sub-issue with a log keeps its parent."""
     store = SQLiteStore(tmp_path / "wonka.db")
-    store.save_log(ISSUE, {})
-    store.save_log(CHILD, {})
+    store.save_log(ISSUE, {"status": "new"})
+    store.save_log(CHILD, {"status": "new"})
     store.set_parent(CHILD, ISSUE)
     store.add_lessons(SLUG, "implement", lambda _: [_learned("- Always a.", CHILD)])
     store.forget(ISSUE)
@@ -161,7 +162,7 @@ def _backup(store: SQLiteStore, revision: str, age: timedelta) -> Path:
 
 def test_forgetting_backups_deletes_those_older_than_the_date(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "wonka.db")
-    store.save_log(ISSUE, {})
+    store.save_log(ISSUE, {"status": "new"})
     old = _backup(store, "0001", timedelta(days=40))
     wal = old.with_name(old.name + "-wal")
     wal.write_bytes(b"wal")
@@ -177,10 +178,11 @@ def test_forgetting_backups_deletes_those_older_than_the_date(tmp_path: Path) ->
 
 def test_forgetting_every_backup_keeps_the_database(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "wonka.db")
-    store.save_log(ISSUE, {"status": "new"})
+    log = {"status": "new", "updated_at": "2026-01-01T00:00:00+00:00"}
+    store.save_log(ISSUE, log)
     backups = [_backup(store, revision, LATER) for revision in ("0001", "0002")]
 
     assert store.forget_backups() == [str(backup) for backup in backups]
 
     assert store.forget_backups() == []
-    assert store.log(ISSUE) == {"status": "new", "runs": []}
+    assert store.log(ISSUE) == {**log, "runs": []}

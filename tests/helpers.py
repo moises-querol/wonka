@@ -412,6 +412,26 @@ def read_log(issue: StoredPlan | Path) -> Any:
     return workspace.store.log(workspace.issue)
 
 
+def code_steps(issue: StoredPlan | Path) -> list[tuple[int | None, Any]]:
+    """The code steps of a planned issue, or of the issue whose folder is
+    given, each with the number of the run it ran in."""
+    workspace = issue_at(issue.parent if isinstance(issue, StoredPlan) else issue)
+    return workspace.store.code_steps(workspace.issue)
+
+
+def corrupt_log(folder: Path) -> None:
+    """Save a log for the issue of `folder` whose `criteria` is no JSON, as
+    no save could leave it, so reading it fails."""
+    workspace = issue_at(folder)
+    workspace.store.save_log(workspace.issue, {"status": "pr_open"})
+    store = cast(SQLiteStore, workspace.store)
+    with closing(sqlite3.connect(store.path)) as connection, connection:
+        connection.execute(
+            "UPDATE issues SET criteria = 'not json' WHERE number = ?",
+            (workspace.issue.number,),
+        )
+
+
 def write_log(issue: StoredPlan | Path, log: Any) -> None:
     """Replace the log of a planned issue, or of the issue whose folder is given."""
     workspace = issue_at(issue.parent if isinstance(issue, StoredPlan) else issue)

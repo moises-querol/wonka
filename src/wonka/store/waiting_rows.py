@@ -1,14 +1,13 @@
 """The SQL of the inbox: every unfinished issue that waits for a person.
 
-It reads only columns of `issues`: `waiting` is stored as each log is saved,
-and the other fields are computed from the log as each row is read, so only
-the waiting rows' logs are parsed, by SQLite, and none in Python.
+It reads only typed columns of `issues`, so no log is parsed.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
+from wonka.store.issue_columns import STORED
 from wonka.store.store import WaitingIssue
 from wonka.workspace.log import FINISHED
 
@@ -19,11 +18,11 @@ _WAITING = (
     "SELECT repositories.owner || '/' || repositories.name, issues.number, "  # noqa: S608
     "issues.title, issues.waiting, issues.waiting_phase, "
     "issues.waiting_next_step, issues.waiting_since, issues.issue_url, "
-    "issues.pull_request_url, issues.log_version "
+    "issues.pull_request_url "
     "FROM issues INDEXED BY issues_unfinished CROSS JOIN repositories "
     "ON repositories.id = issues.repository_id "
     "WHERE repositories.host = ? AND issues.finished_at IS NULL "
-    "AND (issues.log IS NOT NULL OR issues.plan IS NOT NULL) "
+    f"AND {STORED} "
     "AND issues.waiting IS NOT NULL "
     f"AND (issues.status IS NULL OR issues.status NOT IN "
     f"({', '.join('?' * len(FINISHED))})) "
@@ -45,7 +44,6 @@ def read(connection: sqlite3.Connection, host: str) -> list[WaitingIssue]:
             since=row[6],
             issue_url=row[7],
             pull_request_url=row[8],
-            log_version=row[9],
         )
         for row in rows
     ]

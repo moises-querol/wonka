@@ -13,7 +13,6 @@ from wonka import cli
 from wonka.git import Comment, GitError, PullRequestFile
 from wonka.store import HistoryRow
 from wonka.store.sqlite import SQLiteStore
-from wonka.workspace.log import LOG_VERSION
 
 USAGE = {"claude": {"input_tokens": 900, "output_tokens": 100}}
 
@@ -25,7 +24,6 @@ def _finished_issue(tmp_path: Path, status: str = "pr_open") -> Path:
     write_log(
         folder,
         {
-            "version": LOG_VERSION,
             "repository": "acme/widgets",
             "status": status,
             "pull_request": {"number": 7, "url": "https://example/pr"},
