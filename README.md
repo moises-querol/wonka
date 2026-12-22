@@ -153,7 +153,8 @@ guide's safety rules say what the container can reach.
 
 `wonka work` takes the next action on every open issue labelled `wonka`, and
 on the sub-issues it filed for them: it plans and implements new issues, and
-follows up on pull requests. `wonka serve` acts on GitHub webhooks as they
+follows up on pull requests. Once a day it also deletes what finished issues
+leave behind. `wonka serve` acts on GitHub webhooks as they
 arrive. Try a pass by hand:
 
 ```bash
@@ -176,7 +177,7 @@ it.
 | `wonka plan <issue-url>` | Writes and prints an issue's plan |
 | `wonka apply <issue-url>` | Carries out the plan, or follows up on its pull request |
 | `wonka work [<owner>/<repository>]` | Takes the next action on every issue labelled `wonka` |
-| `wonka status` | Lists the issues in progress, with their pull requests and tokens |
+| `wonka status [<issue-url>]` | Lists the issues in progress, with their pull requests and tokens, or prints one issue's log |
 
 `wonka --help` lists every command, and `wonka <command> --help` its options.
 The [user guide](https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md)

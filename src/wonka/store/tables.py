@@ -309,6 +309,16 @@ last_pass = sa.Table(
     sa.CheckConstraint("id = 1", name="id"),
 )
 
+# When the last clean-up finished, by `wonka clean` or a `work` pass, in the
+# only row.
+last_clean = sa.Table(
+    "last_clean",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("finished_at", sa.Text, nullable=False),
+    sa.CheckConstraint("id = 1", name="id"),
+)
+
 # One row per finished issue and model: derived data an estimate reads, which
 # the logs and GitHub can rebuild. It names its issue by number, not by an
 # `issues` row, so it outlives the issue's log and plan. `toolchains` is a

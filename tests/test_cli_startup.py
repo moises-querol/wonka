@@ -90,8 +90,8 @@ def test_reading_the_configuration_imports_no_model_sdk(module: str) -> None:
     [
         ["status"],
         ["usage"],
-        ["log", ISSUE_URL],
-        ["lessons", "acme/widgets"],
+        ["status", ISSUE_URL],
+        ["status", "--lessons", "acme/widgets"],
         ["db", "current"],
         ["clean"],
         ["--help"],
@@ -102,8 +102,8 @@ def test_a_command_that_calls_no_model_imports_no_model_sdk(argv: list[str]) -> 
     loaded, err = _loaded_sdks(RUN_CLI, *argv)
 
     assert loaded == []
-    # `log` of an issue Wonka never took fails, after running all the same.
-    expected = 2 if argv[0] == "log" else 0
+    # The log of an issue Wonka never took fails, after running all the same.
+    expected = 2 if ISSUE_URL in argv else 0
     assert err.splitlines()[-1] == f"exit {expected}"
 
 

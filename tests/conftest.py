@@ -47,6 +47,7 @@ from wonka.sandbox import output, podman
 from wonka.store import branch
 from wonka.toolchain import Toolchain
 from wonka.work import command as work_command
+from wonka.work import daily_clean
 from wonka.workspace import issue as issue_workspace
 
 
@@ -58,6 +59,17 @@ def no_dev_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch, "_dev", False)
     monkeypatch.setattr(branch, "checkout", lambda: None)
     monkeypatch.setattr(branch, "_announced", set())
+
+
+@pytest.fixture(autouse=True)
+def daily_cleans(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """The clean-ups a `work` pass ran, by their `purge`.
+
+    None runs for real, so a test of `work` sees only what its pass did.
+    """
+    ran: list[bool] = []
+    monkeypatch.setattr(daily_clean, "clean", lambda purge: ran.append(purge))
+    return ran
 
 
 @pytest.fixture(autouse=True)

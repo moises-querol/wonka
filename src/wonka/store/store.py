@@ -611,6 +611,14 @@ class Store(ABC):
         """When the last `work` pass finished, as ISO 8601 in UTC, if one has."""
 
     @abstractmethod
+    def record_clean(self, finished_at: datetime) -> None:
+        """Keep when the last clean-up finished. No issue changes."""
+
+    @abstractmethod
+    def last_clean(self) -> str | None:
+        """When the last clean-up finished, as ISO 8601 in UTC, if one has."""
+
+    @abstractmethod
     def forget_backups(self, before: datetime | None = None) -> list[str]:
         """Delete the copies of the state taken before its schema changed.
 

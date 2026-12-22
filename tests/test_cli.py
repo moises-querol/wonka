@@ -74,6 +74,10 @@ def test_help_lists_every_command_and_flag(
             line.split()[:1] == [command] and len(line.split()) > 1
             for line in out.splitlines()
         ), f"{command} is not listed with a summary"
+    # Their output moved to `status <issue-url>` and `status --lessons`.
+    assert not any(
+        line.split()[:1] in (["log"], ["lessons"]) for line in out.splitlines()
+    )
     assert "  -v, --version   version for wonka\n" in out
     assert out.endswith(
         'Use "wonka [command] --help" for more information about a command.\n'

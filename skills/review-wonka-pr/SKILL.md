@@ -79,7 +79,7 @@ gh pr view <n> -R <repo> --json number,title,url,author,headRefName,headRefOid,b
   latest review judged each:
 
   ```bash
-  wonka log <issue-url> | jq '[.runs[]?.rounds[]? | .review? | select(. != null)] | last | .criteria[]? | {criterion: .criterion, met: .met, evidence: .evidence}'
+  wonka status <issue-url> | jq '[.runs[]?.rounds[]? | .review? | select(. != null)] | last | .criteria[]? | {criterion: .criterion, met: .met, evidence: .evidence}'
   ```
 
   Without `jq`, read the same fields from the JSON with `python3`.

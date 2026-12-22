@@ -752,11 +752,19 @@ class SQLiteStore(Store):
 
     def record_pass(self, finished_at: datetime) -> None:
         with self._writing() as connection:
-            pass_rows.record(connection, finished_at)
+            pass_rows.record(connection, "last_pass", finished_at)
 
     def last_pass(self) -> str | None:
         with self._reading() as connection:
-            return pass_rows.last(connection)
+            return pass_rows.last(connection, "last_pass")
+
+    def record_clean(self, finished_at: datetime) -> None:
+        with self._writing() as connection:
+            pass_rows.record(connection, "last_clean", finished_at)
+
+    def last_clean(self) -> str | None:
+        with self._reading() as connection:
+            return pass_rows.last(connection, "last_clean")
 
     def forget_backups(self, before: datetime | None = None) -> list[str]:
         return schema.forget_backups(self.path, before)

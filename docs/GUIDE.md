@@ -1277,19 +1277,17 @@ For Rust, Wonka runs `cargo add` and `cargo update` on the base branch's
 
 ### 9.1 On a server
 
-The repository's `deploy/` folder holds five systemd units:
+The repository's `deploy/` folder holds three systemd units:
 
 | Unit | Does |
 | --- | --- |
 | `wonka-serve.service` | Runs `wonka serve` and restarts it when it fails |
 | `wonka-work.timer` | Starts `wonka-work.service`, one `wonka work` pass, every 10 minutes |
-| `wonka-clean.timer` | Starts `wonka-clean.service`, one `wonka clean`, once a day; when the host was off at midnight, at the next boot |
 
-- systemd never starts a pass while the last one runs, so the timers need no
+- systemd never starts a pass while the last one runs, so the timer needs no
   `flock`.
-- `wonka clean` deletes what finished issues leave once
-  [Data Wonka keeps](#13-data-wonka-keeps) says it is due; it skips an issue that a
-  running `work` or `serve` step holds.
+- No unit runs `wonka clean`: a `work` pass cleans up once a day, as
+  [Clean up](#124-clean-up) says.
 - They are user units, not system ones, because the sandbox is rootless Podman
   run as the user Wonka works as.
 - They run `~/.local/bin/wonka` from that user's home folder and set no paths,
@@ -1333,13 +1331,13 @@ On a Debian or Ubuntu host:
    mkdir -p ~/.config/systemd/user
    cp ~/wonka-src/deploy/wonka-* ~/.config/systemd/user/
    systemctl --user daemon-reload
-   systemctl --user enable --now wonka-serve.service wonka-work.timer wonka-clean.timer
+   systemctl --user enable --now wonka-serve.service wonka-work.timer
    ```
 
 4. Check that they run:
 
    ```bash
-   systemctl --user status wonka-serve.service wonka-work.timer wonka-clean.timer
+   systemctl --user status wonka-serve.service wonka-work.timer
    curl -i http://127.0.0.1:8080/healthz
    ```
 
@@ -1355,8 +1353,7 @@ On a Debian or Ubuntu host:
 | --- | --- |
 | The log of `serve` | `journalctl --user -u wonka-serve` |
 | The log of `work` | `journalctl --user -u wonka-work` |
-| The log of `clean` | `journalctl --user -u wonka-clean` |
-| When the next pass and clean run | `systemctl --user list-timers` |
+| When the next pass runs | `systemctl --user list-timers` |
 
 [Read the log of a pass](#94-read-the-log-of-a-pass) explains the lines.
 
@@ -1481,11 +1478,10 @@ folder. With `[github]` `repositories` set, one line covers them all:
 
 ```cron
 */10 * * * * flock -n /tmp/wonka-work.lock /home/ubuntu/.local/bin/wonka work >> /home/ubuntu/wonka-work.log 2>&1
-0 4 * * * /home/ubuntu/.local/bin/wonka clean >> /home/ubuntu/wonka-work.log 2>&1
 ```
 
-The second line deletes the clones of finished issues each day, so they do not
-fill the disk.
+A pass also cleans up once a day, as [Clean up](#124-clean-up) says, so the
+clones of finished issues do not fill the disk.
 
 A reboot or a killed call leaves sandbox containers behind; `wonka` clears
 them by itself (see [Safety](#14-safety)).
@@ -1663,8 +1659,8 @@ database for the repository the issue changed, in one of two kinds:
 - Every agent follows them, and the review checks the review lessons as one
   more criterion.
 
-`wonka lessons <owner>/<repository>` prints a repository's lessons of each
-kind. They cannot be edited for now. Wonka keeps at most 40 of each kind.
+`wonka status --lessons <owner>/<repository>` prints a repository's lessons
+of each kind. They cannot be edited for now. Wonka keeps at most 40 of each kind.
 
 ### 10.2 How lessons are compiled
 
@@ -1703,11 +1699,11 @@ result, review verdict, and commit.
 
 #### 11.1.1 The issue's log
 
-Follow a run in the issue's log as it is written. `wonka log <issue-url>`
+Follow a run in the issue's log as it is written. `wonka status <issue-url>`
 prints it as JSON:
 
 ```bash
-wonka log https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
+wonka status https://github.com/acme/widgets/issues/42 | jq '{status, updated_at}'
 ```
 
 - `status` is the current phase, such as `implementing`, `testing`, or
@@ -1745,7 +1741,7 @@ prompt cache (`input_token_details.cache_read` and `cache_creation`), and
 `output_tokens` includes reasoning tokens. Add them up with:
 
 ```bash
-wonka log https://github.com/<owner>/<repository>/issues/<number> \
+wonka status https://github.com/<owner>/<repository>/issues/<number> \
   | jq '[.. | objects | select(has("input_tokens"))]
     | {input_tokens: (map(.input_tokens) | add), output_tokens: (map(.output_tokens) | add)}'
 ```
@@ -2000,7 +1996,7 @@ wonka db downgrade <rev>    # take it back to an older <rev>, or to base
 
 #### 12.3.2 Go back to an older Wonka
 
-1. Stop `wonka serve` and the `work` and `clean` timers.
+1. Stop `wonka serve` and the `work` timer.
 2. Run `wonka db downgrade <rev>` with the newer Wonka, naming the revision the
    older Wonka's `wonka db current` printed as its head.
 3. Install the older Wonka and start them again.
@@ -2012,7 +2008,15 @@ naming both revisions and exits 1.
 ### 12.4 Clean up
 
 `wonka clean` looks up the pull request of each issue not yet finished, and
-deletes what [Data Wonka keeps](#13-data-wonka-keeps) says is due. It also:
+deletes what [Data Wonka keeps](#13-data-wonka-keeps) says is due.
+
+- `wonka work` runs the same clean-up after a pass has taken its issues, when
+  none ran in the last 24 hours, by `work` or by `wonka clean`.
+- A clean-up that fails in `work` is logged, fails neither the pass nor its
+  issues, and runs again a day later.
+- Run `wonka clean` yourself to clean up now, or with `--purge`.
+
+The clean-up also:
 
 - reads the checks, reviews, and mergeability of each pull request still open
   from GitHub, which replace what `serve` recorded;
@@ -2148,8 +2152,8 @@ lessons as above, database copies older than `record_days`, and the caches of a
 repository with no issue folder left. With `--purge`, every finished issue's
 folder and records are due at once, and every database copy goes.
 
-The `deploy/` timer runs `clean` once a day, so records expire within a day of
-their limit.
+A `work` pass cleans up once a day, so records expire within a day of their
+limit.
 
 ### 13.4 What model providers keep
 
@@ -2335,8 +2339,8 @@ labelling and commenting on GitHub yourself.
   shows Wonka working on.
 - **With neither,** everything below still works from `gh` alone, except
   the estimate, logs and lessons.
-- **Reads only.** Through the command it runs only `status --json`, `log`,
-  `lessons`, `estimate` and `doctor`; it never starts `work` or `serve`,
+- **Reads only.** Through the command it runs only `status`, `estimate` and
+  `doctor`; it never starts `work` or `serve`,
   edits config or lessons, merges, or approves.
 
 #### 15.3.1 Prompts to try
@@ -2366,8 +2370,8 @@ GitHub. It sets up as "Manage Wonka from your agent" says, and posts as you.
   `## For a person` steps; and the diff. It checks out nothing and runs no
   tests.
 - **Where the criteria come from.** With `WONKA_COMMAND` set, or `wonka` on
-  `PATH`, from the plan in the issue's `wonka log`, with any amendments
-  people's comments made; otherwise from the issue body's
+  `PATH`, from the plan in the issue's log, `wonka status <issue-url>`, with
+  any amendments people's comments made; otherwise from the issue body's
   `## Acceptance criteria`. The summary says which.
 - **What it flags.** Changes no criterion asks for, criteria no change
   addresses, and changed files outside the scope the issue names.

@@ -64,6 +64,7 @@ from wonka.targets import (
 )
 from wonka.work.commands import take_commands
 from wonka.work.credit import pause_reason, recording_outage
+from wonka.work.daily_clean import clean_when_due
 from wonka.work.endings import record_endings
 from wonka.work.in_review import InReview, Place
 from wonka.work.status import Situation, last_failure, publish
@@ -719,6 +720,7 @@ def _run(args: argparse.Namespace, yolo: bool) -> int:
             )
             failures = 1
     store.record_pass(datetime.now(UTC))
+    clean_when_due(store)
     return 1 if failures else 0
 
 
