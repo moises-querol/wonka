@@ -14,6 +14,12 @@ from wonka.agent import complete
 from wonka.apply.commit import commit_message, unfenced, usable_subject
 from wonka.apply.draft import status_note
 from wonka.apply.issues import issue_list, opened_issues
+from wonka.apply.notice import (
+    finished_notice,
+    unfinished_notice,
+    with_section,
+    write_notice,
+)
 from wonka.apply.replies import answer, reply_texts
 from wonka.apply.split_links import SplitLinks, split_links, with_split_links
 from wonka.apply.work import Work
@@ -28,18 +34,13 @@ from wonka.plan.sections import (
     split_section,
 )
 from wonka.settings import draft_mode, github_host
+from wonka.workspace.audit import deciding_runs
 from wonka.workspace.log import IssueDetails
 
 logger = logging.getLogger(__name__)
 REFACTOR_NOTE = (
     "A separate commit cleans up the implementation without changing its behavior."
 )
-UNFINISHED_NOTE = (
-    "**Unfinished.** Wonka stopped before the work met its plan, since more "
-    "rounds would most likely fail the same way. This pull request stays a "
-    "draft until the work is finished; what is still unmet follows."
-)
-
 # Around Wonka's own part on packages, to replace it later.
 PACKAGES_START = "<!-- wonka:packages -->"
 PACKAGES_END = "<!-- /wonka:packages -->"
@@ -219,17 +220,34 @@ def _describe_packages(
 
     def rewrite() -> None:
         body = github.pull_request_body(slug, number)
-        start, found, rest = body.partition(PACKAGES_START)
-        _, closed, after = rest.partition(PACKAGES_END)
-        if found and closed:
-            body = f"{start}{section}{after}"
-        else:
-            body = f"{body.rstrip()}\n\n{section}"
-        github.edit_pull_request_body(slug, number, body)
+        github.edit_pull_request_body(
+            slug, number, with_section(body, PACKAGES_START, PACKAGES_END, section)
+        )
 
     if bot.attempt("list the packages in the pull request", rewrite):
         record["described"] = digest(section)
         work.log.save()
+
+
+def _renew_notice(
+    work: Work,
+    github: GitHub,
+    slug: str,
+    pull_request: PullRequest,
+    unfinished: str | None,
+) -> None:
+    """Say in the description what the pushed head still fails, or that the
+    work the last run left unfinished is now done."""
+    head = work.repository.head_commit()
+    if unfinished:
+        write_notice(
+            github, slug, pull_request.number, unfinished_notice(unfinished, head)
+        )
+        return
+    earlier = deciding_runs(work.log.data["runs"][:-1])
+    if not earlier or earlier[-1]["outcome"] != "stalled":
+        return
+    write_notice(github, slug, pull_request.number, finished_notice(head), replace=True)
 
 
 def publish(
@@ -257,7 +275,7 @@ def publish(
         if refactored:
             notes.append(REFACTOR_NOTE)
         if unfinished:
-            notes.append(f"{UNFINISHED_NOTE}\n\n{unfinished}")
+            notes.append(unfinished_notice(unfinished, repository.head_commit()))
         if opened:
             notes.append(f"{OPENED_NOTE}\n\n{issue_list(opened)}")
         if packages := _packages(work):
@@ -285,6 +303,7 @@ def publish(
         _supersede(work, github, slug, created)
         return created
     _describe_packages(work, github, slug, target)
+    _renew_notice(work, github, slug, target, unfinished)
     if work.comments:
         status = status_note(github, repository, slug, target, work.log, work.plan)
         with work.model_call("reply") as call:

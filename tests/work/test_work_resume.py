@@ -95,6 +95,8 @@ def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     assert notice[0] == 7
     assert "Comment here with what to change" in notice[1]
     assert "still broken" in notice[1]
+    assert f"Judged at commit {log['head_commit']}." in notice[1]
+    assert f"Judged at commit {log['head_commit']}." in created["body"]
     agent_runs.forget()
     capsys.readouterr()
 
@@ -103,7 +105,7 @@ def test_an_unfinished_run_is_resumed_then_published_as_a_draft(
     assert agent_runs.requests == []
     assert (
         "The work stopped unfinished; it goes on once a person comments on "
-        "https://github.com/acme/widgets/pull/7."
+        "https://github.com/acme/widgets/pull/7 or pushes to its branch."
     ) in capsys.readouterr().out
 
 
@@ -347,6 +349,10 @@ def test_a_person_s_comment_on_the_draft_resumes_the_stopped_work(
     assert log["runs"][-1]["trigger"] == "pr_comments"
     assert log["runs"][-1]["outcome"] == "published"
     assert "Rename it to `answer`." in agent_runs.requests[0]
+    # The notice in the description says the work is now done, at which commit.
+    body = github.bodies[7]
+    assert f"criterion is now met at commit {log['head_commit']}" in body
+    assert "**Unfinished.**" not in body
 
 
 def test_planning_again_starts_a_new_pull_request_and_closes_the_old_one(

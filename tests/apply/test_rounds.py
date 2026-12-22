@@ -313,6 +313,7 @@ def test_a_round_that_changes_nothing_stops_the_work_as_a_draft(
     assert log["runs"][0]["outcome"] == "stalled"
     assert log["status"] == "pr_open"
     assert log["draft_state"] == "draft"
+    assert f"Judged at commit {log['head_commit']}." in created["body"]
     assert "pull request stays a draft" in capsys.readouterr().err
 
 

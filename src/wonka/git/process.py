@@ -54,6 +54,10 @@ class GitError(Exception):
     """A git or GitHub CLI command failed."""
 
 
+class NotFoundError(GitError):
+    """GitHub answered 404: what the request names does not exist, or is hidden."""
+
+
 class UnavailableError(GitError):
     """GitHub kept failing or giving no answer until the retries were spent."""
 

@@ -116,7 +116,7 @@ base branch, not on one of your issues.
 - **Sees the pull request through.** It runs the repository's tests,
   type-checks its TypeScript, answers review comments, and fixes failed CI
   checks and conflicts. Work it cannot finish becomes a draft that lists what
-  is unmet.
+  is unmet, checked again when you push a fix.
 - **Follows your rules and learns your repository**, from `AGENTS.md`,
   `CONTRIBUTING.md`, and your Agent Skills, and from mistakes caught in review,
   which become lessons for later issues.

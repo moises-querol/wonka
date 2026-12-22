@@ -7,6 +7,7 @@ from typing import cast, get_args
 import pytest
 
 from wonka.apply import rounds
+from wonka.apply.recheck import RECHECK
 from wonka.git import IssueReference
 from wonka.workspace.budget import spent_tokens
 from wonka.workspace.issue import (
@@ -202,7 +203,12 @@ def test_every_status_has_a_log_message() -> None:
 
 
 def test_every_reason_for_a_run_or_round_has_plain_words() -> None:
-    reasons = {*rounds._REASONS, rounds.CONFLICTS_CHECK, rounds.MERGE_QUEUE_CHECK}
+    reasons = {
+        *rounds._REASONS,
+        rounds.CONFLICTS_CHECK,
+        rounds.MERGE_QUEUE_CHECK,
+        RECHECK,
+    }
 
     assert set(CAUSES) == reasons
 

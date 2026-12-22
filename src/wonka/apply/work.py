@@ -11,11 +11,18 @@ from langchain.tools import BaseTool
 from wonka import agent, prompts
 from wonka.agent import AgentProgress
 from wonka.apply.cancel import CancelledError
-from wonka.apply.dependencies import install
-from wonka.git import Check, Comment, Repository
+from wonka.apply.dependencies import UncheckedError, install
+from wonka.git import (
+    Check,
+    Comment,
+    GitError,
+    Repository,
+    UnreachableError,
+    is_passing,
+)
 from wonka.guidelines import guidelines_section
 from wonka.lessons import Lessons
-from wonka.models import ModelFactory
+from wonka.models import ModelFactory, is_out_of_credit, is_unavailable
 from wonka.providers import ModelSettings
 from wonka.settings import (
     agent_timeout,
@@ -28,12 +35,33 @@ from wonka.tools import repository_tools
 from wonka.workspace.audit import audit_log
 from wonka.workspace.budget import daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
-from wonka.workspace.log import AgentEntry, Log, ModelCall, new_model_call
+from wonka.workspace.log import (
+    OUT_OF_CREDIT,
+    UNAVAILABLE,
+    AgentEntry,
+    Log,
+    ModelCall,
+    new_model_call,
+)
 from wonka.workspace.usage import record_usage
 
 
 class DailyBudgetError(Exception):
     """Its repository reached the day's token limit, so no run goes on now."""
+
+
+def failed_outcome(error: BaseException) -> str:
+    """The outcome of a run an error ended: whether the model account ran out,
+    a third party stopped it for now, or the work failed."""
+    if is_out_of_credit(error):
+        return OUT_OF_CREDIT
+    if (
+        isinstance(error, (UnreachableError, UncheckedError))
+        or (isinstance(error, GitError) and is_passing(error))
+        or is_unavailable(error)
+    ):
+        return UNAVAILABLE
+    return "error"
 
 
 def latest_report(log: Log) -> str:

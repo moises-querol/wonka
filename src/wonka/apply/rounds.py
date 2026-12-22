@@ -384,7 +384,7 @@ def test_and_review(
     return result, [verdict for verdict in verdicts if not verdict["met"]]
 
 
-def _failure(
+def unfinished_failure(
     tests: Tests, unmet: Sequence[Criterion], conflicts: Sequence[str] = ()
 ) -> str | None:
     """Say what still fails after the tests and review, or None when nothing does.
@@ -465,7 +465,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
             earlier = _earlier_review(work, work.repository.working_tree())
         reviewed, update = earlier or (None, None)
         tests, unmet = test_and_review(work, checked, reviewed, update)
-        if _failure(tests, unmet, conflicts) is None:
+        if unfinished_failure(tests, unmet, conflicts) is None:
             return None
     reason = trigger
     failure = ""
@@ -485,7 +485,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         )
         tests, unmet = test_and_review(work, entry, *(earlier or (None, None)))
         work.check_cancelled()
-        failure = _failure(tests, unmet, conflicts)
+        failure = unfinished_failure(tests, unmet, conflicts)
         if failure is None:
             return None
         reason = "test_failures" if tests["exit_code"] != 0 else "review_failures"

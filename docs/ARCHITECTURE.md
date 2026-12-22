@@ -710,6 +710,31 @@ A refactor agent then gets one attempt at the code the change added:
   only at what the refactor touched.
 - It does not run when the work only addresses comments, checks, or conflicts.
 
+### 7.12 Re-checking a person's push
+
+Work that stopped unfinished waits on its draft. When a trusted person pushes to
+its branch, `apply/recheck.py` judges the new head once, with no agent.
+
+- **When.** The pull request is a draft, the latest run that ended the rounds
+  stalled, and its head is not the commit the log records as `head_commit`.
+  Every run of Wonka's that pushes records its head, so its own pushes are never
+  judged.
+- **Who pushed.** It is read from GitHub's activity of the repository, never the
+  delivery. A bot's push is not judged.
+- **Trust.** The pusher's login, or role, is trusted as a commenter's would be.
+  The owner is `OWNER`; an organization's outside collaborators are
+  `COLLABORATOR`, and its other accounts with access are `MEMBER`; anyone with
+  access to a user's repository is `COLLABORATOR`.
+- **The run.** Its trigger is `recheck`, and its one round, of input `recheck`,
+  runs the tests and review as the end of a round does. Nothing is committed or
+  pushed.
+- **Done.** The run is `published`, and the call goes on as one with nothing to
+  do, which marks a green draft ready as the draft setting says.
+- **Still unfinished.** The run is `stalled` and lists what still fails.
+- **Either way** the run records the judged commit as `head_commit`, so the same
+  head is judged once. A cancel or a spent daily budget starts no run, so a later
+  call judges it.
+
 ## 8. Installing packages
 
 ### 8.1 Install
@@ -1029,6 +1054,10 @@ No answer only suspends it, until OSV answers or a person accepts `no_osv`.
   else's push is never overwritten.
 - The first push opens the pull request, and a pull request replacing an earlier
   one closes it.
+- The description of work that stopped unfinished holds a notice, between
+  `<!-- wonka:unfinished -->` markers, of what still fails at the commit it
+  judged. Each later run that pushes, and each re-check, replaces it: with what
+  still fails, or with the commit at which every criterion is met.
 
 ### 9.2 Keep earlier verdicts
 
@@ -1158,7 +1187,8 @@ that has no plan, and otherwise runs `apply`. Three situations stop it first:
 - a cancelled issue;
 - a plan that is not to be carried out;
 - work that stopped unfinished, which only a person's new comment resumes, so bots,
-  CI, and conflicts spend nothing.
+  CI, and conflicts spend nothing. A trusted person's push is only re-checked, as
+  [Re-checking a person's push](#712-re-checking-a-persons-push) says.
 
 ### 11.3 Parallel issues
 
@@ -1293,7 +1323,8 @@ thread calls neither GitHub nor the database:
 The routing thread takes deliveries one at a time, in the order they came, and
 works out which issues each concerns from as little of the payload as it can:
 a label, a comment, a pull request's branch, a finished check or status, a
-closed pull request, or a push to the base branch.
+closed pull request, a person's push to a pull request, or a push to the base
+branch.
 
 - **Sub-issues.** One Wonka filed counts as labelled.
   - Its deliveries also queue its parent, so the parent's status follows.
@@ -1305,6 +1336,9 @@ closed pull request, or a push to the base branch.
   branch's issue alone, and `apply` records the ending, as
   [Pull request endings](#132-pull-request-endings) says. A step that stops before `apply`
   leaves it to the next `work` pass.
+- **Pushes to a pull request.** A `synchronize` a person's account sent, to a
+  branch under the prefix, queues that branch's issue alone. The action reads who
+  pushed from GitHub and decides whether to re-check.
 - **Failures.** A failure is printed and never stops the thread.
   - A `GitError` is retried with a doubling delay a fixed number of times, then
     the delivery is dropped. Any other failure drops it at once.
@@ -1663,7 +1697,8 @@ restart.
 
 - It only chooses which issues get an action, which comment to read back from GitHub to
   recognise a cancel, and the checks, review, and mergeability recorded for a pull
-  request in the store.
+  request in the store. Whether a person sent a push only chooses its issue: the
+  action reads the pusher from GitHub.
 - Of those states, only enum values parsed from known fields are kept, dated when `serve`
   learned them.
 - The action reads everything else from GitHub, so a delivery cannot put text in front of

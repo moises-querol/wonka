@@ -16,23 +16,18 @@ from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
 from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
-from wonka.apply.draft import (
-    awaits_green,
-    hold,
-    measure,
-    merge,
-    no_checks_passed,
-    release,
-)
-from wonka.apply.ending import record_ending, record_merge
+from wonka.apply.draft import hold
+from wonka.apply.ending import record_ending
+from wonka.apply.idle import report_idle
 from wonka.apply.issues import open_requested
-from wonka.apply.learn import learn, learn_merged
+from wonka.apply.learn import learn
 from wonka.apply.merge_queue import pending_fix, take_fix, waits_in_queue
 from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
+from wonka.apply.recheck import recheck, to_recheck
 from wonka.apply.refactor import discard_unfinished, refactor
 from wonka.apply.rounds import Unfinished, run_rounds, run_tests
-from wonka.apply.work import DailyBudgetError, Work
+from wonka.apply.work import DailyBudgetError, Work, failed_outcome
 from wonka.clean.retention import finish
 from wonka.dependencies.record import waits
 from wonka.environment import check_baseline, recording
@@ -40,7 +35,6 @@ from wonka.git import (
     Account,
     Check,
     Comment,
-    GitError,
     GitHub,
     Issue,
     IssueReference,
@@ -48,12 +42,9 @@ from wonka.git import (
     Repository,
     RepositoryReference,
     Trust,
-    UnreachableError,
-    is_passing,
 )
 from wonka.issue_base import check_kept_base
 from wonka.model_errors import explained
-from wonka.models import is_out_of_credit, is_unavailable
 from wonka.output import print_warning
 from wonka.plan.sections import (
     SPLIT,
@@ -91,8 +82,6 @@ from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
 from wonka.workspace.log import (
     BUDGET,
     INTERRUPTED,
-    OUT_OF_CREDIT,
-    UNAVAILABLE,
     UPDATED,
     StepTimes,
     has_open_pull_request,
@@ -280,15 +269,6 @@ def _trigger(
     return "conflicts" if conflicted else None
 
 
-def _passing(error: BaseException) -> bool:
-    """Whether a third party stopped a run, for now, rather than the work."""
-    return (
-        isinstance(error, (UnreachableError, dependencies.UncheckedError))
-        or (isinstance(error, GitError) and is_passing(error))
-        or is_unavailable(error)
-    )
-
-
 def _update_only(work: Work, trigger: str) -> bool:
     """Whether the resolved update of unfinished work is all this run does.
 
@@ -302,101 +282,6 @@ def _update_only(work: Work, trigger: str) -> bool:
         return False
     work.log.set(status="testing")
     return run_tests(work, work.log.data["runs"][-1])["exit_code"] == 0
-
-
-def _green(
-    repository: Repository,
-    pull_request: PullRequest | None,
-    log: IssueLog,
-    ci: CiReview,
-) -> tuple[bool, str]:
-    """Whether the pull request's head counts as green, and why not when it does not.
-
-    Checks that could not be read are not judged. A head with no checks to
-    report is judged from the log of the run that made it.
-    """
-    if pull_request is None or ci.unreadable or ci.has_checks:
-        return ci.passed, ""
-    return no_checks_passed(repository, pull_request, log)
-
-
-def _report_idle(
-    github: GitHub,
-    repository: Repository,
-    slug: str,
-    pull_request: PullRequest | None,
-    log: IssueLog,
-    comments: CommentCheck,
-    ci: CiReview,
-    plan: str,
-) -> None:
-    """Say why a call has nothing to do, marking a green draft ready and merging.
-
-    The pull request's change is measured first, so the issue's size label
-    follows the work as it changes.
-
-    A commit GitHub reports no checks for is judged by the log of the run that
-    made it, and the condition that blocks it is printed. A pull request the
-    policy merges is reported instead of the idle message.
-    """
-    # A pull request that is no longer open is still the one in the log.
-    recorded = log.data.get("pull_request", {}).get("url", "none")
-    url = pull_request.url if pull_request else recorded
-    if comments.skipped:
-        count = len(comments.skipped)
-        print(f"Checked {count} new comment(s); none asks for a change.")
-    measure(github, slug, pull_request, log)
-    passed, blocked = _green(repository, pull_request, log, ci)
-    released = release(github, repository, slug, pull_request, log, passed)
-    if released:
-        evidence = "Every check passed" if ci.has_checks else "Its last run was clean"
-        print(f"{evidence}; marked the pull request ready for review.")
-    merged = merge(github, repository, slug, pull_request, log, passed, plan)
-    if merged == "merged":
-        print(f"Merged the pull request: {url}")
-        learn_merged(log.workspace, log)
-        record_merge(github, log.workspace, log)
-        return
-    if merged == "queued":
-        print(f"Added the pull request to the merge queue: {url}")
-        return
-    if blocked and pull_request and awaits_green(log, pull_request):
-        print(f"Not marking the pull request ready or merging: {blocked}.")
-    if (
-        passed
-        and pull_request
-        and pull_request.draft
-        and log.data.get("draft_state") == "manual"
-    ):
-        print(
-            "Not marking the pull request ready: a person changed its draft "
-            "state, so marking it ready is left to them."
-        )
-    ready = released or (pull_request is not None and not pull_request.draft)
-    print(_waits_for(ci, ready, passed, url))
-
-
-def _waits_for(ci: CiReview, ready: bool, passed: bool, url: str) -> str:
-    """Say what the issue waits for, as far as this call already knows.
-
-    `ready` says whether the pull request is open and no draft. Neither a
-    draft nor a head whose checks did not pass is said to wait for review.
-    """
-    if ci.pending:
-        names = ", ".join(check.name for check in ci.pending)
-        return (
-            f"Waiting for {len(ci.pending)} CI check(s): {names}. Pull request: {url}"
-        )
-    if ci.unfixed:
-        names = ", ".join(check.name for check in ci.unfixed)
-        return (
-            f"Waiting for a person: {len(ci.unfixed)} CI check(s) still fail after "
-            f"Wonka worked on them: {names}. Re-run them or push a commit. "
-            f"Pull request: {url}"
-        )
-    if ready and passed:
-        return f"Waiting for review: {url}"
-    return f"Nothing to do. Pull request: {url}"
 
 
 def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
@@ -593,13 +478,31 @@ def _apply_run(
             conflicted,
         )
     if trigger is None and waiting:
+        judged = to_recheck(github, slug, pull_request, log, trusted)
+        if judged is not None:
+            log.touch = True
+            return recheck(
+                github=github,
+                workspace=workspace,
+                repository=repository,
+                log=log,
+                plan=plan,
+                toolchains=toolchains,
+                issue=issue,
+                models=models,
+                cancelled=cancelled,
+                pull_request=judged,
+                comments=comments,
+                ci=ci,
+            )
         url = log.data.get("pull_request", {}).get("url", "")
         print(
-            f"The work stopped unfinished; it goes on once a person comments on {url}."
+            "The work stopped unfinished; it goes on once a person comments on "
+            f"{url} or pushes to its branch."
         )
         return 0
     if trigger is None:
-        _report_idle(
+        report_idle(
             github,
             repository,
             slug,
@@ -719,11 +622,7 @@ def _apply_run(
     except BaseException as error:
         run["error"] = log_tail(str(error) or type(error).__name__)
         # Failed either way, so the next call resumes and pushes what was committed.
-        if is_out_of_credit(error):
-            outcome = OUT_OF_CREDIT
-        else:
-            outcome = UNAVAILABLE if _passing(error) else "error"
-        log.finish_run(outcome, status="failed")
+        log.finish_run(failed_outcome(error), status="failed")
         raise
     return _finish_run(work, pull_request, ci, updated, unfinished)
 
@@ -733,7 +632,7 @@ def apply_held(reference: IssueReference, *, waiting: bool = False) -> int:
 
     The caller holds the issue. `waiting` says the work stopped unfinished and
     waits for a person, so only a person's new comments on its pull request
-    start a run.
+    start a run, and a trusted person's push only starts a re-check.
     """
     workspace = IssueWorkspace.for_issue(workspace_root(), reference)
     plan = workspace.store.plan(reference)
