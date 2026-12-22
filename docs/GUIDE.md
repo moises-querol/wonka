@@ -167,11 +167,11 @@ arrow-key menus that describe each choice:
 4. **Repositories**: the ones to create the label on, ticked from the
    repositories of `[github]` `repositories` and `org` (or your own), with
    **Other…** to type more.
-5. **Background**: whether systemd runs `wonka work` and `wonka clean` on
-   timers, and `wonka serve` too once `~/.wonka/.env` sets
-   `WONKA_WEBHOOK_SECRET`. The default, `skip`, changes nothing. With neither
-   `[github]` `repositories` nor `org` set, choosing to run `work` writes the
-   repositories of part 4 as `repositories`. Setup says why instead of asking
+5. **Background**: whether systemd runs `wonka work` on a timer, and
+   `wonka serve` too once `~/.wonka/.env` sets `WONKA_WEBHOOK_SECRET`. The
+   default, `skip`, changes nothing. With neither `[github]` `repositories`
+   nor `org` set, choosing to run `work` writes the repositories of part 4 as
+   `repositories`. Setup says why instead of asking
    when the units cannot run: Wonka is not installed at `~/.local/bin/wonka`,
    `WONKA_CONFIG` names another config file, no repositories are known, or the
    host has no systemd. It also leaves a crontab that runs `wonka work` alone.
@@ -324,7 +324,7 @@ too, and the completion file that [Shell completion](#34-shell-completion) names
 If systemd runs Wonka, stop and delete its units first:
 
 ```bash
-systemctl --user disable --now wonka-serve.service wonka-work.timer wonka-clean.timer
+systemctl --user disable --now wonka-serve.service wonka-work.timer
 rm -f ~/.config/systemd/user/wonka-*
 systemctl --user daemon-reload
 uv tool uninstall wonka-factory

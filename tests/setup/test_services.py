@@ -16,12 +16,7 @@ from wonka.git import GitError, process
 
 QUESTION = "What systemd keeps running"
 DEPLOY = Path(__file__).parents[2] / "deploy"
-WORK_FILES = {
-    "wonka-work.service",
-    "wonka-work.timer",
-    "wonka-clean.service",
-    "wonka-clean.timer",
-}
+WORK_FILES = {"wonka-work.service", "wonka-work.timer"}
 
 
 @pytest.fixture
@@ -53,7 +48,7 @@ def run_setup(
     return questions
 
 
-def test_work_installs_and_starts_the_timers_on_the_chosen_repositories(
+def test_work_installs_and_starts_the_timer_on_the_chosen_repositories(
     systemd: FakeSystemd, monkeypatch: pytest.MonkeyPatch, home_config: Path
 ) -> None:
     run_setup(monkeypatch, "work")

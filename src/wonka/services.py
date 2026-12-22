@@ -18,9 +18,8 @@ from wonka.setup.files import example
 
 SERVE = "wonka-serve.service"
 WORK_TIMER = "wonka-work.timer"
-CLEAN_TIMER = "wonka-clean.timer"
 # The units systemd starts by itself; a timer starts the service of its name.
-WORK_UNITS = (WORK_TIMER, CLEAN_TIMER)
+WORK_UNITS = (WORK_TIMER,)
 SERVE_UNITS = (*WORK_UNITS, SERVE)
 
 _SYSTEMCTL = ("systemctl", "--user")

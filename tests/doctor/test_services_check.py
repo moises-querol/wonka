@@ -48,9 +48,7 @@ def test_running_units_pass_by_name(
 ) -> None:
     services.install(services.WORK_UNITS)
 
-    assert checked(capsys) == (
-        f"[PASS] {NAME}: systemd runs wonka-work.timer, wonka-clean.timer"
-    )
+    assert checked(capsys) == (f"[PASS] {NAME}: systemd runs wonka-work.timer")
 
 
 @pytest.mark.parametrize(

@@ -213,12 +213,12 @@ def _ask_services(
     units = {"skip": (), "work": services.WORK_UNITS}
     options = [
         Option("skip", "change nothing; run Wonka by hand"),
-        Option("work", "`wonka work` every 10 minutes and `wonka clean` daily"),
+        Option("work", "`wonka work` every 10 minutes"),
     ]
     # The unit reads no other .env, nor this shell's environment.
     if dotenv_values(settings.home_env_path()).get(WEBHOOK_SECRET):
         units["serve"] = services.SERVE_UNITS
-        options.append(Option("serve", "those, and `wonka serve` for webhooks"))
+        options.append(Option("serve", "that, and `wonka serve` for webhooks"))
     else:
         print(
             f"`wonka serve` can run too once {settings.home_env_path()} sets "
