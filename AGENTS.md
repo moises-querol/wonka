@@ -1,3 +1,19 @@
+# This repository is public
+Everything in a tracked file or a commit stays world-readable in the git
+history; a later commit cannot take it back. Never put any of these in a
+tracked file, a fixture or a commit message:
+- Credentials, even expired or fake-looking ones. A test uses an obviously
+  fake value. A committed secret is one to rotate, not to delete.
+  `CONTRIBUTING.md` says where a fake credential that trips the secret scan
+  goes.
+- Deployment details: hostnames, IP addresses, a GitHub App's or
+  installation's ID, key file names, and paths under a person's home folder.
+  Fixtures use placeholders.
+- Personal data: email addresses, people's names, and GitHub logins other
+  than the project's own.
+- References to private repositories and local folders. Refer to a private
+  issue only when the text makes sense without opening it.
+
 # Setup and commands
 See `CONTRIBUTING.md`. Keep test runs to the smallest subset that covers the
 change, and never run the whole `make test`:
