@@ -124,8 +124,8 @@ def test_a_budget_stop_shows_the_tokens_counted(
     "plan",
     [
         "## Split\n### Add the parser\nRepository: acme/widgets\n",
-        # A plan written before `## Split`.
-        "## Too large\n- Add the parser.\n",
+        # A split whose pieces have no headings to file them by.
+        "## Split\n- Add the parser.\n",
     ],
 )
 def test_a_split_plan_is_stuck_and_not_planned(
@@ -314,7 +314,7 @@ def test_a_notice_after_an_edit_leaves_out_the_split_pieces(
     github: FakeGitHub, log: IssueLog
 ) -> None:
     _show(github, log, "working")
-    _show(github, log, "split", plan="## Too large\n- Add the parser.\n")
+    _show(github, log, "split", plan="## Split\n- Add the parser.\n")
 
     (notice,) = notices(github)
     assert "Add the parser" not in notice

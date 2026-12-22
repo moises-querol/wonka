@@ -21,8 +21,6 @@ REFUSED = "## Refused"
 # The plan's heading for an issue that needs several pull requests: it lists
 # the pieces to file instead of an implementation plan.
 SPLIT = "## Split"
-# The heading plans written before `## Split` used for the same outcome.
-_TOO_LARGE = "Too large"
 # The plan's heading naming the one repository an implementation plan
 # changes, when the issue may change several.
 REPOSITORY = "## Repository"
@@ -116,15 +114,10 @@ def plan_section(plan: str, title: str) -> list[str] | None:
 def split(plan: str) -> str | None:
     """Return the pieces a plan splits its issue into, as written, or None.
 
-    A plan whose issue fits one pull request has no `## Split` section. A
-    plan's `## Too large` section, written before `## Split`, counts as one.
+    A plan whose issue fits one pull request has no `## Split` section.
     """
-    document = _document(plan)
-    for title in (_SPLIT_TITLE, _TOO_LARGE):
-        lines = _lines(document, title)
-        if lines is not None:
-            return "\n".join(lines).strip()
-    return None
+    lines = _lines(_document(plan), _SPLIT_TITLE)
+    return None if lines is None else "\n".join(lines).strip()
 
 
 @dataclass(frozen=True)
@@ -192,7 +185,7 @@ def _piece(heading: str, lines: list[str]) -> Piece:
 def pieces(plan: str) -> list[Piece]:
     """Return the pieces of the plan's `## Split`, one per `###` subsection.
 
-    A plan without the section, or one written as `## Too large`, has none.
+    A plan without the section has none.
     """
     return _pieces(plan_section(plan, _SPLIT_TITLE) or [])
 

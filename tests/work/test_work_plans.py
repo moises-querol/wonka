@@ -44,15 +44,15 @@ def test_work_skips_a_refused_issue_until_it_is_planned_again(
     assert github.created == []
 
 
-def test_work_leaves_an_older_split_it_cannot_file_to_a_person(
+def test_work_leaves_a_split_it_cannot_file_to_a_person(
     labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
 ) -> None:
     agent_runs.script = [lambda tools: SPLIT_PLAN]
     assert cli.main(["work", "acme/widgets"]) == 0
-    # A plan written before `## Split` lists its pieces without headings.
-    labelled.write_text("## Too large\n- Add the parser.\n", encoding="utf-8")
+    # A split that lists its pieces without headings gives nothing to file.
+    labelled.write_text("## Split\n- Add the parser.\n", encoding="utf-8")
 
     assert cli.main(["work", "acme/widgets"]) == 0
 

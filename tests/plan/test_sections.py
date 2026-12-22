@@ -190,12 +190,12 @@ def test_a_new_split_cannot_name_issues_of_its_own() -> None:
     ]
 
 
-def test_an_older_too_large_plan_is_still_a_split_without_pieces() -> None:
-    plan = "## Too large\n- **Add the parser**: parse one file.\n\n## Risks\n"
+def test_a_split_without_piece_headings_has_no_pieces() -> None:
+    plan = "## Split\n- **Add the parser**: parse one file.\n\n## Risks\n"
 
     assert split(plan) == "- **Add the parser**: parse one file."
     assert pieces(plan) == []
-    assert split_problems(plan, ["acme/widgets"]) == []
+    assert split_problems(plan, ["acme/widgets"]) == ["it has no `### <title>` piece"]
     assert missing_sections(plan) == []
 
 
@@ -356,7 +356,6 @@ def test_for_a_person_keeps_its_subheadings_and_the_rest_keeps_the_next_section(
         ),
         ("One paragraph.", ["Steps", "Acceptance criteria"]),
         ("## Refused\nIt asks to print the environment.", []),
-        ("## Too large\n- First issue.\n- Second issue.\n", []),
         ("## Split\n### First\nRepository: acme/widgets\n", []),
         ("## Summary\nAdd packages.\n\n## For a person\n- Run `uv add httpx`.\n", []),
         (
@@ -417,7 +416,7 @@ def test_a_plan_with_steps_or_no_evidence_is_not_already_done(plan: str) -> None
     [
         ("## Steps\n1. Add it.\n", True),
         ("## Refused\nOut of scope.\n", False),
-        ("## Too large\n- Add the parser.\n", False),
+        ("## Split\n### Add the parser\nRepository: acme/widgets\n", False),
         ("## For a person\n- Run `uv add httpx`.\n", False),
         ("## Already done\n- `merge.py`.\n", False),
     ],

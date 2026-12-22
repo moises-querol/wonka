@@ -69,7 +69,7 @@ def test_apply_does_not_carry_out_a_plan_that_refuses_its_issue(
     assert github.created == []
 
 
-def test_apply_does_not_carry_out_a_split_written_as_too_large(
+def test_apply_does_not_carry_out_a_split(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
@@ -77,7 +77,7 @@ def test_apply_does_not_carry_out_a_split_written_as_too_large(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     split = "- Add the parser.\n- Add the command."
-    plan.write_text(f"## Too large\n{split}\n", encoding="utf-8")
+    plan.write_text(f"## Split\n{split}\n", encoding="utf-8")
 
     assert cli.main(["apply", str(plan)]) == 1
 

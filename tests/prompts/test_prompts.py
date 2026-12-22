@@ -151,7 +151,6 @@ def test_prompts_name_what_the_code_looks_for() -> None:
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
     assert f"`{SPLIT}`" in PACKAGED["plan.md"]
     assert f"`{REPOSITORY}`" in PACKAGED["plan.md"]
-    assert "Too large" not in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["plan.md"]
     assert f"`{FOR_A_PERSON}`" in PACKAGED["pull_request.md"]
 
