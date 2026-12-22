@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,7 +11,7 @@ from helpers import ISSUE_URL, write_profiles
 from wonka import cli, settings
 from wonka.apply import command as apply_command
 from wonka.config import ROLES
-from wonka.config_file import ConfigError
+from wonka.config_file import ConfigError, load_config
 from wonka.plan import command as plan_command
 from wonka.providers import ModelSettings, Provider, builtin_providers
 from wonka.work import command as work_command
@@ -522,3 +524,48 @@ def test_an_unknown_profile_option_stops_before_the_command_runs(
         cli.main(["plan", "--profile", "glm-hihg", ISSUE_URL])
     assert "--profile glm-hihg: no profile" in capsys.readouterr().err
     assert ran == []
+
+
+SHIPPED_PROFILES = Path(__file__).parents[1] / "profiles" / "example.toml"
+COMMENT_MARK = "# "
+
+
+def test_a_profiles_folder_with_only_the_shipped_example_gives_no_profiles(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "profiles").mkdir()
+    shutil.copy(SHIPPED_PROFILES, tmp_path / "profiles")
+    path = tmp_path / "config.toml"
+    path.write_text("", encoding="utf-8")
+
+    assert load_config(path, required=True).profiles == {}
+
+
+def test_the_shipped_example_without_comment_marks_gives_its_profiles(
+    tmp_path: Path,
+) -> None:
+    text = SHIPPED_PROFILES.read_text(encoding="utf-8")
+    uncommented = [line.removeprefix(COMMENT_MARK) for line in text.splitlines()]
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "models.toml").write_text(
+        "\n".join(uncommented), encoding="utf-8"
+    )
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[roles]\ndefault = "opus-high"\ntriage = "haiku-low"\n', encoding="utf-8"
+    )
+
+    config = load_config(path, required=True)
+
+    assert config.roles["default"].model == "claude-opus-5-5"
+    assert config.roles["triage"].model == "claude-haiku-5-5"
+    for table in tomllib.loads("\n".join(uncommented)).values():
+        assert set(table) == {
+            "provider",
+            "model",
+            "reasoning_effort",
+            "timeout_seconds",
+            "max_retries",
+            "max_output_tokens",
+            "efforts",
+        }

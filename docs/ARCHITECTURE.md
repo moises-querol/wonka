@@ -119,6 +119,7 @@ tests/              # the tests, in the same folders as the package
 docs/               # this site, and the `.wonka.yaml` schema
 scripts/            # development scripts
 deploy/             # systemd units for `serve` and `work`
+profiles/           # the commented-out profiles example setup copies
 dockerfiles/        # the optional image of Wonka itself
 .github/workflows/  # CI, releases, and the documentation site
 SECURITY.md         # how to report a vulnerability

@@ -408,6 +408,35 @@ def test_non_interactive_writes_the_files_and_runs_again_without_prompting(
     assert "ANTHROPIC_API_KEY=sk-second" in lines(home_env)
 
 
+@pytest.mark.parametrize("interactive", [True, False])
+def test_setup_says_where_profiles_give_roles_their_own_model(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    home_config: Path,
+    interactive: bool,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    scripted(
+        monkeypatch,
+        answers=["", "anthropic", "", "", "widgets", "", "", "no"]
+        if interactive
+        else [],
+        secrets=[""],
+    )
+
+    assert cli.main(["setup"] if interactive else NON_INTERACTIVE) == 0
+
+    folder = home_config.parent / "profiles"
+    output = printed(capsys.readouterr().out)
+    start = output.index(
+        "Every role runs anthropic:claude-opus-5-5 unless [roles] names another."
+    )
+    assert output[start + 1 : start + 3] == [
+        f"Profiles in {folder}, named in [roles], give a role its own model",
+        f"and tuning; {folder / 'example.toml'} shows how.",
+    ]
+
+
 def test_non_interactive_exits_1_naming_each_missing_value(
     capsys: pytest.CaptureFixture[str], home_config: Path
 ) -> None:

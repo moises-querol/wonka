@@ -17,6 +17,7 @@ from wonka.doctor.checklist import Checklist
 from wonka.git import GITHUB_COM, ISSUE_FORM, GitError, GitHubHost, process
 from wonka.providers import builtin_providers
 from wonka.setup.files import (
+    PROFILES_EXAMPLE,
     Answers,
     SetupError,
     config_changes,
@@ -24,6 +25,7 @@ from wonka.setup.files import (
     replaces_a_key,
     write_config,
     write_env,
+    write_profiles_example,
 )
 from wonka.setup.prompts import InputEndedError, Option, Prompts, prompts
 
@@ -348,6 +350,19 @@ def _install_services(units: tuple[str, ...]) -> None:
         print(f"systemd runs {', '.join(units)}.")
 
 
+def _point_to_profiles(answers: Answers, config: Path) -> None:
+    """Say that one model runs every role, and where profiles change that."""
+    folder = write_profiles_example(config)
+    example = config.parent / PROFILES_EXAMPLE
+    shows = f"; {example} shows how." if example.is_file() else "."
+    print(
+        f"\nEvery role runs {answers.provider.name}:{answers.model} unless"
+        " [roles] names another."
+    )
+    print(f"Profiles in {folder}, named in [roles], give a role its own model")
+    print(f"and tuning{shows}")
+
+
 def _given_answers(args: argparse.Namespace) -> Answers:
     """Read every answer from the options, naming each one that is missing.
 
@@ -408,6 +423,7 @@ def run(args: argparse.Namespace) -> int:
         return 130
     if write:
         write_config(changes, path)
+        _point_to_profiles(answers, path)
         if variable and new_env is not None:
             write_env(env, variable, new_env)
             # The checks below and a command setup was offered from use the key.
