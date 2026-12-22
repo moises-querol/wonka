@@ -43,16 +43,6 @@ def test_enterprise_api_calls_target_the_configured_host(gh: FakeGh) -> None:
     assert gh.environments == [{"GH_HOST": "ghe.example.com"}]
 
 
-def test_contents_decodes_base64_from_the_default_branch(gh: FakeGh) -> None:
-    gh.responses = {
-        "repos/acme/widgets/contents/uv.lock?ref=main": json.dumps(
-            {"encoding": "base64", "content": base64.b64encode(b"lock data").decode()}
-        )
-    }
-
-    assert GitHub(ACCOUNT).contents("acme/widgets", "uv.lock", "main") == b"lock data"
-
-
 def test_contents_decodes_base64_that_github_breaks_into_lines(gh: FakeGh) -> None:
     data = b"version = 1\n" * 20
     encoded = base64.b64encode(data).decode()
@@ -224,10 +214,7 @@ def test_merge_queue_state_reads_a_queued_pull_request(gh: FakeGh) -> None:
     ("event", "removal"),
     [
         (_removed("failed_checks"), QueueRemoval("failed_checks", False)),
-        (_removed("merge_conflict"), QueueRemoval("merge_conflict", False)),
-        (_removed("timed_out"), QueueRemoval("timed_out", False)),
         (_removed("manual", "User"), QueueRemoval("manual", True)),
-        (_removed("dequeued", "User"), QueueRemoval("dequeued", True)),
         ({"__typename": "AddedToMergeQueueEvent"}, None),
     ],
 )

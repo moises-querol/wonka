@@ -70,11 +70,8 @@ def test_a_package_that_meets_every_check_passes(ecosystem: str) -> None:
     assert checked.reports == ()
 
 
-def test_a_package_that_runs_code_passes_and_says_so() -> None:
-    checked = check(replace(GOOD, runs_code=True))
-
-    assert checked.failures == ()
-    assert checked.resolved.runs_code
+def test_a_package_that_runs_code_passes() -> None:
+    assert check(replace(GOOD, runs_code=True)).failures == ()
 
 
 @pytest.mark.parametrize(

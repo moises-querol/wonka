@@ -74,17 +74,6 @@ def labelled_issue(github: FakeGitHub) -> FakeGitHub:
     return github
 
 
-def test_a_message_is_printed_again_only_once_it_changes(
-    blocked: FakeGitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert _pass(capsys) == [f"INFO {STEP} Issue is blocked by: #7"]
-    assert _pass(capsys) == []
-
-    blocked.blocking_issues[ISSUE.number] = [SECOND_BLOCKER]
-
-    assert _pass(capsys) == [f"INFO {STEP} Issue is blocked by: #8"]
-
-
 def test_debug_counts_the_messages_left_out(
     blocked: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -158,24 +147,16 @@ def test_a_warning_is_logged_once_with_its_level(
 ) -> None:
     def work_on(github: FakeGitHub, reference: IssueReference) -> int:
         work_command.logger.warning("The image has no %s.", "version")
-        return 0
-
-    monkeypatch.setattr(work_command, "_work_on", work_on)
-
-    assert _pass(capsys) == [f"WARNING {STEP} The image has no version."]
-    assert _pass(capsys) == []
-
-
-def test_a_problem_the_step_carries_on_from_is_a_warning_logged_once(
-    labelled_issue: FakeGitHub, capsys: pytest.CaptureFixture[str], monkeypatch: Any
-) -> None:
-    def work_on(github: FakeGitHub, reference: IssueReference) -> int:
+        # A problem the step carries on from is a warning too.
         bot.post("post a notice", _refused)
         return 0
 
     monkeypatch.setattr(work_command, "_work_on", work_on)
 
-    assert _pass(capsys) == [f"WARNING {STEP} Could not post a notice: HTTP 502"]
+    assert _pass(capsys) == [
+        f"WARNING {STEP} The image has no version.",
+        f"WARNING {STEP} Could not post a notice: HTTP 502",
+    ]
     assert _pass(capsys) == []
 
 

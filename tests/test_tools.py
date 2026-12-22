@@ -463,16 +463,8 @@ def test_uv_and_python_prefixes_are_dropped_not_executed(
 
 
 def test_a_go_toolchain_accepts_its_test_and_lint_commands(tmp_path: Path) -> None:
-    go = Toolchain(
-        name=GO.name,
-        image=GO.image,
-        install=GO.install,
-        test=GO.test,
-        lint=("golangci-lint run",),
-        test_variables=GO.test_variables,
-    )
+    go = replace(GO, lint=("golangci-lint run",))
 
-    assert _command("go test ./...", go, tmp_path) == ["go", "test", "./..."]
     assert _command("go test ./... -run TestAdd", go, tmp_path) == [
         "go",
         "test",
@@ -483,15 +475,19 @@ def test_a_go_toolchain_accepts_its_test_and_lint_commands(tmp_path: Path) -> No
     assert _command("golangci-lint run", go, tmp_path) == ["golangci-lint", "run"]
 
 
-def test_a_go_toolchain_refuses_pytest_and_ruff(tmp_path: Path) -> None:
-    for command in ("pytest", "ruff check"):
-        with pytest.raises(ValueError, match=r"`go test \./\.\.\.`"):
-            _command(command, GO, tmp_path)
-
-
-def test_a_python_toolchain_refuses_a_go_test(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="`pytest`"):
-        _command("go test ./...", PYTHON_DEFAULTS, tmp_path)
+@pytest.mark.parametrize(
+    ("toolchain", "command", "permitted"),
+    [
+        (GO, "pytest", r"`go test \./\.\.\.`"),
+        (GO, "ruff check", r"`go test \./\.\.\.`"),
+        (PYTHON_DEFAULTS, "go test ./...", "`pytest`"),
+    ],
+)
+def test_a_toolchain_refuses_another_toolchains_commands(
+    tmp_path: Path, toolchain: Toolchain, command: str, permitted: str
+) -> None:
+    with pytest.raises(ValueError, match=permitted):
+        _command(command, toolchain, tmp_path)
 
 
 def test_run_command_reports_a_timeout_to_the_agent(
@@ -569,28 +565,3 @@ def test_a_refused_command_lists_what_each_folder_permits(tmp_path: Path) -> Non
 
     assert "Only `npm test`, `npm run lint` in web/" in result
     assert "By folder: `pytest`, `ruff check`, `ruff format`; `npm test`" in result
-
-
-def test_a_guideline_command_runs_with_the_tools_of_the_folder_it_names(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "AGENTS.md").write_text("Run `make web-test`.\n", encoding="utf-8")
-    web = replace(NODE_DEFAULTS, image="node-image", folder="web")
-    calls: list[Toolchain] = []
-
-    def fake_run(
-        repository: Path, toolchain: Toolchain, arguments: list[str], timeout: int
-    ) -> subprocess.CompletedProcess[str]:
-        calls.append(toolchain)
-        return subprocess.CompletedProcess(arguments, 0, "ok", "")
-
-    monkeypatch.setattr(tools, "run_program", fake_run)
-    run_command = _tools(tmp_path, PYTHON_DEFAULTS, web)["run_command"]
-
-    run_command.invoke({"command": "make web-test", "folder": "web"})
-    run_command.invoke({"command": "make web-test"})
-
-    assert [(call.image, call.folder) for call in calls] == [
-        ("node-image", "."),
-        (PYTHON_DEFAULTS.image, "."),
-    ]

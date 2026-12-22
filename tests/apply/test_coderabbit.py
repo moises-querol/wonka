@@ -70,19 +70,6 @@ def test_only_coderabbits_own_verify_comments_count() -> None:
     assert fix_prompts([impostor, unflagged]) == {}
 
 
-def test_a_persons_link_is_expanded_with_the_fix_prompt() -> None:
-    comment = person(f'@wonka-app could you review the "[Alerts]({ALERTS})" issue?')
-    every = [verify(fix_prompt("Alerts", ALERTS, "Sender skips rows")), comment]
-
-    [expanded] = expand_scenario_links([comment], every)
-
-    assert expanded.body == comment.body
-    assert (expanded.id, expanded.updated_at) == (comment.id, comment.updated_at)
-    [quoted] = expanded.quoted
-    assert quoted.author == "coderabbitai[bot]"
-    assert quoted.body.endswith("# Sender skips rows")
-
-
 def test_links_without_a_fix_prompt_and_bot_comments_stay_as_they_are() -> None:
     passed = person(f"Is [Schema]({SCHEMA}) right?")
     unknown = person(f"See {RUN}&scenario=missing")

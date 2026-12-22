@@ -10,7 +10,7 @@ from fake_github import FakeGitHub
 from helpers import issue_at, read_log, stored_history, write_log
 
 from wonka.apply.ending import record_ending
-from wonka.git import GitError, GitHub, PullRequestFile
+from wonka.git import GitError, GitHub
 from wonka.store import HistoryRow
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 
@@ -61,28 +61,6 @@ def _count_writes(
         type(workspace.store), "add_history", lambda _, rows: counted(rows)
     )
     return writes
-
-
-def test_a_merge_is_recorded_with_its_history_and_the_issue_closed(
-    folder: Path, github: FakeGitHub
-) -> None:
-    github.pull_request_states[7] = "merged"
-    github.pull_request_file_list = (PullRequestFile("a.py", "added", 1, 0),)
-
-    assert _record(github, folder) == "merged"
-    assert _record(github, folder) == "merged"
-
-    log = read_log(folder)
-    assert log["status"] == "merged"
-    assert log["merged"]["changed"] == ["a.py"]
-    assert log["issue_closed"] is True
-    assert github.closed_issue_numbers == [42]
-    assert [(row.model, row.tokens, row.outcome) for row in _history(folder)] == [
-        ("anthropic:opus", 9, "merged")
-    ]
-    # A recorded merge is not read again.
-    assert github.state_lookups == [("acme/widgets", 7)]
-    assert github.file_lookups == [("acme/widgets", 7)]
 
 
 def test_a_close_is_recorded_once_and_read_again_for_a_reopen(

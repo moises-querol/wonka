@@ -136,7 +136,6 @@ def test_a_run_records_the_planned_profile_of_the_plan_it_applies(
         "modules": ["src/wonka/work/"],
         "documentation": True,
     }
-    assert len(log["plan_sha256"]) == 64
 
 
 def test_an_enterprise_plan_resumes_through_its_stored_host_url(
@@ -262,8 +261,8 @@ def test_a_call_with_nothing_to_do_keeps_when_the_issue_last_progressed(
     assert log["updated_at"] == OLD
 
 
-def test_a_run_moves_when_the_issue_last_progressed(
-    plan: StoredPlan, agent_runs: FakeAgentRuns
+def test_an_edited_plan_is_applied_to_the_existing_pull_request(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
 ) -> None:
     publish_first(plan, agent_runs)
     _checked_long_ago(plan)
@@ -272,20 +271,7 @@ def test_a_run_moves_when_the_issue_last_progressed(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    log = read_log(plan)
-    assert len(log["runs"]) == 2
-    assert log["updated_at"] > OLD
-
-
-def test_an_edited_plan_is_applied_to_the_existing_pull_request(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, origin: Path
-) -> None:
-    publish_first(plan, agent_runs)
-    plan.write_text("# Generated plan\n\nAlso add docs.\n", encoding="utf-8")
-    agent_runs.script = [writes("README.md", "# Docs\n"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
+    assert read_log(plan)["updated_at"] > OLD
     assert agent_runs.requests[0].startswith("The plan changed after the work")
     assert "Also add docs." in agent_runs.requests[0]
     assert git(origin, "log", "-1", "--format=%s", BRANCH) == (

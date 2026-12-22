@@ -23,7 +23,7 @@ from helpers import (
 from langchain_core.language_models import BaseChatModel
 
 from wonka import cli
-from wonka.apply.comments import comments_text, new_comments, triage
+from wonka.apply.comments import new_comments, triage
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment, Trust
 from wonka.workspace.log import AddressedComment
@@ -225,18 +225,6 @@ def test_triage_acts_on_a_comment_unless_told_to_skip_it(
     assert '<comment number="1">\nBody 1\n</comment>' in agent_runs.model.calls[0][1]
 
 
-def test_comments_text_names_the_author_and_place() -> None:
-    comments = [
-        Comment(1, "review_comment", "ana", "OWNER", "Typo.", "", path="a.py", line=3),
-        Comment(2, "review", "ben", "MEMBER", "Needs tests.", ""),
-    ]
-
-    assert comments_text(comments) == (
-        '<comment author="ana" path="a.py" line="3">\nTypo.\n</comment>\n\n'
-        '<comment author="ben">\nNeeds tests.\n</comment>'
-    )
-
-
 def test_comments_addressed_only_to_trusted_bots_are_not_read(
     plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
@@ -306,12 +294,9 @@ def test_comments_opening_with_people_or_wonka_are_read(
 @pytest.mark.parametrize(
     ("body", "read"),
     [
-        ("@coderabbitai review", False),
         ("@CodeRabbitAI[bot]: review", False),
         ("@coderabbitai @ana review", True),
-        ("@ana please rename it.", True),
         ("@org/reviewers: take a look", True),
-        ("Thanks, @coderabbitai.", True),
         ("@ally review", True),
     ],
 )

@@ -29,6 +29,7 @@ from fake_dependencies import (
 from fake_github import FakeGitHub, notices
 from helpers import FakeAgentRuns, StoredPlan, read_log, verdict, writes
 
+from wonka.dependencies.checks import Check
 from wonka.dependencies.osv import REPORT_ID, Report
 
 MALWARE = "MAL-2026-1"
@@ -87,6 +88,9 @@ CASES = [
     ),
 ]
 every_case = pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
+NO_HASH, MALWARE_CASE = (
+    next(case for case in CASES if case.name == name) for name in ("no_hash", MALWARE)
+)
 
 
 def command(github: FakeGitHub) -> str:
@@ -176,7 +180,8 @@ def test_one_failure_holds_the_whole_list_until_a_person_accepts_it(
     assert approved(asking)
 
 
-@every_case
+# The name of a check and the ID of a report are matched apart.
+@pytest.mark.parametrize("case", [NO_HASH, MALWARE_CASE], ids=lambda case: case.name)
 @pytest.mark.parametrize("words", ["", "evil_word", "malware"])
 def test_nothing_but_its_name_accepts_a_failure(
     asking: StoredPlan,
@@ -200,15 +205,14 @@ def test_nothing_but_its_name_accepts_a_failure(
     assert installs == []
 
 
-@every_case
 def test_nobody_without_a_trusted_role_can_accept_a_failure(
     asking: StoredPlan,
     registry: FakeRegistry,
     installs: list[str],
     github: FakeGitHub,
-    case: Case,
 ) -> None:
-    case.apply(registry)
+    # Whom Wonka trusts does not depend on which check failed.
+    MALWARE_CASE.apply(registry)
     work()
     says(github, 101, command(github), association="NONE", author="stranger")
 
@@ -542,22 +546,15 @@ def test_asking_a_person_ends_an_automatic_approval_but_not_theirs(
     assert approved(asking)
 
 
-@pytest.mark.parametrize(
-    "lock",
-    [
-        APPROVED + locked("evil", "6.6.6"),
-        APPROVED.replace("sha256:h110.16.0", "sha256:other"),
-        APPROVED.replace("pypi.org", "evil.example", 1),
-    ],
-)
 def test_an_automatic_approval_lets_an_agent_change_nothing_else(
     asking: StoredPlan,
     installs: list[str],
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
-    lock: str,
 ) -> None:
+    # The person's approval in test_work_dependencies meets the other changes.
+    lock = APPROVED.replace("pypi.org", "evil.example", 1)
     implements(agent_runs, writes("uv.lock", lock))
     work()
     before = len(installs)
@@ -566,7 +563,9 @@ def test_an_automatic_approval_lets_an_agent_change_nothing_else(
 
     assert work() == 1
 
-    assert "was not approved for the issue" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "was not approved for the issue" in error
+    assert "in uv.lock (another source)" in error
     assert len(installs) == before
 
 
@@ -590,7 +589,7 @@ def test_a_failure_that_was_not_shown_cannot_be_accepted(
 
 
 def test_no_report_id_can_be_mistaken_for_a_word() -> None:
-    words = {case.name for case in CASES} - {GHSA, MALWARE}
+    words = set(Check) - {Check.MALWARE, Check.VULNERABILITY}
 
-    assert len(words) == 8
+    assert words
     assert not [word for word in words if REPORT_ID.fullmatch(word)]

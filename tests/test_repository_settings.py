@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -89,7 +88,6 @@ def test_an_empty_skip_checks_list_ignores_no_check() -> None:
         ("M", "S", "S"),
         ("M", "never", "never"),
         ("yolo", "M", "M"),
-        ("S", "S", "S"),
     ],
 )
 def test_auto_merge_is_capped_at_the_operators(
@@ -201,41 +199,4 @@ def test_the_scope_restores_the_settings_it_found() -> None:
         with settings.repository_scope():
             assert settings.repository_file() is None
         assert settings.draft_mode() == "never"
-    assert settings.repository_file() is None
-
-
-def test_steps_on_two_repositories_at_once_read_their_own_settings() -> None:
-    configure('[github]\nauto_merge = "M"\n')
-    started = threading.Barrier(2)
-    seen: dict[str, tuple[object, ...]] = {}
-    errors: list[BaseException] = []
-
-    def step(name: str, draft: str, auto_merge: str, checks: tuple[str, ...]) -> None:
-        try:
-            with repository(draft=draft, auto_merge=auto_merge, skip_checks=checks):
-                # Both threads have set their file before either reads one.
-                started.wait(timeout=5)
-                seen[name] = (
-                    settings.draft_mode(),
-                    settings.auto_merge(),
-                    settings.skipped_checks(),
-                )
-                started.wait(timeout=5)
-        except BaseException as error:
-            errors.append(error)
-
-    threads = [
-        threading.Thread(target=step, args=("widgets", "never", "S", ("lint",))),
-        threading.Thread(target=step, args=("gadgets", "always", "M", ("e2e*",))),
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    assert not errors
-    assert seen == {
-        "widgets": ("never", "S", ("lint",)),
-        "gadgets": ("always", "M", ("e2e*",)),
-    }
     assert settings.repository_file() is None

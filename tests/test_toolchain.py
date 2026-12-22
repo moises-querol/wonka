@@ -7,11 +7,9 @@ from pathlib import Path
 import pytest
 from helpers import (
     GO_DEFAULTS,
-    GO_IMAGE,
     NODE_DEFAULTS,
     NODE_IMAGE,
     PYTHON_DEFAULTS,
-    PYTHON_IMAGE,
     configure,
     git,
 )
@@ -65,27 +63,31 @@ def write_node_package(
         (repository / "package-lock.json").write_text("{}", encoding="utf-8")
 
 
-def test_uv_lock_names_python_even_with_a_go_module(tmp_path: Path) -> None:
-    (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-    write_go_module(tmp_path)
+@pytest.mark.parametrize(
+    ("files", "toolchain"),
+    [
+        (("uv.lock", "go.mod", "package-lock.json"), PYTHON),
+        (("go.mod", "package-lock.json"), GO),
+        (("package-lock.json",), NODE),
+        ((), None),
+    ],
+)
+def test_the_first_lock_file_names_the_toolchain(
+    tmp_path: Path, files: tuple[str, ...], toolchain: str | None
+) -> None:
+    for name in files:
+        (tmp_path / name).write_text("", encoding="utf-8")
 
-    assert detect(tmp_path) == PYTHON
-
-
-def test_go_mod_without_a_uv_lock_names_go(tmp_path: Path) -> None:
-    write_go_module(tmp_path)
-
-    assert detect(tmp_path) == GO
-
-
-def test_a_repository_with_no_lock_file_names_none(tmp_path: Path) -> None:
-    assert detect(tmp_path) is None
+    assert detect(tmp_path) == toolchain
 
 
 def test_a_repository_with_neither_file_names_the_setting_it_needs(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(ToolchainError, match=r'\[repositories\."acme/widgets"\]'):
+    with pytest.raises(
+        ToolchainError,
+        match=r'Cargo\.lock, or package.*\[repositories\."acme/widgets"\]',
+    ):
         resolve(tmp_path, SLUG)
 
 
@@ -93,30 +95,6 @@ def test_python_uses_its_default_commands(tmp_path: Path) -> None:
     (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
 
     assert only(tmp_path) == PYTHON_DEFAULTS
-
-
-def test_python_runs_in_the_sandbox_image_when_one_is_set(tmp_path: Path) -> None:
-    (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-    configure('[toolchains.python]\nimage = "localhost/wonka-python"\n')
-
-    assert only(tmp_path).image == "localhost/wonka-python"
-
-
-def test_go_and_node_need_no_image_setting(tmp_path: Path) -> None:
-    write_node_package(tmp_path)
-    assert only(tmp_path).image == NODE_IMAGE
-
-    write_go_module(tmp_path)
-    assert only(tmp_path).image == GO_IMAGE
-
-
-def test_python_without_an_image_setting_runs_in_astrals_uv_image(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-    configure('[toolchains.node]\nimage = "node:24"\n')
-
-    assert only(tmp_path).image == PYTHON_IMAGE
 
 
 def test_go_uses_the_go_image_and_tests_offline(tmp_path: Path) -> None:
@@ -203,14 +181,6 @@ def test_a_repository_section_leaves_the_fields_it_does_not_set(
         PYTHON_DEFAULTS.lint,
     )
     assert resolved.test == "make test"
-
-
-def test_package_lock_without_uv_lock_or_go_mod_names_node(tmp_path: Path) -> None:
-    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
-    assert detect(tmp_path) == NODE
-
-    write_go_module(tmp_path)
-    assert detect(tmp_path) == GO
 
 
 def test_node_uses_its_image_and_tests_offline_under_ci(tmp_path: Path) -> None:
@@ -302,6 +272,8 @@ def test_a_toolchains_image_replaces_the_built_in_one(tmp_path: Path) -> None:
     assert only(tmp_path).image == "registry.example.com/node:26"
     (tmp_path / "go.mod").write_text("module x\n", encoding="utf-8")
     assert only(tmp_path).image == "registry.example.com/golang:1.24"
+    (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    assert only(tmp_path).image == "localhost/wonka-python"
 
 
 def test_a_repository_image_wins_over_the_toolchains_image(tmp_path: Path) -> None:

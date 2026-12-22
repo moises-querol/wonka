@@ -30,6 +30,7 @@ def test_parse_issue_url() -> None:
         "https://gitlab.com/acme/widgets/issues/42",
         "https://github.com/../widgets/issues/42",
         "https://github.com/acme/../issues/42",
+        "acme/widgets#42",
     ],
 )
 def test_parse_rejects_other_urls(url: str) -> None:
@@ -69,7 +70,6 @@ def test_read_issue_in_short_form_or_as_a_url_on_the_host(
     "text",
     [
         "acme/widgets#x",
-        "acme/widgets#",
         "./widgets#1",
         "acme/..#1",
         "acme/widgets/issues",
@@ -77,6 +77,7 @@ def test_read_issue_in_short_form_or_as_a_url_on_the_host(
         "acme#1",
         "https://github.example.com/acme/widgets/pull/42",
         "https://github.example.com/../widgets/issues/42",
+        "https://github.com/acme/widgets/issues/42",
     ],
 )
 def test_read_issue_refuses_other_text_naming_both_forms(text: str) -> None:
@@ -90,20 +91,6 @@ def test_read_issue_refuses_other_text_naming_both_forms(text: str) -> None:
         IssueReference.read(text, ENTERPRISE)
 
 
-def test_read_issue_refuses_a_url_on_another_host_naming_both() -> None:
-    url = "https://github.com/acme/widgets/issues/42"
-
-    with pytest.raises(
-        ValueError, match=re.escape(f"on https://github.example.com: {url}.")
-    ):
-        IssueReference.read(url, ENTERPRISE)
-
-
-def test_parse_takes_only_a_full_issue_url() -> None:
-    with pytest.raises(ValueError, match="Not a GitHub issue URL"):
-        IssueReference.parse("acme/widgets#42")
-
-
 @pytest.mark.parametrize("host", HOSTS, ids=lambda host: host.web_url)
 @pytest.mark.parametrize(
     "text",
@@ -113,7 +100,6 @@ def test_parse_takes_only_a_full_issue_url() -> None:
         "{web_url}/acme/widgets",
         "{web_url}/acme/widgets/",
         "{web_url}/acme/widgets.git",
-        "{web_url}/acme/widgets.git/",
     ],
 )
 def test_read_repository_in_short_form_or_as_a_url_on_the_host(

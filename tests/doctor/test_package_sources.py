@@ -28,11 +28,10 @@ def _asks(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> li
     return asked
 
 
-@pytest.mark.parametrize("value", ["auto", "ask"])
 def test_a_host_that_reaches_osv_passes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    configure(f'[dependencies]\nnew_packages = "{value}"\n')
+    configure('[dependencies]\nnew_packages = "ask"\n')
     asked = _asks(monkeypatch)
 
     assert cli.main(["doctor"]) == 0
@@ -53,19 +52,6 @@ def test_a_firewall_fails_the_check_and_names_the_host(
     (line,) = check_lines(capsys.readouterr().out, "OSV")
     assert line.startswith("[FAIL] OSV: OSV could not check the packages: no route. ")
     assert "Let this host reach https://api.osv.dev" in line
-
-
-def test_nothing_is_asked_when_no_package_is_ever_added(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    configure('[dependencies]\nnew_packages = "never"\n')
-    asked = _asks(monkeypatch)
-
-    assert cli.main(["doctor"]) == 0
-
-    (line,) = check_lines(capsys.readouterr().out, "OSV")
-    assert line.startswith("[NOT VERIFIED] OSV: not needed")
-    assert asked == []
 
 
 def test_an_invalid_config_leaves_it_unverified(
@@ -113,16 +99,18 @@ def test_a_host_that_cannot_reach_a_registry_fails(
     assert f"Let this host reach {url}" in line
 
 
-def test_no_registry_is_asked_when_no_package_is_ever_added(
+def test_nothing_is_asked_when_no_package_is_ever_added(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure('[dependencies]\nnew_packages = "never"\n')
+    asked = _asks(monkeypatch)
     for registry in (pypi, npm, goproxy, crates):
         monkeypatch.setattr(registry, "check_reachable", lambda version: 1 / 0)
 
     assert cli.main(["doctor"]) == 0
 
     out = capsys.readouterr().out
-    for name in ("PyPI", "npm", "Go modules", "crates.io"):
+    assert asked == []
+    for name in ("OSV", "PyPI", "npm", "Go modules", "crates.io"):
         (line,) = check_lines(out, name)
         assert line.startswith(f"[NOT VERIFIED] {name}: not needed")

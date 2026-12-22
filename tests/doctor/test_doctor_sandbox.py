@@ -15,9 +15,8 @@ from wonka import cli, environment
 from wonka.doctor import command as doctor
 
 
-def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _record_podman(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Answer every podman call with success and return the calls it records."""
     calls: list[list[str]] = []
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -28,13 +27,28 @@ def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
         )
 
     monkeypatch.setattr(environment.subprocess, "run", run)
+    return calls
+
+
+def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_podman(monkeypatch)
 
     assert cli.main(["doctor"]) == 0
 
     image = "ghcr.io/astral-sh/uv:debian"
     assert ["podman", "pull", "--quiet", image] in calls
     (probe,) = [arguments for arguments in calls if arguments[1] == "run"]
-    assert "--network=none" in probe
+    assert probe[:7] == [
+        "podman",
+        "run",
+        "--rm",
+        "--init",
+        "--read-only",
+        "--userns=keep-id",
+        "--network=none",
+    ]
     assert probe[-4:-1] == [image, "python", "-c"]
     output = capsys.readouterr().out
     assert check_lines(output, "sandbox") == [
@@ -47,68 +61,6 @@ def test_pythons_built_in_image_is_pulled_and_probed_without_an_image_setting(
         "[PASS] python sandbox: runs with --network=none and cannot reach the network"
     ]
     assert "on the host" not in output
-
-
-def test_the_sandbox_image_runs_without_a_network(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    configure('[toolchains.python]\nimage = "wonka-python"\n')
-    calls: list[list[str]] = []
-
-    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(arguments)
-        listing = arguments[1:3] == ["ps", "-a"]
-        return subprocess.CompletedProcess(
-            arguments, 0, "[]" if listing else "ran\n", ""
-        )
-
-    monkeypatch.setattr(environment.subprocess, "run", run)
-
-    assert cli.main(["doctor"]) == 0
-
-    (probe,) = [arguments for arguments in calls if arguments[1] == "run"]
-    assert probe[:7] == [
-        "podman",
-        "run",
-        "--rm",
-        "--init",
-        "--read-only",
-        "--userns=keep-id",
-        "--network=none",
-    ]
-    assert probe[-3:-1] == ["python", "-c"]
-    assert probe[-4] == "wonka-python"
-    output = capsys.readouterr().out
-    assert check_lines(output, "python sandbox") == [
-        "[PASS] python sandbox: runs with --network=none and cannot reach the network"
-    ]
-    assert check_lines(output, doctor.LEFTOVER_CONTAINERS) == [
-        "[PASS] leftover sandbox containers: none"
-    ]
-
-
-def test_a_sandbox_image_of_a_registry_is_pulled_even_with_a_copy_here(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    image = "ghcr.io/acme/wonka-python:0.1.0"
-    configure(f'[toolchains.python]\nimage = "{image}"\n')
-    calls: list[list[str]] = []
-
-    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(arguments)
-        listing = arguments[1:3] == ["ps", "-a"]
-        return subprocess.CompletedProcess(
-            arguments, 0, "[]" if listing else "ran\n", ""
-        )
-
-    monkeypatch.setattr(environment.subprocess, "run", run)
-
-    assert cli.main(["doctor"]) == 0
-
-    assert ["podman", "pull", "--quiet", image] in calls
-    assert check_lines(capsys.readouterr().out, "python sandbox image") == [
-        f"[PASS] python sandbox image: {image} can be pulled"
-    ]
 
 
 def test_a_sandbox_image_its_registry_refuses_fails_though_a_copy_still_runs(
@@ -143,16 +95,7 @@ def test_a_sandbox_image_with_no_registry_is_not_pulled(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], image: str
 ) -> None:
     configure(f'[toolchains.python]\nimage = "{image}"\n')
-    calls: list[list[str]] = []
-
-    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(arguments)
-        listing = arguments[1:3] == ["ps", "-a"]
-        return subprocess.CompletedProcess(
-            arguments, 0, "[]" if listing else "ran\n", ""
-        )
-
-    monkeypatch.setattr(environment.subprocess, "run", run)
+    calls = _record_podman(monkeypatch)
 
     assert cli.main(["doctor"]) == 0
 
@@ -399,15 +342,13 @@ def test_doctor_in_a_container_checks_the_sandbox_through_container_host(
     assert sockets == [socket] * 3
 
 
-@pytest.mark.parametrize("marker", [".containerenv", ".dockerenv"])
 def test_doctor_in_a_container_without_container_host_fails_naming_it(
-    marker: str,
     tmp_path: Path,
     fake_podman: FakePodman,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / marker).touch()
+    (tmp_path / ".dockerenv").touch()
     monkeypatch.setattr(
         doctor,
         "CONTAINER_MARKERS",

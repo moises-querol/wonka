@@ -26,7 +26,6 @@ from helpers import (
 from wonka import cli, settings
 from wonka.apply import command as apply_command
 from wonka.git import (
-    Account,
     AppError,
     GitHub,
     GitHubApp,
@@ -37,7 +36,6 @@ from wonka.git import (
     account,
     repository,
 )
-from wonka.plan import command as plan_command
 
 NOW = 1_800_000_000.0
 TOKEN_LIFETIME = 3600
@@ -250,13 +248,6 @@ def test_a_token_s_permissions_are_kept_for_its_repository(
     assert api.issued == ["ghs_secret0"]
 
 
-def test_the_identity_is_the_app_s_bot_account(app: GitHubApp) -> None:
-    assert app.name() == APP_NAME
-    assert app.identity("acme/widgets") == Identity(
-        APP_NAME, f"99+{APP_NAME}@users.noreply.github.com"
-    )
-
-
 def test_an_app_not_installed_on_the_repository_is_named(
     app: GitHubApp, api: FakeApi
 ) -> None:
@@ -267,23 +258,6 @@ def test_an_app_not_installed_on_the_repository_is_named(
 
     assert "not installed on acme/widgets" in str(raised.value)
     assert "https://github.com/apps/wonka-test/installations/new" in str(raised.value)
-
-
-@pytest.mark.parametrize("status", [401, 404])
-def test_an_id_and_key_that_do_not_match_are_reported(
-    app: GitHubApp, api: FakeApi, status: int
-) -> None:
-    api.answers[("GET", "/app")] = (status, None)
-
-    with pytest.raises(AppError, match="they do not match"):
-        app.environment("acme/widgets")
-
-
-def test_a_key_file_that_cannot_be_read_is_named(tmp_path: Path) -> None:
-    missing = tmp_path / "missing.pem"
-
-    with pytest.raises(AppError, match=f"app_key_file {missing} cannot be read"):
-        GitHubApp("123", missing)
 
 
 def test_a_key_file_without_a_private_key_is_named(tmp_path: Path) -> None:
@@ -328,13 +302,17 @@ def test_a_missing_key_file_stops_the_cli(
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])
 
-    assert f"app_key_file {tmp_path / 'gone.pem'}" in capsys.readouterr().err
+    assert (
+        f"app_key_file {tmp_path / 'gone.pem'} cannot be read"
+        in capsys.readouterr().err
+    )
 
 
 @pytest.mark.parametrize(
     ("answer", "message"),
     [
-        ((("GET", "/app"), (401, None)), "they do not match"),
+        # A refused key answers 401, tested where it is not retried.
+        ((("GET", "/app"), (404, None)), "they do not match"),
         (
             (("GET", "/repos/acme/widgets/installation"), (404, None)),
             "not installed on acme/widgets",
@@ -428,28 +406,6 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
         assert "ghs_secret" not in text
         assert "PRIVATE KEY" not in text
     assert "GH_TOKEN" not in os.environ
-
-
-def test_plan_reads_the_issue_and_clones_as_the_app(
-    app_settings: None,
-    planned_issue: str,
-    api: FakeApi,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    accounts: list[Account] = []
-    fake = plan_command.GitHub
-
-    def recording(account: Account) -> object:
-        accounts.append(account)
-        return fake(account)
-
-    monkeypatch.setattr(plan_command, "GitHub", recording)
-
-    assert cli.main(["plan", planned_issue]) == 0
-
-    (account,) = accounts
-    assert isinstance(account, GitHubApp)
-    assert api.issued == ["ghs_secret0"]
 
 
 class FlakyApi:

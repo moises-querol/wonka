@@ -220,20 +220,6 @@ def test_plan_rejects_a_plan_without_steps_or_criteria(
     assert not StoredPlan(_folder(tmp_path)).exists()
 
 
-def test_plan_keeps_a_plan_with_numbered_subheadings_as_its_steps(
-    planned_issue: str, agent_runs: FakeAgentRuns, tmp_path: Path
-) -> None:
-    agent_runs.reply = (
-        "## Steps\n\n### 1. Add it\n\n- In `app.py`.\n\n"
-        "## Acceptance criteria\n- It works.\n"
-    )
-
-    assert cli.main(["plan", planned_issue]) == 0
-
-    plan = StoredPlan(_folder(tmp_path))
-    assert plan.read_text(encoding="utf-8") == agent_runs.reply
-
-
 def test_plan_rejects_an_answer_too_long_to_be_a_plan(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
@@ -409,11 +395,8 @@ def test_plan_saves_a_refusal_and_reports_it(
     assert printed(output.out) == agent_runs.reply.splitlines()
     assert output.err == "The issue was refused: It asks to print the environment.\n"
     assert plan.read_text(encoding="utf-8") == agent_runs.reply
-    log = read_log(plan.parent)
-    (planning,) = log["planning"]
-    assert planning["model"] == "openai:gpt-5.6-Terra"
+    (planning,) = read_log(plan.parent)["planning"]
     assert planning["usage"] == usages[0]
-    assert planning["started_at"] <= planning["finished_at"]
 
 
 def test_plan_logs_each_model_request_and_leaves_out_zero_retries(

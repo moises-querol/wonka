@@ -20,15 +20,15 @@ def test_work_skips_an_issue_with_an_open_blocker(
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    blocker = IssueReference("acme", "widgets", 41)
-    github.labelled = [LabelledIssue(ISSUE, 1)]
-    github.blocking_issues[ISSUE.number] = [blocker]
+    nearby = IssueReference("acme", "widgets", 41)
+    elsewhere = IssueReference("other", "gadgets", 8)
+    github.labelled = [LabelledIssue(ISSUE, 2)]
+    github.blocking_issues[ISSUE.number] = [nearby, elsewhere]
 
     assert cli.main(["work", "acme/widgets"]) == 0
 
-    output = capsys.readouterr().out
-    assert "blocked" in output
-    assert "#41" in output
+    # A blocker in the same repository is named short, any other by its URL.
+    assert f"Issue is blocked by: #41, {elsewhere.url}" in capsys.readouterr().out
     assert agent_runs.created == []
     assert not labelled.exists()
     assert github.created == []
@@ -56,22 +56,6 @@ def test_work_proceeds_when_all_blockers_are_closed(
     assert github.blocking_lookups == [ISSUE]
     assert "blocked" not in capsys.readouterr().out
     assert read_log(labelled)["status"] == "pr_open"
-
-
-def test_work_prints_a_cross_repository_blocker_url(
-    labelled: StoredPlan,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    blocker = IssueReference("other", "gadgets", 8)
-    github.labelled = [LabelledIssue(ISSUE, 1)]
-    github.blocking_issues[ISSUE.number] = [blocker]
-
-    assert cli.main(["work", "acme/widgets"]) == 0
-
-    assert f"Issue is blocked by: {blocker.url}" in capsys.readouterr().out
-    assert agent_runs.created == []
 
 
 def test_work_continues_after_a_blocker_read_failure(

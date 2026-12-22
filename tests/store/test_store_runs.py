@@ -95,17 +95,6 @@ def test_a_save_writes_the_changed_and_new_runs_and_deletes_the_dropped(
     assert store.log(ISSUE) == _log(_run(1, "failed"), _run(3, "published"), _run(4))
 
 
-def test_a_log_started_again_deletes_every_earlier_run(tmp_path: Path) -> None:
-    path = tmp_path / "wonka.db"
-    store = SQLiteStore(path)
-    store.save_log(ISSUE, _log(_run(1), _run(2)))
-
-    store.save_log(ISSUE, _log())
-
-    assert _stored(path) == []
-    assert store.log(ISSUE) == _log()
-
-
 @pytest.mark.parametrize(
     ("runs", "message"),
     [

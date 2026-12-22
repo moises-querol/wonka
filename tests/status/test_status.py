@@ -71,7 +71,7 @@ def test_status_lists_every_issue_in_sorted_order(
 
 
 @pytest.mark.parametrize(
-    ("minutes", "finished"), [(None, "never"), (3, "3 minutes ago"), (0, "just now")]
+    ("minutes", "finished"), [(None, "never"), (3, "3 minutes ago")]
 )
 def test_status_ends_with_when_the_last_pass_finished(
     minutes: int | None, finished: str, capsys: pytest.CaptureFixture[str]

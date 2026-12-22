@@ -55,7 +55,7 @@ def test_squash_leaves_one_commit_or_someone_elses_alone(
     )
 
 
-def test_has_foreign_commit_finds_whether_others_wrote_the_branch_s_commits(
+def test_has_foreign_commit_finds_others_commits_and_heads_the_clone_lacks(
     repository: Repository,
 ) -> None:
     repository.create_branch("42-add-a-feature")
@@ -63,6 +63,8 @@ def test_has_foreign_commit_finds_whether_others_wrote_the_branch_s_commits(
 
     commit_file(repository.path, "one.py", "ONE = 1\n")
     assert not repository.has_foreign_commit()
+    assert not repository.has_foreign_commit(repository.head_commit())
+    assert repository.has_foreign_commit("f" * 40)
 
     git(
         repository.path,
@@ -75,17 +77,6 @@ def test_has_foreign_commit_finds_whether_others_wrote_the_branch_s_commits(
     )
 
     assert repository.has_foreign_commit()
-
-
-def test_has_foreign_commit_counts_a_head_the_clone_does_not_hold(
-    repository: Repository,
-) -> None:
-    repository.create_branch("42-add-a-feature")
-    commit_file(repository.path, "one.py", "ONE = 1\n")
-    head = git(repository.path, "rev-parse", "HEAD")
-
-    assert not repository.has_foreign_commit(head)
-    assert repository.has_foreign_commit("f" * 40)
 
 
 def test_switching_to_the_current_branch_moves_it_to_the_remote_and_drops_local_work(

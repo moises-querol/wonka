@@ -5,7 +5,6 @@ from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
-from unittest.mock import ANY
 
 import pytest
 from fake_github import FakeGitHub
@@ -26,7 +25,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
-from wonka import cli, prompts
+from wonka import cli, prompts, settings
 from wonka.agent import StepLimitError
 from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
@@ -77,29 +76,6 @@ def test_failing_tests_start_another_round(
     assert first_round["review"] is None
     assert second_round["input"] == "test_failures"
     assert second_round["review"]["passed"] is True
-
-
-def test_the_review_runs_once_the_tests_pass(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    order: list[str] = []
-
-    def run_pytest(
-        repository: Path, toolchain: object, test: str, timeout: int
-    ) -> CompletedProcess[str]:
-        order.append("tests")
-        return CompletedProcess([], 0, "", "")
-
-    def review(tools: dict[str, BaseTool]) -> str | AIMessage | None:
-        order.append("review")
-        return verdict()(tools)
-
-    monkeypatch.setattr(rounds, "run_test_suite", run_pytest)
-    agent_runs.script = [writes("feature.py"), review]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert order[:2] == ["tests", "review"]
 
 
 def test_a_failing_suite_gets_no_review(
@@ -175,24 +151,6 @@ def test_a_review_without_verdicts_does_not_pass(
 
     assert "Every acceptance criterion has a verdict" in capsys.readouterr().err
     assert github.created == []
-
-
-def test_a_round_that_hits_the_step_limit_still_gets_tested(
-    plan: StoredPlan, agent_runs: FakeAgentRuns
-) -> None:
-    def writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
-        writes("feature.py")(tools)
-        raise StepLimitError("out of steps")
-
-    agent_runs.script = [writes_then_runs_out, verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    log = read_log(plan)
-    assert "step or time limit" in log["runs"][0]["rounds"][0]["report"]
-    assert log["status"] == "pr_open"
-    (entry,) = log["runs"][0]["rounds"]
-    assert_timed_in_order(entry, entry["tests"])
 
 
 def _writes_then_runs_out(tools: dict[str, BaseTool]) -> str:
@@ -279,6 +237,7 @@ def test_without_a_report_at_the_step_limit_the_round_says_so_and_goes_on(
         "The round ended at its step or time limit before the agent wrote its report."
     )
     assert entry["usage"] == {}
+    assert_timed_in_order(entry, entry["tests"])
     assert read_log(plan)["status"] == "pr_open"
 
 
@@ -443,15 +402,17 @@ def test_each_step_logs_the_settings_it_ran_with(
     assert cli.main(["apply", str(plan)]) == 0
 
     log = read_log(plan)
+    models = settings.model_settings()
     implementation = log["runs"][0]["rounds"][0]
     review = implementation["review"]
-    settings = {"profile": ANY, "effort": ANY}
-    assert implementation["settings"] == review["settings"] == settings
-    assert implementation["max_steps"] > 0
-    assert review["max_steps"] > 0
+    call = log["runs"][0]["model_calls"][0]
+    assert implementation["settings"] == models["implement"].logged
+    assert implementation["max_steps"] == models["implement"].max_agent_steps
+    assert review["settings"] == models["review"].logged
+    assert review["max_steps"] == models["review"].max_agent_steps
     assert "limit" not in implementation
-    assert log["planning"][0]["settings"] == settings
-    assert log["runs"][0]["model_calls"][0]["settings"] == settings
+    assert log["planning"][0]["settings"] == models["plan"].logged
+    assert call["settings"] == models[call["purpose"]].logged
     assert "settings" not in audit_log(log)
 
 

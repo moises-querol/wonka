@@ -430,11 +430,24 @@ def test_a_base_branch_with_a_merge_queue_gets_the_pull_request_queued(
     )
 
 
-def test_a_base_branch_without_a_queue_is_still_squash_merged(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+@pytest.mark.parametrize(
+    ("queues", "lookup_error"),
+    [
+        ({"release"}, None),
+        ({"main"}, GitError("gh failed: GraphQL: no field mergeQueue")),
+    ],
+    ids=["no queue on the base", "queue lookup failed"],
+)
+def test_without_a_queue_on_the_base_the_pull_request_is_squash_merged(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    queues: set[str],
+    lookup_error: GitError | None,
 ) -> None:
     head = ready_to_merge(plan, agent_runs, github)
-    github.queue_branches = {"release"}
+    github.queue_branches = queues
+    github.queue_lookup_error = lookup_error
 
     assert cli.main(["apply", str(plan)]) == 0
 
@@ -443,18 +456,6 @@ def test_a_base_branch_without_a_queue_is_still_squash_merged(
     log = read_log(plan)
     assert log["status"] == "merged"
     assert "merge_queue" not in log
-
-
-def test_a_queue_that_cannot_be_looked_up_gets_the_direct_merge(
-    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
-) -> None:
-    head = ready_to_merge(plan, agent_runs, github)
-    github.queue_lookup_error = GitError("gh failed: GraphQL: no field mergeQueue")
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert github.queued == []
-    assert github.merges == [(7, "feat: add the feature (#42)", head)]
 
 
 def test_a_draft_is_never_queued(

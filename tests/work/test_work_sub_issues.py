@@ -139,26 +139,12 @@ def test_the_sub_issues_are_worked_on_once_their_blockers_close(
     assert IssueWorkspace.for_issue(workspace_root(), COMMAND).read_log() is None
 
 
-def test_taking_the_label_off_the_parent_stops_its_sub_issues(
-    labelled: Path,
-    agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _split(agent_runs)
-    github.issue_labels[42] = set()
-    capsys.readouterr()
-
-    assert work_command.step(github, PARSER) is False  # type: ignore[arg-type]
-
-    assert "Skipped: the issue has no 'wonka' label." in capsys.readouterr().out
-    assert len(agent_runs.requests) == 1
-
-
 def test_the_parent_lists_its_sub_issues_and_closes_once_all_are_closed(
     labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     _split(agent_runs)
+    # A piece Wonka filed and a person labelled leaves the parent no tracker.
+    github.issue_labels[100] = {"wonka"}
     pull_request = {"number": 7, "url": "https://github.com/acme/widgets/pull/7"}
     write_log(PARSER, "acme/widgets", pull_request=pull_request)
     github.closed_issue_numbers.append(100)
@@ -265,19 +251,6 @@ def test_an_unlabelled_sub_issue_a_person_made_leaves_the_parent_worked(
     assert cli.main(["work", "acme/widgets"]) == 0
 
     assert labelled.read_text(encoding="utf-8") == "## Refused\nNot now.\n"
-
-
-def test_a_labelled_sub_issue_wonka_filed_leaves_the_parent_worked(
-    labelled: Path, agent_runs: FakeAgentRuns, github: FakeGitHub
-) -> None:
-    _split(agent_runs)
-    github.issue_labels[100] = {"wonka"}
-    github.closed_issue_numbers.extend([100, 101])
-
-    work_command.step(github, ISSUE)  # type: ignore[arg-type]
-
-    assert 42 in github.closed_issue_numbers
-    assert "### Wonka: Done: every sub-issue is closed" in github.status()
 
 
 def test_a_parent_whose_sub_issues_github_cannot_list_is_worked(

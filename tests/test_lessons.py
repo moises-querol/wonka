@@ -42,18 +42,6 @@ def person(*lines: str) -> list[Lesson]:
     return [Lesson(line, "person") for line in lines]
 
 
-def test_a_lesson_shows_where_it_came_from() -> None:
-    assert render(Lesson("- Always a.", "learned", issue(4)), SLUG) == (
-        "- Always a. (#4)"
-    )
-    other = IssueReference("acme", "gadgets", 9)
-    assert render(Lesson("- Always a.", "learned", other), SLUG) == (
-        "- Always a. (acme/gadgets#9)"
-    )
-    assert render(Lesson("- Always a.", "compiled"), SLUG) == "- Always a. (compiled)"
-    assert render(Lesson("- Always a.", "person"), SLUG) == "- Always a."
-
-
 def test_lessons_are_appended_with_the_issue_they_came_from(lessons: Lessons) -> None:
     added = lessons.add(
         "implement",

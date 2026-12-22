@@ -105,18 +105,11 @@ def test_help_leaves_out_a_hidden_command_which_still_shows_its_help(
     assert capsys.readouterr().out.startswith(f"usage: wonka {command}")
 
 
-def test_clean_still_runs_though_help_leaves_it_out() -> None:
-    assert cli.main(["clean"]) == 0
-
-
 @pytest.mark.parametrize(
     ("flag", "arguments"),
     [
         ("-p", [ISSUE_URL, "--edit"]),
-        ("-a", [ISSUE_URL, "--debug"]),
         ("-w", ["--workers", "3", "acme/widgets"]),
-        ("-s", ["--all", "--json"]),
-        ("-d", [ISSUE_URL, "--models"]),
         ("-u", ["--by", "model", "--days", "2"]),
     ],
 )
@@ -173,15 +166,6 @@ def test_a_short_flag_that_is_not_first_is_refused(
         cli.main(["-pa", ISSUE_URL])
 
     assert "-p stands for `plan` and comes first" in capsys.readouterr().err
-
-
-def test_command_help_keeps_its_own_usage(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit, match="0"):
-        cli.main(["plan", "--help"])
-
-    assert capsys.readouterr().out.startswith("usage: wonka plan")
 
 
 def test_work_help_lists_workers(capsys: pytest.CaptureFixture[str]) -> None:

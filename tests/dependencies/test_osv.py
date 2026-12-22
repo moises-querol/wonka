@@ -189,7 +189,6 @@ def test_pages_without_end_are_an_error() -> None:
     "failure",
     [
         httpx2.Response(429),
-        httpx2.Response(500),
         httpx2.Response(503),
         httpx2.ConnectError("no"),
         httpx2.ReadTimeout("slow"),

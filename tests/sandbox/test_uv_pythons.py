@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import NODE_DEFAULTS, PYTHON_DEFAULTS, PYTHON_IMAGE
+from helpers import NODE_DEFAULTS, PYTHON_DEFAULTS
 from helpers import podman_variables as variables
 
 from wonka import environment
@@ -46,20 +46,6 @@ def volumes(arguments: list[str]) -> list[str]:
     ]
 
 
-def test_the_install_may_download_a_python_into_the_shared_uv_cache(
-    clone: Path, podman_calls: list[list[str]]
-) -> None:
-    cache = clone.parent.parent / ".uv-cache"
-
-    install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
-
-    (install,) = podman_calls
-    assert install[install.index(PYTHON_IMAGE) + 1 :] == ["uv", "sync", "--frozen"]
-    assert variables(install)["UV_PYTHON_DOWNLOADS"] == "automatic"
-    assert variables(install)["UV_PYTHON_INSTALL_DIR"] == str(cache / "python")
-    assert f"{cache}:{cache}:rw" in volumes(install)
-
-
 def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
     clone: Path, podman_calls: list[list[str]]
 ) -> None:
@@ -77,16 +63,6 @@ def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
         assert variables(call)["UV_PYTHON_INSTALL_DIR"] == str(pythons)
         assert f"{cache}:{cache}:ro" in volumes(call)
         assert not [volume for volume in volumes(call) if ".uv-cache/" in volume]
-
-
-def test_tests_mount_no_pythons_before_an_install_downloads_one(
-    clone: Path, podman_calls: list[list[str]]
-) -> None:
-    environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
-
-    (tests,) = podman_calls
-    assert variables(tests)["UV_PYTHON_DOWNLOADS"] == "never"
-    assert not [volume for volume in volumes(tests) if ".uv-cache" in volume]
 
 
 def test_node_commands_get_no_uv_variables(

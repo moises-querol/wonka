@@ -60,7 +60,13 @@ def test_a_step_is_added_as_it_starts_and_updated_as_it_ends(tmp_path: Path) -> 
     step_id = store.add_code_step(ISSUE, step, None)
 
     assert store.code_steps(ISSUE) == [(None, step)]
-    ended = step | {"exit_code": 2, "output_tail": "broke\n", "finished_at": FINISHED}
+    ended = step | {
+        "exit_code": 2,
+        "output_tail": "broke\n",
+        "timed_out": True,
+        "error": "no image",
+        "finished_at": FINISHED,
+    }
     store.update_code_step(ISSUE, step_id, ended)
     assert store.code_steps(ISSUE) == [(None, ended)]
 
@@ -77,17 +83,6 @@ def test_a_step_in_a_run_names_the_run_and_one_outside_names_none(
         (None, "install"),
         (2, "program"),
     ]
-
-
-def test_a_step_keeps_an_error_and_a_timeout(tmp_path: Path) -> None:
-    store = _store(tmp_path / "wonka.db")
-    step = _step()
-    step_id = store.add_code_step(ISSUE, step, None)
-
-    ended = step | {"timed_out": True, "error": "no image", "finished_at": FINISHED}
-    store.update_code_step(ISSUE, step_id, ended)
-
-    assert store.code_steps(ISSUE) == [(None, ended)]
 
 
 def test_a_step_under_a_run_the_store_lacks_names_the_issue_and_run(

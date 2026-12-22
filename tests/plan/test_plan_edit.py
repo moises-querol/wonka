@@ -54,24 +54,16 @@ def test_edit_opens_the_stored_plan_and_saves_what_the_editor_left(
     assert capsys.readouterr().out == f"Saved the plan of {ISSUE_URL}.\n"
 
 
-def test_edit_uses_visual_before_editor(
+def test_edit_uses_visual_before_editor_and_needs_no_model_key(
     plan: StoredPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
     use_editor(monkeypatch, tmp_path, f"path.write_text({EDITED!r})\n", "VISUAL")
     monkeypatch.setenv("EDITOR", "false")
 
     assert cli.main(["plan", "--edit", ISSUE_URL]) == 0
 
     assert plan.read_text() == EDITED
-
-
-def test_edit_needs_no_model_key(
-    plan: StoredPlan, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY")
-    use_editor(monkeypatch, tmp_path, f"path.write_text({EDITED!r})\n")
-
-    assert cli.main(["plan", "--edit", ISSUE_URL]) == 0
 
 
 def test_an_unchanged_plan_is_not_saved_again(

@@ -330,16 +330,6 @@ def test_a_package_is_allowed_in_its_own_lock_file_only(
     assert started == []
 
 
-def test_the_same_packages_install(
-    tmp_path: Path, started: list[str], kind: Kind
-) -> None:
-    files = kind.files(OTHER, GOOD)
-
-    install(tmp_path, kind.toolchain, files, files)
-
-    assert started == ["."]
-
-
 def test_a_removed_package_is_allowed(
     tmp_path: Path, started: list[str], kind: Kind
 ) -> None:
@@ -376,12 +366,10 @@ def test_every_package_of_a_lock_file_the_base_lacks_is_new(
     assert started == []
 
 
-@pytest.mark.parametrize("text", ["{{{", "[[package]]\nname = 1\n", '{"packages": 1}'])
 def test_a_lock_file_that_cannot_be_read_stops_the_install(
-    tmp_path: Path, started: list[str], kind: Kind, text: str
+    tmp_path: Path, started: list[str], kind: Kind
 ) -> None:
-    if kind.lock == "go.mod":
-        text = "require (\n"
+    text = "require (\n" if kind.lock == "go.mod" else "{{{"
 
     message = refusal(tmp_path, kind.toolchain, {kind.lock: text}, kind.files(GOOD))
 

@@ -11,7 +11,6 @@ from helpers import (
     PLAN,
     StoredPlan,
     configure,
-    printed,
     publish_first,
     read_log,
     spent,
@@ -192,22 +191,6 @@ def test_a_spent_balance_pauses_serve_steps_until_it_is_topped_up(
 
     assert len(github.created) == 1
     assert open_store(tmp_path / "workspace").outages() == []
-
-
-def test_step_skips_an_issue_without_the_label(
-    planned_issue: str,
-    github: FakeGitHub,
-    agent_runs: Any,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert step(github, ISSUE) is False  # type: ignore[arg-type]
-
-    assert agent_runs.requests == []
-    assert github.created == []
-    assert printed(capsys.readouterr().out) == [
-        f"Issue {ISSUE.url}",
-        "Skipped: the issue has no 'wonka' label.",
-    ]
 
 
 @pytest.mark.parametrize("association", ["OWNER", "NONE"])

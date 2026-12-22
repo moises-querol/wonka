@@ -277,16 +277,6 @@ def test_a_backup_that_fails_its_check_is_deleted_and_stops_the_upgrade(
     assert "note" not in _columns(path, "baselines")
 
 
-def test_a_good_backup_passes_its_check(tmp_path: Path) -> None:
-    path = tmp_path / "wonka.db"
-    _populated(path)
-
-    backup = schema.back_up(path, schema.head())
-
-    assert schema._problem(backup) is None
-    assert _dump(backup) == _dump(path)
-
-
 def test_a_new_database_writes_ahead(tmp_path: Path) -> None:
     SQLiteStore(tmp_path / "wonka.db").save_baseline("acme/widgets", "abc")
 

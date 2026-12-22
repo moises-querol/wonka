@@ -192,18 +192,20 @@ def test_work_in_progress_is_not_tested_as_a_baseline(
     plan: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     configure("[apply]\nmax_rounds = 1\n")
     suite_results.append(failed("not yet"))
     agent_runs.script = [writes("feature.py")]
     assert cli.main(["apply", str(plan)]) == 1
-    monkeypatch.setattr(
-        environment, "run_pytest", lambda repository, timeout: failed("1 failed")
-    )
+    # Only the work on the branch can now spare the second run its baseline.
+    plan.workspace.store.save_baseline("acme/widgets", "")
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
 
     assert cli.main(["apply", str(plan)]) == 0
+
+    first, second = read_log(plan)["runs"]
+    assert "baseline" in first
+    assert "baseline" not in second
 
 
 def test_an_issue_marked_base_broken_skips_the_baseline(
@@ -215,16 +217,6 @@ def test_an_issue_marked_base_broken_skips_the_baseline(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert "baseline" not in read_log(plan)["runs"][0]
-
-
-def test_an_issue_without_the_marker_runs_the_baseline(
-    plan: StoredPlan, agent_runs: FakeAgentRuns
-) -> None:
-    agent_runs.script = [writes("feature.py"), verdict()]
-
-    assert cli.main(["apply", str(plan)]) == 0
-
-    assert read_log(plan)["runs"][0]["baseline"]
 
 
 def test_a_run_reads_the_issue_once_for_its_base_line_and_marker(

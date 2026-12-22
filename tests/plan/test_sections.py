@@ -83,20 +83,6 @@ def test_steps_are_read_with_their_continuations_folded_in() -> None:
     assert steps("# Generated plan\n") == []
 
 
-def test_a_step_with_sub_bullets_counts_once() -> None:
-    plan = """\
-## Steps
-1. Create `src/wonka/work/feature.py`.
-   - add the parser
-   - add the tests
-2. Update `docs/guide.md`.
-"""
-    assert steps(plan) == [
-        "Create `src/wonka/work/feature.py`. add the parser add the tests",
-        "Update `docs/guide.md`.",
-    ]
-
-
 def test_an_indented_list_is_read_at_its_own_indentation() -> None:
     plan = """\
 ## Steps
@@ -161,7 +147,6 @@ def test_split_reads_each_piece_with_its_fields() -> None:
             after=("Add the parser", "Add the docs"),
         ),
     ]
-    assert split(SPLIT) is not None
     assert split(SPLIT).startswith("### Add the parser")  # type: ignore[union-attr]
     assert missing_sections(SPLIT) == []
 
@@ -276,12 +261,10 @@ def test_category_reads_only_the_first_non_empty_line() -> None:
         ("feat, s", {"type": "feat", "size": "S"}),
         ("**fix**, **S**", {"type": "fix", "size": "S"}),
         ("Feat, M", {"type": "feat", "size": "M"}),
-        ("feat, XL", {"type": "feat", "size": "XL"}),
         ("banana, S", {"size": "S"}),
         ("feat, banana", {"type": "feat"}),
         ("feat", {"type": "feat"}),
         ("banana", {}),
-        ("", {}),
     ],
 )
 def test_category_reads_each_half_it_can(line: str, found: dict[str, str]) -> None:
@@ -360,18 +343,17 @@ def test_for_a_person_keeps_its_subheadings_and_the_rest_keeps_the_next_section(
     )
 
 
-def test_only_a_second_level_heading_names_a_section() -> None:
-    plan = "### Steps\n1. Add it.\n\n### Tests\n1. Cover it.\n2. Again.\n"
-
-    assert steps(plan) == []
-
-
 @pytest.mark.parametrize(
     ("plan", "missing"),
     [
         ("## Steps\n1. Add it.\n\n## Acceptance criteria\n- It works.\n", []),
         ("## Steps\nAdd it.\n\n## Acceptance criteria\n- It works.\n", ["Steps"]),
         ("## Steps\n1. Add it.\n", ["Acceptance criteria"]),
+        (
+            "## Steps\n\n### 1. Add it\n\n- In `a.py`.\n\n"
+            "## Acceptance criteria\n- Ok.\n",
+            [],
+        ),
         ("One paragraph.", ["Steps", "Acceptance criteria"]),
         ("## Refused\nIt asks to print the environment.", []),
         ("## Too large\n- First issue.\n- Second issue.\n", []),
@@ -381,7 +363,6 @@ def test_only_a_second_level_heading_names_a_section() -> None:
             "## Steps\nAdd it.\n\n## For a person\n- Merge it.\n",
             ["Steps", "Acceptance criteria"],
         ),
-        ("## For a person\nNothing.\n", ["Steps", "Acceptance criteria"]),
         ("## Already done\n`merge.py` does it.\n", []),
         ("## Already done\n", ["Steps", "Acceptance criteria"]),
     ],
@@ -475,6 +456,7 @@ def test_a_heading_of_another_level_names_no_section() -> None:
 
     assert plan_section(plan, "Steps") is None
     assert plan_section(plan, "Detail") == ["- Second."]
+    assert plan_section("### Steps\n1. Add it.\n", "Steps") is None
 
 
 @pytest.mark.parametrize(

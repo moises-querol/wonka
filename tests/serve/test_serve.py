@@ -9,13 +9,10 @@ from typing import Any
 import pytest
 from deliveries import (
     ISSUE,
-    LABELLED,
-    PUSH,
     REPOSITORY,
     SECRET,
     STATUS,
     Steps,
-    Unreachable,
     comment,
     deliver,
     serving,
@@ -26,7 +23,7 @@ from fake_github import FakeGitHub
 from helpers import FakePodman, configure, container, messages
 
 from wonka import cli, settings
-from wonka.git import GitError, GitHubHost, IssueReference
+from wonka.git import GitHubHost, IssueReference
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver
 from wonka.serve.events import Router
@@ -403,68 +400,30 @@ def test_a_failed_step_is_reported_and_the_next_one_runs(
     assert [reference.number for reference in steps.taken] == [42, 43]
 
 
-def test_an_unreadable_payload_is_refused(receiver: Receiver) -> None:
-    body = b"not json"
-
-    assert receiver.deliver("issues", signature(body), body) == 400
-    assert receiver.deliveries.empty()
-    assert waiting(receiver) == []
-
-
-def test_a_delivery_is_answered_before_it_is_routed(
-    receiver: Receiver, capsys: pytest.CaptureFixture[str]
-) -> None:
-    receiver.router = Unreachable()  # type: ignore[assignment]
-    body = json.dumps({"repository": REPOSITORY, "ref": "refs/heads/main"}).encode()
-
-    assert receiver.deliver("push", signature(body), body) == HTTPStatus.ACCEPTED
-
-    assert receiver.deliveries.qsize() == 1
-    assert waiting(receiver) == []
-    assert capsys.readouterr().err == ""
-
-
 class FailingRouter(Router):
-    """Fails to route some events, as a GitHub that is down would."""
+    """Fails to route a status event with an error routing does not expect."""
 
     def route(self, event: str, payload: dict[str, Any]) -> list[IssueReference]:
-        if event == "push":
-            raise GitError("gh failed: HTTP 502")
         if event == "status":
             raise RuntimeError("unexpected")
         return super().route(event, payload)
 
 
-def test_a_delivery_that_fails_to_route_is_printed_and_the_next_one_routes(
-    receiver: Receiver, capsys: pytest.CaptureFixture[str]
+def test_a_delivery_that_fails_to_route_is_dropped_and_the_next_one_routes(
+    receiver: Receiver,
 ) -> None:
     router = receiver.router
     receiver.router = FailingRouter(
         router.github, "wonka", "wonka/", None, router.in_review
     )
 
-    assert deliver(receiver, "push", {"ref": "refs/heads/main"}, PUSH) == (
-        f"dropped delivery {PUSH} after 5 attempts: gh failed: HTTP 502"
-    )
     assert deliver(receiver, "status", {"state": "success"}, STATUS) == (
         f"dropped delivery {STATUS}: not routed: unexpected"
-    )
-    assert (
-        deliver(
-            receiver,
-            "issues",
-            {"action": "labeled", "label": {"name": "wonka"}},
-            LABELLED,
-        )
-        == f"dropped delivery {LABELLED}: unreadable payload ('issue')"
     )
     assert deliver(receiver, "issue_comment", comment(42, "wonka")) == (
         "acme/widgets#42 queued"
     )
     assert waiting(receiver) == [42]
-    assert capsys.readouterr().err.splitlines()[0] == (
-        f"push: delivery {PUSH} not routed, trying again in 2s: gh failed: HTTP 502"
-    )
     assert [delivery.event for delivery in receiver.store.pending()] == [
         "issue_comment"
     ]

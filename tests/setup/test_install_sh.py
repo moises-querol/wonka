@@ -105,13 +105,16 @@ def test_piped_from_github_it_installs_wonka_from_github(tmp_path: Path) -> None
     assert "ok: pasta" in result.stdout
 
 
-def test_from_a_checkout_it_installs_the_checkout(tmp_path: Path) -> None:
+def test_from_a_checkout_it_installs_the_checkout_and_again_upgrades_it(
+    tmp_path: Path,
+) -> None:
     machine = Machine(tmp_path, ALL_TOOLS)
 
     result = machine.run(INSTALL_SH)
+    again = machine.run(INSTALL_SH)
 
-    assert result.returncode == 0, result.stderr
-    assert f"{UV_INSTALL} ." in machine.calls()
+    assert (result.returncode, again.returncode) == (0, 0), result.stderr
+    assert machine.calls().count(f"{UV_INSTALL} .") == 2
     assert "ok: make" in result.stdout
 
 
@@ -123,17 +126,6 @@ def test_a_copy_beside_another_project_installs_from_github(tmp_path: Path) -> N
 
     assert result.returncode == 0, result.stderr
     assert f"{UV_INSTALL} {FROM_GITHUB}" in machine.calls()
-
-
-def test_running_it_again_upgrades_wonka(tmp_path: Path) -> None:
-    machine = Machine(tmp_path, ALL_TOOLS)
-    script = _copy_into(tmp_path / "wonka", "wonka-factory")
-
-    first = machine.run(script)
-    again = machine.run(script)
-
-    assert (first.returncode, again.returncode) == (0, 0)
-    assert machine.calls().count(f"{UV_INSTALL} .") == 2
 
 
 @pytest.mark.parametrize("manager", ["apt-get", "dnf"])

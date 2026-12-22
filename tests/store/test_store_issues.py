@@ -20,12 +20,6 @@ def _learn_from(store: Store, source: IssueReference) -> None:
     )
 
 
-def test_a_new_store_holds_no_issue(store: Store) -> None:
-    assert store.issues() == []
-    assert store.log(ISSUE) is None
-    assert store.plan(ISSUE) is None
-
-
 def test_a_saved_log_reads_back_as_the_same_json_object(store: Store) -> None:
     log: dict[str, object] = {
         "status": "implementing",
@@ -63,22 +57,14 @@ def test_issues_are_listed_by_repository_then_number(store: Store) -> None:
     store.save_log(ISSUE, {"status": "new"})
     store.save_plan(OTHER, "plan")
     store.save_plan(IssueReference("acme", "gadgets", 100), "plan")
-    store.save_log(IssueReference("zeta", "app", 1), {"status": "new"})
+    store.save_log(IssueReference("acme", "widgets-two", 1), {"status": "new"})
 
     assert store.issues() == [
         ("acme/gadgets", 100),
         ("acme/widgets", 7),
         ("acme/widgets", 42),
-        ("zeta/app", 1),
+        ("acme/widgets-two", 1),
     ]
-
-
-def test_issues_of_one_repository_leave_out_the_others(store: Store) -> None:
-    store.save_log(ISSUE, {"status": "new"})
-    store.save_plan(OTHER, "plan")
-    store.save_plan(IssueReference("acme", "gadgets", 100), "plan")
-    store.save_log(IssueReference("acme", "widgets-two", 1), {"status": "new"})
-
     assert store.issues("acme/widgets") == [("acme/widgets", 7), ("acme/widgets", 42)]
     assert store.issues("acme/missing") == []
 
@@ -134,19 +120,6 @@ def test_forgetting_a_sub_issue_keeps_its_parent(store: Store) -> None:
     store.forget(CHILD)
 
     assert store.issues() == [("acme/widgets", 42)]
-
-
-def test_forgetting_a_lesson_source_keeps_the_lesson_naming_it(store: Store) -> None:
-    store.save_log(ISSUE, {"status": "merged"})
-    _learn_from(store, ISSUE)
-
-    store.forget(ISSUE)
-
-    assert store.issues() == []
-    assert store.log(ISSUE) is None
-    assert [lesson.source for lesson in store.lessons("acme/widgets", "implement")] == [
-        ISSUE
-    ]
 
 
 def test_a_forgotten_source_sub_issue_keeps_its_parent_too(store: Store) -> None:

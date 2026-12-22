@@ -86,16 +86,7 @@ def test_a_reply_formatted_with_bullets_is_posted_whole(
     assert cli.main(["apply", str(published)]) == 0
 
     assert github.thread_replies == [(7, 1, _signed(formatted))]
-
-
-def test_no_conversation_reply_when_every_comment_was_on_a_file(
-    published: StoredPlan, github: FakeGitHub
-) -> None:
-    github.comments = [PERSON]
-
-    assert cli.main(["apply", str(published)]) == 0
-
-    assert len(github.thread_replies) == 1
+    # Every comment was on a file, so no conversation reply follows.
     assert github.replies == []
 
 

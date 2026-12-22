@@ -245,6 +245,7 @@ def test_a_read_sees_the_edit_before_it_in_its_batch(tmp_path: Path) -> None:
 
 def test_tool_calls_say_their_turn_and_which_failed(tmp_path: Path) -> None:
     (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("Error: not ours\n", encoding="utf-8")
     seen: list[AgentProgress] = []
 
     _run_scripted(
@@ -253,7 +254,7 @@ def test_tool_calls_say_their_turn_and_which_failed(tmp_path: Path) -> None:
             ("read_file", {"path": "app.py"}),
             ("read_file", {"path": "missing.py"}),
         ),
-        _tool_calls(("read_file", {"path": "app.py"})),
+        _tool_calls(("read_file", {"path": "notes.txt"})),
         AIMessage("Done."),
         on_progress=seen.append,
     )
@@ -261,23 +262,7 @@ def test_tool_calls_say_their_turn_and_which_failed(tmp_path: Path) -> None:
     assert seen[-1].tool_calls == [
         {"tool": "read_file", "path": "app.py", "turn": 1},
         {"tool": "read_file", "path": "missing.py", "turn": 1, "error": True},
-        {"tool": "read_file", "path": "app.py", "turn": 2},
-    ]
-
-
-def test_a_file_that_starts_with_error_is_no_failed_call(tmp_path: Path) -> None:
-    (tmp_path / "notes.txt").write_text("Error: not ours\n", encoding="utf-8")
-    seen: list[AgentProgress] = []
-
-    _run_scripted(
-        tmp_path,
-        _tool_calls(("read_file", {"path": "notes.txt"})),
-        AIMessage("Done."),
-        on_progress=seen.append,
-    )
-
-    assert seen[-1].tool_calls == [
-        {"tool": "read_file", "path": "notes.txt", "turn": 1}
+        {"tool": "read_file", "path": "notes.txt", "turn": 2},
     ]
 
 

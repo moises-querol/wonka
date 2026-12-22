@@ -17,6 +17,7 @@ from wonka.git import (
 )
 
 ACCOUNT = UserAccount(IDENTITY)
+OPENED = "2026-10-13T09:00:00Z"
 
 
 def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
@@ -40,12 +41,17 @@ def test_issue_reads_description_and_every_page_of_comments(gh: FakeGh) -> None:
     assert "--paginate" in gh.calls[1]
 
 
-def test_issue_details_reads_who_opened_the_issue_and_their_role(gh: FakeGh) -> None:
+@pytest.mark.parametrize(("state", "is_open"), [("open", True), ("closed", False)])
+def test_issue_details_read_who_opened_the_issue_when_and_whether_it_is_open(
+    gh: FakeGh, state: str, is_open: bool
+) -> None:
     gh.responses = {
         "repos/acme/widgets/issues/42": json.dumps(
             {
                 "title": "T",
                 "body": "B",
+                "state": state,
+                "created_at": OPENED,
                 "user": {"login": "Mona"},
                 "author_association": "MEMBER",
             }
@@ -55,20 +61,7 @@ def test_issue_details_reads_who_opened_the_issue_and_their_role(gh: FakeGh) -> 
     issue = GitHub(ACCOUNT).issue_details(IssueReference("acme", "widgets", 42))
 
     assert (issue.author, issue.association) == ("Mona", "MEMBER")
-
-
-@pytest.mark.parametrize(("state", "is_open"), [("open", True), ("closed", False)])
-def test_issue_details_reads_whether_the_issue_is_open(
-    gh: FakeGh, state: str, is_open: bool
-) -> None:
-    gh.responses = {
-        "repos/acme/widgets/issues/42": json.dumps(
-            {"title": "T", "body": "B", "state": state}
-        )
-    }
-
-    issue = GitHub(ACCOUNT).issue_details(IssueReference("acme", "widgets", 42))
-
+    assert issue.created_at == OPENED
     assert issue.open is is_open
 
 
@@ -361,19 +354,6 @@ def test_close_issue_patches_its_state(gh: FakeGh) -> None:
     assert json.loads(gh.inputs[0] or "") == {"state": "closed"}
 
 
-def test_labelled_issues_can_include_every_state(gh: FakeGh) -> None:
-    gh.responses = {
-        "repos/acme/widgets/issues": json.dumps(
-            [{"html_url": "https://github.com/acme/widgets/issues/3"}]
-        )
-    }
-
-    issues = GitHub(ACCOUNT).labelled_issues("acme/widgets", "wonka", state="all")
-
-    assert issues == (LabelledIssue(IssueReference("acme", "widgets", 3)),)
-    assert "state=all" in gh.calls[0]
-
-
 def test_labelled_issues_read_the_body_state_and_comment_count(gh: FakeGh) -> None:
     gh.responses = {
         "repos/acme/widgets/issues": json.dumps(
@@ -399,6 +379,7 @@ def test_labelled_issues_read_the_body_state_and_comment_count(gh: FakeGh) -> No
         2,
     )
     assert (unknown.body, unknown.open, unknown.comments) == ("", True, 0)
+    assert "state=all" in gh.calls[0]
 
 
 def test_sub_issues_lists_every_page_with_its_state(gh: FakeGh) -> None:

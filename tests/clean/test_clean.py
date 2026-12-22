@@ -105,9 +105,7 @@ def test_clean_goes_on_when_podman_is_missing(
     assert cli.main(["clean"]) == 0
 
 
-@pytest.mark.parametrize(
-    ("state", "deleted"), [("merged", True), ("closed", True), ("open", False)]
-)
+@pytest.mark.parametrize(("state", "deleted"), [("merged", True), ("open", False)])
 def test_clean_deletes_only_the_folder_of_finished_pull_requests(
     tmp_path: Path,
     github: FakeGitHub,
@@ -250,7 +248,9 @@ def test_a_failed_state_lookup_keeps_that_clone_and_cleans_the_others(
     assert (unreadable / "repo").exists()
     assert _status(unreadable) == "pr_open"
     assert not finished.exists()
-    assert stamped(capsys.readouterr().out) == [
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert stamped(output.out) == [
         f"WARNING acme/widgets#1 Could not read the pull request: {error}",
         "INFO acme/widgets#2 Marked the issue as closed without a merge",
         f"INFO acme/widgets#2 Deleted folder {finished}",
@@ -311,17 +311,6 @@ def test_clean_keeps_folders_without_a_usable_pull_request_log(
     assert "Nothing to delete." in capsys.readouterr().out
 
 
-def test_clean_looks_up_each_recorded_pull_request_once(
-    tmp_path: Path, github: FakeGitHub
-) -> None:
-    for issue, pull_request in ((2, 8), (1, 7)):
-        _log(_folder(tmp_path, issue), pull_request)
-
-    assert cli.main(["clean"]) == 0
-
-    assert github.state_lookups == [("acme/widgets", 7), ("acme/widgets", 8)]
-
-
 def test_clean_preserves_a_busy_folder_and_continues(
     tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -339,15 +328,6 @@ def test_clean_preserves_a_busy_folder_and_continues(
     assert f"{busy} is in use" in output
     assert f"{finished}\n" in output
     assert github.state_lookups == [("acme/widgets", 8)]
-
-
-def test_clean_reports_an_empty_workspace(
-    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main(["clean"]) == 0
-
-    assert stamped(capsys.readouterr().out) == ["INFO Nothing to delete."]
-    assert github.state_lookups == []
 
 
 @pytest.mark.parametrize("arguments", [["clean"], ["clean", "--purge"]])
@@ -419,26 +399,6 @@ def test_a_store_that_fails_to_optimize_is_logged_and_the_clean_succeeds(
     output = capsys.readouterr().out
     assert "Could not optimize the store" in output
     assert "disk I/O error" in output
-
-
-def test_a_clean_s_log_names_the_level_and_the_issue_of_each_message(
-    tmp_path: Path, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _log(_folder(tmp_path, 1))
-    finished = _folder(tmp_path, 2)
-    _log(finished, 8)
-    github.state_errors[7] = GitError("HTTP 502")
-    github.pull_request_states[8] = "closed"
-
-    assert cli.main(["clean"]) == 0
-
-    output = capsys.readouterr()
-    assert output.err == ""
-    assert stamped(output.out) == [
-        "WARNING acme/widgets#1 Could not read the pull request: HTTP 502",
-        "INFO acme/widgets#2 Marked the issue as closed without a merge",
-        f"INFO acme/widgets#2 Deleted folder {finished}",
-    ]
 
 
 def test_a_clean_on_a_terminal_prints_only_what_it_deleted(

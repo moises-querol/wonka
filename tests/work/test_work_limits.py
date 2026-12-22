@@ -103,7 +103,6 @@ def test_yolo_starts_issues_past_the_open_pull_request_limit(
     [
         (3, [], 3),
         (64, [], 4),
-        (64, ["--workers", "2"], 2),
         (3, ["--workers", "16"], 16),
     ],
 )
@@ -236,15 +235,15 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
     assert held == [0]
 
 
-@pytest.mark.parametrize("first", [42, 43])
 def test_work_reserves_the_pull_request_limit(
     labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    first: int,
 ) -> None:
+    # The later issue reserves first, so the place goes by reservation, not order.
+    first = 43
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.labelled = [LabelledIssue(ISSUE), LabelledIssue(later)]

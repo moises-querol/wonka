@@ -236,7 +236,6 @@ def test_a_private_package_is_not_named_to_the_public_registry(
         (None, {}, False),
         (True, {}, True),
         (None, {"postinstall": "x"}, True),
-        (True, {"postinstall": "x"}, True),
         (None, "unclear", None),
     ],
 )

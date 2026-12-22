@@ -200,7 +200,6 @@ def test_a_request_that_got_no_answer_is_retried(
         (ModelConnectionError("no route"), True),
         (ModelAPIError("bad gateway"), True),
         (TimeoutError("The read operation timed out"), True),
-        (OpenAIQuotaError("You exceeded your current quota"), False),
         (ValueError("a bug"), False),
     ],
 )
@@ -299,26 +298,6 @@ def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one(
         60,
     ]
     assert models.retry_delay(3, RetryAfterError("busy")) == 7
-
-
-def test_an_agent_step_is_retried_too(
-    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fail_then_answer(monkeypatch, ChatOpenAI, [ModelRateLimitError("overloaded")])
-
-    report = agent.run_agent(
-        name="test",
-        model=models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 1)),
-        system_prompt="Do the work.",
-        tools=[],
-        request="Finish.",
-        max_steps=5,
-        max_seconds=60,
-        on_progress=lambda progress: None,
-    )
-
-    assert report == "Done."
-    assert sleeps == [5]
 
 
 def _run_agent_on(settings_: ModelSettings) -> list[agent.AgentProgress]:

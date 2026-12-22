@@ -43,7 +43,7 @@ def test_no_usable_answer_is_none_and_leaves_the_others(
 
     assert found[HTTPX] is None
     assert found[other]
-    assert not any("evil" in path for path in fake.paths)
+    assert set(fake.paths) == {"/pypi/h11/0.16.0/json", "/pypi/httpx/0.28.1/json"}
 
 
 @pytest.mark.parametrize(

@@ -200,20 +200,6 @@ def test_a_new_refusal_after_an_outage_starts_another(
     assert open_store(tmp_path / "workspace").outages() != []
 
 
-def test_a_refusal_records_the_model_it_refused(
-    labelled: StoredPlan, agent_runs: FakeAgentRuns, tmp_path: Path
-) -> None:
-    agent_runs.script = [lambda tools: PLAN, spent]
-
-    with pytest.raises(SystemExit):
-        cli.main(["work", "acme/widgets"])
-
-    (outage,) = open_store(tmp_path / "workspace").outages()
-    assert outage.model == settings.model_settings()["implement"].label
-    assert outage.reason == "out_of_credit"
-    assert outage.detail
-
-
 def test_an_outage_does_not_hold_back_a_provider_switched_in_the_config(
     labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
@@ -238,6 +224,7 @@ def test_a_spent_balance_stops_the_pass_before_the_next_issue(
     labelled: StoredPlan,
     agent_runs: FakeAgentRuns,
     github: FakeGitHub,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
@@ -249,6 +236,11 @@ def test_a_spent_balance_stops_the_pass_before_the_next_issue(
 
     assert read_log(labelled)["runs"][-1]["outcome"] == "out_of_credit"
     assert "issues/43" not in capsys.readouterr().out
+    # The refusal records the model it refused.
+    (outage,) = open_store(tmp_path / "workspace").outages()
+    assert outage.model == settings.model_settings()["implement"].label
+    assert outage.reason == "out_of_credit"
+    assert outage.detail
 
 
 def test_a_refused_run_a_person_started_is_tried_again_without_them() -> None:

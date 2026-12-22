@@ -98,17 +98,6 @@ def test_install_dependencies_runs_the_go_install_command(
     assert command(call, GO_IMAGE) == ["go", "mod", "download"]
 
 
-def test_install_dependencies_runs_an_overridden_install_command(
-    clone: Path, uv_calls: list[dict[str, Any]]
-) -> None:
-    toolchain = replace(PYTHON_DEFAULTS, install="make install")
-
-    install_dependencies(clone, (toolchain,), 60, ())
-
-    (call,) = uv_calls
-    assert command(call) == ["make", "install"]
-
-
 def test_an_overridden_test_command_runs_instead_of_pytest(
     clone: Path, uv_calls: list[dict[str, Any]]
 ) -> None:
@@ -142,15 +131,6 @@ def test_the_baseline_runs_an_overridden_test_command(
         environment.check_baseline(
             clone, (replace(PYTHON_DEFAULTS, test="make test"),), 60
         )
-
-
-def test_install_dependencies_reports_a_failed_sync(
-    clone: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    podman_exits(monkeypatch, 1, "no solution found")
-
-    with pytest.raises(ValueError, match="uv sync --frozen failed: no solution found"):
-        install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
 
 
 def test_modules_always_run_with_the_clone_environment(
@@ -398,18 +378,18 @@ def test_a_failed_install_is_recorded_before_it_stops_the_run(
     clone = tmp_path / "a" / "b" / "1" / "repo"
     clone.mkdir(parents=True)
     sandbox()
-    podman_exits(monkeypatch, 1, "no solution")
+    podman_exits(monkeypatch, 1, "no solution found")
     steps = Steps()
 
     with (
-        pytest.raises(ValueError, match="uv sync --frozen failed"),
+        pytest.raises(ValueError, match="uv sync --frozen failed: no solution found"),
         recording(steps.record),
     ):
         install_dependencies(clone, (sandboxed(),), 60, ())
 
     (step,) = steps.finished
     assert (step["step"], step["exit_code"]) == ("install", 1)
-    assert step["output_tail"] == "no solution"
+    assert step["output_tail"] == "no solution found"
 
 
 def test_a_step_that_times_out_is_recorded_as_timed_out(

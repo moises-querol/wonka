@@ -52,14 +52,6 @@ def get(server: Server, path: str) -> tuple[int, bytes]:
         connection.close()
 
 
-def test_healthz_answers_200_with_no_body_while_every_thread_runs(
-    server: Server, receiver: Receiver
-) -> None:
-    receiver.queue.start(2)
-    receiver.start()
-    assert get(server, "/healthz") == (200, b"")
-
-
 def test_healthz_answers_503_before_the_threads_start(server: Server) -> None:
     assert get(server, "/healthz") == (503, b"")
 
@@ -91,7 +83,7 @@ def test_healthz_answers_503_once_the_routing_thread_dies(
     assert get(server, "/healthz") == (503, b"")
 
 
-@pytest.mark.parametrize("path", ["/", "/webhook", "/healthz/", "/healthz?x=1"])
+@pytest.mark.parametrize("path", ["/webhook", "/healthz/", "/healthz?x=1"])
 def test_every_other_get_is_not_found(
     server: Server, receiver: Receiver, path: str
 ) -> None:
@@ -100,12 +92,12 @@ def test_every_other_get_is_not_found(
     assert get(server, path)[0] == 404
 
 
-def test_healthz_answers_503_once_serve_is_shutting_down(
+def test_healthz_answers_200_while_every_thread_runs_and_503_once_shutting_down(
     server: Server, receiver: Receiver
 ) -> None:
-    receiver.queue.start(1)
+    receiver.queue.start(2)
     receiver.start()
-    assert get(server, "/healthz")[0] == 200
+    assert get(server, "/healthz") == (200, b"")
 
     receiver.stop()
 

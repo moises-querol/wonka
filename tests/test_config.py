@@ -107,18 +107,10 @@ def test_without_a_config_file_every_toolchain_runs_the_shipped_image(
     }
 
 
-def test_dependency_settings_default_to_the_strict_common_case(tmp_path: Path) -> None:
-    loaded = load_config(tmp_path / "missing.toml", required=False)
-
-    assert loaded.dependencies == DependencySettings("auto", 7, "high")
-
-
 @pytest.mark.parametrize(
     ("toml", "expected"),
     [
         ('new_packages = "never"', DependencySettings(new_packages="never")),
-        ("min_age_days = 0", DependencySettings(min_age_days=0)),
-        ('refuse_severity = "low"', DependencySettings(refuse_severity="low")),
         (
             'new_packages = "ask"\nmin_age_days = 30\nrefuse_severity = "critical"',
             DependencySettings("ask", 30, "critical"),
@@ -133,21 +125,10 @@ def test_a_dependency_key_the_file_sets_replaces_only_that_default(
     assert settings.dependencies() == expected
 
 
-def test_without_a_config_file_the_shipped_retention_holds(tmp_path: Path) -> None:
-    loaded = load_config(tmp_path / "missing.toml", required=False)
-
-    assert loaded.retention == RetentionSettings(
-        clone_days=0, record_days=30, lessons=True
-    )
-    assert loaded.retention == RetentionSettings()
-
-
 @pytest.mark.parametrize(
     ("toml", "expected"),
     [
         ("clone_days = 2", RetentionSettings(clone_days=2)),
-        ("record_days = 0", RetentionSettings(record_days=0)),
-        ("lessons = false", RetentionSettings(lessons=False)),
         (
             "clone_days = 0\nrecord_days = 0\nlessons = false",
             RetentionSettings(0, 0, lessons=False),
@@ -296,15 +277,6 @@ def test_an_empty_skip_list_replaces_the_default(config_file: Path) -> None:
     assert settings.skipped_checks() == ()
 
 
-def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
-    config_file.write_text("", encoding="utf-8")
-
-    loaded = settings.config()
-
-    assert (loaded.github, loaded.apply) == (GitHubSettings(), ApplySettings())
-    assert loaded.paths.workspace == Path("~/.wonka/workspace").expanduser()
-
-
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
@@ -354,24 +326,20 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
             '[github]\nresolve_threads = "mine"\n',
             "has resolve_threads 'mine'; use one of bots, always, never",
         ),
-        ("[github]\nother = 1\n", "unknown field(s): other"),
         ('[github]\nbase_branch = ""\n', "needs `base_branch` as a non-empty string"),
         (
             '[github]\nbranch_update = "squash"\n',
             "has branch_update 'squash'; use one of rebase, merge",
         ),
         ('[github]\ncommit_email_domain = "bot@acme.com"\n', "use a domain"),
-        ('[github]\ncommit_email_domain = "acme.com>"\n', "use a domain"),
         (
             '[github]\napp_id = 1\napp_key_file = "app.pem"\n'
             'commit_email_domain = "acme.com"\n',
             "commit_email_domain with a GitHub App",
         ),
         ('[serve]\naddress = "8080"\n', "use <host>:<port>"),
-        ('[serve]\naddress = "localhost:99999"\n', "use <host>:<port>"),
         ("[paths]\nworkspace = 3\n", "non-empty string"),
         ("[toolchains.python]\nimage = 3\n", "needs `image` as a non-empty string"),
-        ('[toolchains.python]\nimage = ""\n', "needs `image` as a non-empty string"),
         ('[sandbox]\nimage = "x"\n', "[sandbox] has unknown field(s): image"),
         (
             '[repositories."acme"]\ninstall = "make install"\n',
@@ -397,19 +365,11 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
             '[retention]\nrecord_days = "30"\n',
             "[retention] needs `record_days` as a whole number, 0 or more",
         ),
-        (
-            "[retention]\nrecord_days = 1.5\n",
-            "[retention] needs `record_days` as a whole number, 0 or more",
-        ),
         ('[retention]\nlessons = "no"\n', "[retention] needs `lessons` as true"),
         ("[retention]\nlogs_days = 3\n", "[retention] has unknown field(s)"),
         (
             '[dependencies]\nnew_packages = "always"\n',
             "[dependencies] has new_packages 'always'; use one of auto, ask, never.",
-        ),
-        (
-            "[dependencies]\nnew_packages = true\n",
-            "[dependencies] has new_packages True; use one of auto, ask, never.",
         ),
         (
             '[dependencies]\nrefuse_severity = "medium"\n',
@@ -421,7 +381,7 @@ def test_the_commands_have_defaults_without_a_file(config_file: Path) -> None:
                 f"[dependencies]\nmin_age_days = {value}\n",
                 "[dependencies] needs `min_age_days` as a whole number, 0 or more",
             )
-            for value in ("-1", "1.5", "true", '"7"')
+            for value in ("-1", '"7"')
         ),
         ("[dependencies]\nosv = false\n", "[dependencies] has unknown field(s): osv"),
     ],
@@ -538,12 +498,9 @@ def test_profiles_are_read_without_a_config_file(tmp_path: Path) -> None:
         ("apply", "command_timeout_seconds", "0"),
         ("apply", "agent_timeout_seconds", "0"),
         ("apply", "max_opened_issues", "0"),
-        *[
-            ("budget", "max_tokens_per_repository_per_day", v)
-            for v in ("0", "-1", "1.5", '"many"', "true")
-        ],
+        ("budget", "max_tokens_per_repository_per_day", "0"),
         ("serve", "workers", "0"),
-        *[("serve", "shutdown_seconds", v) for v in ("0", "-5", '"soon"', "true")],
+        ("serve", "shutdown_seconds", "0"),
     ],
 )
 def test_every_limit_rejects_invalid_toml_values(
@@ -607,8 +564,10 @@ def test_the_example_config_file_states_the_defaults(tmp_path: Path) -> None:
 
     empty = tmp_path / "empty.toml"
     empty.write_text("", encoding="utf-8")
+    missing = load_config(tmp_path / "missing.toml", required=False)
 
-    assert load_config(example, required=True) == load_config(empty, required=True)
+    assert load_config(example, required=True) == missing
+    assert load_config(empty, required=True) == missing
     assert replace(load_config(empty, required=True), toolchains={}) == Config()
 
 

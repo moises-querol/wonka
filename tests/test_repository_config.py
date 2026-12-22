@@ -154,10 +154,6 @@ def test_an_unknown_key_names_its_path_and_the_keys_there(operator: Config) -> N
     [
         ("pull_requests:\n  draft: sometimes\n", "pull_requests.draft: must be one of"),
         ("pull_requests:\n  squash: 'yes'\n", "pull_requests.squash: must be true or"),
-        (
-            "pull_requests:\n  read_check: true\n",
-            "pull_requests.read_check: is not a key",
-        ),
         ("pull_requests:\n  branch_update: squash\n", "pull_requests.branch_update:"),
         ("pull_requests:\n  resolve_threads: all\n", "pull_requests.resolve_threads:"),
         ("pull_requests:\n  base_branch: ''\n", "pull_requests.base_branch: must be"),

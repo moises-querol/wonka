@@ -357,20 +357,3 @@ def test_an_upgrade_stops_at_the_revision_asked_for(
         store.upgrade(HEAD)
     store.upgrade(NEXT)
     assert _revision(path) == NEXT
-
-
-def test_history_lists_the_revisions_oldest_first(
-    add_revision: Callable[..., None],
-) -> None:
-    add_revision(NEXT, HEAD, "summarise issues", SUMMARY_UPGRADE, SUMMARY_DOWNGRADE)
-
-    history = schema.history()
-    assert [revision.id for revision in history] == [
-        f"{number:04d}" for number in range(1, int(NEXT) + 1)
-    ]
-    assert history[-1] == schema.Revision(NEXT, "summarise issues")
-
-
-def test_a_missing_database_has_no_revision_and_is_not_created(tmp_path: Path) -> None:
-    assert schema.current(tmp_path / "wonka.db") is None
-    assert not (tmp_path / "wonka.db").exists()

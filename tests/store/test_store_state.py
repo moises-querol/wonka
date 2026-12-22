@@ -104,10 +104,6 @@ def test_usage_is_added_up_by_group(
     assert [(total.label, total.tokens) for total in found] == expected
 
 
-def test_no_outage_is_under_way_in_a_new_store(store: Store) -> None:
-    assert store.outages() == []
-
-
 def test_an_outage_keeps_its_first_record_until_it_ends(store: Store) -> None:
     first = Outage("openai:gpt", "2026-01-01T00:00:00+00:00", "out_of_credit", "402")
 

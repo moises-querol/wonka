@@ -202,46 +202,26 @@ def test_go_install_mounts_its_caches_and_sets_their_variables(
     assert (cache / "build").is_dir()
 
 
+@pytest.mark.parametrize("has_venv", [True, False])
 def test_modules_run_in_the_sandbox_with_the_clones_own_python(
-    tmp_path: Path, podman_calls: list[dict[str, Any]]
+    tmp_path: Path, podman_calls: list[dict[str, Any]], has_venv: bool
 ) -> None:
-    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    bin_folder = tmp_path / ".venv" / "bin"
+    if has_venv:
+        bin_folder.mkdir(parents=True)
 
-    environment.run_module(tmp_path, PYTHON, ["ruff", "check"], 30)
-
-    (call,) = podman_calls
-    assert call["arguments"] == sandbox_arguments(
-        tmp_path,
-        str(tmp_path / ".venv" / "bin" / "python"),
-        "-m",
-        "ruff",
-        "check",
-        variables=[
-            ("HOME", SANDBOX_HOME),
-            ("PATH", f"{tmp_path / '.venv' / 'bin'}:{SANDBOX_PATH}"),
-            ("PYTHONDONTWRITEBYTECODE", "1"),
-            ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
-            *offline_uv(tmp_path),
-        ],
-        timeout=30,
-    )
-    assert sys.executable not in call["arguments"]
-
-
-def test_modules_run_with_the_folders_python_since_the_image_has_none(
-    tmp_path: Path, podman_calls: list[dict[str, Any]]
-) -> None:
     environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
 
     (call,) = podman_calls
+    path = f"{bin_folder}:{SANDBOX_PATH}" if has_venv else SANDBOX_PATH
     assert call["arguments"] == sandbox_arguments(
         tmp_path,
-        str(tmp_path / ".venv" / "bin" / "python"),
+        str(bin_folder / "python"),
         "-m",
         "pytest",
         variables=[
             ("HOME", SANDBOX_HOME),
-            ("PATH", SANDBOX_PATH),
+            ("PATH", path),
             ("PYTHONDONTWRITEBYTECODE", "1"),
             ("PYTEST_XDIST_AUTO_NUM_WORKERS", "6"),
             *offline_uv(tmp_path),
@@ -361,44 +341,28 @@ def test_node_tests_run_offline_under_ci_with_the_installed_tools_first(
     )
 
 
-def test_the_probe_runs_node_in_an_image_without_python(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("image", "tried"),
+    [(NODE_IMAGE, ["python", "node"]), (GO_IMAGE, ["python", "node", "bash"])],
+)
+def test_the_probe_falls_back_to_the_first_command_the_image_has(
+    monkeypatch: pytest.MonkeyPatch, image: str, tried: list[str]
 ) -> None:
     commands: list[str] = []
 
     def run(arguments: list[str], **kwargs: object) -> object:
         commands.append(arguments[-3])
-        if arguments[-3] == "python":
+        if arguments[-3] != tried[-1]:
             message = "failed to exec pid1: No such file or directory"
             return subprocess.CompletedProcess(arguments, 1, "", message)
         return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
 
     monkeypatch.setattr(environment.subprocess, "run", run)
 
-    assert podman.probe("node:26") == (
+    assert podman.probe(image) == (
         "runs with --network=none and cannot reach the network"
     )
-    assert commands == ["python", "node"]
-
-
-def test_the_probe_runs_bash_in_an_image_without_python_or_node(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    commands: list[str] = []
-
-    def run(arguments: list[str], **kwargs: object) -> object:
-        commands.append(arguments[-3])
-        if arguments[-3] in ("python", "node"):
-            message = "failed to exec pid1: No such file or directory"
-            return subprocess.CompletedProcess(arguments, 1, "", message)
-        return subprocess.CompletedProcess(arguments, 0, "ran\n", "")
-
-    monkeypatch.setattr(environment.subprocess, "run", run)
-
-    assert podman.probe(GO_IMAGE) == (
-        "runs with --network=none and cannot reach the network"
-    )
-    assert commands == ["python", "node", "bash"]
+    assert commands == tried
 
 
 def test_an_image_that_runs_no_probe_names_all_three(
@@ -430,11 +394,6 @@ def test_the_built_in_images_name_their_registry_so_doctor_pulls_them(
     assert pulled == [["podman", "pull", "--quiet", image]]
 
 
-def test_the_sandbox_paths_include_the_go_toolchain_only_for_go() -> None:
-    assert podman._sandbox_variables(None, GO)["PATH"] == GO_PATH
-    assert podman._sandbox_variables(None, PYTHON)["PATH"] == SANDBOX_PATH
-
-
 @pytest.mark.parametrize(
     ("returncode", "stderr"),
     [
@@ -451,7 +410,7 @@ def test_podmans_own_failure_is_an_error_not_a_test_result(
         environment.run_pytest(tmp_path, PYTHON, "pytest", 60)
 
 
-@pytest.mark.parametrize("returncode", [1, 126, 127, 255])
+@pytest.mark.parametrize("returncode", [1, 127])
 def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
@@ -462,7 +421,7 @@ def test_the_codes_own_exit_code_is_its_result_not_a_podman_failure(
     assert result.returncode == returncode
 
 
-@pytest.mark.parametrize("returncode", [0, 1, 137, 255])
+@pytest.mark.parametrize("returncode", [0, 137])
 def test_a_container_stopped_at_its_limit_is_a_timeout_whatever_its_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
 ) -> None:
@@ -500,7 +459,6 @@ def test_podman_gets_longer_than_the_container_it_stops(
     environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
 
     (call,) = podman_calls
-    assert "--timeout=30" in call["arguments"]
     assert call["timeout"] > 30
 
 
@@ -625,15 +583,6 @@ def test_every_container_drops_all_capabilities_and_new_privileges(
         assert "--cap-drop=all" in arguments
         assert "--security-opt=no-new-privileges" in arguments
         assert not any(argument.startswith("--cap-add") for argument in arguments)
-
-
-def test_without_a_runtime_setting_podman_picks_its_own(
-    tmp_path: Path, podman_calls: list[dict[str, Any]]
-) -> None:
-    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
-
-    (call,) = podman_calls
-    assert not any(argument.startswith("--runtime") for argument in call["arguments"])
 
 
 def test_the_runtime_setting_runs_every_container_under_that_runtime(

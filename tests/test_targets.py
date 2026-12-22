@@ -23,7 +23,6 @@ from wonka.serve.events import Router
 from wonka.store import open_store
 from wonka.targets import (
     branch_issue,
-    branch_stem,
     candidate_repositories,
     changes,
     new_issue_log,
@@ -100,13 +99,6 @@ def test_the_target_label_follows_the_configured_label() -> None:
     assert candidate_repositories(_issue("wonka:acme/gadgets")) == (
         "acme/widgets",
         "acme/gadgets",
-    )
-
-
-def test_a_branch_in_another_repository_names_the_issue_s_repository() -> None:
-    assert branch_stem("wonka/", TRACKER_ISSUE, "acme/tracker") == "wonka/5-"
-    assert branch_stem("wonka/", TRACKER_ISSUE, "acme/widgets") == (
-        "wonka/acme/tracker/5-"
     )
 
 

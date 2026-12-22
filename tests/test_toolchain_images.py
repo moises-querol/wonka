@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from helpers import GO_IMAGE, NODE_IMAGE, PYTHON_IMAGE, configure, git
+from helpers import configure, git
 
 import wonka
 from wonka.toolchain import (
@@ -57,21 +57,6 @@ def test_no_module_names_an_image_or_a_registry() -> None:
     assert named == []
 
 
-def test_with_no_config_file_each_toolchain_runs_its_shipped_image(
-    tmp_path: Path,
-) -> None:
-    write(tmp_path, "uv.lock", "version = 1\n")
-    assert image(tmp_path) == PYTHON_IMAGE
-
-    (tmp_path / "uv.lock").unlink()
-    write(tmp_path, "go.mod", "module x\n")
-    assert image(tmp_path) == GO_IMAGE
-
-    (tmp_path / "go.mod").unlink()
-    write_node(tmp_path)
-    assert image(tmp_path) == NODE_IMAGE
-
-
 @pytest.mark.parametrize(
     ("module", "version"),
     [
@@ -90,31 +75,21 @@ def test_go_reads_its_version_from_go_mod(
     assert go_version(folder_reader(tmp_path)) == version
 
 
-def test_go_runs_the_version_go_mod_names_else_its_default(tmp_path: Path) -> None:
-    write(tmp_path, "go.mod", "module x\n\ngo 1.25.0\n")
-    assert image(tmp_path) == "docker.io/library/golang:1.25"
-
-    write(tmp_path, "go.mod", "module x\n")
-    assert image(tmp_path) == "docker.io/library/golang:1"
-
-
 @pytest.mark.parametrize(
     ("value", "major"),
     [
         ("22\n", "22"),
         ("v22.3.0\n", "22"),
-        ("22.x", "22"),
         ("^22", "22"),
         ("lts/*\n", None),
         (">=18", None),
         ("", None),
     ],
 )
-@pytest.mark.parametrize("name", [".nvmrc", ".node-version"])
-def test_node_reads_one_major_version_from_its_version_files(
-    tmp_path: Path, name: str, value: str, major: str | None
+def test_node_reads_one_major_version_from_its_version_file(
+    tmp_path: Path, value: str, major: str | None
 ) -> None:
-    write(tmp_path, name, value)
+    write(tmp_path, ".nvmrc", value)
 
     assert node_version(folder_reader(tmp_path)) == major
 

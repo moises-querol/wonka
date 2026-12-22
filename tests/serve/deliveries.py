@@ -23,9 +23,6 @@ REPOSITORY = {"full_name": "acme/widgets", "default_branch": "main"}
 ISSUE = IssueReference("acme", "widgets", 42)
 
 
-PUSH = "11111111-1111-1111-1111-111111111111"
-
-
 STATUS = "22222222-2222-2222-2222-222222222222"
 
 

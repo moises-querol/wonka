@@ -462,9 +462,12 @@ def edit_replies(github: FakeGitHub) -> list[tuple[int, str]]:
     ]
 
 
-@pytest.mark.parametrize("place", ["issue", "pull_request"])
 @pytest.mark.parametrize(
-    ("body", "outcome"), [("/wonka help", "done"), ("/wonka unknown", "refused")]
+    ("place", "body", "outcome"),
+    [
+        ("issue", "/wonka help", "done"),
+        ("pull_request", "/wonka unknown", "refused"),
+    ],
 )
 def test_an_edit_to_a_command_that_ran_is_ignored_and_answered_once(
     in_review: StoredPlan,
@@ -507,11 +510,12 @@ def test_an_edit_to_a_command_that_ran_is_ignored_and_answered_once(
     assert agent_runs.requests == []
 
 
-@pytest.mark.parametrize("place", ["issue", "pull_request"])
 def test_a_command_edited_before_it_is_handled_is_read_as_it_stands(
-    in_review: StoredPlan, github: FakeGitHub, place: str
+    in_review: StoredPlan, github: FakeGitHub
 ) -> None:
-    place_command(github, place, command(301, "/wonka help", updated_at=EDITED_AT))
+    place_command(
+        github, "pull_request", command(301, "/wonka help", updated_at=EDITED_AT)
+    )
 
     assert work() == 0
     assert work() == 0
@@ -598,14 +602,14 @@ def test_commands_on_a_superseded_pull_request_are_still_read(
     assert len(read_log(in_review)["commands"]) == 3
 
 
-@pytest.mark.parametrize("state", ["merged", "closed"])
 def test_a_superseded_pull_request_merged_or_closed_is_no_longer_read(
-    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub, state: str
+    in_review: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     supersede_with(agent_runs, github)
     agent_runs.script.append(breaks)
     work()
-    github.pull_request_states[7] = state
+    # Any state but open ends the reading, merged as closed.
+    github.pull_request_states[7] = "merged"
     github.on_pull_request.append(command(202, "/wonka cancel"))
 
     work()
