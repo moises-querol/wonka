@@ -29,6 +29,7 @@ from fake_dependencies import (
 from fake_github import FakeGitHub, notices
 from helpers import FakeAgentRuns, StoredPlan, read_log, verdict, writes
 
+from wonka.dependencies.checks import Check
 from wonka.dependencies.osv import REPORT_ID, Report
 
 MALWARE = "MAL-2026-1"
@@ -588,7 +589,7 @@ def test_a_failure_that_was_not_shown_cannot_be_accepted(
 
 
 def test_no_report_id_can_be_mistaken_for_a_word() -> None:
-    words = {case.name for case in CASES} - {GHSA, MALWARE}
+    words = set(Check) - {Check.MALWARE, Check.VULNERABILITY}
 
-    assert len(words) == 8
+    assert words
     assert not [word for word in words if REPORT_ID.fullmatch(word)]

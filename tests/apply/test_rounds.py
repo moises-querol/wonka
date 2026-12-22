@@ -5,7 +5,6 @@ from collections.abc import Callable
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import cast
-from unittest.mock import ANY
 
 import pytest
 from fake_github import FakeGitHub
@@ -26,7 +25,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphRecursionError
 
-from wonka import cli, prompts
+from wonka import cli, prompts, settings
 from wonka.agent import StepLimitError
 from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
@@ -403,15 +402,17 @@ def test_each_step_logs_the_settings_it_ran_with(
     assert cli.main(["apply", str(plan)]) == 0
 
     log = read_log(plan)
+    models = settings.model_settings()
     implementation = log["runs"][0]["rounds"][0]
     review = implementation["review"]
-    settings = {"profile": ANY, "effort": ANY}
-    assert implementation["settings"] == review["settings"] == settings
-    assert implementation["max_steps"] > 0
-    assert review["max_steps"] > 0
+    call = log["runs"][0]["model_calls"][0]
+    assert implementation["settings"] == models["implement"].logged
+    assert implementation["max_steps"] == models["implement"].max_agent_steps
+    assert review["settings"] == models["review"].logged
+    assert review["max_steps"] == models["review"].max_agent_steps
     assert "limit" not in implementation
-    assert log["planning"][0]["settings"] == settings
-    assert log["runs"][0]["model_calls"][0]["settings"] == settings
+    assert log["planning"][0]["settings"] == models["plan"].logged
+    assert call["settings"] == models[call["purpose"]].logged
     assert "settings" not in audit_log(log)
 
 
