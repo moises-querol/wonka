@@ -8,8 +8,10 @@ import pytest
 from helpers import PULL_REQUEST_URL, StoredPlan, corrupt_log, write_log
 
 from wonka import cli
+from wonka.git import IssueReference
 from wonka.settings import workspace_store
 from wonka.status.command import _ago
+from wonka.store.sqlite import SQLiteStore
 from wonka.table import count
 
 
@@ -245,6 +247,29 @@ def test_status_leaves_out_finished_issues_unless_asked_for_all(
         ["acme/widgets#2", "closed", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
         ["acme/widgets#3", "pr_open", PULL_REQUEST_URL, "just now", "0", "0", "0", "0"],
     ]
+
+
+def test_status_reads_the_logs_of_finished_issues_only_for_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _log(_folder(tmp_path, 1), "merged", pull_request=True)
+    _log(_folder(tmp_path, 2), "closed", pull_request=True)
+    _log(_folder(tmp_path, 3), "pr_open", pull_request=True)
+    read: list[int] = []
+    log = SQLiteStore.log
+
+    def spy(self: SQLiteStore, issue: IssueReference) -> dict[str, object] | None:
+        read.append(issue.number)
+        return log(self, issue)
+
+    monkeypatch.setattr(SQLiteStore, "log", spy)
+
+    assert cli.main(["status"]) == 0
+    assert read == [3]
+
+    read.clear()
+    assert cli.main(["status", "--json", "--all"]) == 0
+    assert read == [1, 2, 3]
 
 
 def test_status_reports_bad_logs_and_continues(

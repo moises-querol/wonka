@@ -133,9 +133,10 @@ def _list(args: argparse.Namespace) -> int:
     while nothing changes.
 
     Issues whose pull request is recorded as merged or closed are left out
-    unless `--all` asks for them.
+    unless `--all` asks for them, and so are their logs, which go unread.
     """
-    workspaces = IssueWorkspace.all(workspace_root(), github_host())
+    listed = IssueWorkspace.all if args.all else IssueWorkspace.unfinished
+    workspaces = listed(workspace_root(), github_host())
     if args.json:
         records = [_record(workspace) for workspace in workspaces]
         listed = [

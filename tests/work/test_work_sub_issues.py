@@ -83,6 +83,9 @@ def test_an_interrupted_filing_files_only_the_pieces_not_filed_yet(
     assert "### Add the parser (acme/widgets#100)\n" in plan
     assert "### Add the command\n" in plan
     assert github.sub_issue_links == {}
+    # The piece filed is one of the split's already, as deliveries find it.
+    store = IssueWorkspace.for_issue(workspace_root(), ISSUE).store
+    assert store.parent(PARSER) == ISSUE
     link = github.add_sub_issue
 
     def fail_on_command(parent: IssueReference, sub_issue_id: int) -> None:

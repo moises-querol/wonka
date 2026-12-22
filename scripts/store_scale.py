@@ -7,7 +7,9 @@ than real ones, which `Shape` states with every other proportion. Then
 `save_log` and the history reads are timed on it:
 each key read for the busiest and the quietest repository and for the owner,
 then the whole history of the busiest repository, as `status --history`
-reads it. The report records each call's timings, the plan of every
+reads it. Last come the reads that select issues: the search for the split
+that filed an issue, `status`'s list, `clean`'s choice of issues and the
+lock checks before a repository's caches go. The report records each call's timings, the plan of every
 statement it ran, and the size of each table and index:
 
     python scripts/store_scale.py build <workspace> [--pull-requests-per-day N]
@@ -22,24 +24,33 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
 import sqlite3
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, redirect_stdout
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
+from wonka import targets
+from wonka.clean import command as clean_command
+from wonka.clean.retention import drop_caches
+from wonka.config import RetentionSettings
 from wonka.git import GITHUB_COM, IssueReference
 from wonka.plan.document import encode_plan
 from wonka.store import DATABASE, HistoryKey, history_rows, issue_columns, schema
+from wonka.sandbox.caches import CACHE_DIRECTORIES
+from wonka.status import command as status_command
 from wonka.store.sqlite import SQLiteStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +61,11 @@ SAMPLE = 1000
 SHAPE_FILE = "store-scale.json"
 _DAY = 86400
 _BATCH = 5000
+# The issue numbers of the split `measure` files, above every generated one.
+_SPLIT_PARENT = 30_000_000
+# How many days of finished issues are past `record_days` when `clean` chooses.
+_EXPIRING_DAYS = 1
+_CONFIG_VARIABLE = "WONKA_CONFIG"
 
 
 @dataclass(frozen=True)
@@ -399,8 +415,9 @@ def build(workspace: Path, shape: Shape, now: datetime) -> dict[str, int]:
     return builder.counts
 
 
-# The statements run while a call is timed, which `_recording` collects.
-_recorded: list[str] | None = None
+# The statements of the call being traced, which `_recording` collects: each
+# shape with its first statement and how many times it ran.
+_recorded: dict[str, tuple[str, int]] | None = None
 
 
 @contextmanager
@@ -424,37 +441,37 @@ def _record(statement: str) -> None:
     if _recorded is not None and statement.lstrip().upper().startswith(
         ("SELECT", "WITH", "INSERT", "UPDATE", "DELETE")
     ):
-        _recorded.append(statement)
+        shape = _shape_of(statement)
+        first, count = _recorded.get(shape, (statement, 0))
+        _recorded[shape] = (first, count + 1)
 
 
 def _timed(call: Callable[[], object], calls: int, path: Path) -> dict[str, object]:
     """The median and slowest of `calls` calls after one that warms up, and
-    the plan of each statement they ran."""
+    the plan of each statement the warm-up ran.
+
+    Only the warm-up is traced, so tracing a call of many statements does not
+    slow the timed ones.
+    """
     global _recorded
-    call()
-    _recorded = []
-    seconds = []
+    _recorded = {}
     try:
-        for _ in range(calls):
-            started = time.perf_counter()
-            call()
-            seconds.append(time.perf_counter() - started)
-        shapes: dict[str, list[str]] = {}
-        for statement in _recorded:
-            shapes.setdefault(_shape_of(statement), []).append(statement)
+        call()
+        shapes = _recorded
     finally:
         _recorded = None
+    seconds = []
+    for _ in range(calls):
+        started = time.perf_counter()
+        call()
+        seconds.append(time.perf_counter() - started)
     return {
         "median_ms": round(statistics.median(seconds) * 1000, 1),
         "max_ms": round(max(seconds) * 1000, 1),
         "calls": calls,
         "statements": [
-            {
-                "sql": shape,
-                "per_call": round(len(examples) / calls, 1),
-                **_planned(examples[0], path),
-            }
-            for shape, examples in shapes.items()
+            {"sql": shape, "per_call": count, **_planned(first, path)}
+            for shape, (first, count) in shapes.items()
         ],
     }
 
@@ -526,6 +543,10 @@ def measure(workspace: Path, calls: int) -> dict[str, Any]:
 
         timings["save_log existing issue"] = _timed(save_existing, calls, path)
         timings.update(_history_reads(store, shape, calls, path))
+        built_at = datetime.fromisoformat(saved["now"])
+        timings.update(
+            _issue_reads(workspace, store, shape, existing, built_at, calls, path)
+        )
     return {
         "shape": asdict(shape),
         "built_at": saved["now"],
@@ -571,6 +592,101 @@ def _history_reads(
         lambda: store.history(busiest), calls, path
     )
     return timings
+
+
+def _issue_reads(
+    workspace: Path,
+    store: SQLiteStore,
+    shape: Shape,
+    existing: IssueReference,
+    built_at: datetime,
+    calls: int,
+    path: Path,
+) -> dict[str, object]:
+    """The reads that select issues: a webhook's search for the split that
+    filed an issue, `status`'s list, `clean`'s choice of the issues it holds,
+    and the lock checks before a repository's caches go.
+
+    They run as the commands run them, on a config whose workspace is the
+    generated one. `clean` chooses as on the day the store was built, with
+    one day of finished issues past `record_days`.
+    """
+    parent, piece = _split(store, shape)
+    folder = workspace / shape.owner / "repository-0"
+    cache = folder / CACHE_DIRECTORIES[0]
+    settings = RetentionSettings(record_days=shape.log_days - _EXPIRING_DAYS)
+    listing = argparse.Namespace(
+        issue=None, lessons=None, history=None, json=True, all=False
+    )
+
+    def status() -> None:
+        with open(os.devnull, "w") as discarded, redirect_stdout(discarded):
+            status_command.run(listing)
+
+    def drop() -> None:
+        cache.mkdir(parents=True, exist_ok=True)
+        drop_caches(folder, store, GITHUB_COM)
+
+    timings: dict[str, object] = {}
+    with _configured(workspace):
+        timings["filed_piece issue not filed"] = _timed(
+            lambda: targets.filed_piece(existing), calls, path
+        )
+        timings["filed_piece filed piece"] = _timed(
+            lambda: _found(targets.filed_piece(piece), parent), calls, path
+        )
+        timings["status unfinished issues"] = _timed(status, calls, path)
+        timings["clean selection"] = _timed(
+            lambda: list(clean_command.cleanable(settings, built_at, purge=False)),
+            calls,
+            path,
+        )
+        try:
+            timings["drop_caches busiest repository"] = _timed(drop, calls, path)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.parent.rmdir()
+    return timings
+
+
+@contextmanager
+def _configured(workspace: Path) -> Iterator[None]:
+    """Point Wonka's settings at a config whose workspace is `workspace`."""
+    previous = os.environ.get(_CONFIG_VARIABLE)
+    with tempfile.TemporaryDirectory() as folder:
+        config = Path(folder) / "config.toml"
+        config.write_text(f'[paths]\nworkspace = "{workspace}"\n')
+        os.environ[_CONFIG_VARIABLE] = str(config)
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop(_CONFIG_VARIABLE, None)
+            else:
+                os.environ[_CONFIG_VARIABLE] = previous
+
+
+def _split(store: SQLiteStore, shape: Shape) -> tuple[IssueReference, IssueReference]:
+    """A split in the busiest repository that filed one piece, newer than
+    every generated issue: its parent and its piece."""
+    slug = f"{shape.owner}/repository-0"
+    parent, piece = (
+        IssueReference.from_slug(slug, number, GITHUB_COM)
+        for number in (_SPLIT_PARENT, _SPLIT_PARENT + 1)
+    )
+    store.save_plan(
+        parent,
+        f"## Split\n\n### Add the parser ({slug}#{piece.number})\n"
+        f"Repository: {slug}\nScope: Do it.\nAcceptance criteria:\n- It works.\n"
+        "Agreements: None\n",
+    )
+    store.set_parent(piece, parent)
+    return parent, piece
+
+
+def _found(filed: targets.FiledPiece | None, parent: IssueReference) -> None:
+    if filed is None or filed.parent != parent:
+        raise ValueError(f"No split of {parent.slug}#{parent.number} filed it.")
 
 
 def _new_log() -> dict[str, object]:

@@ -58,5 +58,9 @@ def file_split(docs_filed: bool = True) -> None:
     workspace.store.save_plan(workspace.issue, split_plan(docs_filed))
     write_log(PARSER, "acme/widgets")
     write_log(COMMAND, "acme/gadgets")
+    filed = [PARSER, COMMAND]
     if docs_filed:
         write_log(DOCS, "acme/gadgets")
+        filed.append(DOCS)
+    for piece in filed:
+        workspace.store.set_parent(piece, PARENT)

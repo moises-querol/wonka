@@ -6,14 +6,25 @@ from typing import Any
 
 import pytest
 from fake_github import FakeGitHub
-from split_fixtures import COMMAND, DOCS, PARENT, PARSER, file_split, write_log
+from split_fixtures import (
+    COMMAND,
+    DOCS,
+    PARENT,
+    PARSER,
+    file_split,
+    split_plan,
+    write_log,
+)
 
 from wonka import cli
 from wonka.git import GITHUB_COM, IssueReference, LabelledIssue, PullRequest
 from wonka.serve.events import Router
-from wonka.targets import branch_issue, branch_naming
+from wonka.settings import workspace_store
+from wonka.store.sqlite import SQLiteStore
+from wonka.targets import WorkspacePlans, branch_issue, branch_naming, filed_piece
 from wonka.work.in_review import issues_in_review
 
+OTHER_SPLIT = IssueReference("acme", "tracker", 6)
 GADGETS = {"full_name": "acme/gadgets", "default_branch": "main"}
 WIDGETS = {"full_name": "acme/widgets", "default_branch": "main"}
 
@@ -59,6 +70,72 @@ def test_an_issue_outside_a_split_keeps_its_own_branch() -> None:
         "wonka/acme/tracker/6-",
         "Other",
     )
+
+
+def _reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
+    """Every listing of issues and read of a log or plan the store makes."""
+    calls: list[tuple[object, ...]] = []
+    for name in ("issues", "log", "plan"):
+        real = getattr(SQLiteStore, name)
+
+        def spy(
+            self: SQLiteStore, *args: object, _name: str = name, _real: Any = real
+        ) -> object:
+            calls.append((_name, *args))
+            return _real(self, *args)
+
+        monkeypatch.setattr(SQLiteStore, name, spy)
+    return calls
+
+
+def test_a_piece_s_split_is_found_from_its_parent_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    file_split()
+    workspace_store().save_plan(OTHER_SPLIT, split_plan())
+    reads = _reads(monkeypatch)
+
+    filed = filed_piece(COMMAND)
+
+    assert filed is not None
+    assert (filed.parent, filed.piece.title) == (PARENT, "Add the command")
+    assert reads == [("plan", PARENT)]
+
+
+def test_an_issue_filed_by_no_split_reads_no_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    file_split()
+    reads = _reads(monkeypatch)
+
+    assert filed_piece(PARENT) is None
+    assert filed_piece(IssueReference("acme", "widgets", 99)) is None
+    assert reads == []
+
+
+def test_the_pieces_of_one_split_read_its_plan_once() -> None:
+    file_split()
+    plans = WorkspacePlans()
+
+    found = [plans.filed_piece(piece) for piece in (PARSER, COMMAND, DOCS)]
+
+    assert [each.piece.issue for each in found if each] == [
+        "acme/tracker#10",
+        "acme/tracker#11",
+        "acme/tracker#12",
+    ]
+
+
+def test_a_sub_issue_its_parent_s_plan_does_not_name_is_no_piece() -> None:
+    file_split()
+    store = workspace_store()
+    other = IssueReference("acme", "widgets", 99)
+    store.set_parent(other, PARENT)
+    # A plan that names a piece is not its parent unless the store says so.
+    store.save_plan(OTHER_SPLIT, split_plan().replace("tracker#10", "widgets#98"))
+
+    assert filed_piece(other) is None
+    assert filed_piece(IssueReference("acme", "widgets", 98)) is None
 
 
 @pytest.mark.parametrize(

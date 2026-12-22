@@ -11,6 +11,7 @@ from wonka.git import IssueReference
 from wonka.plan.document import decode_plan, encode_plan
 from wonka.store import code_steps, issue_columns, runs, sqlite_base
 from wonka.store.sqlite_base import BY_REPOSITORY, REPOSITORY, SQLiteBase
+from wonka.store.summaries import utc
 from wonka.workspace.log import FINISHED
 
 ISSUE = f"FROM {BY_REPOSITORY['issues']} WHERE {REPOSITORY} AND issues.number = ?"
@@ -19,6 +20,18 @@ _READ_LOG = (
     "SELECT issues.id, issues.updated_at, "
     + ", ".join(f"issues.{column}" for column in issue_columns.COLUMNS)
     + f" {ISSUE}"
+)
+# Whether a row with a log or plan finished, in the words of the partial
+# indexes `issues_unfinished` and `issues_by_finished`, so a selection may
+# read them. The planner would rather read a repository's issues in number
+# order, all of them, so the selections name the index they read.
+_UNFINISHED = f"issues.finished_at IS NULL AND {issue_columns.STORED}"
+_FINISHED = f"issues.finished_at IS NOT NULL AND {issue_columns.STORED}"
+_PARENT = (
+    "SELECT above.owner || '/' || above.name, parent.number "  # noqa: S608
+    "FROM issues AS parent JOIN repositories AS above "
+    "ON above.id = parent.repository_id "
+    f"WHERE parent.id = (SELECT issues.parent_id {ISSUE})"
 )
 # A row without a log or plan is a marker, so the first one saved starts it.
 _STARTED = (
@@ -81,20 +94,59 @@ class SQLiteIssues(SQLiteBase):
             statement, (repository, issue.number, now, updated_at or now, *values)
         )
 
-    def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
+    def _listed(
+        self,
+        slug: str | None,
+        condition: str,
+        values: Sequence[object] = (),
+        index: str | None = None,
+    ) -> list[tuple[str, int]]:
+        """The `(slug, number)` of the issues `condition` matches, of the
+        repository `slug` or of every one on the host, by slug and number.
+        `index` names the index of `issues` the selection must read."""
         where, names = (
             ("repositories.host = ?", (self.host.hostname,))
             if slug is None
             else (REPOSITORY, self._names(slug))
         )
+        issues = "issues" if index is None else f"issues INDEXED BY {index}"
         with self._reading() as connection:
             rows = connection.execute(
                 "SELECT repositories.owner || '/' || repositories.name, "  # noqa: S608
-                f"issues.number FROM {BY_REPOSITORY['issues']} WHERE {where} "
-                f"AND {issue_columns.STORED} ORDER BY 1, issues.number",
-                names,
+                f"issues.number FROM {issues} "
+                "JOIN repositories ON repositories.id = issues.repository_id "
+                f"WHERE {where} AND {condition} ORDER BY 1, issues.number",
+                (*names, *values),
             ).fetchall()
         return [(slug, int(number)) for slug, number in rows]
+
+    def issues(self, slug: str | None = None) -> list[tuple[str, int]]:
+        return self._listed(slug, issue_columns.STORED)
+
+    def unfinished(self, slug: str | None = None) -> list[tuple[str, int]]:
+        return self._listed(slug, _UNFINISHED, index="issues_unfinished")
+
+    def finished(self, updated_before: datetime | None = None) -> list[tuple[str, int]]:
+        if updated_before is None:
+            return self._listed(None, _FINISHED, index="issues_by_finished")
+        # Each repository's issues by their last update, of which the old
+        # ones are few; `issues_by_finished` has no `updated_at`.
+        return self._listed(
+            None,
+            f"{_FINISHED} AND issues.updated_at <= ?",
+            (utc(updated_before),),
+            index="issues_by_repository",
+        )
+
+    def parent(self, issue: IssueReference) -> IssueReference | None:
+        with self._reading() as connection:
+            row = connection.execute(
+                _PARENT, (*self._names(issue.slug), issue.number)
+            ).fetchone()
+        if row is None:
+            return None
+        slug, number = row
+        return IssueReference.from_slug(slug, int(number), issue.host)
 
     def log(self, issue: IssueReference) -> dict[str, object] | None:
         """The log, joined from its columns, with its runs, which `runs`
