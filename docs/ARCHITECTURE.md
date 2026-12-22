@@ -285,7 +285,7 @@ budget.
   - `sqlite.py` itself: summaries, pull requests, baselines, usage, history,
     outages, messages, and the last pass and clean-up.
 - The SQL of single tables lives in modules beside them, such as
-  `lesson_rows.py` and `pass_rows.py`.
+  `lesson_rows.py` and `event_rows.py`.
 - Readers never wait for a writer, and each operation that reads before it
   writes is one transaction, so concurrent `serve` workers and `work` passes
   never lose each other's writes.
@@ -314,13 +314,9 @@ erDiagram
     issues ||--o{ runs : issue_id
     issues ||--o{ code_steps : issue_id
     runs |o--o{ code_steps : run_id
-    last_clean {
-        integer id PK
-        text finished_at
-    }
-    last_pass {
-        integer id PK
-        text finished_at
+    last_events {
+        text kind PK
+        text at
     }
     messages {
         text subject PK
@@ -518,9 +514,10 @@ erDiagram
   - Its indexes on `issue_id` and `run_id` let deleting an issue or a run find
     its rows without a scan.
 
-- `last_pass` keeps when the last `work` pass finished, in one row.
-- `last_clean` keeps when the last clean-up started, by `work` or by `wonka
-  clean`, in one row; migration `0014` adds it.
+- `last_events` keeps the last time of each kind of event, in one row per
+  `kind`; migration `0017` moves `last_pass` and `last_clean` into it.
+  - `pass` is when the last `work` pass finished.
+  - `clean` is when the last clean-up started, by `work` or by `wonka clean`.
 
 ### 5.3 The hold
 

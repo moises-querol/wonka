@@ -8,7 +8,7 @@ usage, history, outages, messages, and the times of the last pass and
 clean-up.
 
 These modules, `code_steps`, `history_rows`, `issue_columns`,
-`lesson_rows`, `message_rows`, `outage_rows`, `pass_rows`, `pull_requests`,
+`event_rows`, `lesson_rows`, `message_rows`, `outage_rows`, `pull_requests`,
 `runs`, `summaries`, `usage_rows`, `waiting_rows`, `schema`, and the
 revisions in `migrations/` are the only modules that import `sqlite3` or
 hold SQL. The schema stays portable to Postgres: each field of a log is a
@@ -32,10 +32,10 @@ from datetime import date, datetime
 
 from wonka.git import IssueReference
 from wonka.store import (
+    event_rows,
     history_rows,
     message_rows,
     outage_rows,
-    pass_rows,
     pull_requests,
     sqlite_base,
     summaries,
@@ -232,16 +232,16 @@ class SQLiteStore(SQLiteLessons, SQLiteLocks):
 
     def record_pass(self, finished_at: datetime) -> None:
         with self._writing() as connection:
-            pass_rows.record(connection, "last_pass", finished_at)
+            event_rows.record(connection, event_rows.PASS, finished_at)
 
     def last_pass(self) -> str | None:
         with self._reading() as connection:
-            return pass_rows.last(connection, "last_pass")
+            return event_rows.last(connection, event_rows.PASS)
 
     def record_clean(self, started_at: datetime) -> None:
         with self._writing() as connection:
-            pass_rows.record(connection, "last_clean", started_at)
+            event_rows.record(connection, event_rows.CLEAN, started_at)
 
     def last_clean(self) -> str | None:
         with self._reading() as connection:
-            return pass_rows.last(connection, "last_clean")
+            return event_rows.last(connection, event_rows.CLEAN)

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from wonka.store import issue_columns
+from wonka.store import event_rows, issue_columns
 
 # Names every constraint, so a revision can drop or alter it by name and
 # autogenerate renders the same names each time.
@@ -309,23 +309,18 @@ messages = sa.Table(
     sa.Column("digest", sa.Text, nullable=False),
 )
 
-# When the last `work` pass finished, in the only row.
-last_pass = sa.Table(
-    "last_pass",
+# The last time of each kind of event, one row per kind: `pass` is when the
+# last `work` pass finished, `clean` when the last clean-up started, by
+# `wonka clean` or a `work` pass.
+last_events = sa.Table(
+    "last_events",
     metadata,
-    sa.Column("id", sa.Integer, primary_key=True),
-    sa.Column("finished_at", sa.Text, nullable=False),
-    sa.CheckConstraint("id = 1", name="id"),
-)
-
-# When the last clean-up finished, by `wonka clean` or a `work` pass, in the
-# only row.
-last_clean = sa.Table(
-    "last_clean",
-    metadata,
-    sa.Column("id", sa.Integer, primary_key=True),
-    sa.Column("finished_at", sa.Text, nullable=False),
-    sa.CheckConstraint("id = 1", name="id"),
+    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column("at", sa.Text, nullable=False),
+    sa.CheckConstraint(
+        f"kind IN ({', '.join(repr(kind) for kind in event_rows.KINDS)})",
+        name="kind",
+    ),
 )
 
 # One row per finished issue and model: derived data `status --history` reads,
