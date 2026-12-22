@@ -101,10 +101,14 @@ To add one:
    those by hand; write data moves with `op.execute(...)`; alter tables with
    `op.batch_alter_table(...)`, as SQLite alters little in place.
 4. Make `downgrade()` restore the schema before, keeping the data it can hold.
-5. Add no test for the revision itself: the round trip of every revision in
-   `tests/store/test_sqlite_downgrades.py` picks it up by itself. No test
-   names a shipped revision; one that needs revisions past the head takes
-   `HEAD` and `after_head()` from `tests/revisions.py`.
+5. A revision that only changes the schema needs no test of its own: the
+   round trip of every revision in `tests/store/test_sqlite_downgrades.py`
+   picks it up by itself.
+   - A revision that moves data gets its own file,
+     `tests/store/test_sqlite_<name>_revision.py`, which names it and the one
+     before it, and checks the data both ways.
+   - No other test names a shipped revision; one that needs revisions past
+     the head takes `HEAD` and `after_head()` from `tests/revisions.py`.
 6. Check that `uv run alembic heads` prints one head and `uv run alembic
    check` finds nothing to do, then try `uv run alembic downgrade -1` and
    `uv run alembic upgrade head` on the scratch database.
