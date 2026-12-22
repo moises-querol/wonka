@@ -289,17 +289,18 @@ budget.
 - Readers never wait for a writer, and each operation that reads before it
   writes is one transaction, so concurrent `serve` workers and `work` passes
   never lose each other's writes.
-- `status`, `clean`, and `work` find issues in the store, never by walking
-  folders. `clean` lists the issue folders still on disk only to find
-  clones that may be due, and touches one only if the store holds its issue
-  as finished.
+- `status`, `clean`, and `work` find issues in the store.
+- One exception: `clean` lists the issue folders left on disk, to find
+  clones that are due. It deletes a folder only when the store holds its
+  issue as finished.
 - A read that selects issues costs the rows it returns, not the store:
   - `status`, without `--all`, and the cache clean-up read the unfinished
-    issues through the `issues_unfinished` index;
-  - `clean` reads the logs of those, of the finished issues last updated
-    `record_days` ago or more, through `issues_by_repository`, and of those
-    with a folder left;
-  - a piece's split is found from its `parent_id`, reading that parent's
+    issues through the `issues_unfinished` index.
+  - `clean` reads the logs of three sets of issues: the unfinished ones; the
+    finished ones last updated `record_days` ago or more, through
+    `issues_by_repository`, since `issues_by_finished` has no `updated_at`;
+    and the finished ones whose folder is still on disk.
+  - A piece's split is found from its `parent_id`, reading that parent's
     plan alone.
 - These selections name their index with `INDEXED BY`, as the planner would
   rather read a repository's issues in number order, all of them.
