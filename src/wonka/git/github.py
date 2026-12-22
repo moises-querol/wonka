@@ -15,7 +15,8 @@ from wonka.git import payloads as parse
 from wonka.git.account import Account
 from wonka.git.merging import Merging
 from wonka.git.payloads import JsonObject
-from wonka.git.process import GitError, retried, run
+from wonka.git.process import GitError, NotFoundError, retried, run
+from wonka.git.pushes import Pushes
 from wonka.git.records import (
     Check,
     Comment,
@@ -38,10 +39,6 @@ _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
 PullRequestState = Literal["merged", "closed", "open"]
-
-
-class NotFoundError(GitError):
-    """GitHub answered 404: what the request names does not exist, or is hidden."""
 
 
 def _log_excerpt(text: str) -> str:
@@ -90,7 +87,7 @@ def _repeatable(arguments: tuple[str, ...], fields: JsonObject | None) -> bool:
     return method in _REPEATABLE_METHODS
 
 
-class GitHub(Merging):
+class GitHub(Merging, Pushes):
     """Read and write GitHub issues and pull requests with `gh`.
 
     `gh` authenticates as the account: with the variables it gives for each

@@ -476,7 +476,7 @@ so an issue you reopen stays open.
   call says so for a green draft.
 - A change GitHub applied while answering Wonka with an error, such as an HTTP
   502, is still Wonka's.
-- Work that stalled unfinished is always a draft.
+- Work that stalled unfinished is a draft until it is finished.
 
 ### 5.3 Squashing
 
@@ -813,11 +813,19 @@ An issue a running step holds is left to the next call.
   waits for `/wonka apply`.
 - **An issue whose work stopped unfinished**, because a second run in a row
   did not finish or a run published unfinished work, gets `wk-stuck`. What it
-  did is pushed as a draft pull request that lists what is still unmet:
+  did is pushed as a draft pull request whose description lists what is still
+  unmet, and names the commit it judged:
   - From then on the conversation is on the draft: Wonka's notice goes there,
     and a person's comment on it resumes the work.
   - Until then `work` spends nothing on the issue; bots' comments, CI failures,
     and conflicts do not resume it.
+  - A push to its branch by a person whose role or login Wonka trusts, as for
+    comments, is checked once: Wonka runs the tests and review on the new
+    commit, without changing or committing anything. Bots' pushes and Wonka's
+    own are not checked.
+  - When everything passes, the description says every criterion is now met
+    at that commit, and the draft leaves draft as `[github]` `draft` says.
+    Otherwise it lists only what is still unmet, at that commit.
   - With nothing to publish, there is no draft, and `/wonka apply` on the issue
     tries again.
 - **An issue whose pull request stopped bots** keeps its label; `work` says
@@ -1548,6 +1556,7 @@ conflict is then acted on at once instead of at the next cron tick.
 | Check suites (`completed`), for the head commit of such a pull request | The issue the branch belongs to |
 | Statuses (`success`, `failure`, `error`), for such a pull request's branch | The issue the branch belongs to |
 | Pull requests (`closed`), from a branch under `[github]` `branch_prefix` | The issue the branch belongs to, alone: its step records the merge or close and the issue's history |
+| Pull requests (`synchronize`), a person's push to a branch under `[github]` `branch_prefix` | The issue the branch belongs to, alone: its step checks work that stopped unfinished again |
 | Check runs, other pull request actions, and the other check suites and statuses of such a pull request | No action: they only record its checks, review, and mergeability |
 | Pushes to the base branch | Every labelled issue with an open pull request, so conflicts are found |
 | Check suites (`completed`), for the base branch | No issue: Wonka reads the branch's own latest commit |

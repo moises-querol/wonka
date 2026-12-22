@@ -45,8 +45,8 @@ one more round first: told that it changed nothing, or, when it ran out of steps
 still reading, starting from what it found.
 
 Comment on the pull request to have Wonka try again, edit the plan, or finish
-the work yourself. It stays a draft until a later run finishes the work or you
-mark it ready.
+the work yourself and push it, which Wonka then checks again. It stays a draft
+until a later run or that check finds the work finished, or you mark it ready.
 
 ## d. The branch conflicts with the base branch
 

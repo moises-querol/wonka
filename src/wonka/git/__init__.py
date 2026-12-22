@@ -10,11 +10,12 @@ from wonka.git.account import (
     UnreachableError,
     UserAccount,
 )
-from wonka.git.github import GitHub, NotFoundError
+from wonka.git.github import GitHub
 from wonka.git.host import GITHUB_COM, GitHubHost
 from wonka.git.payloads import FINAL_STATUS_STATES
 from wonka.git.process import (
     GitError,
+    NotFoundError,
     UnavailableError,
     default_branch,
     is_passing,
@@ -32,6 +33,7 @@ from wonka.git.records import (
     PullRequest,
     PullRequestFile,
     PullRequestTimes,
+    Pusher,
     QueueRemoval,
     RepositoryReference,
     ReviewThread,
@@ -63,6 +65,7 @@ __all__ = [
     "PullRequest",
     "PullRequestFile",
     "PullRequestTimes",
+    "Pusher",
     "QueueRemoval",
     "Repository",
     "RepositoryReference",

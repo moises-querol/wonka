@@ -240,6 +240,33 @@ def test_a_labelled_issue_is_queued_and_answered_before_its_step(
             [],
         ),
         (
+            "pull_request",
+            {
+                "action": "synchronize",
+                "pull_request": {"head": {"ref": "wonka/42-x"}},
+                "sender": {"login": "alice", "type": "User"},
+            },
+            [42],
+        ),
+        (
+            "pull_request",
+            {
+                "action": "synchronize",
+                "pull_request": {"head": {"ref": "wonka/42-x"}},
+                "sender": {"login": "wonka-app[bot]", "type": "Bot"},
+            },
+            [],
+        ),
+        (
+            "pull_request",
+            {
+                "action": "synchronize",
+                "pull_request": {"head": {"ref": "feature/9"}},
+                "sender": {"login": "alice", "type": "User"},
+            },
+            [],
+        ),
+        (
             "check_suite",
             {
                 "action": "completed",

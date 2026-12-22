@@ -64,6 +64,7 @@ CAUSES = {
     "no_change": "a round that changed no file",
     "conflicts_check": "resolved conflicts to check",
     "merge_queue_check": "an update to check after the merge queue's removal",
+    "recheck": "a person's push to unfinished work",
 }
 logger = logging.getLogger(__name__)
 

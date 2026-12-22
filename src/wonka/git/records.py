@@ -164,10 +164,19 @@ class Trust:
     logins: frozenset[str] = frozenset()
 
     def trusts(self, comment: Comment) -> bool:
-        return (
-            comment.association in self.associations
-            or comment.author.lower() in self.logins
-        )
+        return self.trusts_account(comment.author, comment.association)
+
+    def trusts_account(self, login: str, association: str) -> bool:
+        """Whether an account with this repository role is trusted."""
+        return association in self.associations or login.lower() in self.logins
+
+
+@dataclass(frozen=True)
+class Pusher:
+    """Who pushed a commit to a branch; `bot` says it was not a person."""
+
+    login: str
+    bot: bool
 
 
 @dataclass(frozen=True)

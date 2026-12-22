@@ -19,6 +19,7 @@ from typing import Literal
 from wonka import bot
 from wonka.apply.command import plan_hash
 from wonka.apply.issues import issue_list, opened_issues
+from wonka.apply.notice import judged
 from wonka.dependencies.listing import Listing, listing, too_long
 from wonka.dependencies.record import list_key
 from wonka.git import GitError, GitHub, IssueReference, NotFoundError
@@ -541,6 +542,9 @@ def _notice(
         text = f"{text}\n\n{_fenced(listed)}"
     if failure and shown.asks_about in ("runs", "failure"):
         text = f"{text}\n\n{_failure_block(failure)}"
+    head = log.data.get("head_commit")
+    if recorded and failure and shown.asks_about == "runs" and head:
+        text = f"{text}\n\n{judged(head)}"
     body = bot.signed_reply(text, github.account.name())
     posted = bot.post("post a notice", lambda: github.add_comment(slug, number, body))
     if posted is not None:

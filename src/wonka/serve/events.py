@@ -1,10 +1,10 @@
 """Which issues a GitHub webhook delivery concerns, and whether it came from GitHub.
 
 A delivery's payload is untrusted: only the event's name, the repository,
-issue or pull request numbers, comment ids, branches, and commits are read
-from it, and the states `conditions` parses. Cancellation is verified
-against the current comment on GitHub; the step reads everything else from
-GitHub, as `work` does.
+issue or pull request numbers, comment ids, branches, commits, and whether
+a person sent it are read from it, and the states `conditions` parses.
+Cancellation is verified against the current comment on GitHub; the step
+reads everything else from GitHub, as `work` does.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from wonka.workspace.issue import IssueWorkspace
 from wonka.workspace.log import handled_commands
 
 Payload = dict[str, Any]
+# The account type GitHub gives a person, as opposed to a bot or organization.
+_PERSON = "User"
 
 
 def signed(secret: str, body: bytes, signature: str) -> bool:
@@ -114,8 +116,11 @@ class Router:
                 return []
             return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
         if event == "pull_request":
-            # The issue's step records how its pull request ended.
-            if action != "closed":
+            # The issue's step records how its pull request ended, and judges
+            # a person's push to unfinished work, reading who pushed from GitHub.
+            if action != "closed" and not (
+                action == "synchronize" and _by_person(payload)
+            ):
                 return []
             return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
         if event == "check_suite":
@@ -215,6 +220,11 @@ class Router:
         """
         issue = branch_issue(self.prefix, branch, slug, self.github.host)
         return [issue] if issue and changes(issue, slug) else []
+
+
+def _by_person(payload: Payload) -> bool:
+    """Whether a person's account sent the delivery, rather than a bot's."""
+    return (payload.get("sender") or {}).get("type") == _PERSON
 
 
 def payload_slug(payload: Payload) -> str | None:

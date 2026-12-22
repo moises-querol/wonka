@@ -21,6 +21,7 @@ from wonka.git import (
     PullRequest,
     PullRequestFile,
     PullRequestTimes,
+    Pusher,
     ReviewThread,
     UserAccount,
 )
@@ -217,6 +218,10 @@ class FakeGitHub:
         self.sub_issue_listings: list[IssueReference] = []
         self.issue_id_lookups: list[IssueReference] = []
         self.blocked_by_links: dict[int, list[int]] = {}
+        # Who pushed each commit, and the role of each login, in lower case.
+        self.pushers: dict[str, Pusher] = {}
+        self.associations: dict[str, str] = {}
+        self.pusher_lookups: list[str] = []
         self.repository_settings: dict[str, object] = {
             "has_issues": True,
             "permissions": {"pull": True, "triage": True, "push": True},
@@ -407,6 +412,13 @@ class FakeGitHub:
         assert isinstance(granted, dict)
         roles = frozenset(str(role) for role, held in granted.items() if held)
         return bool(settings.get("has_issues")), roles
+
+    def pusher(self, slug: str, branch: str, commit: str) -> Pusher | None:
+        self.pusher_lookups.append(commit)
+        return self.pushers.get(commit)
+
+    def association(self, slug: str, login: str) -> str:
+        return self.associations.get(login.lower(), "NONE")
 
     def find_pull_request(self, slug: str, branch: str) -> PullRequest | None:
         found = self.pull_request
