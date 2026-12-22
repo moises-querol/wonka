@@ -187,9 +187,10 @@ cleaning up.
 
 Wonka's skills, such as filing a bug for later, starting a project in a
 repository Wonka can reach, turning a project idea into milestones of
-issues for Wonka, or handing issues to Wonka, steering and following its work,
-work in Claude Code, Codex, Gemini CLI, Kimi
-Code CLI, and other agents that read the open Agent Skills format. Install them with any POSIX shell:
+issues for Wonka, handing issues to Wonka, steering and following its work,
+or reviewing and merging its pull requests, work in Claude Code, Codex,
+Gemini CLI, Kimi Code CLI, and other agents that read the open Agent Skills
+format. Install them with any POSIX shell:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/skills/install.sh | sh

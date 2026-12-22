@@ -198,7 +198,8 @@ guessing from GitHub:
 ## Out of reach
 
 Do not approve, merge or close Wonka's pull requests, or change a
-repository's settings, from this skill. Tell the user what to do instead.
+repository's settings, from this skill. Tell the user what to do instead:
+the `review-wonka-pr` skill reviews, approves and merges them.
 
 ## Without a shell or a logged-in `gh`
 
