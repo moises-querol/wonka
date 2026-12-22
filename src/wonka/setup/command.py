@@ -183,6 +183,20 @@ def _ask_login(
     return app_id, app_key_file, app is not None and login != "app"
 
 
+def _services_unavailable(configured: bool, labelled: list[str]) -> str | None:
+    """Say why setup does not offer the systemd units, or None when it does."""
+    if services.cron_runs_work():
+        return "Your crontab already runs `wonka work`; setup leaves it as it is."
+    if problem := services.obstacle():
+        return f"Setup cannot install the systemd units: {problem}."
+    if not configured and not labelled:
+        return (
+            "`wonka work` has no repositories to take issues from yet: set "
+            "[github] repositories or org, then run setup again."
+        )
+    return None
+
+
 def _ask_services(
     ask: Prompts, loaded: Config | None, labelled: list[str]
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -193,25 +207,17 @@ def _ask_services(
     """
     github = loaded.github if loaded is not None else None
     configured = github is not None and bool(github.repositories or github.org)
-    if services.cron_runs_work():
-        print("Your crontab already runs `wonka work`; setup leaves it as it is.")
+    if reason := _services_unavailable(configured, labelled):
+        print(reason)
         return (), ()
-    if problem := services.obstacle():
-        print(f"Setup cannot install the systemd units: {problem}.")
-        return (), ()
-    if not configured and not labelled:
-        print(
-            "`wonka work` has no repositories to take issues from yet: set "
-            "[github] repositories or org, then run setup again."
-        )
-        return (), ()
+    units = {"skip": (), "work": services.WORK_UNITS}
     options = [
         Option("skip", "change nothing; run Wonka by hand"),
         Option("work", "`wonka work` every 10 minutes and `wonka clean` daily"),
     ]
     # The unit reads no other .env, nor this shell's environment.
-    can_serve = bool(dotenv_values(settings.home_env_path()).get(WEBHOOK_SECRET))
-    if can_serve:
+    if dotenv_values(settings.home_env_path()).get(WEBHOOK_SECRET):
+        units["serve"] = services.SERVE_UNITS
         options.append(Option("serve", "those, and `wonka serve` for webhooks"))
     else:
         print(
@@ -220,13 +226,12 @@ def _ask_services(
         )
     present = services.installed()
     current = "work" if services.WORK_TIMER in present else "skip"
-    if can_serve and services.SERVE in present:
+    if "serve" in units and services.SERVE in present:
         current = "serve"
-    choice = ask.select("What systemd keeps running", options, current)
-    if choice == "skip":
+    chosen = units[ask.select("What systemd keeps running", options, current)]
+    if not chosen:
         return (), ()
-    units = services.SERVE_UNITS if choice == "serve" else services.WORK_UNITS
-    return units, () if configured else tuple(labelled)
+    return chosen, () if configured else tuple(labelled)
 
 
 def _ask_answers(ask: Prompts, loaded: Config | None) -> Answers:

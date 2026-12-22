@@ -37,10 +37,10 @@ class FakeSystemd:
             raise self.error
         action, *units = arguments[2:]
         if action == "show":
-            unit = units[-1]
-            return (
+            return "\n".join(
                 f"ActiveState={'active' if unit in self.active else 'inactive'}\n"
                 f"UnitFileState={'enabled' if unit in self.enabled else ''}\n"
+                for unit in units[1:]  # after --property=...
             )
         if action == "enable":
             self.enabled.update(units)

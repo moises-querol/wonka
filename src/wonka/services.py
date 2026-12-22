@@ -48,13 +48,24 @@ def _is_current(name: str) -> bool:
     )
 
 
-def _is_running(unit: str) -> bool:
-    """Whether systemd has `unit` active now and starts it again at boot."""
+def _running(units: tuple[str, ...]) -> set[str]:
+    """Those of `units` systemd has active now and starts again at boot.
+
+    One `systemctl show` answers for all of them: a block of properties for
+    each unit, in the order given, separated by blank lines.
+    """
+    if not units:
+        return set()
     shown = process.run(
-        [*_SYSTEMCTL, "show", "--property=ActiveState,UnitFileState", unit],
+        [*_SYSTEMCTL, "show", "--property=ActiveState,UnitFileState", *units],
         timeout=_QUERY_SECONDS,
     )
-    return {"ActiveState=active", "UnitFileState=enabled"} <= set(shown.split())
+    blocks = shown.strip().split("\n\n")
+    return {
+        unit
+        for unit, block in zip(units, blocks, strict=False)
+        if {"ActiveState=active", "UnitFileState=enabled"} <= set(block.split())
+    }
 
 
 def installed() -> tuple[str, ...]:
@@ -93,11 +104,8 @@ def obstacle() -> str | None:
 
 def pending(units: tuple[str, ...]) -> list[str]:
     """The files of `units` that `install` would write, and units it would start."""
-    return [
-        name
-        for name in _files(units)
-        if not _is_current(name) or (name in units and not _is_running(name))
-    ]
+    stopped = set(units) - _running(units)
+    return [name for name in _files(units) if not _is_current(name) or name in stopped]
 
 
 def install(units: tuple[str, ...]) -> None:
@@ -128,7 +136,8 @@ def _lingers() -> bool:
 def problems(units: tuple[str, ...]) -> list[str]:
     """What keeps the installed `units` from running Wonka as they should."""
     found = []
-    if stopped := [unit for unit in units if not _is_running(unit)]:
+    running = _running(units)
+    if stopped := [unit for unit in units if unit not in running]:
         found.append(
             f"{', '.join(stopped)} not enabled and active; see "
             f"`systemctl --user status {' '.join(stopped)}`"
