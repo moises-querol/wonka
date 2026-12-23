@@ -225,6 +225,8 @@ are.
   GitHub App, and safety.
 - [Architecture](https://github.com/moises-querol/wonka/blob/main/docs/ARCHITECTURE.md):
   how Wonka works inside.
+- [Roadmap](https://github.com/moises-querol/wonka-roadmap): what is planned
+  next, and where to comment on it.
 - [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
   work on Wonka itself.
 
