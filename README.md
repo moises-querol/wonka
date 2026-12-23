@@ -23,10 +23,6 @@ request** for you to review.
   <a href="#get-help">Get help</a>
 </p>
 
-<p align="center">
-  <a href="https://www.producthunt.com/products/wonka?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-wonka" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1377765&amp;theme=neutral&amp;t=1797991615542" alt="Wonka - Label a GitHub issue, get a tested pull request to review | Product Hunt" width="250" height="54"></a>
-</p>
-
 ## Why Wonka
 
 Coding agents write code fast, but someone still has to prompt them, check the
@@ -231,6 +227,10 @@ are.
   how Wonka works inside.
 - [Contributing](https://github.com/moises-querol/wonka/blob/main/CONTRIBUTING.md):
   work on Wonka itself.
+
+<p align="center">
+  <a href="https://www.producthunt.com/products/wonka?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-wonka" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1377765&amp;theme=neutral&amp;t=1797991615542" alt="Wonka - Label a GitHub issue, get a tested pull request to review | Product Hunt" width="250" height="54"></a>
+</p>
 
 ## License
 
