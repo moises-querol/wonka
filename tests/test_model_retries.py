@@ -394,6 +394,37 @@ def test_a_refusal_reported_in_the_stream_is_not_an_outage(
     assert "rejected the request: Bad request" in (model_errors.message(raised) or "")
 
 
+@pytest.mark.parametrize("began", [False, True])
+def test_an_error_sent_in_the_stream_is_logged_with_what_identifies_it(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    began: bool,
+) -> None:
+    error = {
+        "code": 400,
+        "message": "Upstream\nerror",
+        "metadata": {
+            "error_type": "provider_unavailable",
+            "provider_code": "busy",
+            "raw": "the prompt",
+        },
+    }
+    answer = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "D"}}]}
+    events = [answer] if began else []
+    serve_events(monkeypatch, *events, {"choices": [], "error": error})
+    caplog.set_level(logging.WARNING, logger="wonka")
+
+    _in_stream_failure(error)
+
+    when = "after" if began else "before"
+    assert caplog.messages == [
+        f"model: moonshot:m sent an error {when} its answer began: "
+        '{"code": 400, "message": "Upstream\\nerror", '
+        '"error_type": "provider_unavailable", "provider_code": "busy"}'
+    ]
+
+
 def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one(
     sleeps: list[float],
 ) -> None:

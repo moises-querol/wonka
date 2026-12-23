@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
 import time
@@ -35,6 +36,7 @@ from pydantic import SecretStr
 
 from wonka import reasoning_details
 from wonka.providers import ModelSettings
+from wonka.redact import log_tail
 from wonka.retry import backoff
 
 AnthropicEffort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -66,6 +68,10 @@ _SPENT_CODES = {"1113"}
 _REFUSED_TYPE = "invalid_request_error"
 # The first number past the HTTP error statuses.
 _AFTER_STATUSES = 600
+# What tells one error sent in a stream from another. The rest of its body may
+# quote the request, so it stays out of the log.
+_LOGGED_ERROR_FIELDS = ("code", "type", "message")
+_LOGGED_METADATA_FIELDS = ("error_type", "provider_code")
 # The attribute an out-of-credit error carries the refused model's label in.
 _SPENT_MODEL = "wonka_spent_model"
 FIRST_RETRY_DELAY = 5
@@ -147,22 +153,41 @@ def _in_stream_status(error: BaseException) -> int | None:
     return status if is_error else None
 
 
+def _log_in_stream(error: openai.APIError, label: str, began: bool) -> None:
+    """Log what identifies an error sent in a stream, which a traceback leaves out."""
+    body = error.body if isinstance(error.body, dict) else {"message": error.message}
+    metadata = body.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    said = {key: body[key] for key in _LOGGED_ERROR_FIELDS if key in body} | {
+        key: metadata[key] for key in _LOGGED_METADATA_FIELDS if key in metadata
+    }
+    logger.warning(
+        "model: %s sent an error %s its answer began: %s",
+        label,
+        "after" if began else "before",
+        log_tail(json.dumps(said)),
+    )
+
+
 def _raising_outages(
-    chunks: Iterator[ChatGenerationChunk],
+    chunks: Iterator[ChatGenerationChunk], label: str
 ) -> Iterator[ChatGenerationChunk]:
     """Raise an outage or rate limit sent in the stream as LangChain's own error.
 
     LangChain does so only for the code `server_error`. An error that names no
     status counts as an outage, since the provider had accepted the request.
     """
+    began = False
     try:
-        yield from chunks
+        for chunk in chunks:
+            began = True
+            yield chunk
     except openai.APIError as error:
-        if (
-            type(error) is not openai.APIError
-            or is_out_of_credit(error)
-            or error.type == _REFUSED_TYPE
-        ):
+        if type(error) is not openai.APIError:
+            raise
+        _log_in_stream(error, label, began)
+        if is_out_of_credit(error) or error.type == _REFUSED_TYPE:
             raise
         status = _in_stream_status(error)
         if status == HTTPStatus.TOO_MANY_REQUESTS:
@@ -368,7 +393,9 @@ class _RetryingChatOpenAI(ChatOpenAI):
         answer = functools.partial(super()._stream, messages, *args, **kwargs)
         return _said_once(
             _with_retries(
-                lambda: _raising_outages(answer()), self.retries, self.wonka_label
+                lambda: _raising_outages(answer(), self.wonka_label),
+                self.retries,
+                self.wonka_label,
             )
         )
 
