@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Install Wonka: check its dependencies, install the missing ones, then install
 # the wonka command and run `wonka setup`.
-# Piped from GitHub, it installs Wonka from GitHub:
+# Piped from GitHub, it installs the latest release from PyPI:
 #   curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash
 # Run from a checkout, as `make install` does, it installs that checkout.
-# Run again, it upgrades Wonka.
+# Run again, it upgrades Wonka to the latest release, or to the checkout.
 # Supports apt (Debian, Ubuntu), dnf (Fedora), and Homebrew. Distributions whose
 # repositories lack gh, such as Amazon Linux 2023, need GitHub's CLI repository
 # added first.
 set -euo pipefail
 
-REPOSITORY="git+https://github.com/moises-querol/wonka"
+# The name of Wonka on PyPI.
+PACKAGE="wonka-factory"
 # The package manager main finds: apt, dnf, brew, or empty.
 PM=""
 
@@ -23,7 +24,7 @@ checkout() {
     [ -n "$script" ] && [ -f "$script" ] || return 0
     local folder
     folder="$(cd "$(dirname "$script")" && pwd)"
-    if grep -qx 'name = "wonka-factory"' "$folder/pyproject.toml" 2> /dev/null; then
+    if grep -qx "name = \"$PACKAGE\"" "$folder/pyproject.toml" 2> /dev/null; then
         echo "$folder"
     fi
 }
@@ -96,16 +97,16 @@ install_uv() {
     fi
 }
 
-# Install the checkout in $1, or Wonka from GitHub without one. --force
-# replaces an installed wonka and --reinstall-package fetches its latest code,
-# so running this again upgrades it.
+# Install the checkout in $1, or the latest release without one. --force
+# replaces an installed wonka and --reinstall-package looks for its latest
+# code, so running this again upgrades it.
 install_wonka() {
-    local source="$REPOSITORY"
+    local source="$PACKAGE"
     if [ -n "$1" ]; then
         cd "$1"
         source="."
     fi
-    uv tool install --force --reinstall-package wonka-factory "$source"
+    uv tool install --force --reinstall-package "$PACKAGE" "$source"
 
     if ! have wonka; then
         uv tool update-shell || true

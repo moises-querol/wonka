@@ -37,8 +37,9 @@ whole team. If yours already runs it, skip to
 [Use Wonka on your team](#use-wonka-on-your-team). Check
 [what you need](#what-you-need) first.
 
-1. **Install Wonka.** The installer adds the tools that are missing, then
-   starts `wonka setup`. Run it again to update Wonka.
+1. **Install Wonka.** The installer adds the tools that are missing, installs
+   the latest release, then starts `wonka setup`. Run it again to upgrade to
+   the latest release.
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/moises-querol/wonka/main/install.sh | bash

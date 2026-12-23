@@ -12,7 +12,7 @@ import pytest
 
 INSTALL_SH = Path(__file__).parents[2] / "install.sh"
 BASH_COMPLETION = Path(".local/share/bash-completion/completions/wonka")
-FROM_GITHUB = "git+https://github.com/moises-querol/wonka"
+FROM_PYPI = "wonka-factory"
 UV_INSTALL = "uv tool install --force --reinstall-package wonka-factory"
 # Real commands the script needs besides the ones each test fakes.
 REAL = ("bash", "basename", "dirname", "grep")
@@ -93,13 +93,17 @@ def _copy_into(folder: Path, project: str) -> Path:
     return script
 
 
-def test_piped_from_github_it_installs_wonka_from_github(tmp_path: Path) -> None:
+def test_piped_from_github_it_installs_the_release_and_again_upgrades_it(
+    tmp_path: Path,
+) -> None:
     machine = Machine(tmp_path, ALL_TOOLS)
 
     result = machine.pipe()
+    again = machine.pipe()
 
-    assert result.returncode == 0, result.stderr
-    assert f"{UV_INSTALL} {FROM_GITHUB}" in machine.calls()
+    assert (result.returncode, again.returncode) == (0, 0), result.stderr
+    installs = [c for c in machine.calls() if c.startswith("uv tool install")]
+    assert installs == [f"{UV_INSTALL} {FROM_PYPI}"] * 2
     assert "make" not in result.stdout
     assert "ok: podman" in result.stdout
     assert "ok: pasta" in result.stdout
@@ -118,14 +122,14 @@ def test_from_a_checkout_it_installs_the_checkout_and_again_upgrades_it(
     assert "ok: make" in result.stdout
 
 
-def test_a_copy_beside_another_project_installs_from_github(tmp_path: Path) -> None:
+def test_a_copy_beside_another_project_installs_the_release(tmp_path: Path) -> None:
     machine = Machine(tmp_path, ALL_TOOLS)
     script = _copy_into(tmp_path / "other", "other-project")
 
     result = machine.run(script)
 
     assert result.returncode == 0, result.stderr
-    assert f"{UV_INSTALL} {FROM_GITHUB}" in machine.calls()
+    assert f"{UV_INSTALL} {FROM_PYPI}" in machine.calls()
 
 
 @pytest.mark.parametrize("manager", ["apt-get", "dnf"])
@@ -155,7 +159,7 @@ def test_on_homebrew_a_missing_pasta_does_not_stop_the_install(tmp_path: Path) -
         "missing: pasta; the sandbox needs a Podman machine, which provides it:"
         " podman machine init && podman machine start"
     ]
-    assert f"{UV_INSTALL} {FROM_GITHUB}" in machine.calls()
+    assert f"{UV_INSTALL} {FROM_PYPI}" in machine.calls()
 
 
 def test_without_a_package_manager_it_names_what_to_install(tmp_path: Path) -> None:

@@ -1407,9 +1407,9 @@ On a Debian or Ubuntu host:
 
 #### 9.1.3 Upgrade on a server
 
-Run the installer again as that user, then
-`systemctl --user restart wonka-serve`; the next pass of `work` runs the new
-version by itself. Upgrading is safe while Wonka runs, as
+Run the installer again as that user, which upgrades Wonka to the latest
+release, then `systemctl --user restart wonka-serve`; the next pass of `work`
+runs the new version by itself. Upgrading is safe while Wonka runs, as
 [Upgrades and downgrades](#123-upgrades-and-downgrades) describes, but restart
 `serve` right after anyway, so it runs the new version at once.
 
@@ -1422,14 +1422,13 @@ When `wonka doctor` warns that a unit is not as the new version ships it,
 Each release is also published as the image `ghcr.io/moises-querol/wonka`,
 tagged with its version and `latest`, an alternative to the installer. It holds
 that release of Wonka, with git, `gh`, uv, and the Podman client, and runs
-`wonka` as a non-root user. No release is published yet, so there is no image
-to pull until the first one.
+`wonka` as a non-root user. The host needs rootless Podman and `passt`; the
+image does not run under Docker.
 
 #### 9.2.1 How the container reaches the host
 
 The container runs no repository code itself: it starts each sandbox next to
-itself through the host user's Podman socket, so the host still needs `podman`
-and `passt`.
+itself through the host user's rootless Podman socket.
 
 - The sandbox mounts each clone at its path on the host, so the container mounts
   the host's `~/.wonka` at that same path and sets `HOME` to match. Wonka reads
