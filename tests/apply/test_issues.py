@@ -4,11 +4,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from fake_github import FakeGitHub
 from helpers import (
     FakeAgentRuns,
     StoredPlan,
     configure,
+    not_stuck,
     publish_first,
     read_log,
     verdict,
@@ -17,6 +19,7 @@ from helpers import (
 from langchain.tools import BaseTool
 
 from wonka import cli
+from wonka.apply import issues
 from wonka.apply.issues import DEFAULT_HEADINGS, FILED_MARKER, required_headings
 from wonka.git import Comment, GitError, IssueReference, LabelledIssue
 from wonka.settings import label
@@ -311,3 +314,60 @@ def test_a_template_under_a_linked_folder_is_not_read(tmp_path: Path) -> None:
     (clone / ".github").symlink_to(outside)
 
     assert required_headings(clone, "bug") == list(DEFAULT_HEADINGS["bug"])
+
+
+def _template(root: Path, text: str) -> None:
+    path = root / ".github" / "ISSUE_TEMPLATE" / "bug.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode())
+
+
+@pytest.mark.parametrize(
+    ("template", "headings"),
+    [
+        ("## One\r\n\r\ntext\r\n##  Two words \t\r\n", ["One", "Two words"]),
+        ("##\tTabbed\n### Deeper\n##Glued\n ## Indented\n", ["Tabbed"]),
+        ("## C# ##\n", ["C# ##"]),
+        ("## One\n##   \n## Two", ["One", "Two"]),
+    ],
+)
+def test_the_headings_of_a_template_are_its_second_level_ones(
+    tmp_path: Path, template: str, headings: list[str]
+) -> None:
+    _template(tmp_path, template)
+
+    assert required_headings(tmp_path, "bug") == headings
+
+
+def test_a_template_above_the_size_limit_gives_the_default_headings(
+    tmp_path: Path,
+) -> None:
+    heading = "## Only this\n"
+    fitting = heading + "x" * (issues.MAX_TEMPLATE_BYTES - len(heading))
+    _template(tmp_path, fitting)
+    assert required_headings(tmp_path, "bug") == ["Only this"]
+
+    _template(tmp_path, fitting + "x")
+    assert required_headings(tmp_path, "bug") == list(DEFAULT_HEADINGS["bug"])
+
+
+def test_a_long_run_of_spaces_in_a_template_does_not_hold_the_step(
+    tmp_path: Path,
+) -> None:
+    gap = " " * 50_000
+    _template(tmp_path, f"## One{gap}two\n")
+
+    with not_stuck():
+        assert required_headings(tmp_path, "bug") == [f"One{gap}two"]
+
+
+def test_a_long_run_of_spaces_in_a_body_does_not_hold_the_step(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    body = f"{DEFAULT_BUG_BODY}\n## One{' ' * 50_000}two\n"
+    agent_runs.script = [opens("bug", "fix: a bug", body), verdict()]
+
+    with not_stuck():
+        assert cli.main(["apply", str(plan)]) == 0
+
+    assert len(github.created_issues) == 1

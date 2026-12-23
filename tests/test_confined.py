@@ -39,6 +39,15 @@ def test_a_missing_file_or_a_folder_reads_as_none(root: Path) -> None:
     assert confined.read_text(root, "docs") is None
 
 
+def test_a_file_above_the_size_limit_reads_as_none(root: Path) -> None:
+    size = len(b"Inside.\n")
+
+    assert confined.read_bytes(root, "docs/guide.md", limit=size) == b"Inside.\n"
+    assert confined.read_text(root, "docs/guide.md", limit=size) == "Inside.\n"
+    assert confined.read_bytes(root, "docs/guide.md", limit=size - 1) is None
+    assert confined.read_text(root, "docs/guide.md", limit=size - 1) is None
+
+
 def test_a_link_at_any_component_reads_as_none(root: Path, outside: Path) -> None:
     (root / "marker.txt").symlink_to(outside / "marker.txt")
     (root / "linked").symlink_to(outside)

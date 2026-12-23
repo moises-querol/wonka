@@ -29,26 +29,38 @@ from wonka.workspace.log import RequestedIssue, Run
 logger = logging.getLogger(__name__)
 KINDS = ("bug", "question")
 TEMPLATES = Path(".github", "ISSUE_TEMPLATE")
+# The most bytes of a template Wonka reads; a larger one counts as missing.
+MAX_TEMPLATE_BYTES = 64 * 1024
 # The headings a body needs when the repository has no template of its kind.
 DEFAULT_HEADINGS = {
     "bug": ("What happened", "What should happen", "Steps to reproduce"),
     "question": ("Question", "Context", "Notes"),
 }
-_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+# Trailing whitespace is stripped in Python: a pattern for it takes quadratic
+# time on a long run of spaces.
+_HEADING = re.compile(r"^##[^\S\n]+(\S.*)", re.MULTILINE)
 # Ends the body of every issue Wonka files. Text a person writes can only
 # copy it, which keeps the work label off, never puts it on.
 FILED_MARKER = "<!-- wonka:filed -->"
+
+
+def _headings(text: str) -> list[str]:
+    """Return the titles of the text's `##` headings, in order."""
+    return [title.rstrip() for title in _HEADING.findall(text)]
 
 
 def required_headings(repository: Path, kind: str) -> list[str]:
     """Return the `##` headings an issue of a kind keeps, in order.
 
     They come from the repository's `.github/ISSUE_TEMPLATE/<kind>.md`, or
-    from `DEFAULT_HEADINGS` without one or when a link leads to it.
+    from `DEFAULT_HEADINGS` without one, when a link leads to it, or when it is
+    larger than `MAX_TEMPLATE_BYTES`.
     """
-    template = confined.read_text(repository, TEMPLATES / f"{kind}.md")
+    template = confined.read_text(
+        repository, TEMPLATES / f"{kind}.md", limit=MAX_TEMPLATE_BYTES
+    )
     if template is not None:
-        headings = _HEADING.findall(template)
+        headings = _headings(template)
         if headings:
             return headings
     return list(DEFAULT_HEADINGS[kind])
@@ -77,7 +89,7 @@ def issue_tool(work: Work) -> BaseTool:
             raise ValueError(f"kind must be one of: {', '.join(KINDS)}.")
         if not title.strip():
             raise ValueError("The issue needs a title.")
-        found = _HEADING.findall(body)
+        found = _headings(body)
         missing = [
             heading
             for heading in required_headings(work.repository.path, kind)

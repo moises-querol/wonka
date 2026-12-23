@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from helpers import not_stuck
 
 from wonka.plan.sections import (
     Piece,
@@ -479,3 +480,109 @@ def test_a_piece_after_a_fenced_heading_is_still_filed() -> None:
     assert with_filed_piece(plan, "Second", "acme/widgets#2") == plan.replace(
         "### Second", "### Second (acme/widgets#2)"
     )
+
+
+@pytest.mark.parametrize(
+    ("line", "title"),
+    [
+        ("### Add C", "Add C"),
+        ("### a ##", "a"),
+        ("### C#", "C"),
+        ("### a # #", "a #"),
+        ("###\t  a b \t", "a b"),
+        ("### # a", "# a"),
+        ("### (draft) a (b)", "(draft) a (b)"),
+    ],
+)
+def test_a_piece_heading_drops_its_closing_hashes(line: str, title: str) -> None:
+    assert [piece.title for piece in pieces(f"## Split\n{line}\n")] == [title]
+
+
+@pytest.mark.parametrize(
+    "line", ["###", "### ", "### ##", "###a", "## #a", "#### a", "####### a", " ### a"]
+)
+def test_a_line_that_heads_no_piece_starts_none(line: str) -> None:
+    assert pieces(f"## Split\n{line}\n") == []
+
+
+@pytest.mark.parametrize(
+    ("heading", "title", "issue"),
+    [
+        ("Add (it) (acme/x.y#1)", "Add (it)", "acme/x.y#1"),
+        ("Add it(acme/x#1)", "Add it", "acme/x#1"),
+        ("Add it (acme/x#1) now", "Add it (acme/x#1) now", None),
+        ("Add it (acme/x)", "Add it (acme/x)", None),
+        ("Add it (acme/x#1", "Add it (acme/x#1", None),
+        ("Add it acme/x#1)", "Add it acme/x#1)", None),
+        ("acme/x#1)", "acme/x#1)", None),
+    ],
+)
+def test_only_a_closing_reference_names_a_filed_piece(
+    heading: str, title: str, issue: str | None
+) -> None:
+    (piece,) = pieces(f"## Split\n### {heading}\n")
+
+    assert (piece.title, piece.issue) == (title, issue)
+
+
+def test_the_pieces_after_which_one_merges_are_split_at_commas_and_semicolons() -> None:
+    (piece,) = pieces("## Split\n### a\nAfter: One ,  `Two`;Three ;, \n")
+
+    assert piece.after == ("One", "Two", "Three")
+
+
+LONG = 50_000
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        f"a{' ' * LONG}b",
+        f"a{'#' * LONG}b",
+        f"a{' #' * (LONG // 2)}b",
+        f"a{'(' * LONG}b",
+        f"a{' (' * (LONG // 2)}b",
+        f"a (x{'/x' * (LONG // 2)})",
+        f"a ({'x' * LONG})",
+    ],
+    ids=["spaces", "hashes", "both", "brackets", "spaced", "slashes", "word"],
+)
+def test_a_long_heading_is_read_without_holding_the_step(title: str) -> None:
+    with not_stuck():
+        assert [piece.title for piece in pieces(f"## Split\n### {title}\n")] == [title]
+
+
+@pytest.mark.parametrize("line", [f"###{' ' * LONG}", f"###{' ' * LONG}#x#"])
+def test_a_long_run_of_spaces_before_a_title_does_not_hold_the_step(line: str) -> None:
+    with not_stuck():
+        found = [piece.title for piece in pieces(f"## Split\n{line}\n")]
+
+    assert found == (["#x"] if "x" in line else [])
+
+
+def test_a_long_run_of_spaces_in_a_list_of_pieces_does_not_hold_the_step() -> None:
+    gap = " " * (4 * LONG)
+    with not_stuck():
+        (piece,) = pieces(f"## Split\n### a\nAfter: One{gap}two,{gap}Three\n")
+
+    assert piece.after == (f"One{gap}two", "Three")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"{' ' * LONG}x",
+        f"{'*' * LONG}x",
+        f"{'1' * LONG}x",
+        f"Scope{' ' * LONG}x",
+        f"Scope{'*' * LONG}x",
+        f"- [ ]{' ' * LONG}x{' ' * LONG}y",
+    ],
+    ids=["indent", "stars", "digits", "field spaces", "field stars", "item"],
+)
+def test_a_long_line_of_a_section_is_read_without_holding_the_step(line: str) -> None:
+    plan = f"## Split\n### a\nAcceptance criteria:\n{line}\n\n## Steps\n{line}\n"
+
+    with not_stuck():
+        assert len(pieces(plan)) == 1
+        steps(plan)
