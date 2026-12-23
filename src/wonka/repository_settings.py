@@ -27,6 +27,7 @@ from wonka.repository_config import (
     MAX_BYTES,
     RepositoryFileError,
     parse_file,
+    quoted,
 )
 from wonka.toolchain import Toolchain
 from wonka.workspace.log import LogFields, SettingRecord, SettingsRecord
@@ -159,7 +160,7 @@ def _validated(
     if file.base_branch and not has_branch(file.base_branch):
         problem = (
             f"{name}: pull_requests.base_branch: {slug} has no branch "
-            f"{file.base_branch!r}"
+            f"{quoted(file.base_branch)}"
         )
         return Loaded(name=name, blob=blob, problems=(problem,), ignored=ignored)
     return Loaded(file=file, name=name, blob=blob, ignored=ignored)

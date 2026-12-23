@@ -1587,7 +1587,8 @@ conflict is then acted on at once instead of at the next cron tick.
    fixed HTTPS address, such as Caddy or nginx on a hostname you own, or a
    named Cloudflare Tunnel. A tunnel whose URL changes when it restarts would
    need the webhook updated each time. `serve` listens on `[serve]` `address`
-   (`127.0.0.1:8080`) for `POST /webhook` and serves no TLS.
+   (`127.0.0.1:8080`) for `POST /webhook` and serves no TLS. The proxy must
+   pass on `Content-Length`: a delivery without it is answered 413.
 2. Set `WONKA_WEBHOOK_SECRET` in the environment or `.env` to the webhook's
    secret. `serve` will not start without it, and rejects a delivery whose
    signature does not match.
@@ -2942,8 +2943,9 @@ toolchains:
 - **Precedence.** Wonka's defaults, then `[github]`, then
   `[repositories."<owner>/<repository>"]`, then the file, then your limits.
   `wonka work --yolo` still merges any size.
-- **Mistakes.** A file that fails validation, is larger than 64 KiB, or is a
-  symbolic link is not applied at all: the step runs with your settings alone.
+- **Mistakes.** A file that fails validation, is larger than 64 KiB, uses a
+  YAML anchor (`&name`) or alias (`*name`), or is a symbolic link is not
+  applied at all: the step runs with your settings alone.
   Wonka comments the errors, each naming the file, the key path, and the
   reason, once on the issue or pull request it is working on, and again only
   after the file changes on the default branch.

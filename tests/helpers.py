@@ -6,10 +6,11 @@ import io
 import json
 import os
 import re
+import signal
 import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, closing
+from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -53,6 +54,26 @@ PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE, slug=CO
 GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE, slug=CODE_SLUG)
 NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE, slug=CODE_SLUG)
 RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE, slug=CODE_SLUG)
+
+
+# Far above what a linear scan of a test's input takes, far below a quadratic one.
+STUCK_SECONDS = 10
+
+
+@contextmanager
+def not_stuck() -> Iterator[None]:
+    """Fail the test, instead of hanging the run, when the block does not end."""
+
+    def stop(*_: object) -> None:
+        raise AssertionError(f"still running after {STUCK_SECONDS} seconds")
+
+    previous = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(STUCK_SECONDS)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def workspace_clone(tmp_path: Path) -> Path:

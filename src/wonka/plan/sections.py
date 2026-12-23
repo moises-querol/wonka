@@ -42,8 +42,11 @@ _CRITERIA_TITLE = "Acceptance criteria"
 # The Conventional Commit types and the sizes a category line may name.
 CATEGORIES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
 SIZES = ("S", "M", "L", "XL")
+# The patterns below meet text of any length, so none has two neighbouring
+# repeats that match the same character: those take quadratic time.
 # A heading line within a section: a split's `###` piece, or a step's.
-_HEADING = re.compile(r"(?P<level>#{1,6})\s+(?P<title>.*?)\s*#*\s*")
+_HEADING = re.compile(r"(?P<level>#{1,6})\s(?P<rest>.*)")
+_PIECE_LEVEL = 3
 # A heading's title that numbers a step, as in `### 1. Add the parser`.
 _NUMBERED = re.compile(r"\d+[.)]\s+(?P<text>.*)")
 # A list item, with an optional task-list checkbox before its text.
@@ -55,7 +58,8 @@ _FIELD = re.compile(
     re.IGNORECASE,
 )
 # A piece's title once Wonka filed it, as in `Add the setting (acme/tracker#43)`.
-_FILED = re.compile(r"(?P<title>.*?)\s*\((?P<issue>[\w.-]+/[\w.-]+#\d+)\)")
+# This matches from the title's last opening bracket on.
+_FILED = re.compile(r"\((?P<issue>[\w.-]+/[\w.-]+#\d+)\)")
 
 
 def refusal(plan: str) -> str | None:
@@ -145,10 +149,27 @@ def _plain_value(text: str) -> str:
     return text.strip().strip("`*_ \t")
 
 
+def _heading(line: str) -> tuple[int, str] | None:
+    """Return a heading line's level and title, or None for another line.
+
+    The title comes without surrounding whitespace and closing `#`s.
+    """
+    found = _HEADING.fullmatch(line)
+    if found is None:
+        return None
+    return len(found["level"]), found["rest"].strip().rstrip("#").rstrip()
+
+
+def _filed(heading: str) -> tuple[str, str | None]:
+    """Return a piece's title, and the issue its heading names once filed."""
+    title, bracket, reference = heading.rpartition("(")
+    found = _FILED.fullmatch(bracket + reference)
+    return (title.rstrip(), found["issue"]) if found else (heading, None)
+
+
 def _piece(heading: str, lines: list[str]) -> Piece:
     """Read one `### <title>` subsection of a split into a piece."""
-    filed = _FILED.fullmatch(heading)
-    title = filed["title"] if filed else heading
+    title, issue = _filed(heading)
     fields: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in lines:
@@ -167,9 +188,7 @@ def _piece(heading: str, lines: list[str]) -> Piece:
         kept = [_plain_value(item) for item in items]
         return tuple(item for item in kept if item and item.lower() != "none")
 
-    after = [
-        part for entry in listed("after") for part in re.split(r"\s*[,;]\s*", entry)
-    ]
+    after = [part for entry in listed("after") for part in re.split(r"[,;]", entry)]
     return Piece(
         title=title,
         repository=_plain_value(" ".join(fields.get("repository", []))),
@@ -177,7 +196,7 @@ def _piece(heading: str, lines: list[str]) -> Piece:
         criteria=listed("acceptance criteria"),
         agreements=listed("agreements"),
         after=tuple(_plain_value(part) for part in after if _plain_value(part)),
-        issue=filed["issue"] if filed else None,
+        issue=issue,
         text="\n".join(lines).strip(),
     )
 
@@ -206,9 +225,9 @@ def _pieces(lines: list[str]) -> list[Piece]:
 def _piece_headings(lines: list[str]) -> dict[int, str]:
     """Return the title of each `###` heading among the lines, by line number."""
     return {
-        number: heading["title"]
+        number: heading[1]
         for number, line in enumerate(lines)
-        if (heading := _HEADING.fullmatch(line)) and len(heading["level"]) == 3
+        if (heading := _heading(line)) and heading[0] == _PIECE_LEVEL
     }
 
 
@@ -359,8 +378,8 @@ def steps(plan: str) -> list[str]:
     its steps instead, each given by its title.
     """
     lines = plan_section(plan, "Steps") or []
-    headings = filter(None, map(_HEADING.fullmatch, lines))
-    numbered = filter(None, (_NUMBERED.fullmatch(h["title"]) for h in headings))
+    headings = filter(None, map(_heading, lines))
+    numbered = filter(None, (_NUMBERED.fullmatch(title) for _, title in headings))
     return [step["text"] for step in numbered] or _items(lines)
 
 

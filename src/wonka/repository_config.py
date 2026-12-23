@@ -10,11 +10,13 @@ here and for the JSON Schema `wonka.repository_schema` writes.
 from __future__ import annotations
 
 import re
+import reprlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
 import yaml
+from yaml.nodes import Node
 
 from wonka.config import (
     ROLES,
@@ -33,6 +35,18 @@ from wonka.toolchain import VERSION as VERSION_FIELD
 FILE_NAMES = (".wonka.yaml", ".wonka.yml")
 # The most bytes of the file Wonka reads; a larger one is refused unread.
 MAX_BYTES = 64 * 1024
+# The most problems an error lists, and the most of each it shows, so that its
+# message stays below MAX_MESSAGE_CHARS and fits one GitHub comment.
+MAX_PROBLEMS = 20
+MAX_PROBLEM_CHARS = 1500
+MAX_MESSAGE_CHARS = 32 * 1024
+# The most of one value or key a problem quotes, and of a parser's reason.
+MAX_QUOTED_CHARS = 200
+MAX_REASON_CHARS = 500
+# How much of a list or mapping a problem quotes.
+_QUOTED_ITEMS = 20
+_QUOTED_LEVELS = 3
+_CUT = "..."
 VERSION = 1
 Kind = Literal["boolean", "string", "choice", "strings"]
 
@@ -165,11 +179,81 @@ OPERATOR_KEYS = frozenset(
 
 
 class RepositoryFileError(ValueError):
-    """The repository's file cannot be used; `problems` name each key and why."""
+    """The repository's file cannot be used; `problems` name each key and why.
+
+    Problems past `MAX_PROBLEMS` are only counted, in a last entry.
+    """
 
     def __init__(self, name: str, problems: list[str]) -> None:
-        self.problems = tuple(problems)
-        super().__init__("\n".join(f"{name}: {problem}" for problem in problems))
+        listed = [_cut(problem, MAX_PROBLEM_CHARS) for problem in problems]
+        if len(listed) > MAX_PROBLEMS:
+            more = len(listed) - MAX_PROBLEMS
+            listed = [*listed[:MAX_PROBLEMS], f"and {more} more"]
+        self.problems = tuple(listed)
+        super().__init__("\n".join(f"{name}: {problem}" for problem in listed))
+
+
+def _cut(text: str, limit: int) -> str:
+    """Return the text, its middle left out when it is longer than the limit."""
+    if len(text) <= limit:
+        return text
+    kept = limit - len(_CUT)
+    tail = kept // 2
+    return f"{text[: kept - tail]}{_CUT}{text[-tail:]}"
+
+
+class _Quote(reprlib.Repr):
+    """A `repr` that stops early, so a nested value is never written out whole."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.maxlevel = _QUOTED_LEVELS
+        self.maxlist = self.maxdict = self.maxset = _QUOTED_ITEMS
+        self.maxstring = self.maxlong = self.maxother = MAX_QUOTED_CHARS
+
+    def repr_int(self, x: int, level: int) -> str:
+        try:
+            return _cut(repr(x), self.maxlong)
+        except ValueError:  # Python refuses to print one of thousands of digits.
+            return f"an integer of {x.bit_length()} bits"
+
+
+_QUOTE = _Quote()
+
+
+def quoted(value: object) -> str:
+    """Return a value from the file as a message shows it: its `repr`, cut."""
+    return _cut(_QUOTE.repr(value), MAX_QUOTED_CHARS)
+
+
+def _key_name(key: object) -> str:
+    """Return a key from the file as a message's key path shows it, cut."""
+    if isinstance(key, int):
+        return quoted(key)
+    return _cut(str(key), MAX_QUOTED_CHARS)
+
+
+class _AnchorError(ValueError):
+    """The file holds an anchor or an alias, which Wonka refuses."""
+
+
+class _Loader(yaml.SafeLoader):
+    """The safe loader, without the anchors and aliases that expand a file."""
+
+    def compose_node(self, parent: Node | None, index: int) -> Node | None:
+        event = self.peek_event()
+        if event.anchor is not None:
+            kind = "an alias" if isinstance(event, yaml.AliasEvent) else "an anchor"
+            raise _AnchorError(
+                f"line {event.start_mark.line + 1} has {kind}, which "
+                "Wonka does not allow; write the value out"
+            )
+        return super().compose_node(parent, index)
+
+
+# What the safe loader raises, besides its own errors, for a scalar it cannot
+# build: a date that does not exist, or `!!bool maybe`.
+_SCALAR_ERRORS = (ValueError, OverflowError, LookupError, AttributeError)
 
 
 def parse_file(name: str, blob: str, text: str, config: Config) -> RepositoryFile:
@@ -179,9 +263,12 @@ def parse_file(name: str, blob: str, text: str, config: Config) -> RepositoryFil
     path, so the file applies whole or not at all.
     """
     try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as error:
-        reason = " ".join(str(error).split())
+        # The loader is a safe one, which the lint rule cannot tell.
+        data = yaml.load(text, Loader=_Loader)  # noqa: S506
+    except _AnchorError as error:
+        raise RepositoryFileError(name, [str(error)]) from None
+    except (yaml.YAMLError, *_SCALAR_ERRORS) as error:
+        reason = _cut(" ".join(str(error).split()), MAX_REASON_CHARS)
         raise RepositoryFileError(name, [f"is not valid YAML: {reason}"]) from None
     validator = _Validator(config)
     values = validator.document(data)
@@ -222,7 +309,7 @@ class _Validator:
         if "version" not in data:
             self.fail("version", f"is required; set it to {VERSION}")
         elif type(version) is not int or version != VERSION:
-            self.fail("version", f"must be {VERSION}, not {version!r}")
+            self.fail("version", f"must be {VERSION}, not {quoted(version)}")
         values: dict[str, object] = {}
         for key, value in data.items():
             if key == "version":
@@ -234,7 +321,7 @@ class _Validator:
             elif key == "toolchains":
                 values["images"] = self.toolchains(value)
             else:
-                self.unknown(str(key), key, [*KEYS, "roles", "toolchains"])
+                self.unknown(_key_name(key), key, [*KEYS, "roles", "toolchains"])
         return values
 
     def unknown(self, path: str, key: object, known: list[str]) -> None:
@@ -258,7 +345,7 @@ class _Validator:
     ) -> dict[str, object]:
         values = {}
         for key, given in self.mapping(where, value).items():
-            path = f"{where}.{key}"
+            path = f"{where}.{_key_name(key)}"
             if key in keys:
                 values[str(key)] = self.value(path, keys[str(key)], given)
             else:
@@ -267,7 +354,7 @@ class _Validator:
 
     def value(self, path: str, key: Key, given: object) -> object:
         if key.kind == "boolean" and not isinstance(given, bool):
-            self.fail(path, f"must be true or false, not {given!r}")
+            self.fail(path, f"must be true or false, not {quoted(given)}")
         elif key.kind == "choice" and given not in key.choices:
             if given == YOLO:
                 self.fail(
@@ -277,7 +364,8 @@ class _Validator:
                 )
             else:
                 self.fail(
-                    path, f"must be one of {', '.join(key.choices)}, not {given!r}"
+                    path,
+                    f"must be one of {', '.join(key.choices)}, not {quoted(given)}",
                 )
         elif key.kind == "string":
             return self.string(path, key, given)
@@ -292,10 +380,10 @@ class _Validator:
 
     def string(self, path: str, key: Key, given: object) -> str | None:
         if not isinstance(given, str) or not given:
-            self.fail(path, f"must be a non-empty string, not {given!r}")
+            self.fail(path, f"must be a non-empty string, not {quoted(given)}")
             return None
         if key.pattern and not re.fullmatch(key.pattern, given):
-            self.fail(path, f"{given!r} is not a valid value here")
+            self.fail(path, f"{quoted(given)} is not a valid value here")
             return None
         return given
 
@@ -303,7 +391,7 @@ class _Validator:
         roles = {}
         profiles = sorted(self.config.profiles)
         for role, given in self.mapping("roles", value).items():
-            path = f"roles.{role}"
+            path = f"roles.{_key_name(role)}"
             if role not in ROLES:
                 self.unknown(path, role, list(ROLES))
                 continue
@@ -318,7 +406,7 @@ class _Validator:
                 )
                 self.fail(
                     path,
-                    f"profile {name!r} is not one the operator's config "
+                    f"profile {quoted(name)} is not one the operator's config "
                     f"defines; {defined}",
                 )
                 continue
@@ -328,13 +416,13 @@ class _Validator:
     def toolchains(self, value: object) -> dict[str, str]:
         images = {}
         for name, table in self.mapping("toolchains", value).items():
-            where = f"toolchains.{name}"
+            where = f"toolchains.{_key_name(name)}"
             if name not in self.config.toolchains:
                 self.unknown(where, name, list(self.config.toolchains))
                 continue
             for key, given in self.mapping(where, table).items():
                 if key != "image":
-                    self.unknown(f"{where}.{key}", key, ["image"])
+                    self.unknown(f"{where}.{_key_name(key)}", key, ["image"])
                     continue
                 image = self.image(f"{where}.image", str(name), given)
                 if image is not None:
@@ -354,7 +442,7 @@ class _Validator:
         if not patterns:
             self.fail(
                 path,
-                f"image {image!r} is refused: the operator's [toolchains] "
+                f"image {quoted(image)} is refused: the operator's [toolchains] "
                 "allowed_images is empty, so the repository may name no image",
             )
             return None
@@ -363,8 +451,8 @@ class _Validator:
         if not is_allowed_image(filled, patterns):
             self.fail(
                 path,
-                f"image {filled!r} matches none of the operator's allowed_images: "
-                f"{', '.join(patterns)}",
+                f"image {quoted(filled)} matches none of the operator's "
+                f"allowed_images: {', '.join(patterns)}",
             )
             return None
         return image

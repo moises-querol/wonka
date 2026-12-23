@@ -48,11 +48,14 @@ def _open_folder(root: Path, names: tuple[str, ...]) -> int:
     return descriptor
 
 
-def read_bytes(root: Path, path: str | PurePath) -> bytes | None:
+def read_bytes(
+    root: Path, path: str | PurePath, *, limit: int | None = None
+) -> bytes | None:
     """Return a regular file's bytes below root, or None.
 
     None when the file is missing, is not a regular file, or any folder on the
     way to it, or the file itself, is a link, even one that stays inside root.
+    None too when the file holds more than `limit` bytes; the rest stays unread.
     """
     *folders, name = _names(root, PurePath(path))
     try:
@@ -67,12 +70,17 @@ def read_bytes(root: Path, path: str | PurePath) -> bytes | None:
         os.close(descriptor)
         return None
     with os.fdopen(descriptor, "rb") as file:
-        return file.read()
+        if limit is None:
+            return file.read()
+        data = file.read(limit + 1)
+    return data if len(data) <= limit else None
 
 
-def read_text(root: Path, path: str | PurePath) -> str | None:
+def read_text(
+    root: Path, path: str | PurePath, *, limit: int | None = None
+) -> str | None:
     """Return a regular file's text below root, or None, as `read_bytes`."""
-    data = read_bytes(root, path)
+    data = read_bytes(root, path, limit=limit)
     return None if data is None else data.decode("utf-8", errors="replace")
 
 

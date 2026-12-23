@@ -1433,10 +1433,15 @@ queue, and a few worker threads. Only one `serve` may use a workspace.
 GitHub drops a delivery it waits more than ten seconds for, so the request
 thread calls neither GitHub nor the database:
 
-1. It checks the signature before reading anything else, and answers 401 when
-   it is missing or wrong.
-2. It parses the JSON, and answers 400 when it cannot.
-3. It stores the delivery, answers 202, and hands it to the routing thread.
+1. It answers 413, with the body unread, unless `Content-Length` gives a
+   length of at most 25 MiB, GitHub's largest payload. The signature covers the
+   body, so this comes before Wonka knows who sent it.
+2. It checks the signature before parsing anything, and answers 401 when it is
+   missing or wrong.
+3. It parses the JSON, and answers 400 when it cannot.
+4. It stores the delivery, answers 202, and hands it to the routing thread.
+
+A connection that sends nothing for 30 seconds is closed.
 
 ### 12.2 Stored deliveries
 
@@ -1739,6 +1744,7 @@ install's fingerprint hashes.
 - A link anywhere on the way skips the file, even one that stays inside the clone or is
   swapped in while it is opened.
 - A Node folder whose `package.json` is skipped this way is an error.
+- An issue template over 64 KiB counts as missing.
 
 ### 15.4 The repository's settings
 
@@ -1748,6 +1754,8 @@ install's fingerprint hashes.
   request cannot change the settings that merge it.
 - A link, or a file over 64 KiB, is refused unread, and it is parsed with YAML's safe
   loader. A file with any error applies not at all.
+- An anchor or alias is refused before it expands, as a few nested ones make a small
+  file fill the host's memory. An error quotes a bounded part of the file.
 - It may set only how Wonka treats the repository's code. What spends the operator's
   money or time, decides whom Wonka trusts, or names the operator's paths and
   credentials is an error there.

@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import configure, write_profiles
+from helpers import configure, not_stuck, write_profiles
 
-from wonka import settings
+from wonka import repository_config, settings
 from wonka.config import Config, RepositoryFile
 from wonka.repository_config import RepositoryFileError, parse_file
 from wonka.repository_schema import PUBLISHED, URL, json_schema, text
@@ -105,6 +105,144 @@ def test_invalid_yaml_is_an_error_naming_the_file(operator: Config) -> None:
     (problem,) = problems("version: [1\n", operator)
 
     assert problem.startswith("is not valid YAML")
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "line"),
+    [
+        ("version: &one 1\n", "an anchor", 1),
+        ("version: 1\nroles: &r {}\n", "an anchor", 2),
+        ("version: 1\nroles:\n  - &r x\n", "an anchor", 3),
+        ("version: 1\n&k roles: {}\n", "an anchor", 2),
+        ("version: 1\nroles: *missing\n", "an alias", 2),
+    ],
+)
+def test_an_anchor_or_an_alias_is_refused_with_its_line(
+    operator: Config, text: str, kind: str, line: int
+) -> None:
+    (problem,) = problems(text, operator)
+
+    assert problem.startswith(f"line {line} has {kind}, which Wonka does not allow")
+
+
+def test_nested_aliases_are_refused_before_they_expand(operator: Config) -> None:
+    levels = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
+    for level in range(1, 6):
+        items = ", ".join([f"*a{level - 1}"] * 10)
+        levels.append(f"a{level}: &a{level} [{items}]")
+    text = "\n".join([*levels, "version: *a5", ""])
+
+    (problem,) = problems(text, operator)
+
+    assert problem.startswith("line 1 has an anchor")
+
+
+def _bounded(text: str, config: Config) -> tuple[str, ...]:
+    """Return the file's problems, once their message is known to be bounded."""
+    assert len(text) <= repository_config.MAX_BYTES
+    with not_stuck(), pytest.raises(RepositoryFileError) as raised:
+        parse(text, config)
+    assert len(str(raised.value)) <= repository_config.MAX_MESSAGE_CHARS
+    return raised.value.problems
+
+
+LONG = "x" * 60_000
+
+
+@pytest.mark.parametrize(
+    ("text", "start"),
+    [
+        (f"version: {LONG}\n", "version: must be 1, not 'xxx"),
+        (f"version: [[{LONG}]]\n", "version: must be 1, not [['xxx"),
+        (f"version: [{'x, ' * 20_000}]\n", "version: must be 1, not ['x', 'x'"),
+        (f"version: {{k: {{? {LONG} : 1}}}}\n", "version: must be 1, not {'k': {'xx"),
+        (f"version: 1\n? {LONG}\n: 1\n", "xxx"),
+        (f"version: 1\nroles:\n  ? {LONG}\n  : 1\n", "roles.xxx"),
+        (f"version: 1\ntoolchains:\n  ? {LONG}\n  : 1\n", "toolchains.xxx"),
+        (
+            f"version: 1\npull_requests:\n  base_branch: -{LONG}\n",
+            "pull_requests.base_branch: '-xxx",
+        ),
+        (f"version: 1\npull_requests:\n  draft: {LONG}\n", "pull_requests.draft: "),
+        (f"version: 1\nroles:\n  implement: {LONG}\n", "roles.implement: profile "),
+        (
+            f"version: 1\ntoolchains:\n  go:\n    image: {LONG}\n",
+            "toolchains.go.image: image 'xxx",
+        ),
+        (f"version: !{LONG} 1\n", "is not valid YAML: could not determine"),
+    ],
+    ids=lambda value: value[:30],
+)
+def test_a_huge_value_or_key_is_cut_in_the_message(
+    operator: Config, text: str, start: str
+) -> None:
+    (problem,) = _bounded(text, operator)
+
+    assert problem.startswith(start)
+    assert "..." in problem
+
+
+def test_a_long_ordinary_value_is_shown_whole(operator: Config) -> None:
+    branch = "-" + "b" * 100
+
+    (problem,) = problems(
+        f"version: 1\npull_requests:\n  base_branch: {branch}\n", operator
+    )
+
+    assert problem == (
+        f"pull_requests.base_branch: {branch!r} is not a valid value here"
+    )
+
+
+def test_the_problems_past_the_limit_are_only_counted(operator: Config) -> None:
+    limit = repository_config.MAX_PROBLEMS
+    keys = [f"k{number}: 1" for number in range(5000)]
+
+    exact = _bounded("\n".join(["version: 1", *keys[:limit]]), operator)
+    more = _bounded("\n".join(["version: 1", *keys]), operator)
+
+    assert len(exact) == limit
+    assert exact[-1].startswith(f"k{limit - 1}: ")
+    assert more == (*exact, f"and {5000 - limit} more")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "9" * 5000,
+        "2026-13-45",
+        ":".join(["1"] * 1000) + ".5",
+        "!!int ''",
+        "!!bool maybe",
+        "!!timestamp now",
+    ],
+    ids=lambda value: value[:20],
+)
+def test_a_value_yaml_cannot_build_is_a_problem_of_the_file(
+    operator: Config, value: str
+) -> None:
+    (problem,) = _bounded(f"version: {value}\n", operator)
+
+    assert problem.startswith("is not valid YAML: ")
+
+
+@pytest.mark.parametrize(
+    ("text", "start"),
+    [
+        ("version: {}\n", "version: must be 1, not "),
+        ("version: [{}]\n", "version: must be 1, not ["),
+        ("version: 1\n? {}\n: 1\n", "an integer"),
+        ("version: 1\nroles:\n  ? {}\n  : 1\n", "roles.an integer"),
+        ("version: 1\npull_requests:\n  draft: {}\n", "pull_requests.draft: must be"),
+    ],
+)
+def test_an_integer_too_long_to_print_is_a_problem_of_the_file(
+    operator: Config, text: str, start: str
+) -> None:
+    (problem,) = _bounded(text.replace("{}", "0x" + "f" * 5000), operator)
+
+    assert problem.startswith(start)
+    assert "an integer of 20000 bits" in problem
 
 
 @pytest.mark.parametrize(

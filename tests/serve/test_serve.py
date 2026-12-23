@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
 import subprocess
 from http import HTTPStatus
 from typing import Any
@@ -476,6 +477,101 @@ def test_the_server_answers_a_signed_delivery_on_the_loopback(
     assert waiting(receiver) == []
     receiver.route_next()
     assert waiting(receiver) == [42]
+
+
+def _answer(port: int, request: bytes) -> bytes:
+    """Send bytes, leave the connection open, and return all the server answers."""
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+        connection.sendall(request)
+        answer = b""
+        while part := connection.recv(1024):
+            answer += part
+        return answer
+
+
+def _status(answer: bytes) -> int:
+    return int(answer.split()[1])
+
+
+@pytest.mark.parametrize(
+    "length",
+    [
+        None,
+        "",
+        "-1",
+        "+5",
+        "1_0",
+        "five",
+        "\u0665",
+        "5, 5",
+        str(serve_command.MAX_BODY_BYTES + 1),
+        "9" * 5000,
+    ],
+)
+def test_a_body_without_a_length_within_the_limit_is_refused_unread(
+    receiver: Receiver, length: str | None
+) -> None:
+    header = "" if length is None else f"Content-Length: {length}\r\n"
+    request = f"POST /webhook HTTP/1.1\r\nHost: localhost\r\n{header}\r\n"
+    with serving(receiver) as server:
+        answer = _answer(server.server_address[1], request.encode())
+
+    assert _status(answer) == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    assert waiting(receiver) == []
+
+
+def test_another_path_is_not_found_whatever_its_length(receiver: Receiver) -> None:
+    request = b"POST /other HTTP/1.1\r\nContent-Length: -1\r\n\r\n"
+    with serving(receiver) as server:
+        answer = _answer(server.server_address[1], request)
+
+    assert _status(answer) == HTTPStatus.NOT_FOUND
+
+
+def test_a_body_exactly_at_the_limit_is_read(
+    receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = json.dumps({"repository": REPOSITORY, **comment(42, "wonka")}).encode()
+    head = (
+        "POST /webhook HTTP/1.1\r\nX-GitHub-Event: issue_comment\r\n"
+        f"X-Hub-Signature-256: {signature(body)}\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode()
+    with serving(receiver) as server:
+        port = server.server_address[1]
+        monkeypatch.setattr(serve_command, "MAX_BODY_BYTES", len(body) - 1)
+        assert _status(_answer(port, head)) == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+        monkeypatch.setattr(serve_command, "MAX_BODY_BYTES", len(body))
+        assert _status(_answer(port, head + body)) == HTTPStatus.ACCEPTED
+
+    receiver.route_next()
+    assert waiting(receiver) == [42]
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        b"",
+        b"POST /webhook HTTP/1.1\r\nHost: loc",
+        b"POST /webhook HTTP/1.1\r\nContent-Length: 9\r\n\r\n{",
+    ],
+    ids=["nothing", "part of the headers", "part of the body"],
+)
+def test_a_connection_that_goes_silent_is_closed_unanswered(
+    receiver: Receiver,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sent: bytes,
+) -> None:
+    with serving(receiver) as server:
+        handler = server.RequestHandlerClass
+        assert vars(handler).get("timeout") == serve_command.IDLE_TIMEOUT_SECONDS
+        monkeypatch.setattr(handler, "timeout", 0.1)
+
+        assert _answer(server.server_address[1], sent) == b""
+
+    assert capsys.readouterr().err == ""
+    assert waiting(receiver) == []
 
 
 def test_the_listening_address_comes_from_the_file() -> None:

@@ -43,6 +43,10 @@ from wonka.work.in_review import issues_in_review
 
 PATH = "/webhook"
 HEALTH_PATH = "/healthz"
+# The largest delivery the server reads: GitHub sends no payload above 25 MB.
+MAX_BODY_BYTES = 25 * 1024 * 1024
+# How long the server waits for a silent connection's next bytes.
+IDLE_TIMEOUT_SECONDS = 30
 _STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 # A routing call that fails is tried this many times in all, the delay
 # between two attempts doubling from the first.
@@ -449,7 +453,26 @@ class Receiver:
         print_at(level, f"{event or 'unnamed event'}: {outcome}")
 
 
+def _body_length(header: str | None) -> int | None:
+    """Return the length a Content-Length header gives, or None to refuse it.
+
+    None when the header is missing, is not plain digits, or is above
+    `MAX_BODY_BYTES`. The digits are counted first, as `int` raises on
+    thousands of them.
+    """
+    digits = (header or "").strip()
+    if not (digits.isascii() and digits.isdigit()):
+        return None
+    if len(digits) > len(str(MAX_BODY_BYTES)):
+        return None
+    length = int(digits)
+    return length if length <= MAX_BODY_BYTES else None
+
+
 class _Handler(BaseHTTPRequestHandler):
+    # The base class puts it on the socket, and closes a connection that times out.
+    timeout = IDLE_TIMEOUT_SECONDS
+
     def do_GET(self) -> None:
         if self.path != HEALTH_PATH:
             self._answer(HTTPStatus.NOT_FOUND)
@@ -462,7 +485,10 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path != PATH:
             self._answer(HTTPStatus.NOT_FOUND)
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _body_length(self.headers.get("Content-Length"))
+        if length is None:
+            self._answer(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            return
         status = cast(Server, self.server).receiver.deliver(
             self.headers.get("X-GitHub-Event", ""),
             self.headers.get("X-Hub-Signature-256", ""),
