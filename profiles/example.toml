@@ -2,7 +2,8 @@
 ## Wonka reads every *.toml file in this folder. This one holds only comments,
 ## so it adds no profile. To use it, copy it to another name in this folder,
 ## such as models.toml, and remove the "# " at the start of each line.
-## docs/GUIDE.md, "Profiles", says what each setting does and its default.
+## docs/guide/configuration.md, "Profiles", says what each setting does and
+## its default.
 
 ## A strong model for the roles that plan and review.
 # [opus-high]

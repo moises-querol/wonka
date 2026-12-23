@@ -22,7 +22,7 @@ from wonka.workspace.log import Criterion
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
-GUIDE = ROOT / "docs" / "GUIDE.md"
+GUIDE = ROOT / "docs" / "guide"
 INSTALL = SKILLS / "install.sh"
 CREATE_ISSUES = SKILLS / "plan-to-issues" / "scripts" / "create_issues.py"
 MARKER = ".installed-by-wonka"
@@ -118,11 +118,13 @@ def _wonka_calls(text: str) -> list[str]:
 
 
 def _guide_section(heading: str) -> str:
-    """Return a section of the guide by its heading, whatever its number."""
-    guide = GUIDE.read_text(encoding="utf-8")
-    found = re.search(rf"^#+ [\d.]+ {re.escape(heading)}$", guide, re.MULTILINE)
-    assert found, heading
-    return guide[found.start() : guide.index("\n#", found.end())]
+    """Return a section of the guide by its heading, whichever page holds it."""
+    for page in sorted(GUIDE.glob("*.md")):
+        text = page.read_text(encoding="utf-8")
+        found = re.search(rf"^#+ {re.escape(heading)}$", text, re.MULTILINE)
+        if found:
+            return text[found.start() :].split("\n#", 1)[0]
+    raise AssertionError(heading)
 
 
 @pytest.mark.parametrize("name", [MANAGE, REVIEW])

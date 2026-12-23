@@ -1222,7 +1222,7 @@ settings leave its state alone.
 - Green is never judged in the call that pushed, since CI may not have registered
   its checks yet. A token that cannot see checks never sees them pass.
 - A commit with no checks is judged from the run's log, by the rules in
-  `GUIDE.md`.
+  the user guide.
 - Wonka compares the pull request's state with the one it last gave it, so a
   person's change is noticed and respected from then on.
 - The first time it marks a draft ready, Wonka folds its commits into one, unless

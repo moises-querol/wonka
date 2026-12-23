@@ -18,7 +18,7 @@
 - [ ] New behavior has meaningful tests.
 - [ ] `make test` passes.
 - [ ] `make lint` passes.
-- [ ] `docs/GUIDE.md`, and `README.md` when setup changes, are updated for user-facing changes.
+- [ ] The user guide's pages in `docs/guide/`, and `README.md` when setup changes, are updated for user-facing changes.
 - [ ] `docs/ARCHITECTURE.md` is updated for architecture, file layout, agent capability, or security boundary changes.
 
 ## Issue

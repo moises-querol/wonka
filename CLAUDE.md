@@ -41,7 +41,7 @@ How to apply it:
 
 # Manage Wonka
 Wonka has no UI: manage it with the `wonka` CLI on its host, or with `gh`
-from anywhere. `docs/GUIDE.md` holds the details: search it for the command
+from anywhere. `docs/guide/` holds the details: search it for the command
 or label.
 
 - Read its state: `wonka status --json` (`--all` adds finished issues),

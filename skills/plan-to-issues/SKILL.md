@@ -27,7 +27,8 @@ before drafting the issue list: its limits decide how the work is split.
   rules already there.
 - Check Wonka's current limits, since they change: `wonka --help` when it is
   installed, and its user guide,
-  <https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md>. Note the
+  <https://github.com/moises-querol/wonka/blob/main/docs/GUIDE.md>,
+  which links to a page per topic. Note the
   label it works on (`[github] label` in `~/.wonka/config.toml`, `wonka` by
   default).
 
