@@ -4,6 +4,9 @@ Wonka turns labelled GitHub issues into reviewed, tested pull requests with
 LLM agents. Label an issue `wonka`, and it plans the work, writes the code and
 tests, and opens a pull request for you to review.
 
+**To install it,** follow the
+[Quick start](https://github.com/moises-querol/wonka#quick-start) in the README.
+
 | Page | What it covers |
 | --- | --- |
 | [User guide](GUIDE.md) | Set Wonka up, run it for your team, and every command and setting |
