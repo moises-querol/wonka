@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Any
 
 import anthropic
 import httpx2
@@ -24,8 +26,10 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from langchain_openai import ChatOpenAI
 
-from wonka import agent, models, providers, retry
+from wonka import agent, model_errors, models, providers, retry
+from wonka.apply.work import failed_outcome
 from wonka.providers import ModelSettings, Provider
+from wonka.workspace.log import OUT_OF_CREDIT, UNAVAILABLE
 
 MOONSHOT = providers.builtin_providers()["moonshot"]
 
@@ -282,6 +286,143 @@ def test_a_failure_after_the_answer_began_is_not_retried(
 
     assert len(calls) == 1
     assert sleeps == []
+
+
+def serve_events(monkeypatch: pytest.MonkeyPatch, *events: dict) -> list[int]:
+    """Answer the OpenAI client's requests with HTTP 200 and a stream of `events`."""
+    calls: list[int] = []
+    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        calls.append(1)
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, text=body
+        )
+
+    def client(**options: Any) -> httpx2.Client:
+        return httpx2.Client(transport=httpx2.MockTransport(answer), **options)
+
+    monkeypatch.setattr(models.openai, "DefaultHttpxClient", client)
+    return calls
+
+
+def _in_stream_failure(error: dict) -> Exception:
+    """What a model raises for `error`, sent in a stream, after two retries."""
+    model = models.ModelFactory.create(ModelSettings(MOONSHOT, "m", None, 60, 20, 2))
+    with pytest.raises(Exception, match=error["message"]) as raised:
+        model.invoke("hi")
+    return raised.value
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        ({"code": 502, "message": "Upstream error"}, "is unavailable"),
+        ({"code": 408, "message": "Timed out"}, "is unavailable"),
+        ({"message": "Connection closed"}, "is unavailable"),
+        ({"code": "overloaded", "message": "Overloaded"}, "is unavailable"),
+        ({"code": 429, "message": "Rate limit exceeded"}, "Check rate limits"),
+    ],
+    ids=["502", "408", "no code", "named code", "429"],
+)
+def test_an_outage_reported_in_the_stream_is_retried(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: dict, said: str
+) -> None:
+    calls = serve_events(monkeypatch, {"choices": [], "error": error})
+
+    raised = _in_stream_failure(error)
+
+    assert len(calls) == 3
+    assert sleeps == [5, 10]
+    assert failed_outcome(raised) == UNAVAILABLE
+    assert said in (model_errors.message(raised) or "")
+
+
+def test_an_outage_reported_after_the_answer_began_is_not_retried(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = {"code": 502, "message": "Upstream error"}
+    began = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Do"}}]}
+    calls = serve_events(monkeypatch, began, {"choices": [], "error": error})
+
+    raised = _in_stream_failure(error)
+
+    assert len(calls) == 1
+    assert sleeps == []
+    assert failed_outcome(raised) == UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": 402, "message": "Insufficient credits"},
+        {"code": "1113", "message": "Insufficient balance"},
+        {"code": 429, "type": "insufficient_quota", "message": "Quota exceeded"},
+    ],
+    ids=["402", "glm", "quota"],
+)
+def test_a_spent_account_reported_in_the_stream_is_out_of_credit(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: dict
+) -> None:
+    calls = serve_events(monkeypatch, {"choices": [], "error": error})
+
+    raised = _in_stream_failure(error)
+
+    assert len(calls) == 1
+    assert failed_outcome(raised) == OUT_OF_CREDIT
+    assert models.spent_model(raised) == "moonshot:m"
+    assert "out of credit" in (model_errors.message(raised) or "")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"code": 400, "message": "Bad request"},
+        {"type": "invalid_request_error", "message": "Bad request"},
+    ],
+    ids=["400", "named type"],
+)
+def test_a_refusal_reported_in_the_stream_is_not_an_outage(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch, error: dict
+) -> None:
+    calls = serve_events(monkeypatch, {"choices": [], "error": error})
+
+    raised = _in_stream_failure(error)
+
+    assert len(calls) == 1
+    assert failed_outcome(raised) == "error"
+    assert "rejected the request: Bad request" in (model_errors.message(raised) or "")
+
+
+@pytest.mark.parametrize("began", [False, True])
+def test_an_error_sent_in_the_stream_is_logged_with_what_identifies_it(
+    sleeps: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    began: bool,
+) -> None:
+    error = {
+        "code": 400,
+        "message": "Upstream\nerror",
+        "metadata": {
+            "error_type": "provider_unavailable",
+            "provider_code": "busy",
+            "raw": "the prompt",
+        },
+    }
+    answer = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "D"}}]}
+    events = [answer] if began else []
+    serve_events(monkeypatch, *events, {"choices": [], "error": error})
+    caplog.set_level(logging.WARNING, logger="wonka")
+
+    _in_stream_failure(error)
+
+    when = "after" if began else "before"
+    assert caplog.messages == [
+        f"model: moonshot:m sent an error {when} its answer began: "
+        '{"code": 400, "message": "Upstream\\nerror", '
+        '"error_type": "provider_unavailable", "provider_code": "busy"}'
+    ]
 
 
 def test_the_wait_doubles_up_to_a_minute_unless_the_provider_names_one(
