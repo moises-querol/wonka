@@ -68,27 +68,30 @@ Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.
   paragraphs.
 
 # Documentation
-- Update `docs/GUIDE.md` when a user-facing command, setup step, configuration
-  option, or workflow changes.
+- The user guide is one document in several files: a page per topic in
+  `docs/guide/`, and `docs/GUIDE.md`, which only links to them. Update the
+  matching page when a user-facing command, setup step, configuration option,
+  or workflow changes.
 - Add a new configuration option to `config.example.toml` too.
 - Before finishing any user-facing change, read all of `README.md` and fix
   every sentence the change made false: the feature list, the first-time
   setup, the first-issue walkthrough, and the command table. A change to what
   a command does counts, not only a new command. Keep it short.
-- In `docs/GUIDE.md` and `docs/ARCHITECTURE.md`, do not read the whole file.
-  Search it with `grep` for the command, option, setting, or behaviour that
-  changed, and read only the matching sections.
+- Do not read the whole user guide or the whole of `docs/ARCHITECTURE.md`.
+  Search `docs/guide/` and that file with `grep` for the command, option,
+  setting, or behaviour that changed, and read only the matching sections.
 - An issue's documentation criteria are a minimum: check all three documents
   whatever the issue names, `README.md` whole and the other two by search.
 - Update `docs/ARCHITECTURE.md` when the architecture, file layout, agent capabilities, or
   security boundaries change.
 - Update `CONTRIBUTING.md` when the development setup or a `make` target
   changes.
-- State each fact in one of `README.md`, `docs/GUIDE.md`, `docs/ARCHITECTURE.md`,
+- State each fact in one of `README.md`, the user guide, `docs/ARCHITECTURE.md`,
   `docs/FAQ.md`, or `CONTRIBUTING.md`, never in two, and do not link to sections of another
-  document, so a change is edited in one place. Before adding a fact to one,
-  search the others: if one already states it, change it there or refer to
-  that document by name instead of repeating it.
+  document, so a change is edited in one place. The guide's pages may link to
+  each other's sections. Before adding a fact to one, search the others: if one
+  already states it, change it there or refer to that document by name instead
+  of repeating it.
 - Keep command examples accurate and runnable.
 - Add a new page under `docs/` to the `nav` in `mkdocs.yml`, and check the
   site with `make docs`, which fails on a link to a missing page or heading.

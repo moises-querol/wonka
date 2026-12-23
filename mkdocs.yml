@@ -34,6 +34,30 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - User guide: GUIDE.md
-  - Architecture: ARCHITECTURE.md
-  - FAQ: FAQ.md
+  - User guide:
+      - Find what you need: GUIDE.md
+      - Get started: guide/get-started.md
+      - How Wonka works: guide/how-wonka-works.md
+      - Set up in detail: guide/setup.md
+  - Use Wonka:
+      - Plan an issue: guide/plan-an-issue.md
+      - Pull requests: guide/pull-requests.md
+      - Follow up on a pull request: guide/follow-ups.md
+      - Approving packages: guide/approving-packages.md
+      - Lessons: guide/lessons.md
+      - Skills for your own agents: guide/skills.md
+  - Run Wonka:
+      - Run Wonka for your team: guide/run-for-your-team.md
+      - Host Wonka: guide/host-wonka.md
+      - Track the work: guide/track-the-work.md
+      - Workspace: guide/workspace.md
+  - Settings:
+      - Configuration: guide/configuration.md
+      - Toolchains: guide/toolchains.md
+      - GitHub access: guide/github-access.md
+  - Safety and data:
+      - Safety: guide/safety.md
+      - Data Wonka keeps: guide/data.md
+  - More:
+      - FAQ: FAQ.md
+      - Architecture: ARCHITECTURE.md
