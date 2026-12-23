@@ -1,6 +1,6 @@
 [project]
 name = "wonka-factory"
-version = "0.1.1"
+version = "0.1.2"
 description = "Turn labelled GitHub issues into reviewed, tested pull requests with LLM agents"
 readme = "README.md"
 requires-python = ">=3.11"
