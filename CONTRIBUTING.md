@@ -144,13 +144,15 @@ uv run python scripts/store_scale.py measure reports/store-scale-workspace
 Wonka is published to PyPI as `wonka-factory`; the import package and the
 command stay `wonka`. To release:
 
-1. Bump the version, such as `uv version --bump patch` (or `minor`, `major`).
-2. Commit, tag `v<version>`, and push the tag:
+1. On a branch, bump the version, such as `uv version --bump patch` (or
+   `minor`, `major`), commit it as `chore: release <version>`, and merge it
+   through a pull request: `main` accepts no direct push.
+2. Tag the merged commit `v<version>`, and push the tag:
 
    ```bash
-   git commit -am "chore: release $(uv version --short)"
+   git switch main && git pull
    git tag "v$(uv version --short)"
-   git push origin main "v$(uv version --short)"
+   git push origin "v$(uv version --short)"
    ```
 
 3. `.github/workflows/publish.yml` builds the distributions, uploads them to

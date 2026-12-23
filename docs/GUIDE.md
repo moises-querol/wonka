@@ -1425,9 +1425,6 @@ that release of Wonka, with git, `gh`, uv, and the Podman client, and runs
 `wonka` as a non-root user. No release is published yet, so there is no image
 to pull until the first one.
 
-While the repository is private, run `podman login ghcr.io` with a token that
-can read packages before you pull it.
-
 #### 9.2.1 How the container reaches the host
 
 The container runs no repository code itself: it starts each sandbox next to
