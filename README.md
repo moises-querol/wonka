@@ -11,6 +11,10 @@
   <a href="https://ko-fi.com/m__s_s"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
+<p align="center">
+  <a href="https://www.producthunt.com/products/wonka?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-wonka" target="_blank" rel="noopener noreferrer"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1377765&amp;theme=neutral&amp;t=1797991615542" alt="Wonka - Label a GitHub issue, get a tested pull request to review | Product Hunt" width="250" height="54"></a>
+</p>
+
 Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
 and it **plans the work**, **writes the code and tests**, and **opens a pull
 request** for you to review.
