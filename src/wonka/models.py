@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cached_property
+from http import HTTPStatus
 from typing import Any, Literal, cast
 
 import anthropic
@@ -61,6 +62,10 @@ _SPENT = ("quota", "insufficient_balance")
 # Z.ai's GLM answers a spent balance with a 429 whose body names error 1113,
 # "Insufficient balance or no resource package", so it looks like a rate limit.
 _SPENT_CODES = {"1113"}
+# The type OpenAI gives an error that a retry would meet again.
+_REFUSED_TYPE = "invalid_request_error"
+# The first number past the HTTP error statuses.
+_AFTER_STATUSES = 600
 # The attribute an out-of-credit error carries the refused model's label in.
 _SPENT_MODEL = "wonka_spent_model"
 FIRST_RETRY_DELAY = 5
@@ -101,11 +106,13 @@ def is_out_of_credit(error: BaseException) -> bool:
 
     DeepSeek and Gemini say so with a 402, Anthropic with a 400 naming the
     balance, and GLM with a 429 whose body names error 1113. The Gemini client
-    keeps the status only on the error it raised from.
+    keeps the status only on the error it raised from. An error sent in a stream
+    names the 402 or 1113 in its own code.
     """
-    if 402 in (
+    if HTTPStatus.PAYMENT_REQUIRED in (
         getattr(error, "status_code", None),
         getattr(error.__cause__, "code", None),
+        _in_stream_status(error),
     ):
         return True
     if isinstance(
@@ -117,9 +124,56 @@ def is_out_of_credit(error: BaseException) -> bool:
     if isinstance(detail, dict) and detail.get("code") in _SPENT_CODES:
         return True
     kinds = (getattr(error, "type", None), getattr(error, "code", None))
+    if kinds[1] in _SPENT_CODES:
+        return True
     return any(
         isinstance(kind, str) and spent in kind for kind in kinds for spent in _SPENT
     )
+
+
+def _in_stream_status(error: BaseException) -> int | None:
+    """The HTTP status an error sent in a stream names as its code, if any.
+
+    OpenRouter puts it there, and the OpenAI client gives it as text.
+    """
+    # The client raises `APIError` itself, not a subclass, only for these.
+    if type(error) is not openai.APIError:
+        return None
+    code = error.code or ""
+    if not code.isdecimal():
+        return None
+    status = int(code)
+    is_error = HTTPStatus.BAD_REQUEST <= status < _AFTER_STATUSES
+    return status if is_error else None
+
+
+def _raising_outages(
+    chunks: Iterator[ChatGenerationChunk],
+) -> Iterator[ChatGenerationChunk]:
+    """Raise an outage or rate limit sent in the stream as LangChain's own error.
+
+    LangChain does so only for the code `server_error`. An error that names no
+    status counts as an outage, since the provider had accepted the request.
+    """
+    try:
+        yield from chunks
+    except openai.APIError as error:
+        if (
+            type(error) is not openai.APIError
+            or is_out_of_credit(error)
+            or error.type == _REFUSED_TYPE
+        ):
+            raise
+        status = _in_stream_status(error)
+        if status == HTTPStatus.TOO_MANY_REQUESTS:
+            raise ModelRateLimitError(error.message) from error
+        if (
+            status is None
+            or status == HTTPStatus.REQUEST_TIMEOUT
+            or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+        ):
+            raise ModelAPIError(error.message) from error
+        raise
 
 
 # When the time limit of the model calls under way ends, by `time.monotonic`.
@@ -311,8 +365,12 @@ class _RetryingChatOpenAI(ChatOpenAI):
     def _stream(
         self, messages: list[BaseMessage], *args: Any, **kwargs: Any
     ) -> Iterator[ChatGenerationChunk]:
-        stream = functools.partial(super()._stream, messages, *args, **kwargs)
-        return _said_once(_with_retries(stream, self.retries, self.wonka_label))
+        answer = functools.partial(super()._stream, messages, *args, **kwargs)
+        return _said_once(
+            _with_retries(
+                lambda: _raising_outages(answer()), self.retries, self.wonka_label
+            )
+        )
 
 
 def _said_once(chunks: Iterator[ChatGenerationChunk]) -> Iterator[ChatGenerationChunk]:
