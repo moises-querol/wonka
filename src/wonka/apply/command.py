@@ -412,7 +412,13 @@ def _apply_run(
         bots=not ignoring_bots(log),
     )
     report_ignored(log)
-    ci = review_ci(github=github, slug=slug, pull_request=pull_request, log=log)
+    ci = review_ci(
+        github=github,
+        slug=slug,
+        pull_request=pull_request,
+        log=log,
+        base=repository.base_branch(),
+    )
     if ci.unreadable:
         print_warning(
             f"Could not read the pull request's CI checks: {ci.unreadable}. "

@@ -150,7 +150,8 @@ def test_real_agent_calls_tools_and_reports_and_logs_them_without_file_content(
     assert report == "Wrote app.py."
     assert (tmp_path / "app.py").read_text(encoding="utf-8") == "SECRET = 1\n"
     assert seen[-1].tool_calls == [{"tool": "write_file", "path": "app.py", "turn": 1}]
-    assert caplog.messages == [
+    logged = [line for line in caplog.messages if not line.startswith("$ git ")]
+    assert logged == [
         "Started the implementation agent with a limit of 10 steps",
         "implementation agent: write_file(path='app.py')",
         "Finished the implementation agent after 1 tool calls; token usage {}",
@@ -173,6 +174,7 @@ class RecordingModel(ScriptedModel):
 
 def _run_batch(repository: Path, *calls: tuple[str, dict[str, object]]) -> list[str]:
     """Run an agent that asks for `calls` in one turn; return their results."""
+    git(repository, "init", "--quiet")
     model = RecordingModel(
         responses=[_tool_calls(*calls), AIMessage("Done.")], results=[]
     )
@@ -288,6 +290,7 @@ def test_the_step_limit_keeps_the_conversation_for_a_transcript(
 def test_an_agent_still_answering_at_its_time_limit_is_stopped_mid_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    git(tmp_path, "init", "--quiet")
     seconds = itertools.count()
     monkeypatch.setattr(models.time, "monotonic", lambda: next(seconds))
 
@@ -552,6 +555,7 @@ class BrokenAnswer(ScriptedModel):
 def test_an_answer_that_dies_midway_is_recorded_as_failed_with_no_tokens(
     tmp_path: Path, error: BaseException, name: str
 ) -> None:
+    git(tmp_path, "init", "--quiet")
     seen: list[AgentProgress] = []
 
     with pytest.raises(type(error)):
@@ -575,6 +579,7 @@ def test_an_answer_that_dies_midway_is_recorded_as_failed_with_no_tokens(
 def test_an_agent_stopped_at_its_time_limit_keeps_the_requests_so_far(
     tmp_path: Path,
 ) -> None:
+    git(tmp_path, "init", "--quiet")
     seen: list[AgentProgress] = []
 
     with pytest.raises(TimeLimitError):

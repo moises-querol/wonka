@@ -78,15 +78,22 @@ def pull_request(payload: JsonObject) -> PullRequest:
 def check(payload: JsonObject) -> Check:
     output = payload.get("output") or {}
     summary = [output.get("title"), output.get("summary")]
+    app = payload.get("app") or {}
     return Check(
         id=int(payload["id"]),
         name=str(payload["name"]),
         status=str(payload.get("status") or ""),
         conclusion=payload.get("conclusion"),
         summary="\n".join(str(piece) for piece in summary if piece),
-        actions=(payload.get("app") or {}).get("slug") == _ACTIONS_APP,
+        actions=app.get("slug") == _ACTIONS_APP,
         html_url=str(payload.get("html_url") or ""),
+        app_id=app_id(app.get("id")),
     )
+
+
+def app_id(value: object) -> int | None:
+    """Read the id of a GitHub App; GitHub gives none, or a negative one, for any."""
+    return value if isinstance(value, int) and value > 0 else None
 
 
 def _commit_status(payload: JsonObject) -> Check:
@@ -98,6 +105,7 @@ def _commit_status(payload: JsonObject) -> Check:
         conclusion=_STATUS_CONCLUSIONS.get(state),
         summary=str(payload.get("description") or ""),
         html_url=str(payload.get("target_url") or ""),
+        app_status=(payload.get("creator") or {}).get("type") == "Bot",
     )
 
 

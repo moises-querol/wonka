@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import Literal
 
 from wonka import confined
-from wonka.git import protected
+from wonka.git import protected, submodules
 from wonka.git.committed import CommittedFile, read_file, read_path
-from wonka.git.conflicts import CONFLICT_MARKER, conflict_ranges
+from wonka.git.conflicts import CONFLICT_MARKER, conflict_ranges, missing_stages
 from wonka.git.process import CREDENTIALS, GitError, execute, retried, run
 from wonka.git.protected import ProtectedChangeError
+from wonka.git.submodules import SubmoduleChangeError
 
 _LOCAL_REFS = "refs/heads/"
 _TEMPLATE_FOLDERS = (".github", "", "docs")
@@ -244,7 +245,8 @@ class Repository:
         self._git("switch", name)
 
     def fetch(self) -> None:
-        self._git("fetch", "--prune", "origin", network=True)
+        # Not in a submodule, whose repository code run in the clone may have made.
+        self._git("fetch", "--prune", "--no-recurse-submodules", "origin", network=True)
 
     def switch_to_base(self) -> None:
         """Switch to the base branch and bring it up to date with its remote."""
@@ -352,7 +354,9 @@ class Repository:
     def remove_deleted(self, conflict: Conflict) -> None:
         """Remove what git left of the files one side of a conflict deleted."""
         for name in (*conflict.deleted_by_branch, *conflict.deleted_by_base):
-            (self.path / name).unlink(missing_ok=True)
+            # A folder is a submodule, whose conflict stops the update.
+            if not (self.path / name).is_dir():
+                (self.path / name).unlink(missing_ok=True)
 
     def commit_patch(self, commit: str, files: Sequence[str]) -> str:
         """Return a commit's message, the files it changed, and its changes to files."""
@@ -397,7 +401,7 @@ class Repository:
         A branch that only adds to what the remote has is pushed as it is. One
         whose history a rebase rewrote is forced, and only when the remote
         branch is still at the commit last fetched, so nobody's push is lost.
-        A protected change raises `ProtectedChangeError` instead.
+        A change `check_protected` refuses raises its error instead.
         """
         self.check_protected()
         branch = self.current_branch()
@@ -424,17 +428,25 @@ class Repository:
 
     def has_changes(self) -> bool:
         """Report whether the working tree differs from the last commit."""
-        return bool(self._git("status", "--porcelain").strip())
+        return bool(self._git("status", "--porcelain", submodules.STAY_OUTSIDE).strip())
 
     def dirty_files(self) -> set[str]:
         """Return the paths that differ from the last commit, new files included."""
         entries = self._git(
-            "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            submodules.STAY_OUTSIDE,
         ).split("\0")
         return {entry[3:] for entry in entries if entry}
 
     def restore(self, names: Collection[str]) -> None:
-        """Return files to their staged content, and delete those git does not track."""
+        """Return files to their staged content, and delete those git does not track.
+
+        An untracked git repository, whose name ends in a slash, is deleted too.
+        """
         if not names:
             return
         new = set(
@@ -443,7 +455,10 @@ class Repository:
             ).split("\0")
         )
         for name in new & set(names):
-            (self.path / name).unlink(missing_ok=True)
+            if name.endswith("/"):
+                shutil.rmtree(self.path / name)
+            else:
+                (self.path / name).unlink(missing_ok=True)
         tracked = sorted(set(names) - new)
         if tracked:
             self._git("checkout", "--", *tracked)
@@ -458,7 +473,7 @@ class Repository:
         return self._git("diff", before, after)
 
     def commit(self, message: str) -> None:
-        """Commit every change in the working tree, unless one is protected."""
+        """Commit every change in the working tree, unless one may not be published."""
         self.check_protected()
         self._git("add", "--all")
         self._git("commit", "--message", message, author=True)
@@ -498,10 +513,10 @@ class Repository:
     def discard_changes(self, commit: str = "HEAD") -> None:
         """Return the branch and its files to a commit, removing new files.
 
-        Files git ignores, such as a virtual environment, are kept.
+        Untracked git repositories and files left in a submodule's folder are
+        removed too. Files git ignores, such as a virtual environment, are kept.
         """
-        self._git("reset", "--hard", commit)
-        self._git("clean", "--force", "-d")
+        self._reset(commit)
 
     def diff(self, files: Sequence[str] = ()) -> str:
         """Return the working tree's changes against the remote base branch.
@@ -627,24 +642,52 @@ class Repository:
         Wonka's own commits since the branch left the remote base branch, such
         as one an earlier run made before it stopped.
         """
+        paths = protected.uncommitted(self._git, self._trusted())
+        if committed:
+            paths |= protected.committed(self._git, self._fork(), self._own_email())
+        return sorted(paths)
+
+    def submodules(self) -> list[str]:
+        """Return the paths of the clone's submodules, sorted."""
+        return submodules.paths(self._git)
+
+    def submodule_changes(self, *, committed: bool = True) -> dict[str, str]:
+        """Return the submodules changed and repositories made, with what is wrong.
+
+        `committed` adds Wonka's own commits, as in `protected_changes`.
+        """
+        changes = submodules.uncommitted(self._git, self.path, self._trusted())
+        if committed:
+            own = submodules.committed(self._git, self._fork(), self._own_email())
+            changes = own | changes
+        return changes
+
+    def check_protected(self, *, committed: bool = True) -> None:
+        """Raise when the clone holds a change Wonka never publishes.
+
+        That is a `ProtectedChangeError` for what `protected_changes` finds, or
+        a `SubmoduleChangeError` for what `submodule_changes` does.
+        """
+        if paths := self.protected_changes(committed=committed):
+            raise ProtectedChangeError(paths, self.path)
+        if changes := self.submodule_changes(committed=committed):
+            raise SubmoduleChangeError(changes, self.path)
+
+    def _trusted(self) -> list[str]:
+        """Return the commits whose content in the working tree is not a change."""
         trusted = ["HEAD"] if self._succeeds("rev-parse", "--verify", "HEAD") else []
         if self._merge_in_progress():
             trusted.append("MERGE_HEAD")
         if self._rebase_in_progress():
             trusted.append("REBASE_HEAD")
-        paths = protected.uncommitted(self._git, trusted)
-        if committed:
-            since = self._git("merge-base", self._remote_base(), "HEAD").strip()
-            paths |= protected.committed(self._git, since, self._own_email())
-        return sorted(paths)
+        return trusted
 
-    def check_protected(self, *, committed: bool = True) -> None:
-        """Raise `ProtectedChangeError` when `protected_changes` finds any."""
-        if paths := self.protected_changes(committed=committed):
-            raise ProtectedChangeError(paths, self.path)
+    def _fork(self) -> str:
+        """Return the commit where the branch left the remote base branch."""
+        return self._git("merge-base", self._remote_base(), "HEAD").strip()
 
     def _stage_all(self) -> None:
-        """Stage every change, refusing first to stage a protected one."""
+        """Stage every change, unless `check_protected` refuses one."""
         self.check_protected(committed=False)
         self._git("add", "--all")
 
@@ -679,8 +722,15 @@ class Repository:
                 remote,
                 dropped,
             )
-        self._git("reset", "--hard", remote)
-        self._git("clean", "--force", "-d")
+        self._reset(remote)
+
+    def _reset(self, commit: str) -> None:
+        """Move the branch and its files to a commit, keeping ignored files."""
+        submodules.remove_links(self._git, self.path)
+        self._git("reset", "--hard", commit)
+        # Forced twice, or git keeps the repositories inside the clone.
+        self._git("clean", "--force", "--force", "-d")
+        submodules.discard(self._git, self.path)
 
     def _environment(self, author: bool = False) -> dict[str, str]:
         """Authenticate the command, and name the identity as committer.
@@ -751,7 +801,7 @@ class Repository:
         logger.debug("update: %s conflicts in %s", commit[:12], ", ".join(files))
         # The index holds each side of a conflict: ours as stage 2, theirs as 3.
         # A rebase's ours is the base branch; a merge's is the branch.
-        ours, theirs = self._missing_stages()
+        ours, theirs = missing_stages(self._git("ls-files", "--unmerged", "-z"))
         by_branch, by_base = (ours, theirs) if merging else (theirs, ours)
         return Conflict(
             commit,
@@ -759,18 +809,6 @@ class Repository:
             files,
             tuple(by_branch - by_base),
             tuple(by_base - by_branch),
-        )
-
-    def _missing_stages(self) -> tuple[set[str], set[str]]:
-        """Return the conflicted files missing from our side and from theirs."""
-        stages: dict[str, set[str]] = {}
-        for entry in self._git("ls-files", "--unmerged", "-z").split("\0"):
-            if entry:
-                details, name = entry.split("\t", 1)
-                stages.setdefault(name, set()).add(details.split()[2])
-        return (
-            {name for name, held in stages.items() if "2" not in held},
-            {name for name, held in stages.items() if "3" not in held},
         )
 
     def _rebase_origin(self) -> str:

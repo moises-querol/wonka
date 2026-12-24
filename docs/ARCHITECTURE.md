@@ -217,6 +217,15 @@ have no access to it.
   GraphQL, since REST can neither change a draft nor show threads.
 - A commit's checks are its check runs together with the latest commit status
   of each context, which has no Actions log.
+- The checks a base branch requires come from two reads that need no admin
+  rights:
+  - `GET /repos/{owner}/{repo}/branches/{branch}`, whose `protection` summary
+    holds classic protection's required checks;
+  - `GET /repos/{owner}/{repo}/rules/branches/{branch}`, whose
+    `required_status_checks` rules come from every active ruleset.
+- A required check that no check of its name, and of its App when it names
+  one, meets joins the head's checks as pending, with the status `expected`.
+  A commit status names no App, so one posted by any App meets it.
 - A failed Actions job's log is cut to the part before its last error, since the
   steps after a failure say nothing about it.
 - One command, installation, and workspace work with one GitHub host, github.com
@@ -454,6 +463,7 @@ erDiagram
         text dependencies "JSON"
         text decisions "JSON"
         text superseded_work "JSON"
+        text checks_not_reported "JSON"
         text plan
     }
     usage {
@@ -1780,7 +1790,10 @@ install's fingerprint hashes.
   and excluded files such as `.env`, `.git`, and `.venv` are refused.
 - Templates such as `.env.example` hold names, not values, so agents may use them.
 - The editing tools refuse CI workflow files, the paths under `.github/workflows` that
-  `git/protected.py` defines.
+  `git/protected.py` defines, and any path that is, or is inside, a submodule.
+- `git/submodules.py` reads the submodules' paths from the index, not from
+  `.gitmodules`, which can be missing or wrong. The requests of the agents that plan,
+  edit, or review list them as read-only and not checked out.
 - In a Rust folder, the tools also hide the `target` folder beside its `Cargo.lock`,
   which holds what cargo builds. One elsewhere stays visible, since the name is common in
   other languages.
@@ -2005,7 +2018,7 @@ nothing through them.
   So a Node folder whose `node_modules` the clone does not ignore stops before any model
   call.
 
-### 16.11 Changes to workflow files
+### 16.11 Changes to workflow files and submodules
 
 The container can write every file of the clone, so Wonka checks it for a change under
 the protected paths, those the editing tools refuse.
@@ -2017,6 +2030,23 @@ the protected paths, those the editing tools refuse.
 - **What is left out.** During a merge or rebase, a workflow that matches either side is
   git's, not the code's. A person's commit on the branch is theirs.
 
+**Submodules and nested repositories.** The same check, `Repository.check_protected`, also
+stops on what `git/submodules.py` finds:
+
+- A submodule pointer that differs from the last commit, or that Wonka's own commits
+  changed, with the same exceptions as for a workflow. A pointer both sides of an update
+  moved stops too.
+- Anything in a submodule's folder but its commit's files. Git does not report files where a
+  submodule is not checked out, so the folder itself is listed.
+- An untracked git repository that git does not ignore, since git would stage only a pointer
+  to it.
+- **Git never runs inside a repository the clone's code could have made**, as its
+  configuration can start programs on the host, such as `core.fsmonitor`. `git status` and
+  `git diff` get `--ignore-submodules=dirty`, and `git fetch` `--no-recurse-submodules`. A
+  submodule is only looked into when its repository is under the clone's own `.git`.
+- **Discarding work** removes untracked repositories and empties a submodule's folder that
+  changed. It keeps ignored files and an untouched checkout.
+
 ### 16.12 What a protected change does
 
 - The run fails with an error naming each path, before anything is staged, committed, or
@@ -2025,7 +2055,8 @@ the protected paths, those the editing tools refuse.
   what it wrote is just as suspect.
 - A resumed run checks the clone first, so it stops too until a person undoes the change.
 - A toolchain test, lint, or type check command an agent runs is the exception, since Wonka
-  already puts back every file it changes that the work had not.
+  already puts back every file it changes that the work had not, and deletes a repository
+  it made. What it writes in a submodule's folder still stops the run.
 - None of this relies on a model's review or on GitHub refusing the push.
 
 ### 16.13 Wonka in a container

@@ -153,6 +153,7 @@ def _repository_reads(
     if branch is None:
         for name in (
             "check runs read",
+            _REQUIRED_CHECK,
             *_LOCK_CHECK_NAMES,
             *_FOLDER_CHECK_NAMES,
             _IMAGES_CHECK,
@@ -168,12 +169,45 @@ def _repository_reads(
         ),
         "Grant checks read access on this repository.",
     )
+    _required_checks(checklist, github, slug, branch)
     folders = _folder_checks(checklist, github, slug, branch)
     root = _lock_checks(checklist, github, slug, branch, folders or {})
     if folders is not None:
         kinds = {*folders.values(), *([root] if root else [])}
         _languages_check(checklist, github, slug, kinds)
     _images_check(checklist, github, slug, branch, {ROOT: root} | (folders or {}))
+
+
+_REQUIRED_CHECK = "required checks read"
+
+
+def _required_checks(
+    checklist: Checklist, github: GitHub, slug: str, branch: str
+) -> None:
+    """Read the status checks the base branch requires, which green waits for.
+
+    Wonka works without them, judging only the checks that reported, so a
+    refusal warns instead of failing.
+    """
+    try:
+        required = github.required_checks(slug, branch)
+    except GitError as error:
+        checklist.add(
+            State.WARN,
+            _REQUIRED_CHECK,
+            f"{str(error).rstrip('.')}. Grant contents and metadata read access "
+            "on this repository; until then a required check that has not "
+            "reported does not hold the pull request back.",
+        )
+        return
+    names = ", ".join(check.name for check in required)
+    checklist.add(
+        State.PASS,
+        _REQUIRED_CHECK,
+        f"{branch} requires these status checks: {names}"
+        if required
+        else f"{branch} requires no status check",
+    )
 
 
 _SETTINGS_CHECK = "repository settings"

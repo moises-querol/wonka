@@ -63,6 +63,7 @@ def refactor(work: Work) -> bool:
         diff_section(work.repository),
         "Implementation plan the code carries out:\n"
         + prompts.fence("plan", work.plan),
+        work.submodules,
         work.guidelines,
         work.lessons.section("implement", "review"),
         work.history(),

@@ -14,6 +14,9 @@ ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
+# The status of a required check that has not reported on a commit, as GitHub
+# shows it on a pull request.
+EXPECTED_STATUS = "expected"
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # The short forms a person may type instead of a URL on the configured host.
 _SHORT_ISSUE = re.compile(_SLUG.pattern + r"[#/](?P<number>\d+)")
@@ -284,9 +287,12 @@ class PullRequest:
 class Check:
     """The latest run of one check on a commit, such as a CI job.
 
-    `status` is `queued`, `in_progress`, or `completed`; `conclusion` is set
-    once it completed. `actions` says whether GitHub Actions ran it, which is
-    what makes its log readable.
+    `status` is `queued`, `in_progress`, or `completed`, or `expected` for a
+    required check that has not reported; `conclusion` is set once it
+    completed. `actions` says whether GitHub Actions ran it, which is what
+    makes its log readable. `app_id` is the GitHub App that ran a check run,
+    None for a commit status, whose `app_status` says whether some App posted
+    it: GitHub does not say which.
     """
 
     id: int
@@ -297,6 +303,8 @@ class Check:
     actions: bool = False
     log: str = ""
     html_url: str = ""
+    app_id: int | None = None
+    app_status: bool = False
 
     @property
     def failed(self) -> bool:
@@ -309,6 +317,25 @@ class Check:
     @property
     def passed(self) -> bool:
         return not self.pending and self.conclusion in _PASSED_CONCLUSIONS
+
+
+@dataclass(frozen=True)
+class RequiredCheck:
+    """A status check a branch requires before a pull request merges into it.
+
+    `app_id`, when set, is the one GitHub App that meets it, with a check run
+    or a commit status; without it, any check run or commit status of that name
+    does. A status any App posted counts as that App's, since GitHub does not
+    say which App it was, and GitHub itself still checks it before a merge.
+    """
+
+    name: str
+    app_id: int | None = None
+
+    def met_by(self, check: Check) -> bool:
+        return check.name == self.name and (
+            self.app_id is None or check.app_id == self.app_id or check.app_status
+        )
 
 
 @dataclass(frozen=True)

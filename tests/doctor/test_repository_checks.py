@@ -18,6 +18,7 @@ from wonka.git import (
     GitHubApp,
     IssueReference,
     RepositoryReference,
+    RequiredCheck,
 )
 
 
@@ -141,6 +142,34 @@ def test_repository_permission_failures_do_not_hide_later_checks(
     assert ", lessons: " in output
 
 
+def test_the_checks_the_base_branch_requires_are_named(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    diagnostics.required = [RequiredCheck("ci/circleci: build"), RequiredCheck("lint")]
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    assert check_lines(capsys.readouterr().out, "required checks read") == [
+        "[PASS] required checks read: main requires these status checks: "
+        "ci/circleci: build, lint"
+    ]
+    assert diagnostics.required_lookups == ["main"]
+
+
+def test_required_checks_that_cannot_be_read_warn_and_say_what_access_is_missing(
+    diagnostics: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    diagnostics.read_failures["required_checks"] = GitError(
+        "gh failed: gh: Resource not accessible by integration (HTTP 403)"
+    )
+
+    assert cli.main(["doctor", ISSUE_URL]) == 0
+
+    (line,) = check_lines(capsys.readouterr().out, "required checks read")
+    assert line.startswith("[WARN] required checks read: gh failed: ")
+    assert "(HTTP 403). Grant contents and metadata read access" in line
+
+
 def test_failed_remote_leaves_branch_dependent_checks_not_verified(
     diagnostics: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,
@@ -156,6 +185,7 @@ def test_failed_remote_leaves_branch_dependent_checks_not_verified(
     assert "Grant repository contents read access" in output
     for name in (
         "check runs read",
+        "required checks read",
         "uv.lock present",
         "uv.lock includes pytest",
         "go.sum present",

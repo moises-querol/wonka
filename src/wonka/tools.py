@@ -8,7 +8,7 @@ import platform
 import re
 import shlex
 import subprocess
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,7 +16,14 @@ from langchain.tools import BaseTool, tool
 from langchain_core.tools import ToolException
 
 from wonka.environment import run_module, run_program
-from wonka.git import GitError, ProtectedChangeError, Repository, is_protected
+from wonka.git import (
+    GitError,
+    ProtectedChangeError,
+    Repository,
+    SubmoduleChangeError,
+    containing,
+    is_protected,
+)
 from wonka.guidelines import guideline_commands, normalized_command
 from wonka.sandbox import SandboxError
 from wonka.skills import SkillCommands, permits, repository_skills, skill_commands
@@ -133,15 +140,30 @@ def written_paths(calls: Iterable[Mapping[str, object]]) -> set[str]:
     }
 
 
-def refused_writes(calls: Iterable[Mapping[str, object]]) -> set[str]:
-    """Return the protected files logged tool calls tried and failed to change."""
-    return {path for path in written_paths(calls) if is_protected(path)}
+def refused_writes(
+    calls: Iterable[Mapping[str, object]], submodules: Collection[str] = ()
+) -> set[str]:
+    """Return the files the tools refuse that logged calls tried to change.
+
+    Those are protected ones and those in the `submodules`.
+    """
+    return {
+        path
+        for path in written_paths(calls)
+        if is_protected(path) or containing(path, submodules)
+    }
 
 
-def _writable(repository: Path, path: str) -> Path:
+def _writable(repository: Path, path: str, submodules: Collection[str]) -> Path:
     target = _inside_repository(repository, path)
-    if is_protected(target.relative_to(repository)):
+    relative = target.relative_to(repository)
+    if is_protected(relative):
         raise ValueError("Workflow files cannot be changed.")
+    if submodule := containing(relative, submodules):
+        raise ValueError(
+            f"{submodule} is a git submodule: it is read-only and its content is "
+            "not checked out, so nothing in it can be changed."
+        )
     return target
 
 
@@ -373,7 +395,7 @@ def agent_tool(function: Callable[..., str]) -> BaseTool:
     def reporting(*args: object, **kwargs: object) -> str:
         try:
             return function(*args, **kwargs)
-        except (SandboxError, ProtectedChangeError):
+        except (SandboxError, ProtectedChangeError, SubmoduleChangeError):
             raise
         except (ValueError, OSError, GitError) as error:
             raise ToolException(f"Error: {error}") from error
@@ -449,12 +471,16 @@ def reading_tools(repository: Path, *, clones: bool = False) -> list[BaseTool]:
 
 
 def writing_tools(repository: Path) -> list[BaseTool]:
-    """Return the tools that inspect and change a repository."""
+    """Return the tools that inspect and change a repository.
+
+    The submodules are read now: nothing may change them while an agent works.
+    """
+    submodules = Repository(repository).submodules()
 
     @agent_tool
     def write_file(path: str, content: str) -> str:
         """Create a UTF-8 text file, or replace all of an existing one."""
-        target = _writable(repository, path)
+        target = _writable(repository, path, submodules)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         return f"Wrote {target.relative_to(repository)}{_unparsable(target, content)}"
@@ -462,7 +488,7 @@ def writing_tools(repository: Path) -> list[BaseTool]:
     @agent_tool
     def edit_file(path: str, old_text: str, new_text: str) -> str:
         """Replace one piece of text in a file; `old_text` must occur exactly once."""
-        target = _writable(repository, path)
+        target = _writable(repository, path, submodules)
         if not target.is_file():
             raise ValueError("Path is not a file.")
         text = target.read_text(encoding="utf-8")
@@ -479,8 +505,8 @@ def writing_tools(repository: Path) -> list[BaseTool]:
     @agent_tool
     def move_file(source: str, destination: str) -> str:
         """Move or rename a file; the destination must not exist yet."""
-        origin = _writable(repository, source)
-        target = _writable(repository, destination)
+        origin = _writable(repository, source, submodules)
+        target = _writable(repository, destination, submodules)
         if not origin.is_file():
             raise ValueError("Source is not a file.")
         if target.exists():
@@ -495,7 +521,7 @@ def writing_tools(repository: Path) -> list[BaseTool]:
     @agent_tool
     def delete_file(path: str) -> str:
         """Delete a file from the repository."""
-        target = _writable(repository, path)
+        target = _writable(repository, path, submodules)
         if not target.is_file():
             raise ValueError("Path is not a file.")
         target.unlink()
@@ -609,7 +635,8 @@ def repository_tools(
         `| tail -N` or `| head -N` keeps that many lines of each output.
         A test or lint command, such as a formatter, cannot change a file your
         work has not changed: such a file is restored, and the output says so.
-        A command that leaves a workflow file changed stops the run.
+        A command that leaves a workflow file or a submodule changed, or a new
+        git repository in the clone, stops the run.
         Returns the output; long output is cut to its end.
         """
         if _guideline_command(command, commands, skills) is not None:
@@ -633,7 +660,7 @@ def repository_tools(
             finally:
                 restored = _restore_side_effects(clone, before) if is_check else []
                 # Whatever is left stops the run: code that writes a workflow
-                # is not the agent's to work around.
+                # or a submodule is not the agent's to work around.
                 clone.check_protected(committed=False)
             reports.append(
                 f"{heading}exit code: {result.returncode}\n"
