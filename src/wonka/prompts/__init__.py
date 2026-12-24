@@ -114,5 +114,16 @@ def file_list(names: Sequence[str]) -> str:
     return fence("changed_files", "\n".join(f"- {name}" for name in names))
 
 
+def submodules(paths: Sequence[str]) -> str:
+    """Say which paths are submodules, or nothing without any."""
+    if not paths:
+        return ""
+    return (
+        "These paths are git submodules, other repositories the code uses. They "
+        "are read-only and their content is not checked out, so their folders "
+        "are empty here and the file list leaves them out:\n" + file_list(paths)
+    )
+
+
 def _attribute(value: str) -> str:
     return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")

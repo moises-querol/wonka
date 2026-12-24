@@ -120,6 +120,11 @@ class Work:
         return guidelines_section(self.repository)
 
     @property
+    def submodules(self) -> str:
+        """The repository's submodules, as a section of an agent's request."""
+        return prompts.submodules(self.repository.submodules())
+
+    @property
     def written_guidelines(self) -> str:
         """The guidelines without the skill index, which says nothing on commits."""
         return guidelines_section(self.repository, skills=False)
@@ -138,7 +143,8 @@ class Work:
 
         A round may add a folder's lock file, whose toolchain then needs its
         install before its tests run. An install that changes a protected path
-        raises `ProtectedChangeError`.
+        raises `ProtectedChangeError`, and one that changes a submodule
+        `SubmoduleChangeError`.
         """
         toolchains = [
             toolchain

@@ -30,6 +30,7 @@ from wonka.models import ModelFactory
 from wonka.plan.dependencies import instructions, requested
 from wonka.plan.editor import edit_text
 from wonka.plan.sections import (
+    FOR_A_PERSON,
     carried_out,
     issue_hash,
     missing_sections,
@@ -68,6 +69,7 @@ MAX_PLAN_CHARS = 50_000
 def _issue_text(
     issue: Issue,
     slugs: Sequence[str],
+    submodules: str,
     guidelines: str,
     lessons: str,
     trusted: Trust,
@@ -109,6 +111,7 @@ def _issue_text(
             "Guidance for this plan, from a person trusted to command Wonka:\n"
             + prompts.fence("comment", guidance.body, author=guidance.author)
         )
+    pieces.append(submodules)
     pieces.append(guidelines)
     pieces.append(lessons)
     pieces.append(earlier)
@@ -292,6 +295,27 @@ def _read_guidance(
     return prompts.join(guidelines), prompts.join(lessons)
 
 
+def _submodules(repositories: dict[str, Repository]) -> str:
+    """List the submodules of each repository the plan may change, if any.
+
+    With several, each path starts with its repository's folder, as the
+    planning agent's tools name it.
+    """
+    paths = [
+        f"{slug}/{path}" if len(repositories) > 1 else path
+        for slug, repository in repositories.items()
+        for path in repository.submodules()
+    ]
+    if not paths:
+        return ""
+    return (
+        f"{prompts.submodules(paths)}\n"
+        "Never plan an edit inside one, or a change of the commit it points to. "
+        "When the issue needs either, say so under "
+        f"`{FOR_A_PERSON}`, naming the submodule and the change."
+    )
+
+
 def _check(plan: str, slugs: Sequence[str], own: str) -> str | None:
     """Return the repository among `slugs` the plan names, or None.
 
@@ -415,6 +439,7 @@ def _write_plan(
             request=_issue_text(
                 issue,
                 slugs,
+                _submodules(repositories),
                 guidelines,
                 lessons,
                 trust(),

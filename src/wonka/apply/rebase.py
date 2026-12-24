@@ -118,6 +118,7 @@ def _request(
         ),
         "Implementation plan the branch carries out:\n"
         + prompts.fence("plan", work.plan),
+        work.submodules,
         work.guidelines,
         work.lessons.section("implement", "review"),
     ]
