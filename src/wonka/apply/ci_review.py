@@ -7,7 +7,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from wonka import prompts
-from wonka.git import Check, GitError, GitHub, PullRequest, RequiredCheck
+from wonka.git import (
+    Check,
+    GitError,
+    GitHub,
+    PullRequest,
+    RequiredCheck,
+    is_passing,
+)
 from wonka.git.records import EXPECTED_STATUS
 from wonka.settings import is_skipped_check
 from wonka.workspace.issue import IssueLog
@@ -70,10 +77,16 @@ def _log(github: GitHub, slug: str, check: Check) -> str:
 
 
 def _required(github: GitHub, slug: str, base: str) -> tuple[RequiredCheck, ...]:
-    """Read the checks the base branch requires; unreadable ones require none."""
+    """Read the checks the base branch requires; ones it may not read require none.
+
+    A failure of the network or of GitHub is raised: it says nothing about what
+    the branch requires, and the next call can read it.
+    """
     try:
         return github.required_checks(slug, base)
     except GitError as error:
+        if is_passing(error):
+            raise
         logger.debug("checks: those %s requires could not be read: %s", base, error)
         return ()
 
@@ -123,12 +136,13 @@ def review_ci(
         return CiReview()
     try:
         checks = github.checks(slug, commit)
+        required = _required(github, slug, base)
     except GitError as error:
         logger.debug("checks: could not be read: %s", error)
         return CiReview(unreadable=str(error))
-    missing = _not_reported(checks, _required(github, slug, base))
+    missing = _not_reported(checks, required)
     _record_not_reported(log, missing)
-    has_checks = bool(checks) or bool(missing)
+    has_checks = bool(checks or missing)
     checks = (
         *(check for check in checks if not is_skipped_check(check.name)),
         *missing,

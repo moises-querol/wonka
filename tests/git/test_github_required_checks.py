@@ -87,6 +87,31 @@ def test_classic_protection_without_check_apps_reads_its_contexts(
     )
 
 
+def test_a_check_required_of_one_app_and_of_any_is_named_once(gh: FakeGh) -> None:
+    gh.responses = {
+        BRANCH_PATH: _protected(
+            {
+                "enforcement_level": "everyone",
+                "checks": [{"context": "lint", "app_id": None}],
+            }
+        ),
+        RULES_PATH: _rules(
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "required_status_checks": [
+                        {"context": "lint", "integration_id": TEKTON_APP}
+                    ]
+                },
+            }
+        ),
+    }
+
+    assert GitHub(ACCOUNT).required_checks("acme/widgets", "main") == (
+        RequiredCheck("lint", TEKTON_APP),
+    )
+
+
 @pytest.mark.parametrize(
     "branch",
     [

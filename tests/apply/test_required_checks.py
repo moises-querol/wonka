@@ -18,7 +18,13 @@ from helpers import (
 )
 
 from wonka import cli
-from wonka.git import Check, GitError, PullRequestFile, RequiredCheck
+from wonka.git import (
+    Check,
+    GitError,
+    PullRequestFile,
+    RequiredCheck,
+    UnavailableError,
+)
 from wonka.work.status import render
 from wonka.workspace.issue import IssueLog
 
@@ -139,6 +145,43 @@ def test_a_ready_pull_request_is_not_merged_before_its_required_checks_report(
     assert cli.main(["apply", str(published)]) == 0
 
     assert len(github.merges) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnavailableError("GitHub still answers with a server error (HTTP 502)"),
+        GitError("gh failed: gh: API rate limit exceeded (HTTP 403)"),
+    ],
+)
+def test_a_passing_failure_to_read_required_checks_keeps_the_draft(
+    published: StoredPlan,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+    error: GitError,
+) -> None:
+    github.check_runs = [PASSED]
+    github.required = [REQUIRED]
+    github.read_failures["required_checks"] = error
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.drafts == []
+    assert "Could not read the pull request's CI checks" in capsys.readouterr().err
+
+
+def test_a_finished_pull_request_waits_for_no_required_check(
+    published: StoredPlan, github: FakeGitHub
+) -> None:
+    github.required = [REQUIRED]
+    assert cli.main(["apply", str(published)]) == 0
+    assert "Waiting for required checks" in _status_comment(published)
+
+    # A person who may bypass the protection merged it.
+    IssueLog.load(issue_at(published.parent)).set(status="merged")
+
+    assert "Waiting for required checks" not in _status_comment(published)
 
 
 def test_required_checks_that_cannot_be_read_are_judged_as_before(
