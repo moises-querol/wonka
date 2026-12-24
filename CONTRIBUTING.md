@@ -201,3 +201,7 @@ any agent can follow:
 Issues and pull requests use the templates in [`.github/`](.github/). Code
 style, commit messages, and documentation rules are in
 [`AGENTS.md`](AGENTS.md), which coding agents read too.
+
+`moises-querol/wonka-roadmap#<number>` in a commit or pull request refers to a
+planned issue in the [roadmap](https://github.com/moises-querol/wonka-roadmap).
+Comment on planned work there; open new bugs and feature ideas here.

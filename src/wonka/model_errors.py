@@ -80,8 +80,9 @@ def message(error: Exception) -> str | None:
     if isinstance(error, ModelError):
         return f"The model request failed: {error}"
     # LangChain leaves a status it does not classify, such as DeepSeek's 402
-    # for a spent balance, as the provider SDK raised it.
-    if isinstance(error, (anthropic.APIStatusError, openai.APIStatusError)):
+    # for a spent balance, as the provider SDK raised it. A refusal sent in a
+    # stream has no status, so it is an `openai.APIError`.
+    if isinstance(error, (anthropic.APIStatusError, openai.APIError)):
         if is_out_of_credit(error):
             return _OUT_OF_CREDIT
         return f"The model provider rejected the request: {error}"
