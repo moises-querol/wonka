@@ -22,6 +22,7 @@ from wonka.git import (
     PullRequestFile,
     PullRequestTimes,
     Pusher,
+    RequiredCheck,
     ReviewThread,
     UserAccount,
 )
@@ -128,6 +129,9 @@ class FakeGitHub:
         self.requested_logs: list[int] = []
         self.checked_commits: list[str] = []
         self.checks_error: GitError | None = None
+        # The status checks every branch requires, and the branches asked about.
+        self.required: list[RequiredCheck] = []
+        self.required_lookups: list[str] = []
         self.labelled: list[LabelledIssue] = []
         self.by_repository: dict[str, list[LabelledIssue]] = {}
         self.searched: list[tuple[str, str]] = []
@@ -621,6 +625,12 @@ class FakeGitHub:
         runs = self.checks_by_commit.get(commit, self.check_runs)
         statuses = self.statuses_by_commit.get(commit, self.check_statuses)
         return (*runs, *statuses)
+
+    def required_checks(self, slug: str, branch: str) -> tuple[RequiredCheck, ...]:
+        self.required_lookups.append(branch)
+        if "required_checks" in self.read_failures:
+            raise self.read_failures["required_checks"]
+        return tuple(self.required)
 
     def check_log(self, slug: str, check: Check) -> str:
         self.requested_logs.append(check.id)

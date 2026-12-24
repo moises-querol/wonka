@@ -133,6 +133,8 @@ failure names what to fix. It exits 1 if any line fails.
 
 - **Read access:** issue and comments, pull requests, check runs and commit
   statuses, and clone access.
+- **Required checks:** the status checks the base branch requires, or a
+  warning that says why they cannot be read.
 - **Issue rights:** that the token may create issues, sub-issues, and
   blocked-by links: issues turned on, and Issues write for an App or at least
   the triage role for a user.
