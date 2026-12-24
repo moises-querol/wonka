@@ -169,7 +169,9 @@ def resolve_conflicts(work: Work) -> str | None:
     work.log.set(status="rebasing")
     repository = work.repository
     method = branch_update()
-    work.log.data["runs"][-1]["updated_from"] = repository.head_commit()
+    run = work.log.data["runs"][-1]
+    run["updated_from"] = repository.head_commit()
+    run["updated_onto"] = repository.base_commit()
     conflict = repository.start_update(method)
     while conflict is not None:
         repository.remove_deleted(conflict)

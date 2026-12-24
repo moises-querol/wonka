@@ -26,7 +26,8 @@ from wonka.apply.publish import commit_work, publish
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.recheck import recheck, to_recheck
 from wonka.apply.refactor import discard_unfinished, refactor
-from wonka.apply.rounds import Unfinished, run_rounds, run_tests
+from wonka.apply.rounds import Unfinished, run_rounds
+from wonka.apply.stuck import stalled, update_due, update_stuck
 from wonka.apply.work import DailyBudgetError, Work, failed_outcome
 from wonka.clean.retention import finish
 from wonka.dependencies.record import waits
@@ -82,7 +83,6 @@ from wonka.workspace.issue import IssueLog, IssueWorkspace, record_times
 from wonka.workspace.log import (
     BUDGET,
     INTERRUPTED,
-    UPDATED,
     StepTimes,
     has_open_pull_request,
 )
@@ -269,21 +269,6 @@ def _trigger(
     return "conflicts" if conflicted else None
 
 
-def _update_only(work: Work, trigger: str) -> bool:
-    """Whether the resolved update of unfinished work is all this run does.
-
-    When the last run stalled, the rounds would only fail on the criteria it
-    left unmet, so a branch whose tests pass after the update is just pushed.
-    """
-    if trigger != "conflicts":
-        return False
-    earlier = deciding_runs(work.log.data["runs"][:-1])
-    if not earlier or earlier[-1]["outcome"] != "stalled":
-        return False
-    work.log.set(status="testing")
-    return run_tests(work, work.log.data["runs"][-1])["exit_code"] == 0
-
-
 def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
     """Check a recorded pull request before touching the clone.
 
@@ -314,7 +299,6 @@ def _finish_run(
     work: Work,
     pull_request: PullRequest,
     ci: CiReview,
-    updated: bool,
     unfinished: Unfinished | None,
 ) -> int:
     """Record a run that pushed its work, say how it ended, and learn from it."""
@@ -323,18 +307,12 @@ def _finish_run(
     if ci.failed:
         mark_reviewed(log, pull_request)
     log.finish_run(
-        UPDATED if updated else "stalled" if unfinished else "published",
+        "stalled" if unfinished else "published",
         status="pr_open",
         head_commit=work.repository.head_commit(),
         pull_request={"number": pull_request.number, "url": pull_request.url},
     )
     print(pull_request.url)
-    if updated:
-        print(
-            "Brought the unfinished work up to date with the base branch; its "
-            "tests pass, and its pull request stays a draft."
-        )
-        return 0
     if unfinished:
         print(
             "The work stopped unfinished, so its pull request stays a draft."
@@ -446,13 +424,12 @@ def _apply_run(
     )
     if waiting:
         # The work stopped unfinished and waits for a person: only their new
-        # comments on its pull request resume it, not CI, conflicts, or bots.
+        # comments on its pull request resume it, not CI or bots.
         comments = replace(
             comments,
             actionable=[comment for comment in comments.actionable if not comment.bot],
         )
         ci = replace(ci, failed=[])
-        conflicted = False
     plan, comments = _amend_plan(
         github,
         workspace,
@@ -495,6 +472,9 @@ def _apply_run(
                 comments=comments,
                 ci=ci,
             )
+        if conflicted and update_due(repository, log):
+            trigger = "conflicts"
+    if trigger is None and waiting:
         url = log.data.get("pull_request", {}).get("url", "")
         print(
             "The work stopped unfinished; it goes on once a person comments on "
@@ -514,11 +494,24 @@ def _apply_run(
         )
         return 0
     log.touch = True
+    if trigger == "conflicts" and (waiting or stalled(log)):
+        return update_stuck(
+            workspace=workspace,
+            repository=repository,
+            log=log,
+            plan=plan,
+            toolchains=toolchains,
+            issue=issue,
+            models=models,
+            cancelled=cancelled,
+            pull_request=pull_request,
+            comments=comments,
+        )
     # The run works on the branch updated with the base, as `branch_update`
     # says, and sets up the toolchains the updated files name. An update that
     # conflicts is aborted and left to `resolve_conflicts`.
     if not conflicted and not repository.update_onto_base(branch_update()):
-        conflicted = not waiting
+        conflicted = True
     toolchains = resolve_toolchain(repository.path, slug)
     record(log.data, loaded, toolchains)
     if not dependencies.settle(workspace, repository, log, plan, toolchains, issue):
@@ -561,13 +554,16 @@ def _apply_run(
         work.check_cancelled()
         hold(github, slug, pull_request, log)
         conflict = resolve_conflicts(work) if conflicted else None
-        updated = not conflict and _update_only(work, trigger)
-        if conflict:
-            unfinished: Unfinished | None = Unfinished(conflict)
-        elif updated:
-            unfinished = None
-        else:
-            unfinished = run_rounds(work, trigger)
+        if conflict and waiting:
+            # The work waits as before, and its notice tells the person who
+            # commented what stopped it; left new, the comment would start the
+            # same run at every call.
+            mark_checked(log, work.comments, "addressed")
+            run["failure"] = log_tail(conflict)
+            log.finish_run("stalled", status="pr_open")
+            print(conflict, file=sys.stderr)
+            return 1
+        unfinished = Unfinished(conflict) if conflict else run_rounds(work, trigger)
         open_requested(github, work, pull_request)
         work.check_cancelled()
         # Work that stalled, or did not finish again on resuming, is published
@@ -624,7 +620,7 @@ def _apply_run(
         # Failed either way, so the next call resumes and pushes what was committed.
         log.finish_run(failed_outcome(error), status="failed")
         raise
-    return _finish_run(work, pull_request, ci, updated, unfinished)
+    return _finish_run(work, pull_request, ci, unfinished)
 
 
 def apply_held(reference: IssueReference, *, waiting: bool = False) -> int:
@@ -632,7 +628,8 @@ def apply_held(reference: IssueReference, *, waiting: bool = False) -> int:
 
     The caller holds the issue. `waiting` says the work stopped unfinished and
     waits for a person, so only a person's new comments on its pull request
-    start a run, and a trusted person's push only starts a re-check.
+    start its rounds. A trusted person's push only starts a re-check, and a
+    conflict with the base branch only an update, as `update_stuck` says.
     """
     workspace = issue_workspace(reference)
     plan = workspace.store.plan(reference)

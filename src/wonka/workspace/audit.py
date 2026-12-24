@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from wonka.workspace.log import (
     INTERRUPTED,
+    NOT_UPDATED,
     OUT_OF_CREDIT,
     UNAVAILABLE,
     UPDATED,
@@ -19,6 +20,9 @@ from wonka.workspace.log import (
 )
 
 MAX_AUDIT_LOG_CHARS = 30_000
+# Runs in a row a third party stopped before the work waits for a person: a
+# failure wrongly taken as passing must not spend tokens on every call for ever.
+_UNAVAILABLE_RUNS = 5
 _ROUND_FIELDS = ("round", "input", "tool_calls", "report", "tests")
 _REBASE_FIELDS = (
     "commit",
@@ -103,10 +107,19 @@ def last_review(run: Run) -> Review | None:
 def deciding_runs(runs: Sequence[Run]) -> list[Run]:
     """The runs that decided how the work stands.
 
-    Not `UPDATED`, `INTERRUPTED`, `UNAVAILABLE`, or `OUT_OF_CREDIT`.
+    Not `UPDATED`, `NOT_UPDATED`, `INTERRUPTED`, `UNAVAILABLE`, or
+    `OUT_OF_CREDIT`.
     """
-    passed_over = (UPDATED, INTERRUPTED, UNAVAILABLE, OUT_OF_CREDIT)
+    passed_over = (UPDATED, NOT_UPDATED, INTERRUPTED, UNAVAILABLE, OUT_OF_CREDIT)
     return [run for run in runs if run["outcome"] not in passed_over]
+
+
+def stopped_by_outages(runs: Sequence[Run]) -> bool:
+    """Whether third parties stopped the last `_UNAVAILABLE_RUNS` runs."""
+    latest = runs[-_UNAVAILABLE_RUNS:]
+    return len(latest) == _UNAVAILABLE_RUNS and all(
+        run["outcome"] == UNAVAILABLE for run in latest
+    )
 
 
 def audit_log(log: Log, max_chars: int = MAX_AUDIT_LOG_CHARS) -> str:

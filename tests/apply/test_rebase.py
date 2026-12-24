@@ -161,25 +161,22 @@ def test_unfinished_work_whose_tests_pass_after_the_update_is_only_pushed(
     assert "its pull request stays a draft" in capsys.readouterr().out
 
 
-def test_unfinished_work_whose_tests_fail_after_the_update_runs_the_rounds(
+def test_unfinished_work_whose_tests_fail_after_the_update_is_left_as_it_was(
     stalled_conflicted: StoredPlan,
     agent_runs: FakeAgentRuns,
     suite_results: list[CompletedProcess[str]],
+    origin: Path,
 ) -> None:
-    suite_results.extend([failed("E   assert broken"), failed("E   assert broken")])
-    agent_runs.script = [
-        writes("feature.py", RESOLVED, "Kept both values."),
-        lambda tools: "Fixed the test.",
-        verdict(),
-    ]
+    pushed = git(origin, "rev-parse", BRANCH)
+    suite_results.append(failed("E   assert broken"))
+    agent_runs.script = [writes("feature.py", RESOLVED, "Kept both values.")]
 
-    assert cli.main(["apply", str(stalled_conflicted)]) == 0
+    assert cli.main(["apply", str(stalled_conflicted)]) == 1
 
-    _, round_request, _ = agent_runs.requests
-    assert round_request.startswith("The plan is implemented and its pull request")
+    assert len(agent_runs.requests) == 1
+    assert git(origin, "rev-parse", BRANCH) == pushed
     run = read_log(stalled_conflicted)["runs"][-1]
-    assert run["tests"]["exit_code"] == 1
-    assert (run["outcome"], len(run["rounds"])) == ("published", 2)
+    assert (run["outcome"], run["rounds"]) == ("not_updated", [])
 
 
 def test_conflict_markers_left_behind_get_another_attempt(

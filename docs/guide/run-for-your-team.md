@@ -48,8 +48,14 @@ An issue a running step holds is left to the next call.
   unmet, and names the commit it judged:
   - From then on the conversation is on the draft: Wonka's notice goes there,
     and a person's comment on it resumes the work.
-  - Until then `work` spends nothing on the issue; bots' comments, CI failures,
-    and conflicts do not resume it.
+  - Until then `work` runs no implementation or review for it; bots' comments
+    and CI failures do not resume it.
+  - A conflict with the base branch needs no comment: `work` resolves it and
+    runs the tests. When they pass, it pushes the branch; otherwise the branch
+    stays as it was, and `work` tries again once it or the base branch moves.
+    The draft, its unmet criteria, and `wk-stuck` stay either way.
+  - A comment on a draft that conflicts gets the conflicts resolved before
+    anything else. If they cannot be, Wonka says so on the draft and stops.
   - A push to its branch by a person whose role or login Wonka trusts, as for
     comments, is checked once: Wonka runs the tests and review on the new
     commit, without changing or committing anything. Bots' pushes and Wonka's

@@ -16,7 +16,7 @@ Run the same command again whenever something changed:
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Names them and does nothing |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
-| The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; when they pass, force-pushes and leaves the draft and its unmet criteria as they were, otherwise goes on as above |
+| The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; force-pushes when they pass, and otherwise leaves the branch as it was; the draft and its unmet criteria stay either way, as [Runs that did not finish](run-for-your-team.md#runs-that-did-not-finish) says |
 | You edited the plan with `wonka plan --edit` | Applies the plan again on top of the existing work |
 | The pull request waits in the merge queue | Prints that it waits, and does nothing |
 | The merge queue took the pull request out | Prints why, then fixes and requeues it, as [Through a merge queue](pull-requests.md#through-a-merge-queue) explains |
