@@ -105,7 +105,18 @@ def test_a_required_check_named_in_skip_checks_is_not_waited_for(
     assert "checks_not_reported" not in read_log(published)
 
 
-def test_a_required_check_of_one_app_is_met_only_by_that_apps_check_run(
+def test_a_required_check_of_one_app_is_met_by_a_status_an_app_posted(
+    published: StoredPlan, github: FakeGitHub
+) -> None:
+    github.required = [RequiredCheck(CIRCLECI, CIRCLECI_APP)]
+    github.check_statuses = [replace(PASSED_STATUS, name=CIRCLECI, app_status=True)]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.drafts == [False]
+
+
+def test_a_required_check_of_one_app_is_not_met_by_another_app_or_a_person(
     published: StoredPlan, github: FakeGitHub
 ) -> None:
     github.required = [RequiredCheck(CIRCLECI, CIRCLECI_APP)]

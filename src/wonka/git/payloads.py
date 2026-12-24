@@ -105,6 +105,7 @@ def _commit_status(payload: JsonObject) -> Check:
         conclusion=_STATUS_CONCLUSIONS.get(state),
         summary=str(payload.get("description") or ""),
         html_url=str(payload.get("target_url") or ""),
+        app_status=(payload.get("creator") or {}).get("type") == "Bot",
     )
 
 

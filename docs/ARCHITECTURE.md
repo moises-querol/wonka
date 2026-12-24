@@ -225,6 +225,7 @@ have no access to it.
     `required_status_checks` rules come from every active ruleset.
 - A required check that no check of its name, and of its App when it names
   one, meets joins the head's checks as pending, with the status `expected`.
+  A commit status names no App, so one posted by any App meets it.
 - A failed Actions job's log is cut to the part before its last error, since the
   steps after a failure say nothing about it.
 - One command, installation, and workspace work with one GitHub host, github.com

@@ -290,8 +290,9 @@ class Check:
     `status` is `queued`, `in_progress`, or `completed`, or `expected` for a
     required check that has not reported; `conclusion` is set once it
     completed. `actions` says whether GitHub Actions ran it, which is what
-    makes its log readable, and `app_id` is the GitHub App that ran a check
-    run, None for a commit status.
+    makes its log readable. `app_id` is the GitHub App that ran a check run,
+    None for a commit status, whose `app_status` says whether some App posted
+    it: GitHub does not say which.
     """
 
     id: int
@@ -303,6 +304,7 @@ class Check:
     log: str = ""
     html_url: str = ""
     app_id: int | None = None
+    app_status: bool = False
 
     @property
     def failed(self) -> bool:
@@ -321,8 +323,10 @@ class Check:
 class RequiredCheck:
     """A status check a branch requires before a pull request merges into it.
 
-    `app_id`, when set, is the one GitHub App whose check run meets it;
-    without it, a check run or a commit status of that name does.
+    `app_id`, when set, is the one GitHub App that meets it, with a check run
+    or a commit status; without it, any check run or commit status of that name
+    does. A status any App posted counts as that App's, since GitHub does not
+    say which App it was, and GitHub itself still checks it before a merge.
     """
 
     name: str
@@ -330,7 +334,7 @@ class RequiredCheck:
 
     def met_by(self, check: Check) -> bool:
         return check.name == self.name and (
-            self.app_id is None or check.app_id == self.app_id
+            self.app_id is None or check.app_id == self.app_id or check.app_status
         )
 
 

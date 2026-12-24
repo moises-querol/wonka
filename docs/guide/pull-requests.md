@@ -117,15 +117,17 @@ A commit is green when every check and commit status on it passed, apart from
   ruleset, counts as still running until a check run or commit status of its
   name reports on the commit. Until then the pull request is neither marked
   ready nor merged, and the issue's status comment names the check.
-  - A required check limited to one GitHub App counts only from that App's
-    check run.
+  - A required check limited to one GitHub App counts from that App's check
+    run, or from a commit status an App posted. GitHub does not tell Wonka
+    which App posted a status, but checks it itself before a merge.
   - `skip_checks` applies to required checks too.
   - A private repository whose GitHub plan offers no rulesets requires only
     what its branch protection names, if any.
   - A commit with no checks yet waits for its required ones, instead of being
     judged by its last run.
-  - When Wonka cannot read the required checks, it judges only the checks that
-    reported, and `wonka doctor` warns about it.
+  - When Wonka may not read the required checks, it judges only the checks that
+    reported, and `wonka doctor` warns about it. When GitHub is unavailable or
+    limits its requests, the pull request waits for a later run instead.
 
 ### When a commit has no checks
 

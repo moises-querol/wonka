@@ -188,3 +188,33 @@ def test_a_check_run_keeps_the_id_of_the_app_that_ran_it(gh: FakeGh) -> None:
     (build,) = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
 
     assert build.app_id == CIRCLECI_APP
+
+
+def test_a_commit_status_says_whether_an_app_posted_it(gh: FakeGh) -> None:
+    gh.responses = {
+        "repos/acme/widgets/commits/abc123/check-runs?per_page=100": json.dumps(
+            {"check_runs": []}
+        ),
+        "repos/acme/widgets/commits/abc123/statuses?per_page=100": json.dumps(
+            [
+                {
+                    "id": number,
+                    "context": context,
+                    "state": "success",
+                    "creator": creator,
+                }
+                for number, (context, creator) in enumerate(
+                    [
+                        ("coverage", {"type": "Bot"}),
+                        ("ci/jenkins", {"type": "User"}),
+                        ("ci/orphan", None),
+                    ],
+                    start=1,
+                )
+            ]
+        ),
+    }
+
+    checks = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
+
+    assert [check.app_status for check in checks] == [True, False, False]
