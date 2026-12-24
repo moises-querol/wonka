@@ -16,6 +16,9 @@ UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)
 # The outcome of a run that only brought unfinished work up to date with the
 # base branch, running no round.
 UPDATED = "updated"
+# The outcome of such a run that left the branch as it was, because conflicts
+# stayed, the tests failed after the update, or an error stopped it.
+NOT_UPDATED = "not_updated"
 # The outcome of a run stopped at a round boundary because the issues changing
 # its repository spent the day's token budget.
 BUDGET = "budget"
@@ -282,7 +285,9 @@ class Run(TypedDict):
     merge_queue_removal: NotRequired[str]
     refactor: NotRequired[Refactor]
     rebase: NotRequired[list[RebaseStep]]
+    # The branch's and the base branch's commits its conflicts were resolved from.
     updated_from: NotRequired[str]
+    updated_onto: NotRequired[str]
     ci_failures: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
     tests: NotRequired[Tests]

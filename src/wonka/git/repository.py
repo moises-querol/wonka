@@ -188,6 +188,10 @@ class Repository:
     def head_commit(self) -> str:
         return self._git("rev-parse", "HEAD").strip()
 
+    def base_commit(self) -> str:
+        """Return the fetched remote base branch's latest commit."""
+        return self._git("rev-parse", self._remote_base()).strip()
+
     def base_tree(self) -> str:
         """Return the hash of the remote base branch's files, its tree."""
         return self.tree(self._remote_base())
@@ -506,13 +510,13 @@ class Repository:
         self._git("commit", "--message", message, author=True)
         return True
 
-    def discard_changes(self) -> None:
-        """Return the working tree to the last commit, removing new files.
+    def discard_changes(self, commit: str = "HEAD") -> None:
+        """Return the branch and its files to a commit, removing new files.
 
         Untracked git repositories and files left in a submodule's folder are
         removed too. Files git ignores, such as a virtual environment, are kept.
         """
-        self._reset("HEAD")
+        self._reset(commit)
 
     def diff(self, files: Sequence[str] = ()) -> str:
         """Return the working tree's changes against the remote base branch.

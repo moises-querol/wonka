@@ -784,8 +784,15 @@ to fix what the update broke.
   otherwise go to reviewing what had not changed.
 - A change on the base branch that contradicts the work without touching the same
   lines is left to the tests, and to a later full review.
-- **Unfinished work** whose tests pass after the update is pushed with no rounds,
-  since they would only fail again on the same unmet criteria.
+- **Unfinished work** gets no review and no rounds, since they would only fail again
+  on the same unmet criteria. `apply/stuck.py` pushes it when its tests pass after
+  the update, and leaves its branch as it was otherwise.
+  - The run's outcome, `updated` or `not_updated`, never decides how the work
+    stands, so the work stays as stuck as it was and nobody is notified again.
+  - The run records the branch and base commits it started from, and `work` tries
+    the same two once. A provider outage does not count as a try.
+  - A spent daily budget starts no run. A person's push is re-checked before its
+    conflicts are resolved.
 
 ### 7.9 The rounds
 
@@ -1327,9 +1334,11 @@ that has no plan, and otherwise runs `apply`. Three situations stop it first:
 
 - a cancelled issue;
 - a plan that is not to be carried out;
-- work that stopped unfinished, which only a person's new comment resumes, so bots,
-  CI, and conflicts spend nothing. A trusted person's push is only re-checked, as
-  [Re-checking a person's push](#712-re-checking-a-persons-push) says.
+- work that stopped unfinished, which only a person's new comment resumes, so bots
+  and CI spend nothing. A trusted person's push is only re-checked, as
+  [Re-checking a person's push](#712-re-checking-a-persons-push) says, and a
+  conflict only resolved, as
+  [After a conflict is resolved](#78-after-a-conflict-is-resolved) says.
 
 ### 11.3 Parallel issues
 

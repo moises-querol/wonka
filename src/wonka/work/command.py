@@ -77,13 +77,12 @@ from wonka.work.sub_issues import (
 )
 from wonka.work.tally import Outcome, Tally, failure
 from wonka.work.unchanged import CONTAINERS, WHOLE_RUN, UnchangedMessages, only_changes
-from wonka.workspace.audit import deciding_runs
+from wonka.workspace.audit import deciding_runs, stopped_by_outages
 from wonka.workspace.budget import daily_reset, daily_tokens_spent
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 from wonka.workspace.log import (
     BUDGET,
     OUT_OF_CREDIT,
-    UNAVAILABLE,
     Log,
     has_open_pull_request,
 )
@@ -95,9 +94,6 @@ _ISSUE_FAILURES = (GitError, OSError, ValueError, StepLimitError, ModelTimeoutEr
 logger = logging.getLogger(__name__)
 # Runs in a row that end unfinished before the work waits for a person.
 _UNFINISHED_RUNS = 2
-# Runs in a row a third party stopped before the work waits for a person: a
-# failure wrongly taken as passing must not spend tokens on every call for ever.
-_UNAVAILABLE_RUNS = 5
 # Issues yolo mode runs at once without --workers: one per CPU would start
 # dozens of agents on a large host, past provider rate limits and token budgets.
 MAX_YOLO_WORKERS = 4
@@ -124,23 +120,23 @@ def _gave_up(log: Log, plan: str) -> bool:
     """Whether the work on this plan stopped for a person to look at.
 
     It stops once a run published unfinished work as a draft, a second run in
-    a row did not finish, or third parties stopped `_UNAVAILABLE_RUNS` runs in
-    a row. `/wonka apply` since then tries once more, and a new plan starts
-    over. A run the provider refused for lack of credit stops nothing, and is
-    tried again, even if a person's comment or command started it.
+    a row did not finish, or outages stopped too many in a row, as
+    `stopped_by_outages` says. `/wonka apply` since then tries once more, and a
+    new plan starts over. A run the provider refused for lack of credit stops
+    nothing, and is tried again, even if a person's comment or command started
+    it; one that only resolved conflicts leaves the work as it stood.
     """
     if (
         not log["runs"]
-        or log["runs"][-1]["outcome"] == OUT_OF_CREDIT
+        or (
+            log["runs"][-1]["outcome"] == OUT_OF_CREDIT
+            and log["runs"][-1].get("trigger") != "conflicts"
+        )
         or log.get("retry_after_run") == len(log["runs"])
         or log.get("plan_sha256") != plan_hash(plan)
     ):
         return False
-    latest = (run["outcome"] for run in reversed(log["runs"]))
-    unavailable = sum(
-        1 for _ in takewhile(lambda outcome: outcome == UNAVAILABLE, latest)
-    )
-    if unavailable >= _UNAVAILABLE_RUNS:
+    if stopped_by_outages(log["runs"]):
         return True
     runs = deciding_runs(log["runs"])
     if not runs:

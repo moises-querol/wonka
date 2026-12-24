@@ -41,8 +41,10 @@ from wonka.workspace.issue import IssueLog
 from wonka.workspace.log import (
     BUDGET,
     FINISHED,
+    NOT_UPDATED,
     OUT_OF_CREDIT,
     UNAVAILABLE,
+    UPDATED,
     Waiting,
 )
 
@@ -425,7 +427,12 @@ def _notice_key(
     """Name what a person is asked to act on, so each is asked about once."""
     about = {
         "plan": plan,
-        "runs": str(len(log.data["runs"])),
+        # An update with the base branch leaves what a person is asked as it was.
+        "runs": str(
+            sum(
+                run["outcome"] not in (UPDATED, NOT_UPDATED) for run in log.data["runs"]
+            )
+        ),
         "failure": failure,
         "packages": packages,
         # Runs other than the refused ones, so one outage's runs are one thing.
