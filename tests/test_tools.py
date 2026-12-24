@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, git
+from helpers import GO_DEFAULTS, NODE_DEFAULTS, PYTHON_DEFAULTS, commit_file, git
 
 from wonka import environment, tools
 from wonka.git import Repository
 from wonka.guidelines import guideline_commands
 from wonka.toolchain import Toolchain
-from wonka.tools import _command, reading_tools, repository_tools
+from wonka.tools import _command, reading_tools, refused_writes, repository_tools
 
 GO = GO_DEFAULTS
 # Git still runs for real where a test fakes the commands the agent runs.
@@ -350,6 +350,52 @@ def test_writing_tools_refuse_workflow_files(tmp_path: Path, tool: str) -> None:
     assert result == "Error: Workflow files cannot be changed."
     assert workflow.read_text(encoding="utf-8") == "on: push\n"
     assert not (workflow.parent / "new.yml").exists()
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("write_file", {"path": "vendor/lib/new.py", "content": "A = 1\n"}),
+        ("write_file", {"path": "vendor/lib", "content": "A = 1\n"}),
+        ("write_file", {"path": "link/new.py", "content": "A = 1\n"}),
+        (
+            "edit_file",
+            {"path": "vendor/lib/a.py", "old_text": "A", "new_text": "B"},
+        ),
+        ("delete_file", {"path": "vendor/lib/a.py"}),
+        ("move_file", {"source": "vendor/lib/a.py", "destination": "a.py"}),
+        ("move_file", {"source": "app.py", "destination": "vendor/lib/app.py"}),
+    ],
+)
+def test_writing_tools_refuse_a_submodule(
+    tmp_path: Path, tool: str, arguments: dict[str, str]
+) -> None:
+    git(tmp_path, "init")
+    commit_file(tmp_path, "app.py", "A = 1\n")
+    pointer = f"160000,{git(tmp_path, 'rev-parse', 'HEAD')},vendor/lib"
+    git(tmp_path, "update-index", "--add", "--cacheinfo", pointer)
+    (tmp_path / "vendor/lib").mkdir(parents=True)
+    (tmp_path / "vendor/lib/a.py").write_text("A = 1\n", encoding="utf-8")
+    (tmp_path / "link").symlink_to(tmp_path / "vendor/lib")
+
+    result = _tools(tmp_path)[tool].invoke(arguments)
+
+    assert result.startswith("Error: vendor/lib is a git submodule: it is read-only")
+    assert [path.name for path in (tmp_path / "vendor/lib").iterdir()] == ["a.py"]
+    assert (tmp_path / "app.py").is_file()
+
+
+def test_refused_writes_hold_workflows_and_submodule_files() -> None:
+    calls = [
+        {"tool": "write_file", "path": ".github/workflows/ci.yml"},
+        {"tool": "edit_file", "path": "vendor/lib/a.py"},
+        {"tool": "write_file", "path": "vendor/library.py"},
+    ]
+
+    assert refused_writes(calls, ["vendor/lib"]) == {
+        ".github/workflows/ci.yml",
+        "vendor/lib/a.py",
+    }
 
 
 @pytest.mark.parametrize(

@@ -63,6 +63,35 @@ each file, and every later run of it stops the same way until you act:
 
 A workflow change you keep with `wonka sandbox --write` stops the issue too.
 
+## Submodules and nested repositories
+
+Wonka does not check out submodules, so their folders are empty in its clone,
+and what your code imports from one is missing when the tests run. Agents are
+told which paths are submodules and cannot edit them. A plan that needs a change
+inside one says so for a person to make.
+
+An issue stops with an error that names each path and what is wrong with it when
+the repository's code or Wonka's own commits leave one of these:
+
+- a submodule added, removed, or moved to another commit. A move that the base
+  branch or a person's commit made is fine, but not one where both moved the
+  same submodule to different commits;
+- a file added, changed, or deleted inside a submodule's folder;
+- a git repository inside the clone that git does not ignore, such as one a
+  scaffolder made with `git init`, since git would commit it without its files.
+
+Every later run stops the same way until you act:
+
+1. Find what made the change.
+2. Undo it in the clone: empty the submodule's folder, or delete the new
+   repository's `.git` to keep its files as part of the work. `git status` does
+   not show files in a submodule's folder. Or delete the issue's folder and
+   branch to start over.
+3. When both sides moved a submodule, update the pull request's branch yourself.
+
+A repository your tests create on purpose belongs in a temporary folder, or in
+one `.gitignore` lists.
+
 ## Package installs
 
 Wonka installs only packages the base branch already has or that were

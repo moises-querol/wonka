@@ -124,6 +124,7 @@ def _request(work: Work, reason: str) -> str:
             f"Files already changed against {base}:\n"
             + prompts.file_list(changed_files)
         )
+    pieces.append(work.submodules)
     pieces.append(work.guidelines)
     pieces.append(work.lessons.section("implement", "review"))
     pieces.append(work.history())
@@ -492,7 +493,7 @@ def run_rounds(work: Work, trigger: str) -> Unfinished | None:
         unmet_rounds.update(
             {words(verdict["criterion"]) for verdict in unmet if judged(verdict)}
         )
-        tried = refused_writes(entry["tool_calls"])
+        tried = refused_writes(entry["tool_calls"], work.repository.submodules())
         if unmet and (
             tried & refused or max(unmet_rounds.values(), default=0) >= MAX_UNMET_ROUNDS
         ):

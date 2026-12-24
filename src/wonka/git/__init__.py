@@ -44,6 +44,7 @@ from wonka.git.records import (
     is_slug,
 )
 from wonka.git.repository import Conflict, Identity, Repository, UpdateMethod
+from wonka.git.submodules import SubmoduleChangeError, containing
 
 __all__ = [
     "ASSOCIATIONS",
@@ -76,11 +77,13 @@ __all__ = [
     "RepositoryReference",
     "RequiredCheck",
     "ReviewThread",
+    "SubmoduleChangeError",
     "Trust",
     "UnavailableError",
     "UnreachableError",
     "UpdateMethod",
     "UserAccount",
+    "containing",
     "default_branch",
     "is_passing",
     "is_protected",

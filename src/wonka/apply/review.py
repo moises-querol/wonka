@@ -178,6 +178,7 @@ def review(
         return "Recorded."
 
     required = [*acceptance_criteria(plan), SECURITY_CRITERION]
+    submodules = prompts.submodules(repository.submodules())
     if guidelines:
         required.append(GUIDELINES_CRITERION)
     if lessons:
@@ -188,6 +189,7 @@ def review(
         sections = [
             prompts.fence("plan", plan),
             diff_section(repository),
+            submodules,
             guidelines,
             lessons,
         ]
@@ -199,6 +201,7 @@ def review(
                 if update is None
                 else _update_sections(plan, reviewed, update)
             ),
+            submodules,
             guidelines,
             lessons,
         ]

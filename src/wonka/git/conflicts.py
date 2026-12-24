@@ -31,3 +31,19 @@ def conflict_ranges(lines: Sequence[str]) -> list[tuple[int, int]]:
     if start is not None:
         ranges.append((max(start - HUNK_CONTEXT, 0), len(lines)))
     return ranges
+
+
+def missing_stages(unmerged: str) -> tuple[set[str], set[str]]:
+    """Return the conflicted files missing from our side and from theirs.
+
+    `unmerged` is what `git ls-files --unmerged -z` prints.
+    """
+    stages: dict[str, set[str]] = {}
+    for entry in unmerged.split("\0"):
+        if entry:
+            details, name = entry.split("\t", 1)
+            stages.setdefault(name, set()).add(details.split()[2])
+    return (
+        {name for name, held in stages.items() if "2" not in held},
+        {name for name, held in stages.items() if "3" not in held},
+    )
