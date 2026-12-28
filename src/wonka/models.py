@@ -22,6 +22,7 @@ import openai
 from langchain_anthropic import ChatAnthropic
 from langchain_anthropic.chat_models import AnthropicInvalidRequestError
 from langchain_core.exceptions import (
+    IncompleteStreamError,
     ModelAPIError,
     ModelConnectionError,
     ModelRateLimitError,
@@ -95,10 +96,12 @@ def retry_delay(retry: int, error: Exception) -> float:
 def is_unavailable(error: BaseException) -> bool:
     """Whether a provider's failure may pass, unlike a bad key or a spent quota.
 
-    A stream that breaks mid-answer raises the network's errors as they come.
+    A stream that breaks mid-answer raises the network's errors as they come, or
+    `IncompleteStreamError` when it just stops.
     """
     passing = (
         *_RETRYABLE,
+        IncompleteStreamError,
         httpx2.TransportError,
         httpx.TransportError,
         ConnectionError,

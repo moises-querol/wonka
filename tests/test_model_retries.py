@@ -15,6 +15,7 @@ from google.genai import errors as genai_errors
 from langchain_anthropic import ChatAnthropic
 from langchain_anthropic.chat_models import AnthropicRateLimitError
 from langchain_core.exceptions import (
+    IncompleteStreamError,
     ModelAPIError,
     ModelConnectionError,
     ModelRateLimitError,
@@ -108,7 +109,12 @@ def fail_then_answer(
         calls.append(1)
         if len(calls) <= len(errors):
             raise errors[len(calls) - 1]
-        yield ChatGenerationChunk(message=AIMessageChunk(content="Done."))
+        # Gemini's client refuses a stream that ends without a finish reason.
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(
+                content="Done.", response_metadata={"finish_reason": "stop"}
+            )
+        )
 
     monkeypatch.setattr(client, "_stream", stream)
     return calls
@@ -204,6 +210,7 @@ def test_a_request_that_got_no_answer_is_retried(
         (ModelConnectionError("no route"), True),
         (ModelAPIError("bad gateway"), True),
         (TimeoutError("The read operation timed out"), True),
+        (IncompleteStreamError(), True),
         (ValueError("a bug"), False),
     ],
 )
