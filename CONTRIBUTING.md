@@ -144,22 +144,25 @@ uv run python scripts/store_scale.py measure reports/store-scale-workspace
 Wonka is published to PyPI as `wonka-factory`; the import package and the
 command stay `wonka`. To release:
 
-1. On a branch, bump the version, such as `uv version --bump patch` (or
-   `minor`, `major`), commit it as `chore: release <version>`, and merge it
-   through a pull request: `main` accepts no direct push.
-2. Tag the merged commit `v<version>`, and push the tag:
-
-   ```bash
-   git switch main && git pull
-   git tag "v$(uv version --short)"
-   git push origin "v$(uv version --short)"
-   ```
-
+1. Review the open release pull request, `chore(main): release <version>`.
+   `.github/workflows/release.yml` runs release-please on every push to
+   `main`, which keeps that pull request up to date: it picks the next
+   version from the commits since the last release, writes it to
+   `pyproject.toml`, `uv.lock`, and `.release-please-manifest.json`, and adds
+   the release to `CHANGELOG.md`. Do not edit those versions by hand.
+2. Merge it when you want to release. release-please then creates the tag
+   `v<version>` and the GitHub release.
 3. `.github/workflows/publish.yml` builds the distributions, uploads them to
    TestPyPI, and waits. Approve the `pypi` deployment on the run's page to
    upload the same files to PyPI. The run then builds the container image
    from that wheel and pushes `ghcr.io/moises-querol/wonka:<version>` and
    `:latest`.
+
+A `feat` bumps the minor version, and a `fix`, `perf`, `revert`, or `docs`
+commit the patch version. Before 1.0.0 a breaking change bumps the minor
+version too. Commits of other types alone open no release pull request. To
+choose the version yourself, such as 1.0.0, merge a commit with the footer
+`Release-As: <version>`.
 
 A tag that does not match the version in `pyproject.toml` fails the build
 and publishes nothing.
@@ -176,6 +179,13 @@ Only a maintainer can do this, in the PyPI, TestPyPI, and GitHub settings:
 3. In the repository's **Settings → Environments**, create `testpypi`, and
    `pypi` with **Required reviewers** set to the maintainers who approve
    releases.
+4. Create a fine-grained personal access token limited to this repository,
+   with **Read and write** on **Contents**, **Pull requests**, and **Issues**
+   (for the labels release-please puts on its pull request). Save it under
+   **Settings → Secrets and variables → Actions** as the repository secret
+   `RELEASE_PLEASE_TOKEN`, and replace it before it expires: without a valid
+   token the release workflow fails. The run's own `GITHUB_TOKEN` cannot stand
+   in, because GitHub starts no workflow for a tag or pull request it creates.
 
 The first upload turns each pending publisher into the project's trusted
 publisher. No PyPI token is stored anywhere. The image pushes with the run's

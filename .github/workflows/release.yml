@@ -1,0 +1,24 @@
+name: Release
+
+# Keeps one release pull request open with the next version and its changelog.
+# Merging that pull request tags v<version>, which starts publish.yml.
+on:
+  push:
+    branches: [main]
+
+# Every write uses RELEASE_PLEASE_TOKEN: GitHub starts no workflow for a tag or
+# a pull request made with GITHUB_TOKEN, so CI and publish.yml would not run.
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to a commit because it receives a token that can write to the
+      # repository; Dependabot bumps the commit and the version together.
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

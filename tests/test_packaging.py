@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-WORKFLOWS = Path(__file__).parents[1] / ".github" / "workflows"
+ROOT = Path(__file__).parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def _workflow(name: str) -> dict[Any, Any]:
@@ -90,3 +93,40 @@ def test_ci_opens_a_store_with_the_wheel_and_in_the_image() -> None:
     for job in ("package", "image"):
         commands = "\n".join(str(step.get("run", "")) for step in jobs[job]["steps"])
         assert "scripts/check_installed_store.py" in commands, job
+
+
+def test_release_please_starts_from_the_packaged_version() -> None:
+    manifest = json.loads((ROOT / ".release-please-manifest.json").read_text("utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text("utf-8"))
+    locked = [p["version"] for p in lock["package"] if p["name"] == project["name"]]
+
+    assert manifest == {".": project["version"]}
+    assert locked == [project["version"]]
+
+
+def test_release_please_updates_the_lock_and_tags_the_bare_version() -> None:
+    config = json.loads((ROOT / "release-please-config.json").read_text("utf-8"))
+    package = config["packages"]["."]
+
+    assert package["release-type"] == "python"
+    assert package["bump-minor-pre-major"] is True
+    assert package["include-component-in-tag"] is False
+    # release-please wraps each TOML string in an object, so its selector needs
+    # `.name.value`; with `.name` it matches nothing and only logs a warning.
+    assert package["extra-files"] == [
+        {
+            "type": "toml",
+            "path": "uv.lock",
+            "jsonpath": "$.package[?(@.name.value=='wonka-factory')].version",
+        }
+    ]
+
+
+def test_the_release_workflow_writes_only_with_its_own_token() -> None:
+    workflow = _workflow("release.yml")
+    [step] = workflow["jobs"]["release-please"]["steps"]
+
+    assert workflow["permissions"] == {}
+    assert step["uses"].startswith("googleapis/release-please-action@")
+    assert step["with"]["token"] == "${{ secrets.RELEASE_PLEASE_TOKEN }}"
