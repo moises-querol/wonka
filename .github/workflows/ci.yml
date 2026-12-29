@@ -54,6 +54,19 @@ jobs:
       - name: Shells
         # zsh and fish, so the completion tests run their scripts in them.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish
+      - name: ShellSpec
+        # Runs the specs in spec/. Dependabot does not bump it: update the
+        # version and its checksum together.
+        env:
+          SHELLSPEC_VERSION: 0.28.1
+          SHELLSPEC_SHA256: 350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
+        run: |
+          tarball="$RUNNER_TEMP/shellspec-dist.tar.gz"
+          curl -sSfL -o "$tarball" \
+            "https://github.com/shellspec/shellspec/releases/download/${SHELLSPEC_VERSION}/shellspec-dist.tar.gz"
+          echo "$SHELLSPEC_SHA256  $tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellspec" >> "$GITHUB_PATH"
       - name: Test
         run: make test
 

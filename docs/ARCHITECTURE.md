@@ -116,6 +116,7 @@ src/wonka/          # the package
   prompts/          # the prompts, and the fencing of untrusted text
 skills/             # Agent Skills for people's coding agents
 tests/              # the tests, in the same folders as the package
+spec/               # the ShellSpec specs of `install.sh`
 docs/               # this site, and the `.wonka.yaml` schema
 scripts/            # development scripts
 deploy/             # systemd units for `serve` and `work`

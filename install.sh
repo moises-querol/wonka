@@ -147,4 +147,6 @@ main() {
 
 # Piped to bash, the script runs only once bash has read all of it, so no
 # command it runs reads the rest of it from standard input.
+# ShellSpec sets __SOURCED__ when it loads the functions for the specs.
+${__SOURCED__:+return}
 main
