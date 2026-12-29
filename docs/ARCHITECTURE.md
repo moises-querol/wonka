@@ -227,6 +227,8 @@ have no access to it.
 - A required check that no check of its name, and of its App when it names
   one, meets joins the head's checks as pending, with the status `expected`.
   A commit status names no App, so one posted by any App meets it.
+- A failed Actions job with no steps never started. Only its annotations say why,
+  so they are read for such a job and no other.
 - A failed Actions job's log is cut to the part before its last error, since the
   steps after a failure say nothing about it.
 - One command, installation, and workspace work with one GitHub host, github.com
@@ -709,6 +711,10 @@ the reason for a run:
 
 - Wonka never waits for checks. Failed checks join whatever run is next, so
   comments and failures that arrive together are handled in one run.
+- A job GitHub never started is blocked, not failed: it is no reason for a run,
+  and it keeps the commit from being green. A run on the commit's other failed
+  checks records the blocked jobs, so one that later runs and fails on the same
+  commit is still worked on.
 - Review bots review every push, and Wonka pushes in answer, which could go on
   forever. So runs started only by bots are counted, and at the limit bots are
   ignored until a person's comment or a new plan resets the count.

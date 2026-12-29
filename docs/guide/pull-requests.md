@@ -129,6 +129,22 @@ A commit is green when every check and commit status on it passed, apart from
     reported, and `wonka doctor` warns about it. When GitHub is unavailable or
     limits its requests, the pull request waits for a later run instead.
 
+### When GitHub never starts a job
+
+GitHub can refuse to start an Actions job, for example after a failed payment or
+at a spending limit. It reports the job as failed, with no steps. No change to
+the code can fix that, so Wonka treats the job as blocked, not failed:
+
+- It starts no run for the job. When other checks failed too, it works only on
+  those.
+- `wonka apply` says the issue waits for a person, and names each blocked job
+  with the reason GitHub gives.
+- The pull request is neither marked ready nor merged.
+- Once the cause is gone, re-run the jobs. Their results are judged as usual,
+  even on the same commit.
+
+A job whose details Wonka cannot read is handled as a failed check.
+
 ### When a commit has no checks
 
 A commit GitHub reports no checks for is not taken as green on that alone, since

@@ -14,7 +14,7 @@ from wonka.apply import dependencies
 from wonka.apply.amend import amend_plan
 from wonka.apply.bots import count_run, ignoring_bots, report_ignored
 from wonka.apply.cancel import CancelledError, cancel_check
-from wonka.apply.ci_review import CiReview, mark_reviewed, review_ci
+from wonka.apply.ci_review import CiReview, mark_reviewed, record_checks, review_ci
 from wonka.apply.comments import CommentCheck, check_comments, mark_checked
 from wonka.apply.draft import hold
 from wonka.apply.ending import record_ending
@@ -539,8 +539,7 @@ def _apply_run(
     )
     count_run(log, trigger, comments.actionable, max_bot_runs())
     run["model_calls"] = comments.model_calls
-    if ci.failed:
-        run["ci_failures"] = [check.name for check in ci.failed]
+    record_checks(run, ci)
     removal = take_fix(log)
     if removal:
         run["merge_queue_removal"] = removal

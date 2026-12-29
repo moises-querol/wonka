@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from helpers import (
     read_log,
     subjects,
     verdict,
+    write_log,
     writes,
 )
 
@@ -25,6 +27,7 @@ from wonka.git import Check, Comment, GitError
 
 LINT = Check(1, "lint", "completed", "failure", actions=True)
 TESTS = Check(2, "tests", "completed", "success", actions=True)
+BILLING = "The job was not started because recent account payments have failed."
 STATUS_URL = "https://ci.example.com/statuses/9"
 FAILED_STATUS = Check(
     9,
@@ -297,3 +300,156 @@ def test_a_commit_whose_only_checks_are_skipped_counts_as_green(
     assert cli.main(["apply", str(plan)]) == 0
 
     assert github.drafts == [False]
+
+
+def test_a_job_that_never_started_waits_for_a_person_and_starts_no_run(
+    published: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unexplained = Check(3, "build", "completed", "failure", actions=True)
+    github.check_runs = [LINT, TESTS, unexplained]
+    github.never_started = {LINT.id: BILLING, unexplained.id: ""}
+    agent_runs.forget()
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Waiting for a person: GitHub never started 2 CI job(s), which no change "
+        "to the code can fix. Re-run them once the cause is gone. "
+        f"Pull request: {PULL_REQUEST_URL}",
+        f"- lint: {BILLING}",
+        "- build: GitHub gives no reason.",
+    ]
+    assert agent_runs.requests == []
+    assert github.requested_logs == []
+    assert github.drafts == []
+    assert github.merges == []
+    log = read_log(published)
+    assert len(log["runs"]) == 1
+    assert "ci_reviewed_commit" not in log
+
+
+def test_a_ready_pull_request_with_a_job_that_never_started_is_not_merged(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    configure('[github]\nauto_merge = "yolo"\n')
+    assert github.pull_request is not None
+    github.pull_request = replace(github.pull_request, draft=False)
+    log = read_log(published)
+    log["draft_state"] = "ready"
+    write_log(published, log)
+    github.check_runs = [LINT, TESTS]
+    github.never_started = {LINT.id: BILLING}
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert github.merges == []
+    assert agent_runs.requests == []
+
+
+def test_a_job_that_never_started_is_named_beside_checks_still_running(
+    published: StoredPlan, github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.check_runs = [LINT, Check(2, "tests", "in_progress", None)]
+    github.never_started = {LINT.id: BILLING}
+    capsys.readouterr()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    out = capsys.readouterr().out
+    assert f"- lint: {BILLING}" in out
+    assert "Waiting for 1 CI check(s): tests." in out
+
+
+@pytest.mark.parametrize(("conclusion", "runs"), [("failure", 2), ("success", 1)])
+def test_a_job_re_run_on_the_same_commit_is_judged_as_usual(
+    published: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    conclusion: str,
+    runs: int,
+) -> None:
+    github.check_runs = [LINT, TESTS]
+    github.never_started = {LINT.id: BILLING}
+    assert cli.main(["apply", str(published)]) == 0
+    assert github.drafts == []
+
+    # A re-run is a new job, with an id of its own.
+    github.check_runs = [replace(LINT, id=11, conclusion=conclusion), TESTS]
+    agent_runs.forget()
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert len(read_log(published)["runs"]) == runs
+    assert github.drafts == ([False] if conclusion == "success" else [])
+
+
+def test_only_the_checks_that_ran_are_worked_on_beside_blocked_ones(
+    published: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    build = Check(3, "build", "completed", "failure", actions=True)
+    github.check_runs = [LINT, build]
+    github.never_started = {LINT.id: BILLING}
+    agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    request = agent_runs.requests[0]
+    assert '<ci_check name="build"' in request
+    assert '<ci_check name="lint"' not in request
+    run = read_log(published)["runs"][1]
+    assert (run["ci_failures"], run["ci_blocked"]) == (["build"], ["lint"])
+
+    # Neither is worked on again while the block lasts.
+    agent_runs.forget()
+    capsys.readouterr()
+    assert cli.main(["apply", str(published)]) == 0
+    assert agent_runs.requests == []
+    out = capsys.readouterr().out
+    assert f"- lint: {BILLING}" in out
+    assert "1 CI check(s) still fail after Wonka worked on them: build." in out
+
+    # The blocked job then runs on the same commit and fails: only it is new.
+    github.check_runs = [replace(LINT, id=11), build]
+    agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
+    assert cli.main(["apply", str(published)]) == 0
+    assert '<ci_check name="lint"' in agent_runs.requests[0]
+    assert '<ci_check name="build"' not in agent_runs.requests[0]
+
+    agent_runs.forget()
+    assert cli.main(["apply", str(published)]) == 0
+    assert agent_runs.requests == []
+
+
+def test_a_blocked_job_that_shares_a_failed_ones_name_starts_no_run_again(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.check_runs = [LINT, replace(LINT, id=11)]
+    github.never_started = {LINT.id: BILLING}
+    agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]
+    assert cli.main(["apply", str(published)]) == 0
+    agent_runs.forget()
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert agent_runs.requests == []
+
+
+def test_a_job_whose_details_cannot_be_read_is_a_failed_check(
+    published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    github.check_runs = [LINT]
+    github.never_started = {LINT.id: GitError("gh failed: HTTP 403: Forbidden")}
+    agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]
+
+    assert cli.main(["apply", str(published)]) == 0
+
+    assert '<ci_check name="lint"' in agent_runs.requests[0]
+    assert read_log(published)["runs"][1]["ci_failures"] == ["lint"]

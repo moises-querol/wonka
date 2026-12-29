@@ -15,6 +15,7 @@ Run the same command again whenever something changed:
 | New or edited comments | Amends the plan's criteria when a person's comment overrules them, addresses those that ask for something, pushes, replies once in each file comment thread and once in the conversation for the rest, and resolves threads as `resolve_threads` allows |
 | CI checks failed on Wonka's commit | Fixes them from the checks' output and pushes, once per commit |
 | CI checks still running | Names them and does nothing |
+| GitHub never started a CI job | Names it with GitHub's reason and starts no run for it, as [When GitHub never starts a job](pull-requests.md#when-github-never-starts-a-job) explains |
 | The base branch conflicts with the branch | Resolves the conflicts, tests the result, reviews what the update changed, fixes it only if either fails, and force-pushes |
 | The base branch conflicts with work that stopped unfinished | Resolves the conflicts and runs the tests; force-pushes when they pass, and otherwise leaves the branch as it was; the draft and its unmet criteria stay either way, as [Runs that did not finish](run-for-your-team.md#runs-that-did-not-finish) says |
 | You edited the plan with `wonka plan --edit` | Applies the plan again on top of the existing work |

@@ -125,6 +125,9 @@ class FakeGitHub:
         self.replies: list[tuple[int, str]] = []
         self.check_runs: list[Check] = []
         self.check_statuses: list[Check] = []
+        # Why Actions never started a job, by its id: its annotation, "" for
+        # none, or the error of a job that cannot be read.
+        self.never_started: dict[int, str | GitError] = {}
         self.logs: dict[int, str] = {}
         self.requested_logs: list[int] = []
         self.checked_commits: list[str] = []
@@ -631,6 +634,12 @@ class FakeGitHub:
         if "required_checks" in self.read_failures:
             raise self.read_failures["required_checks"]
         return tuple(self.required)
+
+    def why_never_started(self, slug: str, check: Check) -> str | None:
+        reason = self.never_started.get(check.id)
+        if isinstance(reason, GitError):
+            raise reason
+        return reason
 
     def check_log(self, slug: str, check: Check) -> str:
         self.requested_logs.append(check.id)

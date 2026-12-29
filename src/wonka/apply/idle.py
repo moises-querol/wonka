@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from wonka.apply.ci_review import CiReview
 from wonka.apply.comments import CommentCheck
 from wonka.apply.draft import awaits_green, measure, merge, no_checks_passed, release
 from wonka.apply.ending import record_merge
 from wonka.apply.learn import learn_merged
-from wonka.git import GitHub, PullRequest, Repository
+from wonka.git import Check, GitHub, PullRequest, Repository
 from wonka.workspace.issue import IssueLog
+
+_NO_REASON = "GitHub gives no reason."
 
 
 def _green(
@@ -80,7 +84,27 @@ def report_idle(
             "state, so marking it ready is left to them."
         )
     ready = released or (pull_request is not None and not pull_request.draft)
+    if ci.blocked:
+        print(_blocked_text(ci.blocked, url))
+        if not ci.pending and not ci.unfixed:
+            return
     print(_waits_for(ci, ready, passed, url))
+
+
+def _blocked_text(blocked: Sequence[Check], url: str) -> str:
+    """Name the jobs GitHub never started, each with GitHub's reason on one line."""
+    reasons = [
+        f"- {check.name}: {' '.join(check.summary.split()) or _NO_REASON}"
+        for check in blocked
+    ]
+    return "\n".join(
+        [
+            f"Waiting for a person: GitHub never started {len(blocked)} CI job(s), "
+            "which no change to the code can fix. Re-run them once the cause is "
+            f"gone. Pull request: {url}",
+            *reasons,
+        ]
+    )
 
 
 def _waits_for(ci: CiReview, ready: bool, passed: bool, url: str) -> str:
