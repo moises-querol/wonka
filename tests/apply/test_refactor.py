@@ -130,7 +130,7 @@ def test_a_refactor_that_leaves_a_criterion_unmet_is_reverted(
     log = read_log(plan)
     assert log["runs"][0]["refactor"]["outcome"] == "reverted"
     assert log["runs"][0]["refactor"]["review"]["passed"] is False
-    assert [verdict["met"] for verdict in log["criteria"]] == [True, True]
+    assert all(verdict["met"] for verdict in log["criteria"])
 
 
 def test_a_refactor_cut_short_by_the_step_limit_is_reverted(

@@ -20,7 +20,7 @@ from langchain_core.tools import BaseTool
 from wonka import cli
 from wonka.agent import AgentProgress, StepLimitError
 from wonka.apply import review as review_module
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import DIFF_CRITERIA, SECURITY_CRITERION, STANDING_CRITERIA
 from wonka.workspace.audit import audit_log
 
 
@@ -87,7 +87,7 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
 ) -> None:
     others = ["`wonka --help` lists the new command", "**Docs** are updated."]
     reviews = ReviewRuns(
-        (["The feature works"], False), ([*others, SECURITY_CRITERION], True)
+        (["The feature works"], False), ([*others, *STANDING_CRITERIA], True)
     )
     monkeypatch.setattr(review_module, "run_agent", reviews)
     plan.write_text(PLAN_WITH_CRITERIA)
@@ -101,11 +101,11 @@ def test_a_review_at_the_step_limit_is_finished_by_a_second_review(
     asked = second.split("\n\n", 1)[0]
     assert "reached its step or time limit" in asked
     assert asked.splitlines()[1:] == [
-        f"- {criterion}" for criterion in [*others, SECURITY_CRITERION]
+        f"- {criterion}" for criterion in [*others, *STANDING_CRITERIA]
     ]
     review = read_log(plan)["runs"][0]["rounds"][0]["review"]
     assert review["passed"] is True
-    assert len(review["criteria"]) == 4
+    assert len(review["criteria"]) == 3 + len(STANDING_CRITERIA)
     assert review["tool_calls"] == [
         {"tool": "read_file", "path": "1.py"},
         {"tool": "read_file", "path": "2.py"},
@@ -125,7 +125,7 @@ def test_a_second_review_gets_the_first_ones_transcript_instead_of_the_audit_log
 ) -> None:
     others = ["`wonka --help` lists the new command", "**Docs** are updated."]
     reviews = ReviewRuns(
-        (["The feature works"], False), ([*others, SECURITY_CRITERION], True)
+        (["The feature works"], False), ([*others, *STANDING_CRITERIA], True)
     )
     monkeypatch.setattr(review_module, "run_agent", reviews)
     plan.write_text(PLAN_WITH_CRITERIA)
@@ -172,7 +172,10 @@ def test_a_review_still_unfinished_after_the_second_one_fails_the_round(
     history = json.loads(audit_log(log))
     unmet = history["rounds"][0]["review"]["criteria"]
     if second_finishes:
-        assert evidence == ["The review recorded no verdict on this criterion."] * 3
+        # The plan's two other criteria and every standing one.
+        assert evidence == ["The review recorded no verdict on this criterion."] * (
+            2 + len(STANDING_CRITERIA)
+        )
     else:
         assert evidence == [
             "The review reached its step or time limit twice before recording "
@@ -234,7 +237,10 @@ def test_a_review_that_skips_a_required_criterion_does_not_pass(
             "evidence": no_verdict,
         },
         {"criterion": "**Docs** are updated.", "met": False, "evidence": no_verdict},
-        {"criterion": SECURITY_CRITERION, "met": False, "evidence": no_verdict},
+        *(
+            {"criterion": standing, "met": False, "evidence": no_verdict}
+            for standing in STANDING_CRITERIA
+        ),
     ]
     assert github.created == []
 
@@ -247,7 +253,7 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
             "the feature works",
             "wonka --help lists the new command",
             "Docs are updated",
-            f"`{SECURITY_CRITERION.lower()}`.",
+            *(f"`{standing.lower()}`." for standing in STANDING_CRITERIA),
         ]:
             tools["record_criterion"].invoke(
                 {"criterion": criterion, "met": True, "evidence": "tested"}
@@ -259,5 +265,83 @@ def test_a_verdict_on_a_criterion_counts_however_it_is_formatted(
 
     assert cli.main(["apply", str(plan)]) == 0
 
-    assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * 4
+    assert [item["met"] for item in read_log(plan)["criteria"]] == [True] * (
+        3 + len(STANDING_CRITERIA)
+    )
+    assert len(github.created) == 1
+
+
+@pytest.mark.parametrize("skipped", DIFF_CRITERIA)
+def test_a_review_that_skips_a_criterion_on_the_diff_does_not_pass(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    skipped: str,
+) -> None:
+    recorded = [item for item in STANDING_CRITERIA if item != skipped]
+    reviews = ReviewRuns((["The feature works", *recorded], True))
+    monkeypatch.setattr(review_module, "run_agent", reviews)
+    configure("[apply]\nmax_rounds = 1\n")
+    agent_runs.script = [writes("feature.py")]
+
+    assert cli.main(["apply", str(plan)]) == 1
+
+    unmet = [item for item in read_log(plan)["criteria"] if not item["met"]]
+    assert unmet == [
+        {
+            "criterion": skipped,
+            "met": False,
+            "evidence": "The review recorded no verdict on this criterion.",
+        }
+    ]
+    assert github.created == []
+
+
+@pytest.mark.parametrize("skipped", DIFF_CRITERIA)
+def test_a_second_review_is_asked_for_a_missing_criterion_on_the_diff(
+    plan: StoredPlan,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    skipped: str,
+) -> None:
+    recorded = [item for item in STANDING_CRITERIA if item != skipped]
+    reviews = ReviewRuns((["The feature works", *recorded], False), ([skipped], True))
+    monkeypatch.setattr(review_module, "run_agent", reviews)
+    configure("[apply]\nmax_rounds = 1\n")
+    agent_runs.script = [writes("feature.py")]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    asked = reviews.requests[1].split("\n\n", 1)[0]
+    assert asked.splitlines()[1:] == [f"- {skipped}"]
+
+
+def test_criteria_on_the_diff_that_do_not_apply_pass_as_met(
+    plan: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
+) -> None:
+    not_applicable = "Does not apply: the diff only changes a document."
+
+    def nothing_applies(tools: dict[str, BaseTool]) -> str:
+        for criterion in ("The feature works", SECURITY_CRITERION):
+            tools["record_criterion"].invoke(
+                {"criterion": criterion, "met": True, "evidence": "checked"}
+            )
+        for criterion in DIFF_CRITERIA:
+            tools["record_criterion"].invoke(
+                {"criterion": criterion, "met": True, "evidence": not_applicable}
+            )
+        return "Reviewed."
+
+    agent_runs.script = [writes("notes.md", "# Notes\n"), nothing_applies]
+
+    assert cli.main(["apply", str(plan)]) == 0
+
+    recorded = {
+        item["criterion"]: (item["met"], item["evidence"])
+        for item in read_log(plan)["criteria"]
+    }
+    assert [recorded[criterion] for criterion in DIFF_CRITERIA] == [
+        (True, not_applicable)
+    ] * len(DIFF_CRITERIA)
     assert len(github.created) == 1

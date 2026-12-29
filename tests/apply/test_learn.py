@@ -24,7 +24,7 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli
-from wonka.apply.review import LESSONS_CRITERION, SECURITY_CRITERION
+from wonka.apply.review import LESSONS_CRITERION, STANDING_CRITERIA
 from wonka.git import Check, Comment, IssueReference
 from wonka.lessons import MAX_LESSONS, Lessons
 from wonka.store import Lesson
@@ -210,7 +210,7 @@ def test_lessons_reach_the_planning_implementation_and_refactor_agents(
     criteria = read_log(plan)["runs"][0]["rounds"][0]["review"]["criteria"]
     assert [item["criterion"] for item in criteria] == [
         "The feature works",
-        SECURITY_CRITERION,
+        *STANDING_CRITERIA,
         LESSONS_CRITERION,
     ]
 

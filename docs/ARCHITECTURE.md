@@ -815,11 +815,14 @@ Besides the plan's criteria, it always judges:
 
 - the security rules;
 - the repository's guidelines and review lessons, when it has them;
-- when the diff changes persisted data, that each change has its migration;
-- when the diff adds or changes a query, or a loop over stored rows or
-  external calls, that each one stays fast as the data grows, and that models
-  and migrations declare the same indexes;
-- when the diff changes code, that it adds no magic numbers.
+- that each change to persisted data has its migration;
+- that each new or changed query, or loop over stored rows or external calls,
+  stays fast as the data grows, and that models and migrations declare the same
+  indexes;
+- that the changes add no magic numbers.
+
+The last three may not apply to a diff. The reviewer still records each, as met
+with evidence saying why it does not apply.
 
 A criterion with no verdict counts as unmet, so a review cannot pass by saying
 nothing.

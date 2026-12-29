@@ -22,7 +22,7 @@ from langchain.tools import BaseTool
 from wonka import cli
 from wonka.apply.amend import _changes, _too_large
 from wonka.apply.command import plan_hash
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import STANDING_CRITERIA
 from wonka.bot import REPLY_MARKER
 from wonka.git import Comment
 from wonka.plan.sections import (
@@ -39,10 +39,10 @@ FOUR = PLAN.replace(
 
 
 def _met(*criteria: str) -> Step:
-    """A review that finds every criterion met, the security rules included."""
+    """A review that finds every criterion met, the standing ones included."""
 
     def step(tools: dict[str, BaseTool]) -> str:
-        for criterion in [*criteria, SECURITY_CRITERION]:
+        for criterion in [*criteria, *STANDING_CRITERIA]:
             tools["record_criterion"].invoke(
                 {"criterion": criterion, "met": True, "evidence": "checked"}
             )
@@ -396,7 +396,7 @@ def test_a_failed_criterion_the_amendment_kept_asks_for_a_new_plan(
     configure("[apply]\nmax_rounds = 6\n")
 
     def limit_unmet(tools: dict[str, BaseTool]) -> str:
-        for criterion in [*CRITERIA, SECURITY_CRITERION]:
+        for criterion in [*CRITERIA, *STANDING_CRITERIA]:
             tools["record_criterion"].invoke(
                 {
                     "criterion": criterion,

@@ -26,7 +26,7 @@ from helpers import (
 
 from wonka import cli
 from wonka.apply import command as apply_command
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import STANDING_CRITERIA
 from wonka.git import (
     Comment,
     GitError,
@@ -80,7 +80,10 @@ def test_first_run_publishes_a_pull_request(
     assert log["pull_request"] == {"number": 7, "url": PULL_REQUEST_URL}
     assert log["criteria"] == [
         {"criterion": "The feature works", "met": True, "evidence": "tests cover it"},
-        {"criterion": SECURITY_CRITERION, "met": True, "evidence": "none is broken"},
+        *(
+            {"criterion": standing, "met": True, "evidence": "none is broken"}
+            for standing in STANDING_CRITERIA
+        ),
     ]
     assert len(log["plan_sha256"]) == 64
     (run,) = log["runs"]

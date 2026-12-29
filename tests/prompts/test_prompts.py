@@ -12,7 +12,7 @@ from wonka import prompts
 from wonka.apply.review import (
     GUIDELINES_CRITERION,
     LESSONS_CRITERION,
-    SECURITY_CRITERION,
+    STANDING_CRITERIA,
 )
 from wonka.git.protected import PROTECTED_FOLDERS
 from wonka.plan.sections import (
@@ -141,13 +141,19 @@ def test_the_security_rules_explain_every_tag_wonka_fences_text_in() -> None:
         assert f"`<{tag}>`" in PACKAGED[prompts.SECURITY]
 
 
+@pytest.mark.parametrize(
+    "criterion", [*STANDING_CRITERIA, GUIDELINES_CRITERION, LESSONS_CRITERION]
+)
+def test_the_review_prompt_quotes_each_criterion_the_code_requires(
+    criterion: str,
+) -> None:
+    assert f"\n`{criterion}`\n" in PACKAGED["review.md"]
+
+
 def test_prompts_name_what_the_code_looks_for() -> None:
     assert "## Steps" in PACKAGED["plan.md"]
     assert "## Acceptance criteria" in PACKAGED["plan.md"]
     assert f"no `{CATEGORY}`" in " ".join(PACKAGED["plan.md"].split())
-    assert f"`{SECURITY_CRITERION}`" in PACKAGED["review.md"]
-    assert f"`{LESSONS_CRITERION}`" in PACKAGED["review.md"]
-    assert f"`{GUIDELINES_CRITERION}`" in PACKAGED["review.md"]
     assert f"`{REFUSED}`" in PACKAGED["plan.md"]
     assert f"`{SPLIT}`" in PACKAGED["plan.md"]
     assert f"`{REPOSITORY}`" in PACKAGED["plan.md"]
@@ -205,7 +211,8 @@ def test_prompts_have_a_change_to_persisted_data_carry_its_migration() -> None:
     )
     assert "a command that checks migrations, run it" in implement
     assert "`Each change to persisted data has its migration`" in review
-    assert "even when the plan lists no such item" in review
+    assert "It applies when the diff changes persisted data" in review
+    assert "record it, as met, with `evidence` saying why it does not apply" in review
 
 
 def test_prompts_keep_each_new_query_fast_as_the_data_grows() -> None:
@@ -230,7 +237,7 @@ def test_prompts_keep_magic_numbers_out_of_the_changes() -> None:
     assert "Replace the ones a review or the audit log names" in implement
     assert "new code never adds a magic number" in implement
     assert "`The changes add no magic numbers`" in review
-    assert "even when the plan lists no such item: `The changes add no" in review
+    assert "It applies when the diff adds or changes code" in review
     assert "names each file and line that breaks it" in review
 
 

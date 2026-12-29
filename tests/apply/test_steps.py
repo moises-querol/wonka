@@ -212,7 +212,7 @@ def test_debug_shows_the_steps_of_an_implementation(
         "Started the implementation agent with a limit of 120 steps",
         "Started running the tests",
         "Started reviewing the changes",
-        "review: 2 of 2 criteria met",
+        "review: 5 of 5 criteria met",
         "commit: feat: add the feature (#42)",
         "Started refactoring the changes",
         "refactor: nothing to change",
@@ -240,7 +240,7 @@ def test_debug_shows_a_review_as_a_count_and_its_unmet_criteria(
 
     logged = steps(capsys.readouterr().out)
     assert [step for step in logged if step.startswith("review: ")] == [
-        "review: 1 of 2 criteria met",
+        "review: 4 of 5 criteria met",
         "review: UNMET: The feature works (README unchanged)",
-        "review: 2 of 2 criteria met",
+        "review: 5 of 5 criteria met",
     ]

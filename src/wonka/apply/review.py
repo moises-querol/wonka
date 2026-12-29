@@ -26,8 +26,16 @@ from wonka.workspace.log import Criterion
 MAX_DIFF_CHARS = 60_000
 # What a second review gets of the first, cut short: its latest turns, ~10K tokens.
 MAX_TRANSCRIPT_CHARS = 40_000
-# Recorded on every review besides the plan's own criteria; review.md quotes it.
+# The criteria below are quoted exactly in review.md.
 SECURITY_CRITERION = "The changes follow Wonka's security rules"
+# Judged on the diff; one that does not apply to it is recorded as met, saying why.
+DIFF_CRITERIA = (
+    "Each change to persisted data has its migration",
+    "Each new query stays fast as the data grows",
+    "The changes add no magic numbers",
+)
+# Required of every review besides the plan's own criteria.
+STANDING_CRITERIA = (SECURITY_CRITERION, *DIFF_CRITERIA)
 # Recorded besides them when the repository has review lessons.
 LESSONS_CRITERION = "The changes follow the repository's review lessons"
 # Recorded besides them when the repository has guidelines of its own.
@@ -177,7 +185,7 @@ def review(
         verdicts.append({"criterion": criterion, "met": met, "evidence": evidence})
         return "Recorded."
 
-    required = [*acceptance_criteria(plan), SECURITY_CRITERION]
+    required = [*acceptance_criteria(plan), *STANDING_CRITERIA]
     submodules = prompts.submodules(repository.submodules())
     if guidelines:
         required.append(GUIDELINES_CRITERION)
