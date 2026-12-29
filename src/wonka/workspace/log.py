@@ -289,6 +289,8 @@ class Run(TypedDict):
     updated_from: NotRequired[str]
     updated_onto: NotRequired[str]
     ci_failures: NotRequired[list[str]]
+    # Jobs GitHub had not started when the run worked on `ci_failures`.
+    ci_blocked: NotRequired[list[str]]
     lessons: NotRequired[list[LearnedLesson]]
     tests: NotRequired[Tests]
     error: NotRequired[str]

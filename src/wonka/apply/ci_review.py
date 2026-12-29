@@ -18,11 +18,14 @@ from wonka.git import (
 from wonka.git.records import EXPECTED_STATUS
 from wonka.settings import is_skipped_check
 from wonka.workspace.issue import IssueLog
+from wonka.workspace.log import Run
 
 MAX_LOGGED_CHECKS = 5
 NOT_REPORTED = "The base branch requires it, and it has not reported on this commit."
 # A required check that has not reported has no run, so no id of its own.
 _NO_RUN_ID = 0
+# How a run ends that marks the commit whose failed checks it worked on.
+_MARKED_OUTCOMES = ("published", "stalled")
 logger = logging.getLogger(__name__)
 
 
@@ -36,7 +39,10 @@ class CiReview:
     skipped ones included, or the base branch requires one that has not
     reported and is not skipped. Such a check is pending. `unreadable` is why
     the checks could not be read, if they could not. `unfixed` holds the
-    failed checks a run already worked on, which start no other run.
+    failed checks a run already worked on, which start no other run. `blocked`
+    holds the Actions jobs GitHub failed without starting, each with GitHub's
+    reason as its summary: no change to the code can fix them, so they start no
+    run, and they are not passed either.
     """
 
     failed: list[Check] = field(default_factory=list)
@@ -45,6 +51,7 @@ class CiReview:
     has_checks: bool = False
     unreadable: str = ""
     unfixed: list[Check] = field(default_factory=list)
+    blocked: list[Check] = field(default_factory=list)
 
 
 def checks_text(checks: Sequence[Check]) -> str:
@@ -74,6 +81,62 @@ def _log(github: GitHub, slug: str, check: Check) -> str:
     except GitError as error:
         logger.debug("checks: no log for %s: %s", check.name, error)
         return ""
+
+
+def _why_blocked(github: GitHub, slug: str, check: Check) -> str | None:
+    """Why GitHub never started a failed check's job, or None for any other failure.
+
+    A job whose details cannot be read counts as one that ran and failed.
+    """
+    if not check.actions:
+        return None
+    try:
+        return github.why_never_started(slug, check)
+    except GitError as error:
+        logger.debug("checks: no job details for %s: %s", check.name, error)
+        return None
+
+
+def _split_blocked(
+    github: GitHub, slug: str, failures: Sequence[Check]
+) -> tuple[list[Check], list[Check]]:
+    """Part the checks that ran and failed from the jobs that never started."""
+    failed: list[Check] = []
+    blocked: list[Check] = []
+    for check in failures:
+        reason = _why_blocked(github, slug, check)
+        if reason is None:
+            failed.append(check)
+        else:
+            blocked.append(replace(check, summary=reason))
+    return failed, blocked
+
+
+def _blocked_at_last_fix(log: IssueLog) -> set[str]:
+    """The jobs that had not started when a run last worked on failed checks.
+
+    That run marked the whole commit as worked on, but not these jobs, so one
+    that has since run and failed on the same commit is still to be fixed.
+    """
+    for run in reversed(log.data["runs"]):
+        if run.get("ci_failures") and run["outcome"] in _MARKED_OUTCOMES:
+            return set(run.get("ci_blocked", []))
+    return set()
+
+
+def record_checks(run: Run, ci: CiReview) -> None:
+    """Record in a run the failed checks it works on and the jobs it leaves out.
+
+    A blocked job that shares its name with a failed one is not recorded, since
+    a later call could not tell the two apart and would fix the failed one again.
+    """
+    if not ci.failed:
+        return
+    names = [check.name for check in ci.failed]
+    run["ci_failures"] = names
+    blocked = [check.name for check in ci.blocked if check.name not in names]
+    if blocked:
+        run["ci_blocked"] = blocked
 
 
 def _required(github: GitHub, slug: str, base: str) -> tuple[RequiredCheck, ...]:
@@ -129,7 +192,8 @@ def review_ci(
     the branch, since only those who may write to the repository can. Checks
     already worked on once are not taken up again, and neither are checks the
     token may not read or those `skip_checks` of `[github]` names. A check the
-    `base` branch requires counts as pending until it reports.
+    `base` branch requires counts as pending until it reports. A job GitHub
+    never started is blocked instead of failed, until a re-run starts it.
     """
     commit = pull_request.head_commit if pull_request else ""
     if not commit:
@@ -148,22 +212,33 @@ def review_ci(
         *missing,
     )
     passed = all(check.passed for check in checks)
+    failed, blocked = _split_blocked(
+        github, slug, [check for check in checks if check.failed]
+    )
+    unfixed: list[Check] = []
     if commit == log.data.get("ci_reviewed_commit"):
-        logger.debug("checks: those of %s were already worked on", commit[:7])
-        unfixed = [check for check in checks if check.failed]
-        return CiReview(passed=passed, has_checks=has_checks, unfixed=unfixed)
-    failed = [check for check in checks if check.failed]
+        started = _blocked_at_last_fix(log)
+        unfixed = [check for check in failed if check.name not in started]
+        failed = [check for check in failed if check.name in started]
+        if not failed:
+            logger.debug("checks: those of %s were already worked on", commit[:7])
+            return CiReview(
+                passed=passed, has_checks=has_checks, unfixed=unfixed, blocked=blocked
+            )
     pending = [check for check in checks if check.pending]
     logger.debug(
-        "checks: %d failed, %d still running on %s",
+        "checks: %d failed, %d never started, %d still running on %s",
         len(failed),
+        len(blocked),
         len(pending),
         commit[:7],
     )
     for position, check in enumerate(failed[:MAX_LOGGED_CHECKS]):
         if check.actions:
             failed[position] = replace(check, log=_log(github, slug, check))
-    return CiReview(failed, pending, passed, has_checks)
+    return CiReview(
+        failed, pending, passed, has_checks, unfixed=unfixed, blocked=blocked
+    )
 
 
 def mark_reviewed(log: IssueLog, pull_request: PullRequest | None) -> None:

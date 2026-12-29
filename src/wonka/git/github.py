@@ -644,6 +644,30 @@ class GitHub(Merging, Pushes, RequiredChecks):
             *parse.commit_statuses(statuses),
         )
 
+    def why_never_started(self, slug: str, check: Check) -> str | None:
+        """Say why GitHub never started a failed Actions job; None if it started.
+
+        A job that never started has no steps, and only its annotations say why,
+        so the reason is empty when it has none. Raises `GitError` when the steps
+        or the annotations cannot be read.
+        """
+        steps = json.loads(
+            self._api(slug, f"repos/{slug}/actions/jobs/{check.id}")
+        ).get("steps")
+        if steps is None:
+            raise GitError(f"GitHub lists no steps for the job {check.name!r}")
+        if steps:
+            return None
+        annotations = parse.pages(
+            self._api(
+                slug,
+                "--paginate",
+                f"repos/{slug}/check-runs/{check.id}/annotations?per_page=100",
+            )
+        )
+        messages = (annotation.get("message") for annotation in annotations)
+        return "\n".join(str(message) for message in messages if message)
+
     def check_log(self, slug: str, check: Check) -> str:
         """Return the part of a GitHub Actions job's log that shows its error."""
         return _log_excerpt(
