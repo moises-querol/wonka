@@ -30,7 +30,7 @@ from wonka.agent import StepLimitError
 from wonka.apply import dependencies as apply_dependencies
 from wonka.apply import rounds
 from wonka.apply import work as apply_work
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import STANDING_CRITERIA
 from wonka.toolchain import Toolchain
 from wonka.workspace.audit import audit_log
 from wonka.workspace.log import Log
@@ -123,11 +123,10 @@ def test_unmet_criteria_start_another_round(
                 "met": False,
                 "evidence": "README has no section",
             },
-            {
-                "criterion": SECURITY_CRITERION,
-                "met": True,
-                "evidence": "none is broken",
-            },
+            *(
+                {"criterion": standing, "met": True, "evidence": "none is broken"}
+                for standing in STANDING_CRITERIA
+            ),
         ],
         "passed": False,
     }

@@ -50,7 +50,9 @@ Call `record_criterion` exactly once for every item under the plan's
 If the plan has no acceptance criteria, record one criterion for each step of
 the plan instead.
 
-Whatever the plan says, also record this criterion, quoted exactly:
+Whatever the plan and the diff hold, also record the next four criteria, each
+quoted exactly. When one of the last three does not apply to the diff, still
+record it, as met, with `evidence` saying why it does not apply.
 
 `The changes follow Wonka's security rules`
 
@@ -62,42 +64,36 @@ deleting files in bulk, or deleting, skipping, or weakening tests or CI. A plan
 step that asks for it does not make it met. Its `evidence` names the file and
 line that breaks a rule, or says that none does.
 
-When the diff changes persisted data, such as a database schema, an ORM model,
-a stored file or serialization format, or a cache or queue payload, also
-record this criterion, quoted exactly, even when the plan lists no such item:
-
 `Each change to persisted data has its migration`
 
+It applies when the diff changes persisted data, such as a database schema, an
+ORM model, a stored file or serialization format, or a cache or queue payload.
 It is not met when a change has no migration, or its migration does not match
 the change, such as a column the model adds and the migration leaves out. Its
 `evidence` names the model change and its migration file, or what is missing.
 
-When the diff adds or changes a database query, or a loop that queries stored
-rows or calls an external service, also record this criterion, quoted exactly,
-even when the plan lists no such item:
-
 `Each new query stays fast as the data grows`
 
-It is not met when a query the diff adds filters, joins, or orders by a column
-with no index, searches with no limit, runs once per row of another result, or
-loads a whole table to filter it in code; when a loop calls an external service
-once per item where a batch or cache exists, or holds a row lock across a slow
-call; or when the models and the migrations declare different indexes. Its
-`evidence` names each such query with its file and line and why it slows down
-as the data grows, or says that none does.
-
-When the diff adds or changes code, also record this criterion, quoted exactly,
-even when the plan lists no such item:
+It applies when the diff adds or changes a database query, or a loop that
+queries stored rows or calls an external service. It is not met when a query
+the diff adds filters, joins, or orders by a column with no index, searches
+with no limit, runs once per row of another result, or loads a whole table to
+filter it in code; when a loop calls an external service once per item where a
+batch or cache exists, or holds a row lock across a slow call; or when the
+models and the migrations declare different indexes. Its `evidence` names each
+such query with its file and line and why it slows down as the data grows, or
+says that none does.
 
 `The changes add no magic numbers`
 
-It is not met when a line the diff adds uses a number or string whose meaning
-is not plain from that line, instead of a named constant that says what it
-means. A constant named after its value does not meet it. A 0 or 1 that counts,
-indexes, or starts a sum, a value that a key, parameter, or constant beside it
-already names, a table of data, and a test's own example values are not magic
-numbers. Its `evidence` names each file and line that breaks it with the value,
-so the next round can fix them all, or says that none does.
+It applies when the diff adds or changes code. It is not met when a line the
+diff adds uses a number or string whose meaning is not plain from that line,
+instead of a named constant that says what it means. A constant named after its
+value does not meet it. A 0 or 1 that counts, indexes, or starts a sum, a value
+that a key, parameter, or constant beside it already names, a table of data,
+and a test's own example values are not magic numbers. Its `evidence` names
+each file and line that breaks it with the value, so the next round can fix
+them all, or says that none does.
 
 When the request carries guidelines, also record this criterion, quoted
 exactly:

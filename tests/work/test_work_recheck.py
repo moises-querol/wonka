@@ -23,7 +23,7 @@ from helpers import (
 from langchain_core.tools import BaseTool
 
 from wonka import cli
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import STANDING_CRITERIA
 from wonka.git import Pusher
 
 FEATURE = "The feature works"
@@ -44,9 +44,10 @@ def _review(unmet: tuple[str, ...]) -> Callable[[dict[str, BaseTool]], str]:
                     "evidence": "checked",
                 }
             )
-        tools["record_criterion"].invoke(
-            {"criterion": SECURITY_CRITERION, "met": True, "evidence": "none"}
-        )
+        for standing in STANDING_CRITERIA:
+            tools["record_criterion"].invoke(
+                {"criterion": standing, "met": True, "evidence": "none"}
+            )
         return "Reviewed."
 
     return step

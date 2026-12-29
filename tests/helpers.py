@@ -24,7 +24,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 
 from wonka import cli, models, prompts, settings, toolchain
-from wonka.apply.review import SECURITY_CRITERION
+from wonka.apply.review import STANDING_CRITERIA
 from wonka.git import IssueReference
 from wonka.sandbox.podman import ISSUE_LABEL
 from wonka.store import DATABASE, HistoryRow, Store, UsageRow
@@ -316,9 +316,10 @@ def verdict(
         tools["record_criterion"].invoke(
             {"criterion": criterion, "met": met, "evidence": evidence}
         )
-        tools["record_criterion"].invoke(
-            {"criterion": SECURITY_CRITERION, "met": True, "evidence": "none is broken"}
-        )
+        for standing in STANDING_CRITERIA:
+            tools["record_criterion"].invoke(
+                {"criterion": standing, "met": True, "evidence": "none is broken"}
+            )
         return "Reviewed."
 
     return step
