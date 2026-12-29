@@ -18,8 +18,16 @@ terminal, it then runs `wonka setup`, which also installs Tab completion.
 code, and `make update` pulls the latest code first.
 
 `uv run` creates and updates the development environment by itself, so tests
-and lint need no install step. Use `uv run wonka` to run the checkout's code
-directly instead of the installed command.
+and lint need no install step, except for ShellSpec below. Use `uv run wonka`
+to run the checkout's code directly instead of the installed command.
+
+`make test` also needs [ShellSpec](https://github.com/shellspec/shellspec),
+which runs the specs of `install.sh` in `spec/` and which `make install` does
+not install. Install the version CI pins into `~/.local`:
+
+```bash
+curl -fsSL https://git.io/shellspec | sh -s 0.28.1 --yes
+```
 
 `make install` also installs a pre-commit hook, which every worktree of the
 clone shares; in another clone, run `uv run pre-commit install`. Each commit
@@ -58,7 +66,8 @@ workspace never upgrades `wonka.db` past what the installed Wonka reads.
 ## 2. Commands
 
 ```bash
-make test       # uv run pytest -n auto
+make test       # the shell specs, then uv run pytest -n auto
+make test-shell # only the ShellSpec specs of install.sh
 make test-slow  # the timing tests marked slow, which make test leaves out
 make lint       # what CI runs: pyright, then the pre-commit hooks on every file, fixing what they can
 make docs       # build the documentation site into site/, failing on broken links

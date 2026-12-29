@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install reinstall update test test-slow lint docs docs-serve
+.PHONY: help install reinstall update test test-shell test-slow lint docs docs-serve
 
 DOCS_ADDR ?= localhost:8000
 
@@ -18,8 +18,12 @@ update: ## Pull the latest code and replace the installed wonka command with it
 	git pull --ff-only
 	$(MAKE) reinstall
 
-test: ## Run the test suite
+test: test-shell ## Run the test suite: the shell specs, then pytest
 	uv run pytest -n auto
+
+test-shell: ## Run only the ShellSpec specs of install.sh
+	@command -v shellspec > /dev/null || { echo "shellspec not found; CONTRIBUTING.md says how to install it" >&2; exit 1; }
+	shellspec
 
 test-slow: ## Run the timing tests the suite leaves out
 	uv run pytest -m slow
