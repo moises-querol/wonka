@@ -226,6 +226,27 @@ guessing from GitHub:
   lessons, or run `wonka doctor --models`, which spends tokens, unless the
   user asks for that one command.
 
+## 7. Report back
+
+End every answer about Wonka's work with these two parts, after any detail
+the user needs:
+
+1. **A summary table**, one row per issue or pull request, the ones that
+   wait for the user first:
+
+   | Issue or pull request | State | Waits for | Next step |
+   | --- | --- | --- | --- |
+
+   Name each with its number and title. Put the ones that share a state and
+   a cause in one row. When the answer already is a table with one row each,
+   such as the review queue, do not repeat it; for a single item, write one
+   sentence instead.
+2. **Suggested next step**: the one action that unblocks the most work, why,
+   and the command or prompt that does it. When nothing waits for the user,
+   say so.
+
+Only suggest it: a label or comment still waits for the user's approval.
+
 ## Out of reach
 
 Do not approve, merge or close Wonka's pull requests, or change a

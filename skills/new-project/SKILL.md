@@ -149,9 +149,18 @@ report below.
 
 ## 7. Report
 
-Give the repository URL, the owner and why it was picked, whether the App
-sees the repository, and the next step: once the plan exists, the user labels
-the first milestone's issues `wonka`. Do not add that label to issues
+Show what exists now in a table, with links:
+
+| Item | Result |
+| --- | --- |
+| Repository | Its URL, and whether it is private or public |
+| Owner | The organization, and why it was picked |
+| Wonka App | Whether it sees the repository |
+| Plan | The milestones `plan-to-issues` created, or "not yet" |
+
+End with a **Suggested next step**, the first of these that applies: give the
+App access to the repository, plan the project, or label the first
+milestone's issues `wonka`. The user adds that label; do not add it to issues
 yourself.
 
 ## Without a shell or a logged-in `gh`

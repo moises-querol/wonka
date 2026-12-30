@@ -97,8 +97,13 @@ Show the summary in this order:
 1. The pull request and its issue, with both URLs, the size label, draft or
    ready, checks, mergeability and review state (`reviewDecision`).
 2. Where the criteria came from: Wonka's plan or the issue body.
-3. Each criterion, with the files and diff hunks that address it, as
-   `path:line`, or **none**.
+3. The criteria as a table, one row each, unmet ones first. The evidence is
+   the files and diff hunks that address the criterion, as `path:line`, or
+   **none**:
+
+   | Criterion | Met | Evidence |
+   | --- | --- | --- |
+
 4. What the unfinished notice lists as unmet, or that it says finished.
 5. The `## For a person` steps, or that there are none.
 6. **Flags**:
@@ -108,7 +113,8 @@ Show the summary in this order:
    - changed files outside the scope the issue names, such as files or
      modules it lists as out of scope.
 
-End with what you suggest: approve, request changes, replan or merge, and why.
+End with a **Suggested next step**: approve, request changes, replan or
+merge, and why. Only suggest it, and wait for the user's word.
 
 ## 6. Act on the user's word
 
@@ -151,7 +157,8 @@ Write each text to a file, show it in full with where it goes, and wait.
   members and collaborators by default. When the user's role is not one of
   them, say Wonka will ignore what they post.
 
-Report the URL `gh` prints. Wonka acts at its next run; do not wait for it.
+Report the URL `gh` prints and the suggested next step, such as merging once
+it is approved. Wonka acts at its next run; do not wait for it.
 
 ## 7. Merge
 
