@@ -214,6 +214,17 @@ def test_each_skill_follows_the_agent_skills_format(skill: Path) -> None:
     assert 0 < len(fields["description"]) <= MAX_DESCRIPTION_CHARS
 
 
+@pytest.mark.parametrize("skill", _skills(), ids=lambda skill: skill.name)
+def test_each_skill_ends_its_report_with_a_table_and_a_next_step(skill: Path) -> None:
+    text = _skill_text(skill)
+
+    assert "**Suggested next step**" in text
+    if skill.name == "open-issue":  # one issue needs no table
+        assert "list them in a table" in text
+    else:
+        assert re.search(r"^ *\| --- \| --- \|", text, re.MULTILINE)
+
+
 def test_skills_are_installed_into_every_target_with_a_marker(tmp_path: Path) -> None:
     first, second = tmp_path / "a folder", tmp_path / "other"
 

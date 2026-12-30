@@ -67,7 +67,12 @@ gh issue create --repo <owner>/<repo> --label <kind> --title "<title>" --body-fi
 ```
 
 The first command creates the label when the repository lacks it, and does
-nothing otherwise. Report the URL `gh issue create` prints.
+nothing otherwise.
+
+Report the issue's title and the URL `gh issue create` prints. End with a
+**Suggested next step**: what a person has to do or decide about it, or the
+work you go on with meanwhile. When you filed several, list them in a table
+with the title, kind, URL and next step of each.
 
 ## Without `gh` or a shell
 

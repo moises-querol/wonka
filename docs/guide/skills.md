@@ -6,6 +6,13 @@ Claude Code, Codex, Gemini CLI, or Kimi Code CLI, can do the same jobs. They
 need neither Wonka nor its Python packages; `manage-wonka` and
 `review-wonka-pr` read more when they can reach a `wonka` command.
 
+Your agent works beside Wonka and is not the model Wonka runs. Wonka calls its
+own models through a [provider](configuration.md#providers), and never through
+your agent or its subscription.
+
+Each skill ends its report with a suggested next step, and sums up several
+issues, pull requests or criteria in a table. It only suggests the step.
+
 | Skill | What it does |
 | --- | --- |
 | `manage-wonka` | Hands issues or a whole milestone to Wonka, steers them with `/wonka` commands, and lists Wonka's pull requests waiting for review and what waits for you, across repositories; it posts nothing until you approve |
@@ -68,9 +75,8 @@ labelling and commenting on GitHub yourself.
   `status --history` and the issues and "blocked by" links `gh` reads; Wonka
   makes no model call for it.
 - **Reads only.** Through the command it runs only `status`, with
-  `--json`, `--history`, `--lessons` or an issue, and `doctor`; it never
-  starts `work` or `serve`,
-  edits config or lessons, merges, or approves.
+  `--json`, `--history`, `--lessons` or an issue, `usage`, and `doctor`; it
+  never starts `work` or `serve`, edits config or lessons, merges, or approves.
 
 ### Prompts to try
 

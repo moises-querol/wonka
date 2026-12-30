@@ -149,8 +149,15 @@ Titles follow the repository's commit convention, such as
   start until the user decides something, such as a provider, a host or a design
   direction. Tasks a person does partway through are not questions.
 - Do not add the Wonka label: the user adds it, one milestone at a time.
-- Report the milestones, the issue numbers, which issues can start first, which
-  ones wait on the user, and anything still uncommitted.
+- Report the issues in a table, one row each, grouped by milestone. "Waits for"
+  names the issues that block it, the user's decision, or nothing:
+
+  | Milestone | Issue | Waits for |
+  | --- | --- | --- |
+
+- After the table, name anything still uncommitted.
+- End with a **Suggested next step**: the decision the user has to make first,
+  or else the milestone to label for Wonka first, and why.
 
 ## Writing for Wonka
 
