@@ -5,8 +5,8 @@ it installs from are as they were at its folder's last successful install,
 and what that install made is still in the folder. Only the default Python
 and Node installs are ever skipped: they read nothing but those files, and
 leave their result inside the clone. Go and Rust keep their modules and
-crates in a cache outside the clone, and a custom command may read any file,
-so theirs always run.
+crates in the issue's own cache beside the clone, and a custom command may
+read any file, so theirs always run.
 
 The record is kept in the clone's `.git` folder, which no container may
 write, so a new clone has none and installs everything again.
@@ -47,6 +47,10 @@ def fingerprint(repository: Path, toolchain: Toolchain) -> str | None:
         return None
     files = {name: _digest(repository, toolchain, name) for name in inputs}
     described = {"install": toolchain.install, "image": toolchain.image, **files}
+    if toolchain.name == PYTHON_DEFAULTS.name:
+        # It makes the `.venv` whose interpreter lives in the caches, so a
+        # record from the previous shared-cache layout must not be reused.
+        described["caches"] = "issue-local"
     text = json.dumps(described, sort_keys=True)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

@@ -14,8 +14,7 @@ merged or closed.
 | Usage of model calls: requests, seconds, and tokens per hour, issue number, role, model, and effort, which `wonka usage` reads | `wonka.db` | Never |
 | Active lessons, with the issue each was learned on | `wonka.db` | Kept while `lessons = true`; all of them by the next `clean` once it is `false` |
 | Archived lessons, which a compilation replaced | `wonka.db` | `record_days` after they were archived |
-| Shared package caches: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache` | `<workspace>/<owner>/<repository>/` of the repository whose code the issue runs | With that repository's last issue folder, once no issue runs its code |
-| Go build cache of one issue: `.go-build` | `<workspace>/<owner>/<repository>/<number>/` | With the issue's folder |
+| Package and Go build caches of one issue: `.uv-cache`, `.go-cache`, `.npm-cache`, `.cargo-cache`, `.go-build` | `<workspace>/<owner>/<repository>/<number>/` beside the clone | With the issue's folder |
 | Webhook payloads, with issue and comment bodies and logins | `serve_deliveries/pending/` | When the delivery's steps finish; only ids are kept |
 | Copies of the database from before a schema change | `wonka.db.v<N>.backup` | `record_days` after they were made |
 
@@ -54,9 +53,10 @@ lessons = false
   an issue finishes, records kept 30 days, lessons kept` or `zero retention`.
 
 `wonka clean` deletes what is due: the clones and records of finished issues,
-lessons as above, database copies older than `record_days`, and the caches of a
-repository with no issue folder left. With `--purge`, every finished issue's
-folder and records are due at once, and every database copy goes.
+lessons as above, database copies older than `record_days`, and the package
+caches an earlier version kept for a whole repository, left without issue
+folders. With `--purge`, every finished issue's folder and records are due at
+once, and every database copy goes.
 
 A `work` pass cleans up once a day, so records expire within a day of their
 limit.

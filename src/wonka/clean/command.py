@@ -157,12 +157,14 @@ def clean(purge: bool) -> None:
     now. Unfinished issues, and issues another process holds, are skipped.
 
     Then the store forgets lessons, as `_forget_lessons` says, and the copies
-    of the database older than `record_days`, or all with `purge`, and each
-    repository's caches go once no issue folder of it is left. The store
-    refreshes what keeps its lookups fast, and a failure there is logged
-    only. Last, every tag of a configured or shipped image found on this
-    machine is pulled again, so floating tags get upstream fixes; a pull that
-    fails is printed and the clean goes on.
+    of the database older than `record_days`, or all with `purge`. A
+    repository's folder keeps no cache of a current version, as each issue's
+    caches go with its own folder, but one a pre-change version wrote there is
+    swept once no issue folder of it is left. The store refreshes what keeps
+    its lookups fast, and a failure there is logged only. Last, every tag of a
+    configured or shipped image found on this machine is pulled again, so
+    floating tags get upstream fixes; a pull that fails is printed and the
+    clean goes on.
     """
     sandbox.remove_leftover_containers()
     settings = retention()

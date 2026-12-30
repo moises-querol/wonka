@@ -17,7 +17,7 @@ from wonka.sandbox import SandboxError
 
 @pytest.fixture
 def clone(tmp_path: Path) -> Path:
-    """A clone in its issue's folder, with the repository's caches beside it."""
+    """A clone in its issue's folder, with the issue's own caches beside it."""
     clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
     return clone
@@ -49,7 +49,7 @@ def volumes(arguments: list[str]) -> list[str]:
 def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
     clone: Path, podman_calls: list[list[str]]
 ) -> None:
-    cache = clone.parent.parent / ".uv-cache"
+    cache = clone.parent / ".uv-cache"
     pythons = cache / "python"
 
     install_dependencies(clone, (PYTHON_DEFAULTS,), 60, ())
@@ -68,7 +68,7 @@ def test_the_tests_run_offline_on_the_downloaded_python_without_changing_it(
 def test_node_commands_get_no_uv_variables(
     clone: Path, podman_calls: list[list[str]]
 ) -> None:
-    (clone.parent.parent / ".uv-cache" / "python").mkdir(parents=True)
+    (clone.parent / ".uv-cache" / "python").mkdir(parents=True)
 
     environment.run_program(clone, NODE_DEFAULTS, ["npm", "test"], 60)
 
@@ -85,19 +85,19 @@ def host_only_fixture(tmp_path: Path) -> Path:
     return outside
 
 
-def test_a_linked_python_cache_entry_mounts_no_folder_outside_the_workspace(
+def test_a_linked_python_cache_entry_mounts_no_folder_outside_the_issue(
     tmp_path: Path, clone: Path, podman_calls: list[list[str]]
 ) -> None:
-    workspace = clone.parent.parent
-    (workspace / ".uv-cache").mkdir()
-    (workspace / ".uv-cache" / "python").symlink_to(host_only_fixture(tmp_path))
+    issue = clone.parent
+    (issue / ".uv-cache").mkdir()
+    (issue / ".uv-cache" / "python").symlink_to(host_only_fixture(tmp_path))
 
     environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)
 
     (tests,) = podman_calls
     for source in (Path(volume.split(":")[0]) for volume in volumes(tests)):
         assert os.path.realpath(source) == str(source)
-        assert source.is_relative_to(workspace)
+        assert source.is_relative_to(issue)
 
 
 def test_a_linked_uv_cache_stops_the_command_before_podman_runs(
@@ -105,7 +105,7 @@ def test_a_linked_uv_cache_stops_the_command_before_podman_runs(
 ) -> None:
     outside = host_only_fixture(tmp_path)
     (outside / "python").mkdir()
-    (clone.parent.parent / ".uv-cache").symlink_to(outside)
+    (clone.parent / ".uv-cache").symlink_to(outside)
 
     with pytest.raises(SandboxError, match=r"\.uv-cache"):
         environment.run_tests(clone, PYTHON_DEFAULTS, "pytest", 60)

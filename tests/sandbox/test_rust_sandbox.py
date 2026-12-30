@@ -81,11 +81,11 @@ def clone(tmp_path: Path) -> Path:
     return repository
 
 
-def test_the_install_fetches_locked_with_the_network_and_the_shared_cargo_home(
+def test_the_install_fetches_locked_with_the_network_and_the_issues_cargo_home(
     tmp_path: Path, fake: FakePodman
 ) -> None:
     repository = clone(tmp_path)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".cargo-cache"
+    cache = repository.parent / ".cargo-cache"
 
     install_dependencies(repository, (RUST,), 60, ())
 
@@ -118,7 +118,7 @@ def test_code_runs_offline_on_the_cache_and_the_images_toolchain(
     tmp_path: Path, fake: FakePodman, run: Callable[[Path], object]
 ) -> None:
     repository = clone(tmp_path)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".cargo-cache"
+    cache = repository.parent / ".cargo-cache"
 
     run(repository)
 

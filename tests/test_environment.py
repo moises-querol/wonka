@@ -49,7 +49,7 @@ def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def clone(tmp_path: Path) -> Path:
-    """A clone in its issue's folder, with the repository's caches beside it."""
+    """A clone in its issue's folder, with the issue's own caches beside it."""
     clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
     return clone
@@ -375,7 +375,7 @@ def test_a_failed_step_saves_at_most_the_redacted_end_of_its_output(
 def test_a_failed_install_is_recorded_before_it_stops_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clone = tmp_path / "a" / "b" / "1" / "repo"
+    clone = tmp_path / "workspace" / "a" / "b" / "1" / "repo"
     clone.mkdir(parents=True)
     sandbox()
     podman_exits(monkeypatch, 1, "no solution found")

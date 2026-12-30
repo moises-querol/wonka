@@ -164,7 +164,7 @@ def test_install_has_the_network_and_cache_of_an_install(
     cli.main(["sandbox", "--install", "acme/widgets/42", "--", "uv", "sync"])
 
     arguments = podman_calls[0]["arguments"]
-    cache = issue_folder.parent / ".uv-cache"
+    cache = issue_folder / ".uv-cache"
     assert arguments[-3:] == [SANDBOX_IMAGE, "uv", "sync"]
     assert "--network=none" not in arguments
     assert podman._INSTALL_NETWORK in arguments
@@ -339,7 +339,7 @@ def test_a_node_issue_opens_in_the_node_image_with_its_npm_cache(
     (arguments,) = [
         call["arguments"] for call in podman_calls if call["arguments"][0] == "podman"
     ]
-    cache = issue_folder.parent / ".npm-cache"
+    cache = issue_folder / ".npm-cache"
     assert arguments[-3:] == [NODE_IMAGE, "npm", "ci"]
     assert f"npm_config_cache={cache}" in arguments
     assert SANDBOX_IMAGE not in arguments

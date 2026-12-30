@@ -145,10 +145,11 @@ def learned(workspace: IssueWorkspace, log: Log) -> bool:
 def expire(workspace: IssueWorkspace, due: Expiry, log: Log) -> list[Path]:
     """Delete what is due of an issue the caller holds; return the folders.
 
-    The folder goes first, then the shared caches of its own repository and of
-    the one whose code it ran, each once no issue folder of it is left. Raises
-    `OSError` when a folder cannot be deleted, and keeps the records, so a
-    later `clean` finds the folder again.
+    The folder goes first, and with it the issue's own caches, which sit in it.
+    Then the shared caches left in a repository's folder by the previous layout
+    go, once no issue folder of it is left. Raises `OSError` when a folder
+    cannot be deleted, and keeps the records, so a later `clean` finds the
+    folder again.
     """
     deleted: list[Path] = []
     if due.clone and workspace.root.exists():
@@ -171,13 +172,15 @@ def drop_caches(
     host: GitHubHost,
     own: IssueReference | None = None,
 ) -> list[Path]:
-    """Delete the caches in a repository's folder once it holds nothing else.
+    """Delete the shared caches the previous layout left in a repository's folder.
 
-    `folder` is `<workspace>/<owner>/<repository>`. The caches stay while an
-    unfinished issue other than `own` that runs the repository's code is
-    held, whichever repository the issue is of, as its step may be about to
-    clone and install; a finished one has no step left to run. Returns the
-    caches deleted.
+    `folder` is `<workspace>/<owner>/<repository>`. A current version keeps
+    every cache in its issue's folder instead, so these stay only where a
+    pre-change version wrote them, and go once that folder holds nothing else.
+    They wait while an unfinished issue other than `own` that runs the
+    repository's code is held, whichever repository the issue is of, as its
+    step may be about to clone and install; a finished one has no step left to
+    run. Returns the caches deleted.
     """
     caches = [folder / name for name in CACHE_DIRECTORIES if (folder / name).exists()]
     if not caches or any(child not in caches for child in folder.iterdir()):

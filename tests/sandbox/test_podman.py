@@ -84,9 +84,9 @@ def test_the_cpu_share_comes_from_work_workers() -> None:
     assert podman._cpu_limit() == 4
 
 
-def offline_uv(tmp_path: Path) -> list[tuple[str, str]]:
+def offline_uv(clone: Path) -> list[tuple[str, str]]:
     """Return the uv variables of a Python command after the install."""
-    pythons = tmp_path / "workspace" / "acme" / "widgets" / ".uv-cache" / "python"
+    pythons = clone.parent / ".uv-cache" / "python"
     return [("UV_PYTHON_DOWNLOADS", "never"), ("UV_PYTHON_INSTALL_DIR", str(pythons))]
 
 
@@ -150,7 +150,7 @@ def test_install_dependencies_syncs_in_the_sandbox_with_the_only_network(
     clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
     monkeypatch.setenv("GH_TOKEN", "secret")
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".uv-cache"
+    cache = clone.parent / ".uv-cache"
 
     install_dependencies(clone, (PYTHON,), 60, ())
 
@@ -182,7 +182,7 @@ def test_go_install_mounts_its_caches_and_sets_their_variables(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
     clone = workspace_clone(tmp_path)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".go-cache"
+    cache = clone.parent / ".go-cache"
     build = clone.parent / ".go-build"
 
     install_dependencies(clone, (GO,), 60, ())
@@ -267,7 +267,7 @@ def test_go_tests_run_offline_with_the_go_variables(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
     clone = workspace_clone(tmp_path)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".go-cache"
+    cache = clone.parent / ".go-cache"
     build = clone.parent / ".go-build"
 
     environment.run_tests(clone, GO, "go test ./...", 30)
@@ -296,12 +296,12 @@ def test_go_tests_run_offline_with_the_go_variables(
     )
 
 
-def test_node_install_runs_npm_ci_with_the_shared_npm_cache(
+def test_node_install_runs_npm_ci_with_the_issues_npm_cache(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
     clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     clone.mkdir(parents=True)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".npm-cache"
+    cache = clone.parent / ".npm-cache"
 
     install_dependencies(clone, (NODE,), 60, ())
 
@@ -511,9 +511,10 @@ def test_a_missing_podman_is_an_error_not_a_test_result(
         raise FileNotFoundError(arguments[0])
 
     monkeypatch.setattr(environment.subprocess, "run", missing)
+    clone = workspace_clone(tmp_path)
 
     with pytest.raises(SandboxError, match="podman is required"):
-        run(tmp_path)
+        run(clone)
 
 
 def test_a_folders_toolchain_works_in_its_folder_with_its_tools_first(
@@ -522,7 +523,7 @@ def test_a_folders_toolchain_works_in_its_folder_with_its_tools_first(
     clone = tmp_path / "workspace" / "acme" / "widgets" / "7" / "repo"
     (clone / "web" / "node_modules" / ".bin").mkdir(parents=True)
     (clone / "node_modules" / ".bin").mkdir(parents=True)
-    cache = tmp_path / "workspace" / "acme" / "widgets" / ".npm-cache"
+    cache = clone.parent / ".npm-cache"
     web = replace(NODE, folder="web")
 
     install_dependencies(clone, (web,), 60, ())
@@ -600,9 +601,10 @@ def test_the_runtime_setting_runs_every_container_under_that_runtime(
     tmp_path: Path, podman_calls: list[dict[str, Any]]
 ) -> None:
     configure('[sandbox]\nruntime = "runsc"\n')
+    clone = workspace_clone(tmp_path)
 
-    environment.run_module(tmp_path, PYTHON, ["pytest"], 30)
-    podman.install(tmp_path, SANDBOX_IMAGE, ["uv", "sync"], PYTHON, 30)
+    environment.run_module(clone, PYTHON, ["pytest"], 30)
+    podman.install(clone, SANDBOX_IMAGE, ["uv", "sync"], PYTHON, 30)
 
     for call in podman_calls:
         assert call["arguments"][:3] == ["podman", "--runtime=runsc", "run"]

@@ -1,11 +1,11 @@
-"""The package caches the issues running a repository's code share, and their variables.
+"""The package caches of one issue, beside its clone, and their variables.
 
-Each cache belongs to the repository whose code the issue runs, which may not
-be the issue's own: it sits in that repository's folder of the workspace,
-beside its issues' folders, and is mounted at its host path, so it needs no
-folder of the host's home. Only an install writes a shared cache; every later
-command mounts it read-only. Go's build cache is the one cache a later command
-writes, so each issue has its own, beside its clone.
+Each cache belongs to one issue and sits in the issue's folder, beside its
+clone, and is mounted at its host path, so it needs no folder of the host's
+home. Only an install writes a cache; every later command mounts it read-only.
+So a hostile install can only poison its own issue's caches, never another
+issue's. Go's build cache is the one cache a later command writes, so each
+issue has its own too.
 """
 
 from __future__ import annotations
@@ -17,22 +17,22 @@ from pathlib import Path
 from wonka.settings import workspace_root
 from wonka.toolchain import GO, NODE, RUST, Toolchain
 
-# The uv cache of a repository, shared by its issues inside the workspace.
+# The uv cache of one issue, which the install fills.
 _UV_CACHE_DIRECTORY = ".uv-cache"
-# The Pythons uv downloads, inside that cache, which the clones' `.venv` link to.
+# The Pythons uv downloads, inside that cache, which the clone's `.venv` links to.
 _UV_PYTHON_DIRECTORY = "python"
-# The Go module cache, shared the same way and read-only after install.
+# The Go module cache of one issue, read-only after its install.
 _GO_CACHE_DIRECTORY = ".go-cache"
 _GO_MODULE_CACHE = "mod"
-# The Go build cache of one issue, in its folder beside the clone: Go writes it
-# on every build, so no other issue may read it.
+# The Go build cache of one issue, which Go writes on every build.
 _GO_BUILD_CACHE = ".go-build"
-# The cargo home of a repository, which holds the registry and git caches its
-# install fills, shared the same way and read-only after install.
+# The cargo home of one issue, which holds the registry and git caches its
+# install fills, read-only after it.
 _CARGO_CACHE_DIRECTORY = ".cargo-cache"
-# The npm cache of a repository, shared the same way.
+# The npm cache of one issue, which its install fills.
 _NPM_CACHE_DIRECTORY = ".npm-cache"
-# Every cache a repository's issues share, which go once no issue uses them.
+# The caches a pre-change version kept for a whole repository's issues, which
+# only `clean` and `store_scale.py` read now, to sweep them.
 CACHE_DIRECTORIES = (
     _UV_CACHE_DIRECTORY,
     _GO_CACHE_DIRECTORY,
@@ -73,64 +73,53 @@ def is_node(toolchain: Toolchain | None) -> bool:
 
 
 def repository_folder(slug: str) -> Path:
-    """Return a repository's folder of the workspace, which holds its caches."""
+    """Return a repository's folder of the workspace.
+
+    It held the caches of a pre-change version's issues; `clean` reads it only
+    to sweep what such a version left there.
+    """
     return workspace_root() / slug
 
 
-def _folder(toolchain: Toolchain, directory: str) -> Path:
-    """Return a cache of the repository whose code the toolchain runs.
-
-    Raises ValueError for a toolchain `resolve` did not make, which names none.
-    """
-    if not toolchain.slug:
-        raise ValueError(
-            f"The {toolchain.name} toolchain of folder {toolchain.folder} names no "
-            "repository, so its caches have no folder."
-        )
-    return repository_folder(toolchain.slug) / directory
+def _issue_path(clone: Path, directory: str) -> Path:
+    """Return a cache of the issue whose clone is `clone`, without creating it."""
+    return clone.parent / directory
 
 
-def _shared(toolchain: Toolchain, directory: str) -> Path:
-    """Create and return a cache of the repository whose code the toolchain runs."""
-    cache = _folder(toolchain, directory)
+def _issue_cache(clone: Path, directory: str) -> Path:
+    """Create and return a cache of the issue whose clone is `clone`."""
+    cache = _issue_path(clone, directory)
     cache.mkdir(parents=True, exist_ok=True)
     return cache
 
 
-def _go_build(clone: Path) -> Path:
-    """Create and return the Go build cache of one issue, beside its clone."""
-    build = clone.parent / _GO_BUILD_CACHE
-    build.mkdir(parents=True, exist_ok=True)
-    return build
-
-
-def _go_caches(clone: Path, toolchain: Toolchain) -> tuple[Path, Path, dict[str, str]]:
-    """Create and return the shared module cache, the issue's build cache, and
-    the variables naming them."""
-    cache = _shared(toolchain, _GO_CACHE_DIRECTORY)
+def _go_caches(clone: Path) -> tuple[Path, Path, dict[str, str]]:
+    """Create and return the issue's module cache, its build cache, and the
+    variables naming them."""
+    cache = _issue_cache(clone, _GO_CACHE_DIRECTORY)
     module = cache / _GO_MODULE_CACHE
     module.mkdir(parents=True, exist_ok=True)
-    build = _go_build(clone)
+    build = _issue_cache(clone, _GO_BUILD_CACHE)
     return cache, build, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
 
 
-def _cargo_cache(toolchain: Toolchain) -> tuple[Path, dict[str, str]]:
-    """Create and return the cargo home a repository's issues share.
+def _cargo_cache(clone: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the cargo home of one issue.
 
     It replaces the image's, so cargo's registry and git caches land in it;
     the image's cargo and rustc stay where its PATH finds them.
     """
-    cache = _shared(toolchain, _CARGO_CACHE_DIRECTORY)
+    cache = _issue_cache(clone, _CARGO_CACHE_DIRECTORY)
     return cache, {"CARGO_HOME": str(cache)}
 
 
-def _uv_cache(toolchain: Toolchain) -> tuple[Path, dict[str, str]]:
+def _uv_cache(clone: Path) -> tuple[Path, dict[str, str]]:
     """Create and return the uv cache of an install, which may download a Python.
 
-    uv downloads the Python the repository asks for when the image's is not
-    one, into the cache, where the tests find it again.
+    uv downloads the Python the issue asks for when the image's is not one,
+    into the cache, where its tests find it again.
     """
-    cache = _shared(toolchain, _UV_CACHE_DIRECTORY)
+    cache = _issue_cache(clone, _UV_CACHE_DIRECTORY)
     return cache, {
         "UV_CACHE_DIR": str(cache),
         "UV_PYTHON_DOWNLOADS": "automatic",
@@ -138,16 +127,17 @@ def _uv_cache(toolchain: Toolchain) -> tuple[Path, dict[str, str]]:
     }
 
 
-def uv_pythons(toolchain: Toolchain) -> Caches:
-    """Return the uv cache to mount read-only for its Pythons, and variables.
+def uv_pythons(clone: Path) -> Caches:
+    """Return the uv cache of one issue to mount read-only for its Pythons, and
+    variables.
 
-    The folders are none until an install downloads a Python. A command after
-    the install never downloads one, and cannot change the ones there. The
-    whole cache is mounted, never a folder an install made inside it, so what
-    an install leaves there, such as a link, cannot choose a host folder to
-    mount: the container resolves it among its own mounts.
+    The folder is none until the issue's install downloads a Python. A command
+    after the install never downloads one, and cannot change the ones there.
+    The whole cache is mounted, never a folder an install made inside it, so
+    what an install leaves there, such as a link, cannot choose a host folder
+    to mount: the container resolves it among its own mounts.
     """
-    cache = _folder(toolchain, _UV_CACHE_DIRECTORY)
+    cache = _issue_path(clone, _UV_CACHE_DIRECTORY)
     pythons = cache / _UV_PYTHON_DIRECTORY
     variables = {
         "UV_PYTHON_DOWNLOADS": "never",
@@ -156,41 +146,46 @@ def uv_pythons(toolchain: Toolchain) -> Caches:
     return Caches(variables, readonly=(cache,) if os.path.lexists(pythons) else ())
 
 
-def _npm_cache(toolchain: Toolchain) -> tuple[Path, dict[str, str]]:
-    """Create and return the npm cache a repository's issues share."""
-    cache = _shared(toolchain, _NPM_CACHE_DIRECTORY)
+def _npm_cache(clone: Path) -> tuple[Path, dict[str, str]]:
+    """Create and return the npm cache of one issue."""
+    cache = _issue_cache(clone, _NPM_CACHE_DIRECTORY)
     return cache, {"npm_config_cache": str(cache), **NPM_VARIABLES}
 
 
 def install_caches(clone: Path, toolchain: Toolchain) -> Caches:
-    """Return the caches an install mounts, all writable, and their variables."""
+    """Return the caches an install mounts, all writable, and their variables.
+
+    They are the issue's own caches, which no other issue mounts, and the only
+    ones it writes.
+    """
     if is_go(toolchain):
-        cache, build, variables = _go_caches(clone, toolchain)
+        cache, build, variables = _go_caches(clone)
         return Caches(variables, writable=(cache, build))
     if is_rust(toolchain):
-        cache, variables = _cargo_cache(toolchain)
+        cache, variables = _cargo_cache(clone)
     elif is_node(toolchain):
-        cache, variables = _npm_cache(toolchain)
+        cache, variables = _npm_cache(clone)
     else:
-        cache, variables = _uv_cache(toolchain)
+        cache, variables = _uv_cache(clone)
     return Caches(variables, writable=(cache,))
 
 
 def command_caches(clone: Path, toolchain: Toolchain) -> Caches:
     """Return the caches a command after the install mounts, and their variables.
 
-    Every shared cache is read-only, so no issue's code changes what another
-    issue's commands read. Go builds into the issue's own cache instead; Rust
-    into the clone's `target`, as cargo does.
+    They are the same issue's caches, every one read-only, so no code of the
+    issue changes what its own later commands read, and no other issue ever
+    reads them. Go builds into the issue's own build cache instead; Rust into
+    the clone's `target`, as cargo does.
     """
     if is_go(toolchain):
-        cache, build, variables = _go_caches(clone, toolchain)
+        cache, build, variables = _go_caches(clone)
         return Caches(variables, writable=(build,), readonly=(cache,))
     if is_rust(toolchain):
         # cargo's configuration there can name programs, which the next install
         # would run with a network, so no code of the clone may write it.
-        cache, variables = _cargo_cache(toolchain)
+        cache, variables = _cargo_cache(clone)
         return Caches(variables | {"CARGO_NET_OFFLINE": "true"}, readonly=(cache,))
     if is_node(toolchain):
         return Caches(dict(NPM_VARIABLES))
-    return uv_pythons(toolchain)
+    return uv_pythons(clone)

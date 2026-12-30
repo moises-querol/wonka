@@ -199,7 +199,7 @@ def _add(
     """Run npm on a fresh copy of the files, and return the ones it changed."""
     fill(folder, files)
     options = [
-        # A log of npm's own would keep the settings it read in the shared cache.
+        # A log of npm's own would keep the settings it read in the issue's cache.
         *("--package-lock-only", "--ignore-scripts", "--logs-max=0", "--save"),
         *_lock_version(files, toolchain.folder),
         *cutoff,

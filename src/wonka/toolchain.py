@@ -128,7 +128,7 @@ class Toolchain:
     folder is not type-checked. `test_variables` reach the test and type check
     commands only. `image_source` says where its image came from: `default`,
     `config`, or `repository`. `slug` is the `<owner>/<repository>` whose code
-    it runs, which `resolve` sets, and names the folder of its shared caches.
+    it runs, which `resolve` sets.
     """
 
     name: str

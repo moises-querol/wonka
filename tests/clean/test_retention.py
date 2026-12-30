@@ -22,6 +22,10 @@ ZERO = "[retention]\nrecord_days = 0\nlessons = false\n"
 URL = "https://github.com/acme/widgets/issues"
 # Long before any test runs, and so past every limit.
 LONG_AGO = "2020-01-01T00:00:00+00:00"
+# The package caches a current version keeps in each issue's folder, and the
+# build cache that joins them there.
+_PACKAGE_CACHES = (".uv-cache", ".go-cache", ".npm-cache", ".cargo-cache")
+_ISSUE_CACHES = (*_PACKAGE_CACHES, ".go-build")
 
 
 def _folder(tmp_path: Path, number: int, repository: str = "widgets") -> Path:
@@ -189,17 +193,25 @@ def test_a_folder_that_cannot_be_deleted_keeps_its_records(
     )
 
 
-def _caches(tmp_path: Path, repository: str = "widgets") -> list[Path]:
-    caches = [
-        tmp_path / "workspace" / "acme" / repository / name
-        for name in (".uv-cache", ".go-cache", ".npm-cache", ".cargo-cache")
-    ]
+def _fill(caches: list[Path]) -> list[Path]:
+    """Give each cache a folder of its own, as an install leaves one."""
     for cache in caches:
         (cache / "data").mkdir(parents=True)
     return caches
 
 
-def test_the_caches_go_with_the_repository_s_last_clone(
+def _caches(tmp_path: Path, repository: str = "widgets") -> list[Path]:
+    """Create the package caches the previous layout kept for a repository."""
+    folder = tmp_path / "workspace" / "acme" / repository
+    return _fill([folder / name for name in _PACKAGE_CACHES])
+
+
+def _issue_caches(folder: Path) -> list[Path]:
+    """Create the caches an issue's install keeps in its own folder."""
+    return _fill([folder / name for name in _ISSUE_CACHES])
+
+
+def test_the_previous_layouts_caches_go_with_the_repository_s_last_clone(
     tmp_path: Path, github: FakeGitHub
 ) -> None:
     caches = _caches(tmp_path)
@@ -352,7 +364,20 @@ def test_finishing_deletes_the_clone_and_keeps_the_records_by_default(
     assert read_log(folder)["status"] == "closed"
 
 
-def test_finishing_deletes_the_caches_of_the_repository_whose_code_it_ran(
+def test_finishing_deletes_the_issues_own_caches_with_its_folder(
+    tmp_path: Path,
+    github: FakeGitHub,
+) -> None:
+    folder = _finished_issue(tmp_path)
+    caches = _issue_caches(folder)
+
+    retention.finish(issue_at(folder))
+
+    assert not folder.exists()
+    assert not any(cache.exists() for cache in caches)
+
+
+def test_finishing_deletes_the_previous_layouts_caches_of_the_code_it_ran(
     tmp_path: Path,
     github: FakeGitHub,
 ) -> None:
