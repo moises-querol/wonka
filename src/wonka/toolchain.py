@@ -46,10 +46,13 @@ ROOT = "."
 # Where an image takes the version the folder declares.
 VERSION = "{version}"
 logger = logging.getLogger(__name__)
+# Go makes the folders of its module cache read-only unless this flag keeps
+# them writable, and a read-only folder is one deletion cannot empty.
+GO_WRITABLE_MODULE_CACHE = "-modcacherw"
 # A Go test runs offline against the modules the install downloaded; it never
 # fetches a toolchain of its own.
 GO_TEST_VARIABLES = {
-    "GOFLAGS": "-mod=mod",
+    "GOFLAGS": f"-mod=mod {GO_WRITABLE_MODULE_CACHE}",
     "GOPROXY": "off",
     "GOTOOLCHAIN": "local",
 }
@@ -128,7 +131,7 @@ class Toolchain:
     folder is not type-checked. `test_variables` reach the test and type check
     commands only. `image_source` says where its image came from: `default`,
     `config`, or `repository`. `slug` is the `<owner>/<repository>` whose code
-    it runs, which `resolve` sets, and names the folder of its shared caches.
+    it runs, which `resolve` sets.
     """
 
     name: str

@@ -66,7 +66,7 @@ _SANDBOX_PATHS = ("/usr/local/bin", "/usr/bin", "/bin")
 # The official Go image keeps its toolchain and installed tools here.
 _GO_PATHS = ("/usr/local/go/bin", "/go/bin")
 # The official Rust image keeps cargo, rustc, and rustup's proxies here, in the
-# cargo home its own variables name, which a shared one replaces.
+# cargo home its own variables name, which the issue's own replaces.
 _RUST_PATHS = ("/usr/local/cargo/bin",)
 # The container's own HOME, a tmpfs inside it, never a folder of the host.
 _SANDBOX_HOME = "/tmp"  # noqa: S108
@@ -189,11 +189,11 @@ def _issue_identity(repository: Path) -> str:
 def _mount_source(root: Path, source: Path) -> str:
     """Return a mount's source once no folder on its way from `root` is a link.
 
-    A clone sits in its repository's folder, which holds its issues, and a
-    cache in the workspace. No container can replace a folder on the way: only
-    the clones and caches themselves are mounted, and a clone's `.git` is a
-    mount inside it. What lies under a source, links included, the container
-    resolves among its own mounts, never on the host.
+    A clone sits in its issue's folder, which holds its caches too. No
+    container can replace a folder on the way: only the clones and caches
+    themselves are mounted, and a clone's `.git` is a mount inside it. What
+    lies under a source, links included, the container resolves among its own
+    mounts, never on the host.
     """
     try:
         confined.check_folder(root, source)
@@ -421,11 +421,11 @@ def _install_command(
 ) -> list[str]:
     """Return the podman command of an install: the only one with a network.
 
-    The caches are those of the repository whose code it installs, so the
-    issues that run its code reuse them, and need no folder of the host's
-    home. A Go install fills the module cache its offline tests then read; a
-    Python install may download the interpreter the repository asks for into
-    the uv cache.
+    The caches are the issue's own, beside its clone, so no other issue reads
+    what its install writes, and it needs no folder of the host's home. A Go
+    install fills the module cache its offline tests then read; a Python
+    install may download the interpreter the repository asks for into the uv
+    cache.
     """
     caches = install_caches(repository, toolchain)
     variables = dict(caches.variables)
@@ -466,11 +466,11 @@ def run_module(
 
     The image may have no Python of its own, so the install's virtual
     environment always runs it: its `python` links to the interpreter uv
-    downloaded into the cache, which the container mounts.
+    downloaded into the issue's own cache, which the container mounts.
     """
     directory = _directory(repository, toolchain)
     python = directory / ".venv" / "bin" / "python"
-    pythons = uv_pythons(toolchain)
+    pythons = uv_pythons(repository)
     command = _sandbox_command(
         image,
         [str(python), "-m", *arguments],
@@ -495,8 +495,8 @@ def _program_command(
 ) -> list[str]:
     """Return the podman command of a program, the clone's tools first.
 
-    It gets the shared caches of its toolchain read-only, as
-    `command_caches` says, and a Rust one runs on the image's own toolchain.
+    It gets its issue's own caches read-only, as `command_caches` says, and a
+    Rust one runs on the image's own toolchain.
     """
     caches = command_caches(repository, toolchain)
     environment = (
@@ -555,9 +555,9 @@ def attach(
     """Run a command in the image on this terminal; return its exit code.
 
     The container is the one an install or a guideline command gets, with the
-    toolchain's caches and paths, except that only an install or `write`
-    changes the clone. Its output goes straight to the terminal, so podman's
-    own errors need no repeating.
+    issue's own caches and the toolchain's paths, except that only an install
+    or `write` changes the clone. Its output goes straight to the terminal, so
+    podman's own errors need no repeating.
     """
     if install:
         arguments = _install_command(repository, image, command, timeout, toolchain)
