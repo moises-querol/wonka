@@ -137,6 +137,12 @@ lessons = true                   # false learns no lessons and forgets the kept 
 # such as gVisor's runsc, whose user-space kernel is the escape boundary because
 # every container runs as your own uid; unset, Podman's own default:
 # runtime = "runsc"
+# The operator's proxy, an http:// or https:// URL with a port. Set, the
+# install's downloads go through it, and the install reaches nothing else, so a
+# private, link-local, or metadata address stays out of reach; an install stops
+# when pasta cannot keep it to the proxy. Unset, the install reaches the
+# internet without pasta mapping the gateway or Podman's guest address:
+# install_proxy = "http://127.0.0.1:3128"
 
 [toolchains]
 # The images a repository's .wonka.yaml may name, as patterns with `*` as a

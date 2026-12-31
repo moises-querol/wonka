@@ -366,6 +366,13 @@ def _sandbox(checklist: Checklist, loaded: Config | None) -> None:
             lambda: sandbox.check_runtime(runtime),
             "Install it where podman finds it, or fix or remove [sandbox] runtime.",
         )
+    proxy = loaded.sandbox.install_proxy
+    if proxy:
+        checklist.run(
+            "sandbox install proxy",
+            lambda: sandbox.check_install_proxy(proxy),
+            "Install passt, or a newer one, or remove [sandbox] install_proxy.",
+        )
     try:
         images = _checked_images(loaded)
     except ToolchainError as error:

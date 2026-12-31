@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Literal, get_args
+from urllib.parse import urlsplit
 
 from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod
 from wonka.providers import Provider, builtin_providers
@@ -268,11 +269,37 @@ class DependencySettings:
     refuse_severity: Severity = "high"
 
 
+# The schemes `[sandbox] install_proxy` may name; a proxy speaks HTTP.
+PROXY_SCHEMES = ("http", "https")
+
+
+def proxy_host_and_port(proxy: str) -> tuple[str, int] | None:
+    """Return the host and port a proxy URL names, or None when it names none.
+
+    The URL must carry an `http` or `https` scheme, a host, and a port.
+    """
+    parsed = urlsplit(proxy)
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in PROXY_SCHEMES or not parsed.hostname or port is None:
+        return None
+    return parsed.hostname, port
+
+
 @dataclass(frozen=True)
 class SandboxSettings:
-    """The OCI runtime podman runs containers with, its own default when None."""
+    """The OCI runtime podman runs containers with, its own default when None.
+
+    `install_proxy` is the operator's proxy, an `http://` or `https://` URL
+    with a port, that the install's downloads go through. Set, the install
+    container reaches that proxy alone, and an install stops instead of
+    running with a wider network when pasta cannot keep it to the proxy.
+    """
 
     runtime: str | None = None
+    install_proxy: str | None = None
 
 
 @dataclass(frozen=True)

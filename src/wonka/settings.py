@@ -404,6 +404,11 @@ def sandbox_runtime() -> str | None:
     return config().sandbox.runtime
 
 
+def sandbox_install_proxy() -> str | None:
+    """Return the proxy of `[sandbox] install_proxy`, or None for none."""
+    return config().sandbox.install_proxy
+
+
 def dependencies() -> DependencySettings:
     """Return what `[dependencies]` asks of a package new to a repository."""
     return config().dependencies

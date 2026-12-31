@@ -151,7 +151,9 @@ base branch, not on one of your issues.
 
 Wonka runs the repository's own code, in every language, in a disposable
 Podman container of its toolchain's image, never on its machine. The user
-guide's safety rules say what the container can reach.
+guide's safety rules say what the container can reach. `[sandbox]`
+`install_proxy` keeps a dependency install to a proxy of your own, and stops
+it when pasta cannot enforce that.
 
 ## Keep Wonka running
 

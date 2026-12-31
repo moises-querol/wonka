@@ -356,6 +356,22 @@ def test_an_empty_skip_list_replaces_the_default(config_file: Path) -> None:
         ("[toolchains.python]\nimage = 3\n", "needs `image` as a non-empty string"),
         ('[sandbox]\nimage = "x"\n', "[sandbox] has unknown field(s): image"),
         (
+            '[sandbox]\ninstall_proxy = "proxy.example.com:3128"\n',
+            "[sandbox] install_proxy must be an http:// or https:// URL with a port",
+        ),
+        (
+            '[sandbox]\ninstall_proxy = "http://proxy.example.com"\n',
+            "[sandbox] install_proxy must be an http:// or https:// URL with a port",
+        ),
+        (
+            '[sandbox]\ninstall_proxy = "ftp://proxy.example.com:3128"\n',
+            "[sandbox] install_proxy must be an http:// or https:// URL with a port",
+        ),
+        (
+            '[sandbox]\ninstall_proxy = ""\n',
+            "[sandbox] needs `install_proxy` as a non-empty string",
+        ),
+        (
             '[repositories."acme"]\ninstall = "make install"\n',
             "use <owner>/<repository> as the key",
         ),
@@ -639,3 +655,14 @@ def test_a_sandbox_runtime_must_be_a_name_or_path(
 
     with pytest.raises(ConfigError, match=r"\[sandbox\] needs `runtime`"):
         settings.config()
+
+
+def test_the_install_proxy_is_unset_unless_the_file_names_one(
+    config_file: Path,
+) -> None:
+    assert settings.sandbox_install_proxy() is None
+
+    config_file.write_text(
+        '[sandbox]\ninstall_proxy = "http://127.0.0.1:3128"\n', encoding="utf-8"
+    )
+    assert settings.sandbox_install_proxy() == "http://127.0.0.1:3128"
