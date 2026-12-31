@@ -1936,7 +1936,9 @@ An image's `{version}` becomes the version the folder's files declare, or else
 - The clone is mounted writable at its host path, with `.git` read-only. A person's
   `wonka sandbox` session without `--write` or `--install` gets an overlay whose writes
   are lost.
-- Only a short allowlist of environment variables is passed, so no proxy setting either.
+- Only a short allowlist of environment variables is passed, so no proxy setting of the
+  host either, except the proxy an install carries when `[sandbox]` `install_proxy` is
+  set.
 - It runs with `--cap-drop=all`, `--security-opt=no-new-privileges`, and
   `--userns=keep-id`, so every process runs as the host user's uid, never as root.
 - Every container carries the label `io.wonka.issue=<owner>/<repository>/<number>`. One is
@@ -1969,6 +1971,13 @@ There is none, except for the dependency install, which reaches the internet thr
 pasta. Neither the gateway nor Podman's guest address is mapped to the host, so neither
 reaches the host's services, though another address of a host with several interfaces
 still does.
+
+`[sandbox]` `install_proxy` narrows that install to one destination. Pasta then allows
+only the proxy's host and port and closes UDP, while private, link-local, and metadata
+addresses of IPv4 and IPv6 stay out of reach even for a script that ignores the proxy
+variables the install carries. It fails closed: `doctor` asks `pasta --help` for the
+options this needs, and the install stops with an error, rather than run with the wider
+network, when pasta does not know them.
 
 ### 16.7 Resource limits
 

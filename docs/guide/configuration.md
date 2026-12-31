@@ -416,8 +416,10 @@ is only listed.
 | Setting in `[sandbox]` | Default | Meaning |
 | --- | --- | --- |
 | `runtime` | Unset: Podman's default | OCI runtime every container runs under, a name Podman knows or a path, such as `runsc` for gVisor, which puts a user-space kernel between the repository's code and the host's |
+| `install_proxy` | Unset: the install reaches the internet | The operator's proxy, an `http://` or `https://` URL with a port, as in `http://proxy.example.com:3128`. Set, the install's downloads carry `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and an empty `NO_PROXY`, and its container reaches only that proxy, so private, link-local, and metadata addresses of IPv4 and IPv6 stay out of reach. An install stops with an error, instead of running with the wider network, when pasta cannot keep it to the proxy |
 
-`wonka doctor` checks that Podman finds it and probes the image under it.
+`wonka doctor` checks that Podman finds the runtime and probes the image under it, and,
+when `install_proxy` is set, that pasta can keep an install to the proxy.
 
 ## Toolchain images
 

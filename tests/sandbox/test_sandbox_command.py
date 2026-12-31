@@ -9,10 +9,13 @@ from typing import Any
 import pytest
 from helpers import (
     NODE_IMAGE,
+    PASTA_HELP,
+    PASTA_VERSION,
     PYTHON_IMAGE,
     SANDBOX_IMAGE,
     StoredPlan,
     configure,
+    podman_variables,
     sandbox,
 )
 
@@ -44,6 +47,9 @@ def podman_calls(
                 **kwargs,
             }
         )
+        if arguments[0] == "pasta":
+            printed = PASTA_HELP if "--help" in arguments else PASTA_VERSION
+            return subprocess.CompletedProcess(arguments, 0, printed, "")
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -171,6 +177,108 @@ def test_install_has_the_network_and_cache_of_an_install(
     assert f"{cache}:{cache}:rw" in arguments
     assert f"UV_CACHE_DIR={cache}" in arguments
     assert cache.is_dir()
+
+
+def test_an_install_with_a_proxy_reaches_only_that_proxy(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    proxy = "http://127.0.0.1:3128"
+    configure(f'[sandbox]\ninstall_proxy = "{proxy}"\n')
+
+    cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+
+    (call,) = [call for call in podman_calls if call["arguments"][0] == "podman"]
+    arguments = call["arguments"]
+    assert (
+        "--network=pasta:--no-map-gw,--map-guest-addr,none,"
+        "--tcp-ports,127.0.0.1:3128,--udp-ports,none"
+    ) in arguments
+    assert podman._INSTALL_NETWORK not in arguments
+    variables = podman_variables(arguments)
+    assert variables["HTTP_PROXY"] == proxy
+    assert variables["HTTPS_PROXY"] == proxy
+    assert variables["ALL_PROXY"] == proxy
+    assert variables["NO_PROXY"] == ""
+    assert [call["arguments"][0] for call in podman_calls[:2]] == ["pasta", "pasta"]
+
+
+def test_a_proxy_session_gets_neither_the_network_nor_the_proxy_variables(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    configure('[sandbox]\ninstall_proxy = "http://127.0.0.1:3128"\n')
+
+    cli.main(["sandbox", "acme/widgets/42"])
+
+    (call,) = [call for call in podman_calls if call["arguments"][0] == "podman"]
+    arguments = call["arguments"]
+    assert "--network=none" in arguments
+    assert not [
+        name
+        for name in podman_variables(arguments)
+        if name.endswith(("_PROXY", "NO_PROXY"))
+    ]
+
+
+def test_an_install_without_a_proxy_never_asks_pasta(
+    podman_calls: list[dict[str, Any]],
+) -> None:
+    cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+
+    assert not [call for call in podman_calls if call["arguments"][0] == "pasta"]
+
+
+def test_an_install_stops_instead_of_running_when_pasta_is_missing(
+    podman_calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\ninstall_proxy = "http://127.0.0.1:3128"\n')
+
+    def missing(arguments: list[str], **kwargs: object) -> object:
+        if arguments[0] == "pasta":
+            raise FileNotFoundError(arguments[0])
+        podman_calls.append({"arguments": arguments})
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+
+    assert stopped.value.code == 2
+    assert "install passt" in capsys.readouterr().err
+    assert not [call for call in podman_calls if call["arguments"][0] == "podman"]
+
+
+def test_an_install_stops_when_pasta_cannot_keep_it_to_the_proxy(
+    podman_calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure('[sandbox]\ninstall_proxy = "http://127.0.0.1:3128"\n')
+
+    def older(arguments: list[str], **kwargs: object) -> object:
+        if arguments[0] == "pasta":
+            printed = (
+                "usage: pasa [OPTION]...\n  --no-map-gw\n"
+                if "--help" in arguments
+                else PASTA_VERSION
+            )
+            return subprocess.CompletedProcess(arguments, 0, printed, "")
+        podman_calls.append({"arguments": arguments})
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", older)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["sandbox", "acme/widgets/42", "--install", "--", "uv", "sync"])
+
+    assert stopped.value.code == 2
+    error = " ".join(capsys.readouterr().err.split())
+    assert "[sandbox] install_proxy" in error
+    assert "--tcp-ports, --udp-ports" in error
+    assert "Install a newer passt" in error
+    assert not [call for call in podman_calls if call["arguments"][0] == "podman"]
 
 
 @pytest.mark.parametrize(

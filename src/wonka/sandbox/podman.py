@@ -1,7 +1,8 @@
 """Running a clone's code in one disposable rootless Podman container per command.
 
 Each container has no network, except for the install, which reaches the
-internet but not the host through a mapped address; it sees only the clone, with its
+internet, or only the operator's proxy when `[sandbox] install_proxy` is set,
+but not the host through a mapped address; it sees only the clone, with its
 `.git` read-only, and starts with only a short allowlist of variables, no
 capabilities, and no way to gain privileges.
 """
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wonka import confined
+from wonka.config import proxy_host_and_port
 from wonka.git import IssueReference
 from wonka.output import print_warning
 from wonka.sandbox import output
@@ -34,6 +36,7 @@ from wonka.sandbox.caches import (
 )
 from wonka.sandbox.rust import image_toolchain
 from wonka.settings import (
+    sandbox_install_proxy,
     sandbox_runtime,
     serve_workers,
     workspace_root,
@@ -50,6 +53,16 @@ _PULL_TIMEOUT_SECONDS = 600
 # The install downloads packages without pasta mapping the gateway or Podman's
 # guest address, 169.254.1.2, to the host, so neither reaches its services.
 _INSTALL_NETWORK = "--network=pasta:--no-map-gw,--map-guest-addr,none"
+# The install network once `[sandbox] install_proxy` names a proxy: the same,
+# and the proxy's host and port are the install's only destination, with no
+# UDP, so private, link-local, and metadata addresses of IPv4 and IPv6 alike
+# stay out of reach even for a script that ignores the proxy variables.
+_PROXY_NETWORK_OPTIONS = (
+    "--no-map-gw",
+    "--map-guest-addr,none",
+    "--tcp-ports,{host}:{port}",
+    "--udp-ports,none",
+)
 # What one container may use, so a runaway test cannot take the whole machine.
 _SANDBOX_LIMITS = ("--memory=4g", "--pids-limit=512")
 # No container needs a capability: with --userns=keep-id every command runs as
@@ -207,6 +220,86 @@ def _podman(runtime: str | None) -> list[str]:
     return ["podman", f"--runtime={runtime}"] if runtime else ["podman"]
 
 
+def _install_network(proxy: str | None) -> str:
+    """Return the `--network` flag of an install, narrowed to `proxy` when set.
+
+    Raises SandboxError when `proxy` names no host and port, which the config
+    file refuses, so an install never runs with a network that was not asked
+    for.
+    """
+    if proxy is None:
+        return _INSTALL_NETWORK
+    address = proxy_host_and_port(proxy)
+    if address is None:
+        raise SandboxError(
+            f"[sandbox] install_proxy must name a host and a port, not {proxy!r}."
+        )
+    host, port = address
+    options = ",".join(
+        option.format(host=host, port=port) for option in _PROXY_NETWORK_OPTIONS
+    )
+    return f"--network=pasta:{options}"
+
+
+def _proxy_variables(proxy: str | None) -> dict[str, str]:
+    """Return the variables that send an install's downloads through `proxy`.
+
+    Every package manager of the repository's toolchain reads one of them, so
+    none fetches anything without the proxy, and `NO_PROXY` is empty because
+    nothing is reachable but the proxy itself.
+    """
+    if proxy is None:
+        return {}
+    return {
+        "HTTP_PROXY": proxy,
+        "HTTPS_PROXY": proxy,
+        "ALL_PROXY": proxy,
+        "NO_PROXY": "",
+    }
+
+
+def _proxy_option_names() -> tuple[str, ...]:
+    """Return the pasta options `_PROXY_NETWORK_OPTIONS` uses, without values."""
+    return tuple(option.partition(",")[0] for option in _PROXY_NETWORK_OPTIONS)
+
+
+def _run_pasta(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a pasta command, raising SandboxError when pasta is not installed."""
+    try:
+        return _podman_control(arguments, _PROBE_TIMEOUT_SECONDS)
+    except FileNotFoundError as error:
+        raise SandboxError(
+            "pasta is required to keep an install's network to [sandbox] "
+            "install_proxy: install passt."
+        ) from error
+
+
+def check_install_proxy(proxy: str) -> str:
+    """Return what `wonka doctor` reports of an install kept to `proxy` alone.
+
+    Raises SandboxError, with pasta's reason, when pasta is missing or knows
+    none of the options that keep the install's network to the proxy, so the
+    install stops instead of running with a wider network.
+    """
+    version = _run_pasta(["pasta", "--version"])
+    if version.returncode:
+        raise SandboxError(
+            f"pasta --version failed: {version.stderr[-_ERROR_TAIL_CHARS:].strip()}"
+        )
+    help = _run_pasta(["pasta", "--help"])
+    # Some versions exit with an error after printing their help, so only the
+    # options it lists matter.
+    listed = f"{help.stdout}{help.stderr}"
+    unknown = [name for name in _proxy_option_names() if name not in listed]
+    if unknown:
+        raise SandboxError(
+            f"pasta cannot keep an install's network to [sandbox] install_proxy "
+            f"{proxy!r}: it knows no {', '.join(unknown)}. Install a newer passt."
+        )
+    found = version.stdout.strip().splitlines()[0]
+    return f"installs reach only {proxy}, through pasta {found}"
+
+
 def check_runtime(runtime: str) -> str:
     """Return what `wonka doctor` reports of the runtime podman would run with.
 
@@ -261,7 +354,7 @@ def _sandbox_command(
         "--init",
         "--read-only",
         "--userns=keep-id",
-        _INSTALL_NETWORK if network else "--network=none",
+        _install_network(sandbox_install_proxy()) if network else "--network=none",
         *_PRIVILEGES,
         *_SANDBOX_LIMITS,
         f"--cpus={_cpu_limit()}",
@@ -425,10 +518,11 @@ def _install_command(
     issues that run its code reuse them, and need no folder of the host's
     home. A Go install fills the module cache its offline tests then read; a
     Python install may download the interpreter the repository asks for into
-    the uv cache.
+    the uv cache. With `[sandbox] install_proxy` set, the install reaches only
+    that proxy, and its downloads carry the proxy variables.
     """
     caches = install_caches(repository, toolchain)
-    variables = dict(caches.variables)
+    variables = {**_proxy_variables(sandbox_install_proxy()), **caches.variables}
     if is_rust(toolchain):
         variables |= _rust_variables(image)
     return _sandbox_command(
@@ -443,6 +537,13 @@ def _install_command(
     )
 
 
+def _stop_unless_proxy_can_be_enforced() -> None:
+    """Stop before an install whose proxy pasta cannot keep it to."""
+    proxy = sandbox_install_proxy()
+    if proxy is not None:
+        check_install_proxy(proxy)
+
+
 def install(
     repository: Path,
     image: str,
@@ -451,6 +552,7 @@ def install(
     timeout: int,
 ) -> subprocess.CompletedProcess[str]:
     """Run the toolchain's install command: the only command with a network."""
+    _stop_unless_proxy_can_be_enforced()
     arguments = _install_command(repository, image, command, timeout, toolchain)
     return _podman_run(arguments, image, timeout)
 
@@ -560,6 +662,7 @@ def attach(
     own errors need no repeating.
     """
     if install:
+        _stop_unless_proxy_can_be_enforced()
         arguments = _install_command(repository, image, command, timeout, toolchain)
     else:
         arguments = _program_command(

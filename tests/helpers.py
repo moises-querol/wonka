@@ -54,6 +54,15 @@ PYTHON_DEFAULTS = replace(toolchain.PYTHON_DEFAULTS, image=PYTHON_IMAGE, slug=CO
 GO_DEFAULTS = replace(toolchain.GO_DEFAULTS, image=GO_IMAGE, slug=CODE_SLUG)
 NODE_DEFAULTS = replace(toolchain.NODE_DEFAULTS, image=NODE_IMAGE, slug=CODE_SLUG)
 RUST_DEFAULTS = replace(toolchain.RUST_DEFAULTS, image=RUST_IMAGE, slug=CODE_SLUG)
+# What pasta answers when it can keep an install to the proxy it is given.
+PASTA_VERSION = "passt 2024_10_30.e6ffa5e"
+PASTA_HELP = (
+    "usage: pasta [OPTION]...\n"
+    "  --no-map-gw\t\tDon't map the gateway address\n"
+    "  --map-guest-addr ADDR\tMap ADDR as guest address\n"
+    "  --tcp-ports SPEC\tForward TCP ports\n"
+    "  --udp-ports SPEC\tForward UDP ports\n"
+)
 
 
 # Far above what a linear scan of a test's input takes, far below a quadratic one.

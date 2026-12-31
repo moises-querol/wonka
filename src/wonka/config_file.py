@@ -35,6 +35,7 @@ from wonka.config import (
     ServeSettings,
     Severity,
     ToolchainImage,
+    proxy_host_and_port,
 )
 from wonka.git import ASSOCIATIONS, GitHubHost, UpdateMethod, is_slug
 from wonka.providers import APIS, EFFORTS, Provider, builtin_providers
@@ -104,7 +105,12 @@ _APPLY_FIELDS = {
 _BUDGET_FIELDS = {"max_tokens_per_repository_per_day"}
 _PATH_FIELDS = {"workspace", "prompts", "database"}
 _RETENTION_FIELDS = {"clone_days", "record_days", "lessons"}
-_SANDBOX_FIELDS = {"runtime"}
+_SANDBOX_FIELDS = {"runtime", "install_proxy"}
+# What `[sandbox] install_proxy` refuses anything else with.
+_INSTALL_PROXY_FORMAT = (
+    "[sandbox] install_proxy must be an http:// or https:// URL with a port, "
+    "such as http://127.0.0.1:3128, not {value!r}."
+)
 _DEPENDENCY_FIELDS = {"new_packages", "min_age_days", "refuse_severity"}
 # The config Wonka ships: its `[retention]` table, and its `[toolchains.<name>]`
 # tables, which name each detected toolchain's image. The file's own tables
@@ -539,9 +545,20 @@ class _Parser:
         return value
 
     def sandbox(self, table: dict[str, object]) -> SandboxSettings:
-        """Read the OCI runtime, a name podman knows or a path, such as runsc."""
+        """Read the OCI runtime, a name podman knows or a path, such as runsc,
+        and the proxy the install's downloads go through, if any."""
         self.fields("[sandbox]", table, _SANDBOX_FIELDS)
-        return SandboxSettings(runtime=self.string("[sandbox]", "runtime", table))
+        proxy = self.string("[sandbox]", "install_proxy", table)
+        return SandboxSettings(
+            runtime=self.string("[sandbox]", "runtime", table),
+            install_proxy=None if proxy is None else self.proxy_url(proxy),
+        )
+
+    def proxy_url(self, value: str) -> str:
+        """Read an `http://` or `https://` URL with a host and a port."""
+        if proxy_host_and_port(value) is None:
+            raise self.fail(_INSTALL_PROXY_FORMAT.format(value=value))
+        return value
 
     def dependencies(self, table: dict[str, object]) -> DependencySettings:
         where = "[dependencies]"

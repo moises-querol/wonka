@@ -16,6 +16,11 @@ own image, and never on your machine.
 - `ARCHITECTURE.md` describes that container boundary, the issue label every
   such container carries, the narrowed install network, and when Wonka may
   remove a container left behind.
+- **Route the install through a proxy.** `[sandbox]` `install_proxy` keeps an
+  install to the proxy it names, with private, link-local, and metadata
+  addresses of IPv4 and IPv6 out of reach. An install stops, rather than run
+  with a wider network, when pasta cannot enforce that. The setting's format is
+  in [Configuration](configuration.md#sandbox).
 
 ## Sandbox images
 
