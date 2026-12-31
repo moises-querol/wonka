@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from wonka.git import Comment, GitHub, IssueReference
+from wonka.git import Comment, Forge, IssueReference
 from wonka.plan import sections
 from wonka.store import HistoryRow, Outcome
 from wonka.workspace.issue import tokens
@@ -91,7 +91,7 @@ def review_rounds(reviews: Sequence[Comment]) -> int:
 
 
 def finished_rows(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     log: Log,
     plan: str | None,

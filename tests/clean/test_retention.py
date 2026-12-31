@@ -14,7 +14,7 @@ from helpers import StoredPlan, configure, issue_at, messages, read_log, write_l
 from wonka import cli, settings
 from wonka.clean import retention
 from wonka.config import RetentionSettings
-from wonka.git import IssueReference
+from wonka.git import IssueReference, Terms
 from wonka.store import Lesson, schema
 from wonka.store.sqlite import SQLiteStore
 
@@ -345,7 +345,7 @@ def test_finishing_deletes_the_clone_and_keeps_the_records_by_default(
     caches = _caches(tmp_path)
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert not folder.exists()
     assert not any(cache.exists() for cache in caches)
@@ -360,7 +360,7 @@ def test_finishing_deletes_the_caches_of_the_repository_whose_code_it_ran(
     folder = _finished_issue(tmp_path)
     write_log(folder, {**read_log(folder), "repository": "acme/gadgets"})
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert not folder.exists()
     assert not any(cache.exists() for cache in caches)
@@ -373,7 +373,7 @@ def test_finishing_with_zero_retention_forgets_the_records_too(
     configure(ZERO)
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert not folder.exists()
     assert read_log(folder) is None
@@ -387,7 +387,7 @@ def test_finishing_never_touches_an_unfinished_issue(
     configure(ZERO)
     folder = _finished_issue(tmp_path, status)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert (folder / "repo").exists()
     assert read_log(folder)["status"] == status
@@ -399,7 +399,7 @@ def test_finishing_keeps_the_clone_while_clone_days_last(
     configure("[retention]\nclone_days = 1\n")
     folder = _finished_issue(tmp_path)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert (folder / "repo").exists()
 
@@ -410,16 +410,16 @@ def test_a_merge_is_learned_from_before_its_clone_goes(
     folder = _finished_issue(tmp_path, "merged")
     seen: list[bool] = []
 
-    def learn(workspace: object, log: object) -> bool:
+    def learn(workspace: object, log: object, terms: Terms) -> bool:
         seen.append((folder / "repo").exists())
         return len(seen) > 1
 
     monkeypatch.setattr(retention, "learn_merged", learn)
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
     assert (folder / "repo").exists()
 
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
     assert seen == [True, True]
     assert not folder.exists()
 
@@ -437,7 +437,7 @@ def test_a_failed_deletion_while_finishing_is_logged_and_left_to_clean(
         raise PermissionError(f"Permission denied: {path}")
 
     monkeypatch.setattr(shutil, "rmtree", refuse)
-    retention.finish(issue_at(folder))
+    retention.finish(issue_at(folder), github.terms)
 
     assert folder.exists()
     assert read_log(folder)["status"] == "closed"

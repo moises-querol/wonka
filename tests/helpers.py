@@ -378,7 +378,7 @@ def issue_at(folder: Path) -> IssueWorkspace:
         folder.parent.parent.name,
         folder.parent.name,
         int(folder.name),
-        settings.github_host(),
+        settings.code_host(),
     )
     return IssueWorkspace.for_issue(
         folder.parents[2], folder.parents[2] / DATABASE, reference
@@ -407,8 +407,7 @@ class StoredPlan:
             return self.issue_url
         reference = self.workspace.issue
         return (
-            f"{settings.github_host().web_url}/{reference.slug}/issues/"
-            f"{reference.number}"
+            f"{settings.code_host().web_url}/{reference.slug}/issues/{reference.number}"
         )
 
     def __str__(self) -> str:

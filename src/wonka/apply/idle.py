@@ -9,7 +9,7 @@ from wonka.apply.comments import CommentCheck
 from wonka.apply.draft import awaits_green, measure, merge, no_checks_passed, release
 from wonka.apply.ending import record_merge
 from wonka.apply.learn import learn_merged
-from wonka.git import Check, GitHub, PullRequest, Repository
+from wonka.git import Check, Forge, PullRequest, Repository
 from wonka.workspace.issue import IssueLog
 
 _NO_REASON = "GitHub gives no reason."
@@ -32,7 +32,7 @@ def _green(
 
 
 def report_idle(
-    github: GitHub,
+    github: Forge,
     repository: Repository,
     slug: str,
     pull_request: PullRequest | None,
@@ -65,7 +65,7 @@ def report_idle(
     merged = merge(github, repository, slug, pull_request, log, passed, plan)
     if merged == "merged":
         print(f"Merged the pull request: {url}")
-        learn_merged(log.workspace, log)
+        learn_merged(log.workspace, log, github.terms)
         record_merge(github, log.workspace, log)
         return
     if merged == "queued":

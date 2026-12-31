@@ -21,7 +21,7 @@ from wonka.apply.publish import commit_work
 from wonka.apply.rebase import resolve_conflicts
 from wonka.apply.rounds import run_tests
 from wonka.apply.work import DailyBudgetError, Work, failed_outcome
-from wonka.git import Issue, PullRequest, Repository
+from wonka.git import Issue, PullRequest, Repository, Terms
 from wonka.providers import ModelSettings
 from wonka.redact import log_tail
 from wonka.toolchain import Toolchain
@@ -76,6 +76,7 @@ def update_stuck(
     cancelled: Callable[[], bool],
     pull_request: PullRequest | None,
     comments: CommentCheck,
+    terms: Terms,
 ) -> int:
     """Resolve the branch's conflicts, run the tests, and push when they pass.
 
@@ -91,6 +92,7 @@ def update_stuck(
         checks=(),
         models=models,
         cancelled=cancelled,
+        terms=terms,
         installed={toolchain.folder for toolchain in toolchains},
     )
     try:

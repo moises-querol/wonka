@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Literal, cast
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.store.store import Lesson, LessonOrigin
 from wonka.workspace.log import LessonKind
 
@@ -33,7 +33,7 @@ _INSERT = (
 )
 
 
-def _lesson(row: Sequence[object], host: GitHubHost) -> Lesson:
+def _lesson(row: Sequence[object], host: Host) -> Lesson:
     _, text, origin, owner, name, number, url = row
     source = (
         None
@@ -48,7 +48,7 @@ def read(
     names: tuple[str, str, str],
     kind: LessonKind,
     status: LessonStatus,
-    host: GitHubHost,
+    host: Host,
 ) -> list[tuple[int, Lesson]]:
     """Each lesson of the repository's host, owner, and name, with its id."""
     rows = connection.execute(_READ + _ORDER[status], (*names, kind, status)).fetchall()

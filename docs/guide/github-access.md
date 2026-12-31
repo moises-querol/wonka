@@ -1,5 +1,7 @@
 # GitHub access
 
+This page gives the GitHub details Wonka needs today.
+
 ## Tokens
 
 A token needs:

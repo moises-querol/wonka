@@ -128,7 +128,7 @@ def test_workers_rejects_a_non_positive_integer(
     def unexpected(*args: object) -> None:
         raise AssertionError("work built a GitHub client")
 
-    monkeypatch.setattr(work_command, "GitHub", unexpected)
+    monkeypatch.setattr(work_command, "forge", unexpected)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["work", "--workers", workers])

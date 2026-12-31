@@ -5,7 +5,7 @@ import re
 import pytest
 
 from wonka.git import (
-    GitHubHost,
+    Host,
     IssueReference,
     RepositoryReference,
 )
@@ -34,15 +34,15 @@ def test_parse_issue_url() -> None:
     ],
 )
 def test_parse_rejects_other_urls(url: str) -> None:
-    with pytest.raises(ValueError, match="Not a GitHub issue URL"):
+    with pytest.raises(ValueError, match="Not an issue URL on"):
         IssueReference.parse(url)
 
 
-GITHUB_COM = GitHubHost()
-ENTERPRISE = GitHubHost("https://github.example.com")
+DEFAULT_HOST = Host()
+ENTERPRISE = Host("https://github.example.com")
 # An enterprise host served under a path of its web server.
-PREFIXED = GitHubHost("https://acme.example.com/github")
-HOSTS = [GITHUB_COM, ENTERPRISE, PREFIXED]
+PREFIXED = Host("https://acme.example.com/github")
+HOSTS = [DEFAULT_HOST, ENTERPRISE, PREFIXED]
 
 
 @pytest.mark.parametrize("host", HOSTS, ids=lambda host: host.web_url)
@@ -57,7 +57,7 @@ HOSTS = [GITHUB_COM, ENTERPRISE, PREFIXED]
     ],
 )
 def test_read_issue_in_short_form_or_as_a_url_on_the_host(
-    host: GitHubHost, text: str
+    host: Host, text: str
 ) -> None:
     reference = IssueReference.read(text.format(web_url=host.web_url), host)
 
@@ -103,7 +103,7 @@ def test_read_issue_refuses_other_text_naming_both_forms(text: str) -> None:
     ],
 )
 def test_read_repository_in_short_form_or_as_a_url_on_the_host(
-    host: GitHubHost, text: str
+    host: Host, text: str
 ) -> None:
     reference = RepositoryReference.read(text.format(web_url=host.web_url), host)
 

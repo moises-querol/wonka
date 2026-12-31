@@ -18,16 +18,16 @@ from queue import Queue
 from typing import cast
 
 from wonka import sandbox
-from wonka.git import GitError, GitHub, IssueReference
+from wonka.git import GitError, IssueReference
 from wonka.model_errors import explained
 from wonka.output import about, print_at, print_warning
 from wonka.serve.base import base_delivery, marker_label
 from wonka.serve.conditions import observations
-from wonka.serve.events import Payload, Router, payload_slug, signed
+from wonka.serve.events import Payload, Router, payload_slug
 from wonka.serve.store import Delivery, DeliveryStore, delivery_id
 from wonka.settings import (
     base_branch,
-    github_account,
+    forge,
     label,
     prefix,
     serve_address,
@@ -262,6 +262,7 @@ class Receiver:
         conditions: Callable[[], Store] = workspace_store,
     ) -> None:
         self.secret = secret
+        self.forge = router.forge
         self.router = router
         self.queue = queue
         self.store = store
@@ -284,7 +285,7 @@ class Receiver:
         if self.stopping.is_set():
             self.report(event, "refused: the server is shutting down", logging.WARNING)
             return HTTPStatus.SERVICE_UNAVAILABLE
-        if not signed(self.secret, body, signature):
+        if not self.forge.signed(self.secret, body, signature):
             self.report(event, "refused: missing or wrong signature", logging.WARNING)
             return HTTPStatus.UNAUTHORIZED
         try:
@@ -418,7 +419,7 @@ class Receiver:
         ]
         if not references:
             outcome = base_delivery(
-                self.router.github,
+                self.router.forge,
                 payload,
                 self.router.base,
                 marker_label(status_label_prefix()),
@@ -489,11 +490,12 @@ class _Handler(BaseHTTPRequestHandler):
         if length is None:
             self._answer(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return
+        forge = cast(Server, self.server).receiver.forge
         status = cast(Server, self.server).receiver.deliver(
-            self.headers.get("X-GitHub-Event", ""),
-            self.headers.get("X-Hub-Signature-256", ""),
+            self.headers.get(forge.event_header, ""),
+            self.headers.get(forge.signature_header, ""),
             self.rfile.read(length),
-            self.headers.get("X-GitHub-Delivery", ""),
+            self.headers.get(forge.delivery_header, ""),
         )
         self._answer(status)
 
@@ -534,7 +536,7 @@ def run(args: argparse.Namespace) -> int:
         )
         return 1
     sandbox.remove_leftover_containers()
-    github = GitHub(github_account())
+    github = forge()
     router = Router(
         github,
         label(),

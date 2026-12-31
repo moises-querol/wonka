@@ -10,7 +10,7 @@ from fake_github import FakeGitHub
 from helpers import issue_at, read_log, stored_history, write_log
 
 from wonka.apply.ending import record_ending
-from wonka.git import GitError, GitHub
+from wonka.git import Forge, GitError
 from wonka.store import HistoryRow
 from wonka.workspace.issue import IssueLog, IssueWorkspace
 
@@ -40,7 +40,7 @@ def folder(tmp_path: Path) -> Path:
 def _record(github: FakeGitHub, folder: Path, *, progress: bool = True) -> object:
     workspace = issue_at(folder)
     log = IssueLog(workspace, cast(Any, workspace.read_log()), progress=progress)
-    return record_ending(cast(GitHub, github), workspace, log)
+    return record_ending(cast(Forge, github), workspace, log)
 
 
 def _history(folder: Path) -> list[HistoryRow]:
@@ -109,7 +109,7 @@ def test_a_merge_is_not_recorded_until_its_lessons_are_learned(
     github.pull_request_states[7] = "merged"
     learned: list[bool] = []
 
-    def learn(workspace: object, log: object) -> bool:
+    def learn(workspace: object, log: object, terms: object) -> bool:
         learned.append(True)
         return len(learned) > 1
 

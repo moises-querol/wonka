@@ -36,7 +36,7 @@ from wonka.git import (
     Account,
     Check,
     Comment,
-    GitHub,
+    Forge,
     Issue,
     IssueReference,
     PullRequest,
@@ -62,9 +62,9 @@ from wonka.serve.base import marker_label
 from wonka.settings import (
     base_branch,
     branch_update,
+    code_host,
     command_timeout,
-    github_account,
-    github_host,
+    forge,
     issue_workspace,
     max_bot_runs,
     model_settings,
@@ -145,7 +145,7 @@ def plan_hash(plan: str) -> str:
 
 
 def _skips_baseline(
-    github: GitHub, reference: IssueReference, issue: Issue | None
+    github: Forge, reference: IssueReference, issue: Issue | None
 ) -> bool:
     """Whether the issue's marker says the base branch's own checks fail.
 
@@ -269,7 +269,7 @@ def _trigger(
     return "conflicts" if conflicted else None
 
 
-def _finished(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> bool:
+def _finished(github: Forge, workspace: IssueWorkspace, log: IssueLog) -> bool:
     """Check a recorded pull request before touching the clone.
 
     Return whether the issue is finished, or its pull request waits in the
@@ -327,7 +327,7 @@ def _finish_run(
 
 
 def _amend_plan(
-    github: GitHub,
+    github: Forge,
     workspace: IssueWorkspace,
     log: IssueLog,
     model: ModelSettings,
@@ -370,9 +370,9 @@ def _apply(workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool) -
 def _apply_run(
     workspace: IssueWorkspace, log: IssueLog, plan: str, waiting: bool
 ) -> int:
-    reference = IssueReference.parse(log.data["issue"]["url"], github_host())
-    account = github_account()
-    github = GitHub(account)
+    reference = IssueReference.parse(log.data["issue"]["url"], code_host())
+    github = forge()
+    account = github.account
     # Most calls find nothing to do: checking is not progress on the issue.
     log.touch = False
     if _finished(github, workspace, log):
@@ -512,6 +512,7 @@ def _apply_run(
             cancelled=cancelled,
             pull_request=pull_request,
             comments=comments,
+            terms=github.terms,
         )
     # The run works on the branch updated with the base, as `branch_update`
     # says, and sets up the toolchains the updated files name. An update that
@@ -553,6 +554,7 @@ def _apply_run(
         checks=ci.failed,
         models=models,
         cancelled=cancelled,
+        terms=github.terms,
         installed={toolchain.folder for toolchain in toolchains},
     )
     try:
@@ -695,8 +697,8 @@ def _without_steps(plan: str, edit: str) -> bool:
 
 @explained
 def run(args: argparse.Namespace) -> int:
-    reference = IssueReference.read(args.issue, github_host())
+    reference = IssueReference.read(args.issue, code_host())
     with workspace_store().hold(reference):
         code = apply_held(reference)
-        finish(issue_workspace(reference))
+        finish(issue_workspace(reference), forge().terms)
         return code

@@ -14,8 +14,8 @@ from wonka.bot import REPLY_MARKER, is_command
 from wonka.git import (
     Account,
     Comment,
+    Forge,
     GitError,
-    GitHub,
     Issue,
     IssueReference,
     Repository,
@@ -43,10 +43,10 @@ from wonka.repository_settings import Loaded, configure, record, report
 from wonka.settings import (
     agent_timeout,
     base_branch,
+    code_host,
     code_repositories,
     command_timeout,
-    github_account,
-    github_host,
+    forge,
     issue_workspace,
     model_settings,
     repository_scope,
@@ -210,8 +210,7 @@ def plan_issue(reference: IssueReference) -> str:
 
     The issue is read first, so a wrong URL leaves no folder behind.
     """
-    account = github_account()
-    github = GitHub(account)
+    github = forge()
     issue = github.issue(reference)
     with workspace_store().hold(reference), repository_scope():
         try:
@@ -227,13 +226,13 @@ def plan_held(reference: IssueReference, guidance: Comment | None = None) -> str
 
     `guidance` is a person's `/wonka plan` comment for the planning agent.
     """
-    github = GitHub(github_account())
+    github = forge()
     with repository_scope():
         return _write_plan(reference, github.issue(reference), github, guidance)
 
 
 def _warn_uncovered(
-    github: GitHub, slug: str, toolchains: Sequence[toolchain.Toolchain]
+    github: Forge, slug: str, toolchains: Sequence[toolchain.Toolchain]
 ) -> None:
     """Warn about a language of the repository that none of its toolchains runs.
 
@@ -356,7 +355,7 @@ def _check(plan: str, slugs: Sequence[str], own: str) -> str | None:
 def _write_plan(
     reference: IssueReference,
     issue: Issue,
-    github: GitHub,
+    github: Forge,
     guidance: Comment | None,
 ) -> str:
     account = github.account
@@ -434,7 +433,10 @@ def _write_plan(
         plan = run_agent(
             name="planning",
             model=ModelFactory.create(model),
-            system_prompt=f"{prompts.load('plan.md')}\n\n{instructions(folders)}",
+            system_prompt=(
+                f"{prompts.load('plan.md', terms=github.terms)}"
+                f"\n\n{instructions(folders)}"
+            ),
             tools=reading_tools(readable, clones=clones),
             request=_issue_text(
                 issue,
@@ -497,7 +499,7 @@ def edit_plan(reference: IssueReference) -> int:
 
 @explained
 def run(args: argparse.Namespace) -> int:
-    reference = IssueReference.read(args.issue, github_host())
+    reference = IssueReference.read(args.issue, code_host())
     if args.edit:
         return edit_plan(reference)
     plan = plan_issue(reference)

@@ -6,7 +6,7 @@ import argparse
 
 from wonka import environment
 from wonka.git import IssueReference
-from wonka.settings import github_host, issue_workspace
+from wonka.settings import code_host, issue_workspace
 
 _DEFAULT_COMMAND = ["bash"]
 # Long enough to debug, and short enough that a forgotten session frees its issue.
@@ -19,7 +19,7 @@ def run(args: argparse.Namespace) -> int:
     It holds the issue's lock, so Wonka leaves the issue alone meanwhile and
     `remove_leftover_containers` only removes the container of a killed session.
     """
-    reference = IssueReference.read(args.issue, github_host())
+    reference = IssueReference.read(args.issue, code_host())
     workspace = issue_workspace(reference)
     if not workspace.repository.is_dir():
         raise ValueError(

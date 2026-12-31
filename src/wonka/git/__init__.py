@@ -1,6 +1,8 @@
-"""Wrapper around git and the GitHub CLI.
+"""The code host and git wrappers.
 
-This package is the only place in Wonka that runs `git` or `gh`.
+This package is the only place in Wonka that runs `git` or `gh`. `Forge` is
+the interface of the host Wonka acts on; `wonka.git.github.GitHub` is its
+only implementation today.
 """
 
 from wonka.git.account import (
@@ -10,8 +12,8 @@ from wonka.git.account import (
     UnreachableError,
     UserAccount,
 )
-from wonka.git.github import GitHub
-from wonka.git.host import GITHUB_COM, GitHubHost
+from wonka.git.forge import Forge
+from wonka.git.host import DEFAULT_HOST, Host
 from wonka.git.payloads import FINAL_STATUS_STATES
 from wonka.git.process import (
     GitError,
@@ -34,12 +36,14 @@ from wonka.git.records import (
     MergeQueueState,
     PullRequest,
     PullRequestFile,
+    PullRequestState,
     PullRequestTimes,
     Pusher,
     QueueRemoval,
     RepositoryReference,
     RequiredCheck,
     ReviewThread,
+    Terms,
     Trust,
     is_slug,
 )
@@ -48,8 +52,8 @@ from wonka.git.submodules import SubmoduleChangeError, containing
 
 __all__ = [
     "ASSOCIATIONS",
+    "DEFAULT_HOST",
     "FINAL_STATUS_STATES",
-    "GITHUB_COM",
     "ISSUE_FORM",
     "REPOSITORY_FORM",
     "Account",
@@ -57,10 +61,10 @@ __all__ = [
     "Check",
     "Comment",
     "Conflict",
+    "Forge",
     "GitError",
-    "GitHub",
     "GitHubApp",
-    "GitHubHost",
+    "Host",
     "Identity",
     "Issue",
     "IssueReference",
@@ -70,6 +74,7 @@ __all__ = [
     "ProtectedChangeError",
     "PullRequest",
     "PullRequestFile",
+    "PullRequestState",
     "PullRequestTimes",
     "Pusher",
     "QueueRemoval",
@@ -78,6 +83,7 @@ __all__ = [
     "RequiredCheck",
     "ReviewThread",
     "SubmoduleChangeError",
+    "Terms",
     "Trust",
     "UnavailableError",
     "UnreachableError",

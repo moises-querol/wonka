@@ -13,7 +13,7 @@ guide](GUIDE.md).
 1. [Overview](#1-overview)
 2. [Code layout](#2-code-layout)
 3. [Configuration and models](#3-configuration-and-models)
-4. [GitHub and git](#4-github-and-git)
+4. [The forge and git](#4-the-forge-and-git)
 5. [Workspace and state](#5-workspace-and-state)
 6. [Planning](#6-planning)
 7. [Carrying out a plan](#7-carrying-out-a-plan)
@@ -31,8 +31,8 @@ guide](GUIDE.md).
 
 ## 1. Overview
 
-Wonka turns a GitHub issue into a reviewed pull request. `plan` and `apply` do
-the work on one issue; `work` and `serve` drive them for many.
+Wonka turns an issue on its code host into a reviewed pull request. `plan` and
+`apply` do the work on one issue; `work` and `serve` drive them for many.
 
 | Command | Acts on | Its part |
 | --- | --- | --- |
@@ -47,13 +47,13 @@ the work on one issue; `work` and `serve` drive them for many.
 | `setup`, `doctor` | The installation | Configure it and check it |
 
 ```text
-          GitHub (issues, pull requests, checks, comments)
+          the forge: GitHub today (issues, pull requests, checks, comments)
                ▲                              │
      git, gh   │                              │ webhooks
                │                              ▼
   ┌────────────┴───────────┐        ┌───────────────────┐
   │ git layer              │        │ serve             │
-  │ repository, GitHub     │        │ queue, workers    │
+  │ repository, forge      │        │ queue, workers    │
   └────────────▲───────────┘        └─────────┬─────────┘
                │                              │
   ┌────────────┴──────────────────────────────▼─────────┐
@@ -68,8 +68,8 @@ the work on one issue; `work` and `serve` drive them for many.
 
 - **Agents edit files; Wonka does everything else.** Planning, implementing,
   reviewing, refactoring, and resolving conflicts are tool-calling agents that
-  work on a clone. Every git and GitHub operation is Wonka's own code, in one
-  package.
+  work on a clone. Every git and code-host operation is Wonka's own code, in
+  one package.
 - **State lives in the store.** The clone, and the issue's log and the
   repository's lessons in the store, carry everything between calls. Agents
   keep no conversation between runs, so any call can resume where the last
@@ -107,7 +107,7 @@ src/wonka/          # the package
   serve/            # the `serve` command: webhooks, queue, and workers
   clean/            # the `clean` command, and retention
   status/ usage/ db/ setup/ doctor/  # the other commands
-  git/              # the only code that runs git and gh
+  git/              # the forge interface, and the only code that runs git and gh
   store/            # the only code that reads or writes Wonka's state
   workspace/        # an issue's folder, its log, and its budget
   sandbox/          # the Podman containers that run a clone's code
@@ -178,19 +178,39 @@ imports them. A test fails on any it loads.
 - A command that calls a model wraps its `run` in `model_errors.explained`,
   which turns a provider's error into the `ModelCallError` the CLI prints.
 
-## 4. GitHub and git
+## 4. The forge and git
 
 One package is the only place that runs `git` or `gh`. Commands call it; agents
 have no access to it.
 
+- `git/forge.py` declares `Forge`, the protocol of every operation Wonka runs
+  against its code host: issues, comments, labels, pull requests, reviews and
+  threads, checks and their logs, repository contents, the current user, and
+  the webhook contract.
+- The records those operations return carry no host's names. `Host` and
+  `DEFAULT_HOST` describe its address, and `PullRequest.external_id`,
+  `Check.details_url`, `Check.has_log`, `Check.integration_id`, and
+  `RequiredCheck.required_integration_id` name what they hold.
+- `GitHub` in `git/github.py`, with its `Merging`, `Pushes`, and
+  `RequiredChecks` mixins, is the only implementation today. `gh` and the
+  GitHub API stay inside `git/`.
+- `build` in `git/forge.py` is the only place that constructs a host.
+  `settings.forge()` reads the config and calls it, so a command, the server,
+  and an agent tool receive a `Forge`.
+- A new host implements `Forge`, adds its class to `build`, and adds its own
+  words to `Terms`. Nothing outside `git/` names a host, except `setup` and
+  `doctor`, which stay GitHub-only for now.
+- The forge owns its webhook headers, the check of a delivery's signature, and
+  the terms prompts use, so `serve` reads no host's header name.
+
 ### 4.1 Requests and retries
 
-- Every request to GitHub or a remote is tried up to four times, with growing,
+- Every request to the forge or a remote is tried up to four times, with growing,
   randomized waits that are longer after a rate limit.
 - Reads, pushes, and requests that repeat harmlessly are retried after any
   passing failure.
 - A `POST` or `PUT`, which could comment or merge twice, is retried only when
-  GitHub certainly did not carry it out: a rate limit, or a connection that
+  the forge certainly did not carry it out: a rate limit, or a connection that
   never opened.
 - Other failures, such as a 404 or a refused login, are raised at once.
 - A server or network failure that outlasts the retries is an `UnavailableError`. The
@@ -212,7 +232,7 @@ have no access to it.
 - A false alarm costs a `conflicts` run whose update applies without the rebase
   agent.
 
-### 4.3 The GitHub API
+### 4.3 The GitHub forge
 
 - Almost everything goes through `gh api`. Draft changes and review threads use
   GraphQL, since REST can neither change a draft nor show threads.
@@ -231,8 +251,8 @@ have no access to it.
   so they are read for such a job and no other.
 - A failed Actions job's log is cut to the part before its last error, since the
   steps after a failure say nothing about it.
-- One command, installation, and workspace work with one GitHub host, github.com
-  or an Enterprise one. References accept only URLs on that host.
+- One command, installation, and workspace work with one host, github.com or a
+  GitHub Enterprise one today. References accept only URLs on that host.
 - `.` and `..` are refused as names, since names become folders.
 - Forks are out of scope by decision: Wonka is for repositories its user can
   push to.
@@ -1322,7 +1342,7 @@ ones it replaced in the same step.
 
 `work` keeps no state of its own: what each issue needs comes from its log in
 the store, so a call can be repeated at any time. A failed issue or repository
-does not stop the others, unless GitHub is unavailable: `work/tally.py` counts the
+does not stop the others, unless the forge is unavailable: `work/tally.py` counts the
 issues in a row that met an `UnavailableError`, and stops the pass.
 
 ### 11.1 Choosing issues

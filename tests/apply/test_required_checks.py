@@ -32,7 +32,9 @@ CIRCLECI = "ci/circleci: build"
 CIRCLECI_APP = 18001
 OTHER_APP = 18002
 REQUIRED = RequiredCheck(CIRCLECI)
-CIRCLECI_PASSED = Check(20, CIRCLECI, "completed", "success", app_id=CIRCLECI_APP)
+CIRCLECI_PASSED = Check(
+    20, CIRCLECI, "completed", "success", integration_id=CIRCLECI_APP
+)
 
 
 @pytest.fixture
@@ -109,7 +111,9 @@ def test_a_required_check_of_one_app_is_met_by_a_status_an_app_posted(
     published: StoredPlan, github: FakeGitHub
 ) -> None:
     github.required = [RequiredCheck(CIRCLECI, CIRCLECI_APP)]
-    github.check_statuses = [replace(PASSED_STATUS, name=CIRCLECI, app_status=True)]
+    github.check_statuses = [
+        replace(PASSED_STATUS, name=CIRCLECI, integration_status=True)
+    ]
 
     assert cli.main(["apply", str(published)]) == 0
 
@@ -120,7 +124,7 @@ def test_a_required_check_of_one_app_is_not_met_by_another_app_or_a_person(
     published: StoredPlan, github: FakeGitHub
 ) -> None:
     github.required = [RequiredCheck(CIRCLECI, CIRCLECI_APP)]
-    github.check_runs = [replace(CIRCLECI_PASSED, app_id=OTHER_APP)]
+    github.check_runs = [replace(CIRCLECI_PASSED, integration_id=OTHER_APP)]
     github.check_statuses = [replace(PASSED_STATUS, name=CIRCLECI)]
 
     assert cli.main(["apply", str(published)]) == 0

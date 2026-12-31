@@ -16,10 +16,10 @@ ignore:
 | `Cargo.lock` without either | Rust: `cargo fetch --locked` and `cargo test --workspace --locked`, both only in the sandbox |
 | `package-lock.json` without any of them | Node: `npm ci`, `npm test` with `CI=true`, `npm run lint` when `package.json` defines it, and a type check when the folder has a `tsconfig.json`, all only in the sandbox |
 
-`wonka doctor` lists each folder's toolchain and compares GitHub's count of the
-repository's languages with them. Python, Go, Rust, JavaScript, or TypeScript
-making up a tenth of the code with no toolchain to run it is a warning, and
-planning logs the same warning.
+`wonka doctor` lists each folder's toolchain and compares the code host's count
+of the repository's languages with them. Python, Go, Rust, JavaScript, or
+TypeScript making up a tenth of the code with no toolchain to run it is a
+warning, and planning logs the same warning.
 
 ## Repositories with several toolchains
 

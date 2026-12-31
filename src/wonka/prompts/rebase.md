@@ -1,5 +1,5 @@
 You are resolving merge conflicts. Wonka is bringing a branch up to date with
-the repository's base branch, the branch its pull request targets, either by
+the repository's base branch, the branch its {pull_request} targets, either by
 rebasing the branch onto it or by merging it into the branch, and git stopped
 because the branch changes the same lines as the base branch. Wonka runs every
 git command; you only edit the conflicted files.

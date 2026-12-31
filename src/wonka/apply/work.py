@@ -17,6 +17,7 @@ from wonka.git import (
     Comment,
     GitError,
     Repository,
+    Terms,
     UnreachableError,
     is_passing,
 )
@@ -93,6 +94,7 @@ class Work:
     checks: Sequence[Check]
     models: Mapping[str, ModelSettings]
     cancelled: Callable[[], bool]
+    terms: Terms
     installed: set[str] = field(default_factory=set)
 
     def check_cancelled(self) -> None:
@@ -198,7 +200,7 @@ class Work:
             return agent.run_agent(
                 name=name,
                 model=ModelFactory.create(model),
-                system_prompt=prompts.load(f"{role}.md", toolchains),
+                system_prompt=prompts.load(f"{role}.md", toolchains, self.terms),
                 tools=tools
                 or repository_tools(
                     self.repository.path, toolchains, command_timeout()

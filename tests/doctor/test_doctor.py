@@ -230,6 +230,16 @@ def test_user_identity_names_its_authentication_source(
     assert f"octocat ({source})" in capsys.readouterr().out
 
 
+def test_identity_uses_the_forge_from_the_factory(
+    diagnostics: FakeGitHub,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    diagnostics.current_login = "factory-user"
+
+    assert cli.main(["doctor"]) == 0
+    assert "factory-user" in capsys.readouterr().out
+
+
 def test_identity_and_debug_output_redact_every_known_secret(
     diagnostics: FakeGitHub,
     monkeypatch: pytest.MonkeyPatch,

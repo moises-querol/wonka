@@ -6,7 +6,7 @@ import pytest
 from fake_github import FakeGitHub
 
 from wonka.apply.history import finished_rows, model_tokens, working_time
-from wonka.git import GitHub, IssueReference
+from wonka.git import Forge, IssueReference
 from wonka.workspace.log import Log
 
 SLUG = "acme/widgets"
@@ -90,7 +90,7 @@ def test_an_ended_pull_request_gives_one_row_per_model(
 ) -> None:
     github.pull_request_states[11] = state
 
-    [row] = finished_rows(cast(GitHub, github), ISSUE, cast(Log, _log(11)), None)
+    [row] = finished_rows(cast(Forge, github), ISSUE, cast(Log, _log(11)), None)
 
     assert (row.slug, row.number, row.model, row.outcome) == (
         SLUG,
@@ -108,4 +108,4 @@ def test_an_open_or_missing_pull_request_gives_no_row(github: FakeGitHub) -> Non
     github.pull_request_states[11] = "open"
 
     for log in (_log(11), _log(None)):
-        assert finished_rows(cast(GitHub, github), ISSUE, cast(Log, log), None) == []
+        assert finished_rows(cast(Forge, github), ISSUE, cast(Log, log), None) == []

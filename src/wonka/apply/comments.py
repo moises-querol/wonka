@@ -14,7 +14,7 @@ from wonka import prompts
 from wonka.agent import complete
 from wonka.apply.coderabbit import expand_scenario_links
 from wonka.bot import REPLY_MARKER, addressed_to_bots, is_command, mentions
-from wonka.git import Comment, GitHub, PullRequest, Trust
+from wonka.git import Comment, Forge, PullRequest, Terms, Trust
 from wonka.models import ModelFactory
 from wonka.providers import ModelSettings
 from wonka.workspace.issue import IssueLog, record_times
@@ -86,7 +86,7 @@ def new_comments(
 
 
 def triage(
-    model: BaseChatModel, comments: Sequence[Comment]
+    model: BaseChatModel, comments: Sequence[Comment], terms: Terms | None = None
 ) -> tuple[list[Comment], list[Comment], dict[str, object]]:
     """Split comments into those that ask for something and those that do not.
 
@@ -102,7 +102,9 @@ def triage(
         for number, comment in enumerate(comments, start=1)
     )
     text, usage = complete(
-        model=model, system_prompt=prompts.load("triage.md"), request=numbered
+        model=model,
+        system_prompt=prompts.load("triage.md", terms=terms),
+        request=numbered,
     )
     skip = {
         int(match[1])
@@ -136,7 +138,7 @@ def mark_checked(
 
 def check_comments(
     *,
-    github: GitHub,
+    github: Forge,
     model: ModelSettings,
     slug: str,
     pull_request: PullRequest | None,
@@ -165,7 +167,9 @@ def check_comments(
     # No run exists yet to save the call into; the next one keeps it.
     call = new_model_call("triage", model)
     with record_times(call, lambda: None):
-        actionable, skipped, call["usage"] = triage(ModelFactory.create(model), found)
+        actionable, skipped, call["usage"] = triage(
+            ModelFactory.create(model), found, github.terms
+        )
     name = github.account.name()
     addressed = [comment for comment in skipped if mentions(comment.body, name)]
     if addressed:

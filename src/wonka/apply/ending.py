@@ -12,7 +12,7 @@ from typing import Literal
 
 from wonka.apply.history import finished_rows
 from wonka.clean import retention
-from wonka.git import AppError, GitError, GitHub
+from wonka.git import AppError, Forge, GitError
 from wonka.output import print_warning
 from wonka.profiles import read_merged_profile
 from wonka.workspace.issue import IssueLog, IssueWorkspace
@@ -23,7 +23,7 @@ Ending = Literal["open", "merged", "closed"]
 
 
 def record_ending(
-    github: GitHub, workspace: IssueWorkspace, log: IssueLog
+    github: Forge, workspace: IssueWorkspace, log: IssueLog
 ) -> Ending | None:
     """Record how the issue's recorded pull request ended, and return it.
 
@@ -41,7 +41,7 @@ def record_ending(
         raise ValueError(f"{workspace.issue.url} records no pull request.")
     status = log.data.get("status")
     if status == "merged":
-        retention.learn_merged(workspace, log)
+        retention.learn_merged(workspace, log, github.terms)
         record_merge(github, workspace, log)
         return "merged"
     state = github.pull_request_state(log.code_slug, recorded["number"])
@@ -57,20 +57,20 @@ def record_ending(
     profile = read_merged_profile(
         github, log.code_slug, recorded["number"], workspace.root
     )
-    if profile is None or not retention.learn_merged(workspace, log):
+    if profile is None or not retention.learn_merged(workspace, log, github.terms):
         return None
     log.set(status="merged", merged=profile)
     record_merge(github, workspace, log)
     return "merged"
 
 
-def record_merge(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> None:
+def record_merge(github: Forge, workspace: IssueWorkspace, log: IssueLog) -> None:
     """Finish a merge the log records: write its history rows, close the issue."""
     _record_history(github, workspace, log)
     close_issue(github, workspace, log)
 
 
-def close_issue(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> None:
+def close_issue(github: Forge, workspace: IssueWorkspace, log: IssueLog) -> None:
     """Close the issue a merged pull request finished, if it is still open.
 
     GitHub closes it from the pull request's closing keyword, but not always.
@@ -90,7 +90,7 @@ def close_issue(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> Non
     log.set(issue_closed=True)
 
 
-def _record_history(github: GitHub, workspace: IssueWorkspace, log: IssueLog) -> None:
+def _record_history(github: Forge, workspace: IssueWorkspace, log: IssueLog) -> None:
     """Write the issue's history rows, one per model, from its ended log.
 
     A failure is logged only: it never undoes the ending, and a later call

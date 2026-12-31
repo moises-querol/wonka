@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from wonka.git import GITHUB_COM, GitHubHost
+from wonka.git import DEFAULT_HOST, Host
 from wonka.store import schema
 from wonka.store.store import Store
 
@@ -69,7 +69,7 @@ class SQLiteBase(Store):
     """
 
     def __init__(
-        self, path: Path, host: GitHubHost = GITHUB_COM, locks: Path | None = None
+        self, path: Path, host: Host = DEFAULT_HOST, locks: Path | None = None
     ) -> None:
         self.path = path
         self.host = host
@@ -91,7 +91,7 @@ class SQLiteBase(Store):
     def __setstate__(self, state: dict[str, object]) -> None:
         self.__init__(
             cast(Path, state["path"]),
-            cast(GitHubHost, state["host"]),
+            cast(Host, state["host"]),
             cast(Path, state["locks"]),
         )
 

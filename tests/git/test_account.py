@@ -27,15 +27,16 @@ from wonka import cli, settings
 from wonka.apply import command as apply_command
 from wonka.git import (
     AppError,
-    GitHub,
     GitHubApp,
-    GitHubHost,
+    Host,
     Identity,
     UnreachableError,
     UserAccount,
     account,
     repository,
 )
+from wonka.git import forge as git_forge
+from wonka.git.github import GitHub
 
 NOW = 1_800_000_000.0
 TOKEN_LIFETIME = 3600
@@ -131,7 +132,7 @@ def app_settings(
     """Set both App settings, with GitHub's answers canned."""
     configure(f'[github]\napp_id = 123\napp_key_file = "{key_file}"\n')
     monkeypatch.setattr(
-        settings, "GitHubApp", partial(GitHubApp, transport=api, clock=clock)
+        git_forge, "GitHubApp", partial(GitHubApp, transport=api, clock=clock)
     )
 
 
@@ -190,7 +191,7 @@ def test_an_app_not_installed_for_the_owner_is_named(app: GitHubApp) -> None:
 def test_enterprise_app_uses_its_api_token_email_and_installation_url(
     key_file: Path, api: FakeApi, clock: FakeClock
 ) -> None:
-    host = GitHubHost("https://octocorp.ghe.com")
+    host = Host("https://octocorp.ghe.com")
     api.base_url = "https://api.octocorp.ghe.com"
     app = GitHubApp("123", key_file, transport=api, clock=clock, host=host)
 
@@ -214,7 +215,7 @@ def test_enterprise_app_uses_its_api_token_email_and_installation_url(
 def test_enterprise_app_uses_the_ghes_api_path(
     key_file: Path, api: FakeApi, clock: FakeClock
 ) -> None:
-    host = GitHubHost("https://ghe.example.com")
+    host = Host("https://ghe.example.com")
     api.base_url = "https://ghe.example.com/api/v3"
     app = GitHubApp("123", key_file, transport=api, clock=clock, host=host)
 
@@ -382,11 +383,7 @@ def test_an_app_run_commits_signs_and_authenticates_as_the_app(
         return real_run(arguments, **options)
 
     monkeypatch.setattr(repository, "run", recording_run)
-    monkeypatch.setattr(
-        apply_command,
-        "GitHub",
-        lambda account: setattr(github, "account", account) or github,
-    )
+    monkeypatch.setattr(apply_command, "forge", lambda: github)
     assert cli.main(["plan", planned_issue, "--debug"]) == 0
     plan = StoredPlan(tmp_path / "workspace" / "acme" / "widgets" / "42")
     agent_runs.script = [writes("feature.py"), verdict(), lambda tools: "Clean."]

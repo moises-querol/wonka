@@ -14,7 +14,7 @@ from wonka.config import DRAFT_MODES, AppCredentials, Config
 from wonka.config_file import PROFILES_FOLDER, load_config
 from wonka.doctor import command as doctor
 from wonka.doctor.checklist import Checklist
-from wonka.git import GITHUB_COM, ISSUE_FORM, GitError, GitHubHost, process
+from wonka.git import DEFAULT_HOST, ISSUE_FORM, GitError, Host, process
 from wonka.providers import builtin_providers
 from wonka.setup.files import (
     PROFILES_EXAMPLE,
@@ -52,11 +52,11 @@ STEPS = ("GitHub login", "Model", "Pull requests", "Repositories", "Background")
 WEBHOOK_SECRET = "WONKA_WEBHOOK_SECRET"  # noqa: S105 - a variable's name
 
 
-def _host(loaded: Config | None) -> GitHubHost:
-    return loaded.github.host if loaded is not None else GITHUB_COM
+def _host(loaded: Config | None) -> Host:
+    return loaded.github.host if loaded is not None else DEFAULT_HOST
 
 
-def github_login(host: GitHubHost) -> bool:
+def github_login(host: Host) -> bool:
     """Whether `host` needs no login: its token is set or `gh` is signed in."""
     # `gh` also reads this older name of the enterprise variable.
     aliases = ("GITHUB_ENTERPRISE_TOKEN",) if host.enterprise else ()
@@ -88,7 +88,7 @@ def needs_setup() -> bool:
     return loaded.github.app is None and not github_login(loaded.github.host)
 
 
-def create_label(slug: str, label: str, host: GitHubHost) -> str:
+def create_label(slug: str, label: str, host: Host) -> str:
     """Create one repository's label and report what happened, never a key."""
     target = f"{host.hostname}/{slug}" if host.enterprise else slug
     try:
@@ -142,7 +142,7 @@ def _listed_repositories(loaded: Config | None) -> list[str]:
 
 
 def _ask_login(
-    ask: Prompts, host: GitHubHost, app: AppCredentials | None
+    ask: Prompts, host: Host, app: AppCredentials | None
 ) -> tuple[str, str, bool]:
     """Ask how Wonka signs in; return the App's ID and key file, and if it is dropped.
 

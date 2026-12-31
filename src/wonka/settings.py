@@ -38,13 +38,13 @@ from wonka.config import (
 from wonka.config_file import ConfigError, load_config
 from wonka.git import (
     Account,
-    GitHubApp,
-    GitHubHost,
+    Forge,
+    Host,
     IssueReference,
     Trust,
     UpdateMethod,
-    UserAccount,
 )
+from wonka.git.forge import account, build
 from wonka.providers import ModelSettings
 from wonka.store import DATABASE, Store, open_store
 from wonka.workspace.issue import IssueWorkspace
@@ -77,8 +77,8 @@ def load_home_env() -> None:
             os.environ[name] = value
 
 
-def github_host() -> GitHubHost:
-    """Return the GitHub host of `[github]` `url`, github.com by default."""
+def code_host() -> Host:
+    """Return the code host of `[github]` `url`, the default host otherwise."""
     return config().github.host
 
 
@@ -166,9 +166,17 @@ def github_account() -> Account:
     """Return the GitHub App of `[github]` when it names one, else the user."""
     github = config().github
     app = github.app
-    if app is None:
-        return UserAccount(bot.identity(github.commit_email_domain), github.host)
-    return GitHubApp(app.app_id, app.key_file, host=github.host)
+    return account(
+        bot.identity(github.commit_email_domain),
+        github.host,
+        app_id=app.app_id if app else None,
+        key_file=app.key_file if app else None,
+    )
+
+
+def forge() -> Forge:
+    """Return the forge Wonka acts on, as `[github]`'s account acts on it."""
+    return build(github_account())
 
 
 def max_rounds() -> int:
@@ -467,7 +475,7 @@ def issue_workspace(reference: IssueReference) -> IssueWorkspace:
 
 def workspace_store() -> Store:
     """Return the store of the configured workspace and database."""
-    return open_store(workspace_root(), database_path(), github_host())
+    return open_store(workspace_root(), database_path(), code_host())
 
 
 def prompts_root() -> Path:

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from wonka import settings
 from wonka.config import ROLES, Config, GitHubSettings, RepositoryFile, SettingSource
-from wonka.git import GitError, GitHub, Repository
+from wonka.git import Forge, GitError, Repository
 from wonka.git.committed import CommittedFile
 from wonka.repository_config import (
     FILE_NAMES,
@@ -86,7 +86,7 @@ def load(repository: Repository, slug: str, config: Config) -> Loaded:
     )
 
 
-def load_remote(github: GitHub, slug: str, branch: str, config: Config) -> Loaded:
+def load_remote(github: Forge, slug: str, branch: str, config: Config) -> Loaded:
     """Read and validate the file at the root of a branch, through GitHub's API.
 
     `wonka doctor` uses it, which has no clone.
@@ -116,7 +116,7 @@ def load_remote(github: GitHub, slug: str, branch: str, config: Config) -> Loade
     )
 
 
-def _has_branch(github: GitHub, slug: str, branch: str) -> bool:
+def _has_branch(github: Forge, slug: str, branch: str) -> bool:
     try:
         github.latest_commit(slug, branch)
     except GitError:
@@ -271,7 +271,7 @@ def record(
 
 
 def report(
-    github: GitHub, log: LogFields, loaded: Loaded, slug: str, number: int
+    github: Forge, log: LogFields, loaded: Loaded, slug: str, number: int
 ) -> None:
     """Comment the file's validation errors on an issue or pull request, once.
 

@@ -1,22 +1,20 @@
-"""Which issues a GitHub webhook delivery concerns, and whether it came from GitHub.
+"""Which issues a webhook delivery concerns, and whether it belongs to Wonka.
 
 A delivery's payload is untrusted: only the event's name, the repository,
 issue or pull request numbers, comment ids, branches, commits, and whether
 a person sent it are read from it, and the states `conditions` parses.
-Cancellation is verified against the current comment on GitHub; the step
-reads everything else from GitHub, as `work` does.
+Cancellation is verified against the current comment on the forge; the step
+reads everything else from the forge, as `work` does.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from wonka.apply.cancel import is_cancel
-from wonka.git import FINAL_STATUS_STATES, GitHub, IssueReference, is_slug
+from wonka.git import FINAL_STATUS_STATES, Forge, IssueReference, is_slug
 from wonka.plan.sections import filed_pieces
 from wonka.settings import issue_workspace, trust
 from wonka.targets import (
@@ -29,14 +27,8 @@ from wonka.targets import (
 from wonka.workspace.log import handled_commands
 
 Payload = dict[str, Any]
-# The account type GitHub gives a person, as opposed to a bot or organization.
+# The account type the host gives a person, as opposed to a bot or organization.
 _PERSON = "User"
-
-
-def signed(secret: str, body: bytes, signature: str) -> bool:
-    """Whether `X-Hub-Signature-256` is the body's HMAC under the secret."""
-    digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(f"sha256={digest}", signature)
 
 
 @dataclass(frozen=True)
@@ -48,14 +40,14 @@ class Router:
     for the repository's default branch.
     """
 
-    github: GitHub
+    forge: Forge
     label: str
     prefix: str
     base: str | None
     in_review: Callable[[str], list[IssueReference]]
 
     def cancels(self, event: str, payload: Payload, reference: IssueReference) -> bool:
-        """Verify a new cancel against GitHub, never the payload's claimed role."""
+        """Verify a new cancel against the forge, never the payload's claimed role."""
         if event != "issue_comment" or payload.get("action") not in (
             "created",
             "edited",
@@ -74,7 +66,7 @@ class Router:
         trusted = trust()
         return any(
             comment.id == identifier and is_cancel(comment, trusted)
-            for comment in self.github.issue_comments(place)
+            for comment in self.forge.issue_comments(place)
         )
 
     def route(self, event: str, payload: Payload) -> list[IssueReference]:
@@ -113,15 +105,16 @@ class Router:
         if event in ("pull_request_review", "pull_request_review_comment"):
             if action == "deleted":
                 return []
-            return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
+            return self.branch_issues(slug, self.forge.webhook_branch(payload))
         if event == "pull_request":
             # The issue's step records how its pull request ended, and judges
-            # a person's push to unfinished work, reading who pushed from GitHub.
+            # a person's push to unfinished work, reading who pushed from the
+            # forge.
             if action != "closed" and not (
                 action == "synchronize" and _by_person(payload)
             ):
                 return []
-            return self.branch_issues(slug, payload["pull_request"]["head"]["ref"])
+            return self.branch_issues(slug, self.forge.webhook_branch(payload))
         if event == "check_suite":
             return self._checks(slug, action, payload["check_suite"])
         if event == "status":
@@ -154,7 +147,7 @@ class Router:
             reference
             for piece in filed_pieces(filed.plan)
             if filed.piece.title in piece.after
-            and (reference := piece_issue(piece, self.github.host)) is not None
+            and (reference := piece_issue(piece, self.forge.host)) is not None
         ]
 
     def _sub_issue(
@@ -176,7 +169,7 @@ class Router:
             return []
         number = int(issue["number"])
         if "pull_request" in issue:
-            pull_request = self.github.read_pull_request(slug, number)
+            pull_request = self.forge.read_pull_request(slug, number)
             return self.branch_issues(slug, pull_request.branch)
         labels = {label.get("name") for label in issue.get("labels") or []}
         reference = self._issue(slug, number)
@@ -209,7 +202,7 @@ class Router:
         return found
 
     def _issue(self, slug: str, number: object) -> IssueReference:
-        return IssueReference.from_slug(slug, int(str(number)), self.github.host)
+        return IssueReference.from_slug(slug, int(str(number)), self.forge.host)
 
     def branch_issues(self, slug: str, branch: str) -> list[IssueReference]:
         """The issue a branch under Wonka's prefix belongs to, if it is one.
@@ -217,7 +210,7 @@ class Router:
         A branch named after an issue of another repository counts only when
         that issue changes `slug`.
         """
-        issue = branch_issue(self.prefix, branch, slug, self.github.host)
+        issue = branch_issue(self.prefix, branch, slug, self.forge.host)
         return [issue] if issue and changes(issue, slug) else []
 
 

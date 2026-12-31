@@ -114,7 +114,7 @@ class Merging:
             "--raw-field",
             f"query={_ENQUEUE}",
             "--raw-field",
-            f"id={pull_request.node_id}",
+            f"id={pull_request.external_id}",
             "--raw-field",
             f"head={pull_request.head_commit}",
         )

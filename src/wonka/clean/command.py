@@ -24,17 +24,17 @@ from wonka.git import (
     AppError,
     Check,
     Comment,
+    Forge,
     GitError,
-    GitHub,
     IssueReference,
     PullRequest,
 )
 from wonka.output import about, is_stamped, print_at, print_warning
 from wonka.settings import (
+    code_host,
     configured_images,
     database_path,
-    github_account,
-    github_host,
+    forge,
     retention,
     workspace_root,
     workspace_store,
@@ -61,7 +61,7 @@ def _recorded_pull_request(workspace: IssueWorkspace) -> tuple[Log, int] | None:
 
 
 def _record_ending(
-    workspace: IssueWorkspace, log: Log, number: int, github: GitHub
+    workspace: IssueWorkspace, log: Log, number: int, github: Forge
 ) -> bool:
     """Record how the issue's pull request ended, as `record_ending` says;
     return whether it has.
@@ -82,7 +82,7 @@ def _record_ending(
 
 
 def _learn_condition(
-    workspace: IssueWorkspace, slug: str, number: int, github: GitHub
+    workspace: IssueWorkspace, slug: str, number: int, github: Forge
 ) -> None:
     """Learn an open pull request's checks, review, and mergeability anew.
 
@@ -168,7 +168,7 @@ def clean(purge: bool) -> None:
     settings = retention()
     now = policy.now()
     deleted = 0
-    github: GitHub | None = None
+    github = forge()
     for workspace in cleanable(settings, now, purge=purge):
         with about(workspace.issue):
             try:
@@ -179,12 +179,12 @@ def clean(purge: bool) -> None:
                     if found is None:
                         continue
                     log, number = found
-                    if not is_finished(log):
-                        github = github or GitHub(github_account())
-                        if not _record_ending(workspace, log, number, github):
-                            continue
+                    if not is_finished(log) and not _record_ending(
+                        workspace, log, number, github
+                    ):
+                        continue
                     due = expiry(workspace, log, settings, now, purge=purge)
-                    if not learned(workspace, log):
+                    if not learned(workspace, log, github.terms):
                         continue
                     removed = expire(workspace, due, log)
             except IssueHeldError as error:
@@ -212,7 +212,7 @@ def clean(purge: bool) -> None:
     for folder in sorted(workspace_root().glob("*/*")):
         if folder.is_dir():
             with about(f"{folder.parent.name}/{folder.name}"):
-                for cache in drop_caches(folder, store, github_host()):
+                for cache in drop_caches(folder, store, code_host()):
                     _print_deleted("folder", cache)
                     deleted += 1
     if not deleted:
@@ -234,7 +234,7 @@ def cleanable(
     read, or of every finished one with `purge`. A finished issue with
     nothing due is not held, so it never shows in use.
     """
-    base, host = workspace_root(), github_host()
+    base, host = workspace_root(), code_host()
     store = workspace_store()
     chosen = (
         store.issues()

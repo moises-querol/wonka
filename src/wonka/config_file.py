@@ -36,7 +36,7 @@ from wonka.config import (
     Severity,
     ToolchainImage,
 )
-from wonka.git import ASSOCIATIONS, GitHubHost, UpdateMethod, is_slug
+from wonka.git import ASSOCIATIONS, Host, UpdateMethod, is_slug
 from wonka.providers import APIS, EFFORTS, Provider, builtin_providers
 
 # Endings that keep a variable out of the environment of a clone's code.
@@ -379,7 +379,7 @@ class _Parser:
             )
         url = self.string("[github]", "url", table)
         try:
-            host = GitHubHost(url) if url is not None else defaults.host
+            host = Host(url) if url is not None else defaults.host
         except ValueError as error:
             raise self.fail(f"[github] has url {url!r}; {error}") from None
         org = self.string("[github]", "org", table)

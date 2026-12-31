@@ -10,7 +10,7 @@ from wonka.agent import complete
 from wonka.apply.ci_review import checks_text
 from wonka.apply.comments import comments_text
 from wonka.apply.work import Work
-from wonka.git import Comment, Repository
+from wonka.git import Comment, Repository, Terms
 from wonka.lessons import MAX_LESSONS, Compilation
 from wonka.models import ModelFactory
 from wonka.output import print_warning
@@ -115,7 +115,7 @@ def _compile(work: Work, compilation: Compilation) -> None:
     with work.model_call("lessons") as call:
         text, call["usage"] = complete(
             model=ModelFactory.create(work.models["lessons"]),
-            system_prompt=prompts.load("compile_lessons.md"),
+            system_prompt=prompts.load("compile_lessons.md", terms=work.terms),
             request=prompts.join(pieces),
         )
     compiled = work.lessons.compile(compilation, text)
@@ -150,7 +150,7 @@ def _learn(
     with work.model_call("lessons") as call:
         text, call["usage"] = complete(
             model=ModelFactory.create(work.models["lessons"]),
-            system_prompt=prompts.load("lessons.md"),
+            system_prompt=prompts.load("lessons.md", terms=work.terms),
             request=_request(work, kind, runs, merged),
         )
     lessons = work.lessons.add(kind, text, work.workspace.issue)
@@ -191,7 +191,7 @@ def learn(work: Work) -> None:
         work.log.save()
 
 
-def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
+def learn_merged(workspace: IssueWorkspace, log: IssueLog, terms: Terms) -> bool:
     """Learn implement lessons from unfinished work once its pull request merged.
 
     `learn` sees only work that published, so the runs since the last
@@ -219,6 +219,7 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
             checks=(),
             models=model_settings(),
             cancelled=lambda: False,
+            terms=terms,
         )
         try:
             learned = _learn(work, "implement", unpublished, merged=True)

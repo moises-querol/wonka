@@ -8,10 +8,10 @@ from fake_github import FakeGh
 from wonka.bot import IDENTITY
 from wonka.git import (
     GitError,
-    GitHub,
     UserAccount,
     github,
 )
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 
@@ -53,14 +53,14 @@ def test_checks_reads_every_page_of_a_commits_check_runs(gh: FakeGh) -> None:
     lint, coverage, tests = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
 
     assert all("--paginate" in call for call in gh.calls)
-    assert (lint.failed, lint.pending, lint.actions, lint.summary) == (
+    assert (lint.failed, lint.pending, lint.has_log, lint.summary) == (
         True,
         False,
         True,
         "",
     )
-    assert lint.html_url == "https://github.com/acme/widgets/runs/1"
-    assert (coverage.failed, coverage.actions) == (True, False)
+    assert lint.details_url == "https://github.com/acme/widgets/runs/1"
+    assert (coverage.failed, coverage.has_log) == (True, False)
     assert coverage.summary == "Coverage\nGave up."
     assert (tests.failed, tests.pending) == (False, True)
 
@@ -121,7 +121,7 @@ def test_checks_reads_the_latest_commit_status_of_each_context(gh: FakeGh) -> No
         "ci/lint",
         "ci/e2e",
     ]
-    assert (build.passed, build.summary, build.html_url) == (
+    assert (build.passed, build.summary, build.details_url) == (
         True,
         "Built it",
         "https://ci.example.com/builds/11",
@@ -129,12 +129,12 @@ def test_checks_reads_the_latest_commit_status_of_each_context(gh: FakeGh) -> No
     assert (deploy.failed, deploy.conclusion) == (True, "failure")
     assert (lint.failed, lint.conclusion) == (True, "failure")
     assert (e2e.pending, e2e.conclusion) == (True, None)
-    assert all(check.actions is False for check in (build, deploy, lint, e2e))
+    assert all(check.has_log is False for check in (build, deploy, lint, e2e))
 
 
 JOB = "repos/acme/widgets/actions/jobs/1"
 ANNOTATIONS = "repos/acme/widgets/check-runs/1/annotations?per_page=100"
-REFUSED_JOB = github.Check(1, "lint", "completed", "failure", actions=True)
+REFUSED_JOB = github.Check(1, "lint", "completed", "failure", has_log=True)
 
 
 @pytest.mark.parametrize(
@@ -179,7 +179,7 @@ def test_check_log_keeps_what_leads_up_to_the_last_error(gh: FakeGh) -> None:
         "2026-10-14T10:00:03.5000000Z Cleaning up orphan processes",
     ]
     gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "\n".join(lines)}
-    check = github.Check(1, "lint", "completed", "failure", actions=True)
+    check = github.Check(1, "lint", "completed", "failure", has_log=True)
 
     excerpt = GitHub(ACCOUNT).check_log("acme/widgets", check)
 
@@ -194,6 +194,6 @@ def test_check_log_keeps_what_leads_up_to_the_last_error(gh: FakeGh) -> None:
 
 def test_check_log_without_an_error_marker_is_its_end(gh: FakeGh) -> None:
     gh.responses = {"repos/acme/widgets/actions/jobs/1/logs": "first\nlast\n"}
-    check = github.Check(1, "lint", "completed", "failure", actions=True)
+    check = github.Check(1, "lint", "completed", "failure", has_log=True)
 
     assert GitHub(ACCOUNT).check_log("acme/widgets", check) == "first\nlast"

@@ -10,7 +10,7 @@ from fake_github import FakeGitHub
 from helpers import commit_file, configure, git
 
 from wonka import settings
-from wonka.git import GitError, GitHub, Repository
+from wonka.git import Forge, GitError, Repository
 from wonka.repository_settings import (
     Loaded,
     comment,
@@ -249,7 +249,7 @@ def problem(blob: str = "b1") -> Loaded:
 
 def test_the_error_is_commented_once_until_the_file_changes() -> None:
     github = FakeGitHub()
-    client = cast(GitHub, github)
+    client = cast(Forge, github)
     log: Any = {}
 
     report(client, log, problem(), "acme/widgets", 42)
@@ -266,7 +266,7 @@ def test_the_error_is_commented_once_until_the_file_changes() -> None:
 
 def test_a_valid_file_is_never_commented() -> None:
     github = FakeGitHub()
-    client = cast(GitHub, github)
+    client = cast(Forge, github)
 
     report(client, {}, Loaded(name=".wonka.yaml", blob="b1"), "acme/widgets", 42)
 
@@ -275,7 +275,7 @@ def test_a_valid_file_is_never_commented() -> None:
 
 def test_a_failed_comment_is_tried_by_the_next_step() -> None:
     github = FakeGitHub()
-    client = cast(GitHub, github)
+    client = cast(Forge, github)
     github.write_failures["comment"] = GitError("gh failed: HTTP 502")
     log: Any = {}
 

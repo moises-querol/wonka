@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from wonka.git import GITHUB_COM, GitHubHost
+from wonka.git import DEFAULT_HOST, Host
 from wonka.store import branch
 from wonka.store.sqlite import DATABASE, SQLiteStore
 from wonka.store.sqlite_base import LOCKS
@@ -85,7 +85,7 @@ __all__ = [
 
 # One store per workspace, database, and host, so every caller shares its
 # schema upgrade.
-_stores: dict[tuple[Path, Path, GitHubHost], Store] = {}
+_stores: dict[tuple[Path, Path, Host], Store] = {}
 # The stores that take the place of a workspace's, whatever the host.
 _substitutes: dict[Path, Store] = {}
 _guard = threading.Lock()
@@ -112,7 +112,7 @@ def check_not_moved(workspace: Path, database: Path) -> None:
         )
 
 
-def open_store(workspace: Path, database: Path, host: GitHubHost = GITHUB_COM) -> Store:
+def open_store(workspace: Path, database: Path, host: Host = DEFAULT_HOST) -> Store:
     """The store of the workspace at `workspace`, the same one on every call.
 
     `database` is the live database file, `<workspace>/wonka.db` unless the

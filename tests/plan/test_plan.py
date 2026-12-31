@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from fake_github import FakePlanningForge
 from helpers import (
     ISSUE_URL,
     PYTHON_DEFAULTS,
@@ -22,7 +23,7 @@ from helpers import (
 from wonka import agent, cli, prompts
 from wonka.agent import AgentProgress, StepLimitError, TimeLimitError
 from wonka.bot import REPLY_MARKER
-from wonka.git import Comment, GitError, Issue, IssueReference
+from wonka.git import Comment, GitError, Issue, IssueReference, Terms
 from wonka.plan import command as plan_command
 
 
@@ -144,6 +145,20 @@ def test_plan_gives_the_agent_the_issue_and_read_only_tools(
     assert read_file.invoke({"path": "app.py"}) == "answer = 42\n"
 
 
+def test_plan_gives_the_agent_the_forges_vocabulary(
+    planned_issue: str,
+    plan_forge: FakePlanningForge,
+    agent_runs: FakeAgentRuns,
+) -> None:
+    plan_forge.terms = Terms(host="GitLab", pull_request="merge request")
+
+    cli.main(["plan", planned_issue])
+
+    system = agent_runs.created[0]["system_prompt"]
+    assert "merge request" in system
+    assert "{pull_request}" not in system
+
+
 def test_plan_leaves_out_comments_from_people_without_a_repository_role(
     planned_issue: str, agent_runs: FakeAgentRuns
 ) -> None:
@@ -158,7 +173,7 @@ def test_plan_reads_comments_from_the_roles_and_logins_the_settings_trust(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
     issue: Issue,
-    monkeypatch: pytest.MonkeyPatch,
+    plan_forge: FakePlanningForge,
 ) -> None:
     configure(
         '[github]\ntrusted_associations = ["MEMBER"]\ntrusted_logins = ["Ally"]\n'
@@ -168,10 +183,7 @@ def test_plan_reads_comments_from_the_roles_and_logins_the_settings_trust(
         Comment(2, "conversation", "ally", "NONE", "Use the cache.", ""),
         Comment(3, "conversation", "ally", "NONE", f"Status.\n{REPLY_MARKER}", ""),
     )
-    served = replace(issue, comments=comments)
-    monkeypatch.setattr(
-        plan_command.GitHub, "issue", lambda self, reference: served, raising=False
-    )
+    plan_forge.served = replace(issue, comments=comments)
 
     cli.main(["plan", planned_issue])
 

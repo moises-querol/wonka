@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 from wonka import prompts
 from wonka.git import (
     Check,
+    Forge,
     GitError,
-    GitHub,
     PullRequest,
     RequiredCheck,
     is_passing,
@@ -61,11 +61,11 @@ def checks_text(checks: Sequence[Check]) -> str:
         details: list[str] = []
         if check.summary:
             details.append(check.summary)
-        if check.html_url:
-            details.append(check.html_url)
+        if check.details_url:
+            details.append(check.details_url)
         if check.log:
             details.append(f"End of its log:\n{check.log}")
-        text = "\n".join(details) or "GitHub reports no output for it."
+        text = "\n".join(details) or "The forge reports no output for it."
         pieces.append(
             prompts.fence(
                 "ci_check", text, name=check.name, conclusion=check.conclusion or ""
@@ -74,7 +74,7 @@ def checks_text(checks: Sequence[Check]) -> str:
     return "\n\n".join(pieces)
 
 
-def _log(github: GitHub, slug: str, check: Check) -> str:
+def _log(github: Forge, slug: str, check: Check) -> str:
     """Read a failed job's log; a log that cannot be read is left out."""
     try:
         return github.check_log(slug, check)
@@ -83,12 +83,12 @@ def _log(github: GitHub, slug: str, check: Check) -> str:
         return ""
 
 
-def _why_blocked(github: GitHub, slug: str, check: Check) -> str | None:
+def _why_blocked(github: Forge, slug: str, check: Check) -> str | None:
     """Why GitHub never started a failed check's job, or None for any other failure.
 
     A job whose details cannot be read counts as one that ran and failed.
     """
-    if not check.actions:
+    if not check.has_log:
         return None
     try:
         return github.why_never_started(slug, check)
@@ -98,7 +98,7 @@ def _why_blocked(github: GitHub, slug: str, check: Check) -> str | None:
 
 
 def _split_blocked(
-    github: GitHub, slug: str, failures: Sequence[Check]
+    github: Forge, slug: str, failures: Sequence[Check]
 ) -> tuple[list[Check], list[Check]]:
     """Part the checks that ran and failed from the jobs that never started."""
     failed: list[Check] = []
@@ -139,7 +139,7 @@ def record_checks(run: Run, ci: CiReview) -> None:
         run["ci_blocked"] = blocked
 
 
-def _required(github: GitHub, slug: str, base: str) -> tuple[RequiredCheck, ...]:
+def _required(github: Forge, slug: str, base: str) -> tuple[RequiredCheck, ...]:
     """Read the checks the base branch requires; ones it may not read require none.
 
     A failure of the network or of GitHub is raised: it says nothing about what
@@ -180,7 +180,7 @@ def _record_not_reported(log: IssueLog, missing: Sequence[Check]) -> None:
 
 def review_ci(
     *,
-    github: GitHub,
+    github: Forge,
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
@@ -234,7 +234,7 @@ def review_ci(
         commit[:7],
     )
     for position, check in enumerate(failed[:MAX_LOGGED_CHECKS]):
-        if check.actions:
+        if check.has_log:
             failed[position] = replace(check, log=_log(github, slug, check))
     return CiReview(
         failed, pending, passed, has_checks, unfixed=unfixed, blocked=blocked

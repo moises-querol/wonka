@@ -9,7 +9,7 @@ found there.
 from __future__ import annotations
 
 from wonka import bot
-from wonka.git import GitHub
+from wonka.git import Forge
 
 UNFINISHED_NOTE = (
     "**Unfinished.** Wonka stopped before the work met its plan, since more "
@@ -51,7 +51,7 @@ def with_section(body: str, start: str, end: str, section: str) -> str:
 
 
 def write_notice(
-    github: GitHub, slug: str, number: int, notice: str, *, replace: bool = False
+    github: Forge, slug: str, number: int, notice: str, *, replace: bool = False
 ) -> bool:
     """Replace the pull request's notice, or add it; return whether it was written.
 

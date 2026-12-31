@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Literal, get_args
 
-from wonka.git import ASSOCIATIONS, GITHUB_COM, GitHubHost, UpdateMethod
+from wonka.git import ASSOCIATIONS, DEFAULT_HOST, Host, UpdateMethod
 from wonka.providers import Provider, builtin_providers
 
 ROLES = (
@@ -127,7 +127,7 @@ class GitHubSettings:
     be told from its default.
     """
 
-    host: GitHubHost = GITHUB_COM
+    host: Host = DEFAULT_HOST
     org: str | None = None
     repositories: tuple[str, ...] = ()
     code_repositories: tuple[str, ...] = ()

@@ -1,11 +1,11 @@
-"""Records read from the JSON GitHub's REST and GraphQL APIs answer with."""
+"""Records read from the JSON the host's REST and GraphQL APIs answer with."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from wonka.git.host import GitHubHost
+from wonka.git.host import Host
 from wonka.git.records import (
     Check,
     Comment,
@@ -46,7 +46,7 @@ def comment(payload: JsonObject, kind: str) -> Comment:
     )
 
 
-def labelled_issue(payload: JsonObject, host: GitHubHost) -> LabelledIssue:
+def labelled_issue(payload: JsonObject, host: Host) -> LabelledIssue:
     summary = payload.get("issue_dependencies_summary") or {}
     return LabelledIssue(
         IssueReference.parse(str(payload["html_url"]), host),
@@ -68,7 +68,7 @@ def pull_request(payload: JsonObject) -> PullRequest:
         url=str(payload["html_url"]),
         head_commit=str((payload.get("head") or {}).get("sha") or ""),
         draft=bool(payload.get("draft")),
-        node_id=str(payload.get("node_id") or ""),
+        external_id=str(payload.get("node_id") or ""),
         title=str(payload.get("title") or ""),
         branch=str((payload.get("head") or {}).get("ref") or ""),
         mergeable=mergeable if isinstance(mergeable, bool) else None,
@@ -85,14 +85,14 @@ def check(payload: JsonObject) -> Check:
         status=str(payload.get("status") or ""),
         conclusion=payload.get("conclusion"),
         summary="\n".join(str(piece) for piece in summary if piece),
-        actions=app.get("slug") == _ACTIONS_APP,
-        html_url=str(payload.get("html_url") or ""),
-        app_id=app_id(app.get("id")),
+        has_log=app.get("slug") == _ACTIONS_APP,
+        details_url=str(payload.get("html_url") or ""),
+        integration_id=app_id(app.get("id")),
     )
 
 
 def app_id(value: object) -> int | None:
-    """Read the id of a GitHub App; GitHub gives none, or a negative one, for any."""
+    """Read an integration's id; the host gives none, or a negative one, for any."""
     return value if isinstance(value, int) and value > 0 else None
 
 
@@ -104,13 +104,13 @@ def _commit_status(payload: JsonObject) -> Check:
         status="completed" if state in FINAL_STATUS_STATES else "in_progress",
         conclusion=_STATUS_CONCLUSIONS.get(state),
         summary=str(payload.get("description") or ""),
-        html_url=str(payload.get("target_url") or ""),
-        app_status=(payload.get("creator") or {}).get("type") == "Bot",
+        details_url=str(payload.get("target_url") or ""),
+        integration_status=(payload.get("creator") or {}).get("type") == "Bot",
     )
 
 
 def commit_statuses(payloads: list[JsonObject]) -> tuple[Check, ...]:
-    """Keep the latest commit status of each context, GitHub's newest first."""
+    """Keep the latest commit status of each context, the newest first."""
     latest: dict[str, Check] = {}
     for payload in payloads:
         check = _commit_status(payload)

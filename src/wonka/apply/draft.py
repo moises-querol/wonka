@@ -7,7 +7,7 @@ from typing import Literal
 
 from wonka.apply.merge_queue import enqueue
 from wonka.config import YOLO
-from wonka.git import Comment, GitError, GitHub, PullRequest, Repository
+from wonka.git import Comment, Forge, GitError, PullRequest, Repository
 from wonka.plan.sections import SIZES, amended, for_a_person
 from wonka.profiles import measured_size, merged_profile
 from wonka.settings import auto_merge, draft_mode, is_skipped_check, squash_on_ready
@@ -84,7 +84,7 @@ def awaits_green(log: IssueLog, pull_request: PullRequest) -> bool:
 
 
 def _set_draft(
-    github: GitHub, slug: str, pull_request: PullRequest, log: IssueLog, draft: bool
+    github: Forge, slug: str, pull_request: PullRequest, log: IssueLog, draft: bool
 ) -> None:
     """Change the draft state, recording the target first in case the call errs."""
     target: Literal["draft", "ready"] = "draft" if draft else "ready"
@@ -94,7 +94,7 @@ def _set_draft(
 
 
 def hold(
-    github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
+    github: Forge, slug: str, pull_request: PullRequest | None, log: IssueLog
 ) -> None:
     """Turn a pull request back into a draft while a run works on it again."""
     if pull_request is None or not _managed(log, pull_request) or pull_request.draft:
@@ -125,7 +125,7 @@ def _squash(repository: Repository, pull_request: PullRequest, log: IssueLog) ->
 
 
 def release(
-    github: GitHub,
+    github: Forge,
     repository: Repository,
     slug: str,
     pull_request: PullRequest | None,
@@ -164,7 +164,7 @@ def _changes_requested(reviews: tuple[Comment, ...]) -> bool:
 
 
 def _left_to_a_person(
-    github: GitHub,
+    github: Forge,
     repository: Repository,
     slug: str,
     pull_request: PullRequest,
@@ -190,7 +190,7 @@ def _left_to_a_person(
 
 
 def status_note(
-    github: GitHub,
+    github: Forge,
     repository: Repository,
     slug: str,
     pull_request: PullRequest,
@@ -224,7 +224,7 @@ def status_note(
 
 
 def measure(
-    github: GitHub, slug: str, pull_request: PullRequest | None, log: IssueLog
+    github: Forge, slug: str, pull_request: PullRequest | None, log: IssueLog
 ) -> str | None:
     """Return the size the pull request's change measures, tests left out.
 
@@ -247,7 +247,7 @@ def measure(
     return size
 
 
-def _has_merge_queue(github: GitHub, repository: Repository, slug: str) -> bool:
+def _has_merge_queue(github: Forge, repository: Repository, slug: str) -> bool:
     """Whether the base branch merges through a queue; unknown counts as no.
 
     A host that cannot say, such as an older GitHub Enterprise Server, gets
@@ -261,7 +261,7 @@ def _has_merge_queue(github: GitHub, repository: Repository, slug: str) -> bool:
 
 
 def merge(
-    github: GitHub,
+    github: Forge,
     repository: Repository,
     slug: str,
     pull_request: PullRequest | None,

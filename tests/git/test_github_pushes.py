@@ -6,7 +6,8 @@ import pytest
 from fake_github import FakeGh
 
 from wonka.bot import IDENTITY
-from wonka.git import GitError, GitHub, Pusher, UserAccount, github
+from wonka.git import GitError, Pusher, UserAccount, github
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 HEAD = "c" * 40

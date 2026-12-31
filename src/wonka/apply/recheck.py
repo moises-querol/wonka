@@ -22,7 +22,7 @@ from wonka.apply.notice import finished_notice, unfinished_notice, write_notice
 from wonka.apply.rounds import test_and_review, unfinished_failure
 from wonka.apply.work import DailyBudgetError, Work, failed_outcome
 from wonka.git import (
-    GitHub,
+    Forge,
     Issue,
     NotFoundError,
     PullRequest,
@@ -54,7 +54,7 @@ def _unfinished(log: IssueLog) -> bool:
 
 
 def to_recheck(
-    github: GitHub,
+    github: Forge,
     slug: str,
     pull_request: PullRequest | None,
     log: IssueLog,
@@ -95,7 +95,7 @@ def to_recheck(
 
 def recheck(
     *,
-    github: GitHub,
+    github: Forge,
     workspace: IssueWorkspace,
     repository: Repository,
     log: IssueLog,
@@ -130,6 +130,7 @@ def recheck(
         checks=(),
         models=models,
         cancelled=cancelled,
+        terms=github.terms,
         installed={toolchain.folder for toolchain in toolchains},
     )
     head = repository.head_commit()

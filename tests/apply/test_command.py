@@ -5,7 +5,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from fake_github import FakeGitHub
+from fake_github import FakeForge, FakeGitHub
 from helpers import (
     BRANCH,
     PULL_REQUEST_URL,
@@ -34,6 +34,7 @@ from wonka.git import (
     PullRequestFile,
     QueueRemoval,
 )
+from wonka.plan import command as plan_command
 
 
 def test_first_run_publishes_a_pull_request(
@@ -107,6 +108,28 @@ def test_first_run_publishes_a_pull_request(
         *run["model_calls"],
         run["refactor"],
     )
+
+
+def test_one_fake_forge_drives_a_plan_and_an_apply_without_gh(
+    planned_issue: str,
+    github: FakeForge,
+    agent_runs: FakeAgentRuns,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(plan_command, "forge", lambda: github)
+
+    assert cli.main(["plan", planned_issue]) == 0
+
+    assert 42 in github.detail_reads
+    agent_runs.forget()
+    capsys.readouterr()
+    agent_runs.script = [writes("feature.py"), verdict()]
+
+    assert cli.main(["apply", planned_issue]) == 0
+
+    assert github.created[0]["title"] == "feat: add the feature (#42)"
+    assert github.pull_request is not None
 
 
 def test_a_run_records_the_planned_profile_of_the_plan_it_applies(

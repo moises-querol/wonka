@@ -25,8 +25,8 @@ from wonka import cli
 from wonka.apply.ci_review import MAX_LOGGED_CHECKS, checks_text
 from wonka.git import Check, Comment, GitError
 
-LINT = Check(1, "lint", "completed", "failure", actions=True)
-TESTS = Check(2, "tests", "completed", "success", actions=True)
+LINT = Check(1, "lint", "completed", "failure", has_log=True)
+TESTS = Check(2, "tests", "completed", "success", has_log=True)
 BILLING = "The job was not started because recent account payments have failed."
 STATUS_URL = "https://ci.example.com/statuses/9"
 FAILED_STATUS = Check(
@@ -35,7 +35,7 @@ FAILED_STATUS = Check(
     "completed",
     "failure",
     summary="Build failed",
-    html_url=STATUS_URL,
+    details_url=STATUS_URL,
 )
 
 
@@ -199,7 +199,7 @@ def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
     published: StoredPlan, agent_runs: FakeAgentRuns, github: FakeGitHub
 ) -> None:
     jobs = [
-        Check(number, f"job-{number}", "completed", "failure", actions=True)
+        Check(number, f"job-{number}", "completed", "failure", has_log=True)
         for number in range(MAX_LOGGED_CHECKS + 1)
     ]
     external = Check(99, "external", "completed", "timed_out", summary="Too slow")
@@ -217,12 +217,12 @@ def test_logs_are_read_for_a_limited_number_of_failed_actions_jobs(
     assert f'<ci_check name="job-{MAX_LOGGED_CHECKS}" conclusion="failure">' in request
 
 
-def test_checks_text_says_when_github_reports_nothing() -> None:
+def test_checks_text_says_when_the_forge_reports_nothing() -> None:
     text = checks_text([Check(1, "lint", "completed", "failure")])
 
     assert text == (
         '<ci_check name="lint" conclusion="failure">\n'
-        "GitHub reports no output for it.\n"
+        "The forge reports no output for it.\n"
         "</ci_check>"
     )
 
@@ -308,7 +308,7 @@ def test_a_job_that_never_started_waits_for_a_person_and_starts_no_run(
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    unexplained = Check(3, "build", "completed", "failure", actions=True)
+    unexplained = Check(3, "build", "completed", "failure", has_log=True)
     github.check_runs = [LINT, TESTS, unexplained]
     github.never_started = {LINT.id: BILLING, unexplained.id: ""}
     agent_runs.forget()
@@ -394,7 +394,7 @@ def test_only_the_checks_that_ran_are_worked_on_beside_blocked_ones(
     github: FakeGitHub,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    build = Check(3, "build", "completed", "failure", actions=True)
+    build = Check(3, "build", "completed", "failure", has_log=True)
     github.check_runs = [LINT, build]
     github.never_started = {LINT.id: BILLING}
     agent_runs.script = [lambda tools: "Nothing to fix here.", verdict()]

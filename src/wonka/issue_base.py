@@ -11,7 +11,7 @@ import logging
 import re
 
 from wonka import bot
-from wonka.git import GitError, GitHub, Issue, IssueReference
+from wonka.git import Forge, GitError, Issue, IssueReference
 from wonka.workspace.log import LogFields
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def named_base(reference: IssueReference, body: str) -> str | None:
 
 
 def report_kept_base(
-    github: GitHub, log: LogFields, reference: IssueReference, body: str, kept: str
+    github: Forge, log: LogFields, reference: IssueReference, body: str, kept: str
 ) -> None:
     """Comment once on the issue when its `Base:` lines no longer match the
     base recorded at plan time, saying the work stays on `kept`.
@@ -97,7 +97,7 @@ def report_kept_base(
 
 
 def check_kept_base(
-    github: GitHub, log: LogFields, reference: IssueReference, kept: str
+    github: Forge, log: LogFields, reference: IssueReference, kept: str
 ) -> Issue | None:
     """Read the issue and report an edited `Base:` line as `report_kept_base`
     does. A read that fails is tried again by the next step.

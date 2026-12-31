@@ -37,12 +37,12 @@ from wonka.git import (
     Check,
     Comment,
     GitError,
-    GitHub,
     PullRequest,
     PullRequestFile,
     UserAccount,
 )
 from wonka.git import github as github_module
+from wonka.git.github import GitHub
 
 
 @pytest.fixture
@@ -353,7 +353,7 @@ def test_set_draft_goes_through_graphql(monkeypatch: pytest.MonkeyPatch) -> None
         return json.dumps({"data": {}})
 
     monkeypatch.setattr(github_module, "run", run)
-    pull_request = PullRequest(7, "https://github.com/p/7", node_id="PR_kw")
+    pull_request = PullRequest(7, "https://github.com/p/7", external_id="PR_kw")
     github = GitHub(UserAccount(IDENTITY))
 
     github.set_draft("acme/widgets", pull_request, False)

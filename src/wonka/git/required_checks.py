@@ -74,11 +74,13 @@ class RequiredChecks:
         found = dict.fromkeys(
             (*protection_checks(payload), *self._ruleset_checks(slug, branch))
         )
-        of_an_app = {check.name for check in found if check.app_id is not None}
+        of_an_app = {
+            check.name for check in found if check.required_integration_id is not None
+        }
         return tuple(
             check
             for check in found
-            if check.app_id is not None or check.name not in of_an_app
+            if check.required_integration_id is not None or check.name not in of_an_app
         )
 
     def _ruleset_checks(self, slug: str, branch: str) -> tuple[RequiredCheck, ...]:

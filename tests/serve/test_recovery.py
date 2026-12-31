@@ -12,7 +12,7 @@ from deliveries import ISSUE, REPOSITORY, SECRET, Unreachable, signature
 from fake_github import FakeGitHub
 
 from wonka import settings
-from wonka.git import GitError, IssueReference
+from wonka.git import Forge, GitError, IssueReference
 from wonka.serve.command import Receiver, StepQueue
 from wonka.serve.events import Payload, Router
 from wonka.serve.store import Delivery, DeliveryStore
@@ -56,9 +56,9 @@ def steps() -> Steps:
 
 
 def make_receiver(
-    github: FakeGitHub, steps: Steps, slept: list[float], store: DeliveryStore
+    github: Forge, steps: Steps, slept: list[float], store: DeliveryStore
 ) -> Receiver:
-    router = CancellingRouter(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
+    router = CancellingRouter(github, "wonka", "wonka/", None, lambda slug: [])
     router.failures = []
     queue = StepQueue(steps.step, steps.commands)
     return Receiver(SECRET, router, queue, store, sleep=slept.append)
@@ -74,7 +74,7 @@ def receiver(
 def restart(receiver: Receiver, steps: Steps, slept: list[float]) -> Receiver:
     """A new receiver over the same workspace, as `serve` makes when it starts."""
     store = DeliveryStore(settings.workspace_root())
-    return make_receiver(receiver.router.github, steps, slept, store)  # type: ignore[arg-type]
+    return make_receiver(receiver.router.forge, steps, slept, store)
 
 
 def body(payload: dict[str, Any]) -> bytes:

@@ -20,7 +20,7 @@ from typing import Literal, cast
 from wonka import bot
 from wonka.apply.command import plan_hash
 from wonka.dependencies.allow import RefusedError, allow
-from wonka.git import Comment, GitHub, IssueReference, Trust
+from wonka.git import Comment, Forge, IssueReference, Trust
 from wonka.plan.sections import (
     already_done,
     carried_out,
@@ -147,7 +147,7 @@ def _edited(command: Command, entry: HandledCommand | None) -> bool:
 
 
 def _read(
-    github: GitHub, reference: IssueReference, log: IssueLog, trust: Trust
+    github: Forge, reference: IssueReference, log: IssueLog, trust: Trust
 ) -> tuple[list[Command], list[Command]]:
     """Read the commands not handled yet, on the issue and its pull requests,
     and react to the comments new since last time that mention Wonka.
@@ -203,7 +203,7 @@ def _key(command: Command) -> tuple[str, int]:
     return (command.comment.kind, command.comment.id)
 
 
-def _react(github: GitHub, command: Command) -> None:
+def _react(github: Forge, command: Command) -> None:
     """Show with a thumbs-up that Wonka read the comment; a failure is printed."""
     bot.post(
         "react to a comment",
@@ -212,7 +212,7 @@ def _react(github: GitHub, command: Command) -> None:
 
 
 def _react_to_mentions(
-    github: GitHub, log: IssueLog, trust: Trust, found: list[Command]
+    github: Forge, log: IssueLog, trust: Trust, found: list[Command]
 ) -> None:
     """React once to each trusted comment that @mentions Wonka's account.
 
@@ -247,7 +247,7 @@ class _Commander:
 
     def __init__(
         self,
-        github: GitHub,
+        github: Forge,
         workspace: IssueWorkspace,
         log: IssueLog,
         replan: Callable[[Comment | None], object],
@@ -444,7 +444,7 @@ def _nothing_to_code(plan: str) -> str | None:
 
 
 def take_commands(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     workspace: IssueWorkspace,
     log: IssueLog,

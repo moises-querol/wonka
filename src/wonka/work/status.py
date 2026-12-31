@@ -22,7 +22,7 @@ from wonka.apply.issues import issue_list, opened_issues
 from wonka.apply.notice import judged
 from wonka.dependencies.listing import Listing, listing, too_long
 from wonka.dependencies.record import list_key
-from wonka.git import GitError, GitHub, IssueReference, NotFoundError
+from wonka.git import Forge, GitError, IssueReference, NotFoundError
 from wonka.output import print_warning
 from wonka.plan.sections import (
     already_done,
@@ -301,7 +301,7 @@ def render(
 
 
 def publish(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     log: IssueLog,
     plan: str | None,
@@ -376,7 +376,7 @@ def _record_waiting(log: IssueLog, situation: Situation) -> None:
 
 
 def _record_shown(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     log: IssueLog,
     packages: Listing | None,
@@ -443,7 +443,7 @@ def _notice_key(
 
 
 def _comment(
-    github: GitHub, reference: IssueReference, log: IssueLog, text: str
+    github: Forge, reference: IssueReference, log: IssueLog, text: str
 ) -> Literal["posted", "edited"] | None:
     """Edit the status comment the log records, or post one, and say which.
 
@@ -475,7 +475,7 @@ def _comment(
 
 
 def _labels(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     log: IssueLog,
     names: list[str | None],
@@ -513,7 +513,7 @@ def _labels(
 
 
 def _notice(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     log: IssueLog,
     shown: _Shown,

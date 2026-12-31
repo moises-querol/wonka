@@ -9,7 +9,8 @@ import pytest
 from fake_github import FakeGh
 
 from wonka.bot import IDENTITY
-from wonka.git import GitHub, PullRequestTimes, UserAccount
+from wonka.git import PullRequestTimes, UserAccount
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 OPENED = "2026-10-13T09:00:00Z"

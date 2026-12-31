@@ -24,7 +24,7 @@ from fake_github import FakeGitHub
 from helpers import FakePodman, configure, container, messages
 
 from wonka import cli, settings
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.serve import command as serve_command
 from wonka.serve.command import Receiver
 from wonka.serve.events import Router
@@ -134,7 +134,7 @@ def test_a_delivery_without_the_right_signature_is_refused(
 def test_an_event_names_its_issue_on_the_configured_host(
     github: FakeGitHub,
 ) -> None:
-    github.host = GitHubHost("https://ghe.example.com")
+    github.host = Host("https://ghe.example.com")
     router = Router(github, "wonka", "wonka/", None, lambda slug: [])  # type: ignore[arg-type]
 
     [reference] = router.route(
@@ -329,7 +329,7 @@ def test_a_push_to_the_base_branch_is_the_one_that_counts(
 ) -> None:
     router = receiver.router
     receiver.router = Router(
-        router.github, "wonka", "wonka/", "develop", router.in_review
+        router.forge, "wonka", "wonka/", "develop", router.in_review
     )
 
     assert deliver(receiver, "push", {"ref": "refs/heads/main"}) == "no step"
@@ -415,7 +415,7 @@ def test_a_delivery_that_fails_to_route_is_dropped_and_the_next_one_routes(
 ) -> None:
     router = receiver.router
     receiver.router = FailingRouter(
-        router.github, "wonka", "wonka/", None, router.in_review
+        router.forge, "wonka", "wonka/", None, router.in_review
     )
 
     assert deliver(receiver, "status", {"state": "success"}, STATUS) == (

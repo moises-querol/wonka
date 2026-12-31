@@ -11,8 +11,8 @@ from wonka.doctor.checklist import Checklist, State
 from wonka.git import (
     Account,
     AppError,
+    Forge,
     GitError,
-    GitHub,
     GitHubApp,
     IssueReference,
     NotFoundError,
@@ -74,7 +74,7 @@ def check_repository(
             )
     else:
         with settings.repository_scope():
-            _repository_reads(checklist, GitHub(account), reference, environment)
+            _repository_reads(checklist, settings.forge(), reference, environment)
     checklist.add(
         State.NOT_VERIFIED,
         "push permission",
@@ -89,7 +89,7 @@ def check_repository(
 
 def _repository_reads(
     checklist: Checklist,
-    github: GitHub,
+    github: Forge,
     reference: IssueReference | RepositoryReference,
     environment: dict[str, str],
 ) -> None:
@@ -182,7 +182,7 @@ _REQUIRED_CHECK = "required checks read"
 
 
 def _required_checks(
-    checklist: Checklist, github: GitHub, slug: str, branch: str
+    checklist: Checklist, github: Forge, slug: str, branch: str
 ) -> None:
     """Read the status checks the base branch requires, which green waits for.
 
@@ -214,7 +214,7 @@ _SETTINGS_CHECK = "repository settings"
 
 
 def _settings_check(
-    checklist: Checklist, github: GitHub, slug: str, branch: str
+    checklist: Checklist, github: Forge, slug: str, branch: str
 ) -> None:
     """Apply the default branch's `.wonka.yaml` to the checks that follow.
 
@@ -247,7 +247,7 @@ _ISSUE_WRITES_CHECK = "issue, sub-issue, and blocked-by creation"
 _LINKING_ROLES = frozenset({"triage", "push", "maintain", "admin"})
 
 
-def _issue_writes(checklist: Checklist, github: GitHub, slug: str) -> None:
+def _issue_writes(checklist: Checklist, github: Forge, slug: str) -> None:
     """Check that Wonka may file a split's pieces as linked sub-issues here.
 
     Nothing is written: the repository's settings and the token's grants say
@@ -308,7 +308,7 @@ _IMAGES_CHECK = "toolchain images"
 
 
 def _folder_checks(
-    checklist: Checklist, github: GitHub, slug: str, branch: str
+    checklist: Checklist, github: Forge, slug: str, branch: str
 ) -> dict[str, str] | None:
     """Report the toolchain of each folder other than the root, from the branch.
 
@@ -335,7 +335,7 @@ def _folder_checks(
 
 def _images_check(
     checklist: Checklist,
-    github: GitHub,
+    github: Forge,
     slug: str,
     branch: str,
     kinds: dict[str, str | None],
@@ -365,7 +365,7 @@ def _images_check(
 
 
 def _folder_image(
-    github: GitHub,
+    github: Forge,
     slug: str,
     branch: str,
     folder: str,
@@ -383,8 +383,8 @@ def _folder_image(
     )
 
 
-def _branch_reader(github: GitHub, slug: str, branch: str, folder: str) -> Reader:
-    """Return a reader of one folder's files on a branch, on GitHub."""
+def _branch_reader(github: Forge, slug: str, branch: str, folder: str) -> Reader:
+    """Return a reader of one folder's files on a branch, on the forge."""
 
     def read(name: str) -> str | None:
         path = name if folder == ROOT else f"{folder}/{name}"
@@ -397,9 +397,9 @@ def _branch_reader(github: GitHub, slug: str, branch: str, folder: str) -> Reade
 
 
 def _languages_check(
-    checklist: Checklist, github: GitHub, slug: str, kinds: set[str]
+    checklist: Checklist, github: Forge, slug: str, kinds: set[str]
 ) -> None:
-    """Warn about a language GitHub counts that none of the toolchains runs."""
+    """Warn about a language the forge counts that none of the toolchains runs."""
     try:
         languages = github.languages(slug)
     except GitError as error:
@@ -457,7 +457,7 @@ class _BaseFile:
 
 def _lock_checks(
     checklist: Checklist,
-    github: GitHub,
+    github: Forge,
     slug: str,
     branch: str,
     folders: dict[str, str],
@@ -520,7 +520,7 @@ def _lock_checks(
     return None
 
 
-def _test_script(github: GitHub, slug: str, branch: str) -> str:
+def _test_script(github: Forge, slug: str, branch: str) -> str:
     """Report the test script of the base branch's package.json, or raise."""
     scripts = package_scripts(github.contents(slug, NODE_PACKAGE, branch).decode())
     if not scripts.get("test"):
@@ -529,7 +529,7 @@ def _test_script(github: GitHub, slug: str, branch: str) -> str:
 
 
 def _base_file(
-    checklist: Checklist, github: GitHub, slug: str, name: str, branch: str
+    checklist: Checklist, github: Forge, slug: str, name: str, branch: str
 ) -> _BaseFile:
     """Read one file of the base branch, reporting it when it is there or fails.
 

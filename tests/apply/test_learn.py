@@ -279,7 +279,7 @@ def test_failed_ci_checks_teach_an_implement_lesson(
 ) -> None:
     publish_first(plan, agent_runs)
     github.checks_ran_on(read_log(plan)["head_commit"])
-    github.check_runs = [Check(1, "lint", "completed", "failure", actions=True)]
+    github.check_runs = [Check(1, "lint", "completed", "failure", has_log=True)]
     github.logs = {1: "feature.py:1:1: E501 line too long"}
     agent_runs.model.answers["lessons.md"] = FORMAT
     agent_runs.script = [writes("feature.py", "VALUE = 2\n"), verdict()]

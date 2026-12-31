@@ -20,7 +20,7 @@ from langchain.tools import BaseTool
 
 from wonka import bot, confined
 from wonka.apply.work import Work
-from wonka.git import GitHub, IssueReference, PullRequest
+from wonka.git import Forge, IssueReference, PullRequest
 from wonka.redact import redact
 from wonka.settings import label, max_opened_issues, work_filed_bugs
 from wonka.tools import agent_tool
@@ -122,7 +122,7 @@ def _body(request: RequestedIssue, origin: str) -> str:
     return f"{body}\n\n---\n\nOpened while working on {origin}.\n\n{FILED_MARKER}"
 
 
-def _labels_bugs(github: GitHub, work: Work) -> bool:
+def _labels_bugs(github: Forge, work: Work) -> bool:
     """Whether bugs filed now get the work label: on, and not from a filed issue.
 
     A failed read of the worked issue counts as filed, so it keeps the label off.
@@ -136,9 +136,7 @@ def _labels_bugs(github: GitHub, work: Work) -> bool:
     return issue is not None and FILED_MARKER not in issue.body
 
 
-def open_requested(
-    github: GitHub, work: Work, pull_request: PullRequest | None
-) -> None:
+def open_requested(github: Forge, work: Work, pull_request: PullRequest | None) -> None:
     """Open the issues this run's agents asked for that are not open yet.
 
     One whose title matches an open issue of its kind is that issue instead. A

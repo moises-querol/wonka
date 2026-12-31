@@ -24,8 +24,8 @@ from wonka.clean.retention import finish
 from wonka.config import YOLO
 from wonka.dependencies.record import waits
 from wonka.git import (
+    Forge,
     GitError,
-    GitHub,
     IssueReference,
     LabelledIssue,
     RepositoryReference,
@@ -46,7 +46,7 @@ from wonka.sandbox import podman
 from wonka.settings import (
     auto_merge,
     draft_mode,
-    github_account,
+    forge,
     github_repositories,
     issue_workspace,
     label,
@@ -144,7 +144,7 @@ def _gave_up(log: Log, plan: str) -> bool:
     return runs[-1]["outcome"] == "stalled" or _unfinished(log) >= _UNFINISHED_RUNS
 
 
-def _has_label(github: GitHub, reference: IssueReference) -> bool:
+def _has_label(github: Forge, reference: IssueReference) -> bool:
     """Whether the issue still carries the label, as it did when it was listed.
 
     A sub-issue Wonka filed for a piece of a split follows its parent's label
@@ -160,7 +160,7 @@ def _has_label(github: GitHub, reference: IssueReference) -> bool:
     return False
 
 
-def _lost_label(github: GitHub, reference: IssueReference) -> bool:
+def _lost_label(github: Forge, reference: IssueReference) -> bool:
     """Whether the label is known to be gone; the step shows a read that failed."""
     try:
         return not _has_label(github, reference)
@@ -169,7 +169,7 @@ def _lost_label(github: GitHub, reference: IssueReference) -> bool:
 
 
 def _open_log(
-    github: GitHub, reference: IssueReference, workspace: IssueWorkspace
+    github: Forge, reference: IssueReference, workspace: IssueWorkspace
 ) -> IssueLog:
     """Return the issue's log, starting one the first time `work` takes it.
 
@@ -185,7 +185,7 @@ def _open_log(
 
 
 def _next_step(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     workspace: IssueWorkspace,
     log: IssueLog,
@@ -270,7 +270,7 @@ def _print_person_only(reference: IssueReference, tasks: str) -> None:
 
 
 def _split_step(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     workspace: IssueWorkspace,
     plan: str,
@@ -302,7 +302,7 @@ def _split_step(
 
 
 def _close_done(
-    github: GitHub, reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
+    github: Forge, reference: IssueReference, workspace: IssueWorkspace, log: IssueLog
 ) -> None:
     """Close an issue its plan finds already done, once for each plan.
 
@@ -319,7 +319,7 @@ def _plan_text(workspace: IssueWorkspace) -> str | None:
     return workspace.store.plan(workspace.issue)
 
 
-def commands_step(github: GitHub, reference: IssueReference) -> int:
+def commands_step(github: Forge, reference: IssueReference) -> int:
     """Acknowledge queued commands and update status without starting a step.
 
     A model account out of credit holds it back, as it does `step`: a
@@ -350,7 +350,7 @@ def _resting(log: Log) -> Situation:
 
 
 def _work_on(
-    github: GitHub, reference: IssueReference, *, commands_only: bool = False
+    github: Forge, reference: IssueReference, *, commands_only: bool = False
 ) -> int:
     """Act on the issue's commands, take its next step, and show its status."""
     workspace = issue_workspace(reference)
@@ -406,11 +406,11 @@ def _work_on(
             last_failure(log),
             found or None,
         )
-        finish(workspace)
+        finish(workspace, github.terms)
         return code
 
 
-def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
+def _announce_bot_stop(github: Forge, reference: IssueReference) -> None:
     """Say once, on the pull request, that bots' comments are ignored for now.
 
     The issue keeps its label: a person's comment or a new plan ends the stop.
@@ -437,7 +437,7 @@ def _announce_bot_stop(github: GitHub, reference: IssueReference) -> None:
         workspace.write_log(log)
 
 
-def _open_blockers(github: GitHub, issue: LabelledIssue) -> tuple[IssueReference, ...]:
+def _open_blockers(github: Forge, issue: LabelledIssue) -> tuple[IssueReference, ...]:
     """Look up blockers only when the listing says the issue has any."""
     reference = issue.reference
     blockers = github.open_blocking_issues(reference) if issue.total_blocked_by else ()
@@ -486,7 +486,7 @@ def _waits_for_budget(
 
 
 def _take(
-    github: GitHub,
+    github: Forge,
     issue: LabelledIssue,
     in_review: InReview,
     messages: UnchangedMessages | None = None,
@@ -532,7 +532,7 @@ def _take(
 
 
 def _work_with_place(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     place: Place,
     in_review: InReview,
@@ -548,7 +548,7 @@ def _work_with_place(
         )
 
 
-def step(github: GitHub, reference: IssueReference) -> bool:
+def step(github: Forge, reference: IssueReference) -> bool:
     """Take one issue's next step as `work` does; return whether it failed.
 
     Its blockers are always looked up, since no listing counted them. A
@@ -566,7 +566,7 @@ def step(github: GitHub, reference: IssueReference) -> bool:
 
 
 def _labelled_issues(
-    github: GitHub, argument: str | None
+    github: Forge, argument: str | None
 ) -> tuple[list[tuple[str, list[LabelledIssue]]], int]:
     """List the labelled issues of each selected repository, oldest first.
 
@@ -621,7 +621,7 @@ def _next_issue(pending: queue.Queue[LabelledIssue]) -> LabelledIssue | None:
 
 
 def _take_reported(
-    github: GitHub,
+    github: Forge,
     issue: LabelledIssue,
     in_review: InReview,
     messages: UnchangedMessages | None,
@@ -638,7 +638,7 @@ def _take_reported(
 
 
 def _take_each_issue(
-    github: GitHub,
+    github: Forge,
     issues: list[LabelledIssue],
     in_review: InReview,
     workers: int,
@@ -738,7 +738,7 @@ def _pass(
         return 0
     with messages.on(CONTAINERS) if messages else nullcontext():
         sandbox.remove_leftover_containers()
-    github = GitHub(github_account())
+    github = forge()
     # Issues with an open pull request go on at the limit, as they bring it down.
     limit = None if yolo else max_open_pull_requests()
     in_review = InReview(github, limit)

@@ -310,14 +310,11 @@ def test_cli_says_what_to_do_about_a_model_or_agent_failure(
 def test_cli_reports_git_failures(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    class FailingGitHub:
-        def __init__(self, account: object) -> None:
-            pass
-
+    class FailingForge:
         def issue(self, reference: object) -> object:
             raise git.GitError("gh failed: HTTP 404: Not Found")
 
-    monkeypatch.setattr(plan_command, "GitHub", FailingGitHub)
+    monkeypatch.setattr(plan_command, "forge", FailingForge)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])

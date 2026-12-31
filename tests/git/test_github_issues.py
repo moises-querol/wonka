@@ -8,13 +8,13 @@ from fake_github import FakeGh, api_comment
 from wonka.bot import IDENTITY
 from wonka.git import (
     Comment,
-    GitHub,
-    GitHubHost,
+    Host,
     IssueReference,
     LabelledIssue,
     Trust,
     UserAccount,
 )
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 OPENED = "2026-10-13T09:00:00Z"
@@ -113,7 +113,7 @@ def test_labelled_issues_leaves_out_pull_requests_and_sorts_by_number(
 def test_organisation_search_reads_pages_and_excludes_pull_requests(
     gh: FakeGh,
 ) -> None:
-    host = GitHubHost("https://ghe.example.com")
+    host = Host("https://ghe.example.com")
     gh.responses = {
         "search/issues": (
             json.dumps(

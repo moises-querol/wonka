@@ -243,7 +243,7 @@ def test_a_skill_cannot_permit_git_or_github_commands(
 
     for command in ("git push origin main", "gh pr create"):
         assert run_command.invoke({"command": command}) == (
-            "Error: Git and GitHub commands are run by Wonka, not by agents."
+            "Error: Git and code host commands are run by Wonka, not by agents."
         )
     assert ran == []
 

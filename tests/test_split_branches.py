@@ -17,7 +17,7 @@ from split_fixtures import (
 )
 
 from wonka import cli
-from wonka.git import GITHUB_COM, IssueReference, LabelledIssue, PullRequest
+from wonka.git import DEFAULT_HOST, IssueReference, LabelledIssue, PullRequest
 from wonka.serve.events import Router
 from wonka.settings import workspace_store
 from wonka.store.sqlite import SQLiteStore
@@ -158,14 +158,14 @@ def test_a_piece_s_branch_leads_to_its_sub_issue(
 ) -> None:
     file_split()
 
-    assert branch_issue("wonka/", branch, slug, GITHUB_COM) == issue
+    assert branch_issue("wonka/", branch, slug, DEFAULT_HOST) == issue
 
 
 def test_a_branch_of_a_piece_not_filed_yet_leads_nowhere() -> None:
     file_split(docs_filed=False)
 
     branch = "wonka/acme/tracker/5-2-ship-the-tool"
-    assert branch_issue("wonka/", branch, "acme/gadgets", GITHUB_COM) is None
+    assert branch_issue("wonka/", branch, "acme/gadgets", DEFAULT_HOST) is None
 
 
 def _router(github: FakeGitHub) -> Router:

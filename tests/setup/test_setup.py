@@ -16,7 +16,7 @@ from prompt_toolkit.output import DummyOutput
 
 from wonka import cli
 from wonka.config_file import load_config
-from wonka.git import GitError, GitHubHost
+from wonka.git import GitError, Host
 from wonka.providers import builtin_providers
 from wonka.setup import command as setup
 from wonka.setup.prompts import Menus, Option
@@ -142,7 +142,7 @@ def test_an_enterprise_token_is_a_login_on_an_enterprise_host(
     monkeypatch: pytest.MonkeyPatch, fake_gh: FakeGH
 ) -> None:
     fake_gh.auth_status = GitError("gh failed: not logged in")
-    host = GitHubHost("https://ghe.example.com")
+    host = Host("https://ghe.example.com")
     monkeypatch.delenv("GH_ENTERPRISE_TOKEN", raising=False)
     monkeypatch.setenv("GITHUB_ENTERPRISE_TOKEN", "ghe_token")
 

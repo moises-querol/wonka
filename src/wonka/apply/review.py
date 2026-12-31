@@ -18,7 +18,7 @@ from wonka.agent import (
     run_agent,
     transcript,
 )
-from wonka.git import Repository
+from wonka.git import Repository, Terms
 from wonka.plan.sections import acceptance_criteria
 from wonka.tools import reading_tools
 from wonka.workspace.log import Criterion
@@ -155,6 +155,7 @@ def review(
     on_progress: Callable[[AgentProgress], None],
     reviewed: Sequence[Criterion] | None = None,
     update: str | None = None,
+    terms: Terms | None = None,
 ) -> list[Criterion]:
     """Ask the review agent for a verdict on every acceptance criterion.
 
@@ -233,7 +234,7 @@ def review(
             run_agent(
                 name="review",
                 model=model,
-                system_prompt=prompts.load("review.md"),
+                system_prompt=prompts.load("review.md", terms=terms),
                 tools=[*reading_tools(repository.path), record_criterion],
                 request=request,
                 max_steps=max_steps,

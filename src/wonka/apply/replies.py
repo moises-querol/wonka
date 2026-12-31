@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.issues import issue_list
-from wonka.git import Comment, GitError, GitHub, PullRequest
+from wonka.git import Comment, Forge, GitError, PullRequest, Terms
 from wonka.output import print_warning
 from wonka.settings import resolve_threads
 from wonka.workspace.log import RequestedIssue
@@ -87,6 +87,7 @@ def reply_texts(
     issues: Sequence[RequestedIssue] = (),
     committed: bool = True,
     status: Sequence[str] = (),
+    terms: Terms | None = None,
 ) -> tuple[list[Reply], dict[str, object]]:
     """Write a reply per comment or file thread addressed; say if code changed.
 
@@ -117,7 +118,7 @@ def reply_texts(
         pieces.append(f"Pull request status after this run:\n{facts}")
     text, usage = complete(
         model=model,
-        system_prompt=prompts.load("reply.md"),
+        system_prompt=prompts.load("reply.md", terms=terms),
         request="\n\n".join(pieces),
     )
     sections = _sections(text)
@@ -132,7 +133,7 @@ def reply_texts(
 
 
 def answer(
-    github: GitHub, slug: str, pull_request: PullRequest, replies: Sequence[Reply]
+    github: Forge, slug: str, pull_request: PullRequest, replies: Sequence[Reply]
 ) -> None:
     """Reply in each file thread, and once in the conversation.
 
@@ -170,7 +171,7 @@ def answer(
     _resolve(github, slug, number, [reply for reply in in_threads if reply.changed])
 
 
-def _resolve(github: GitHub, slug: str, number: int, changed: list[Reply]) -> None:
+def _resolve(github: Forge, slug: str, number: int, changed: list[Reply]) -> None:
     policy = resolve_threads()
     if policy == "never" or not changed:
         return

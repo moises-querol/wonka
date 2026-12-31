@@ -7,7 +7,7 @@ for contributors in `<guidelines>` tags when it has any, and the evidence: the
 audit log of the rounds that led to the published work, or to unfinished work
 a person finished and merged, with their reports, test results, and review
 verdicts, and, depending on the kind, the CI checks
-that failed or the review comments people left on the pull request.
+that failed or the review comments people left on the {pull_request}.
 
 Find what blocked a round, or what a reviewer caught, and what fixed it.
 Write a lesson only when the evidence shows both. A lesson:

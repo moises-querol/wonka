@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from wonka.git import GitHub, PullRequestFile
+from wonka.git import Forge, PullRequestFile
 from wonka.output import print_warning
 from wonka.plan import sections
 from wonka.workspace.log import MergedProfile, PlannedProfile
@@ -188,7 +188,7 @@ def merged_profile(files: Sequence[PullRequestFile]) -> MergedProfile:
 
 
 def read_merged_profile(
-    github: GitHub, slug: str, number: int, root: Path
+    github: Forge, slug: str, number: int, root: Path
 ) -> MergedProfile | None:
     """Read a merged pull request's profile from its files on GitHub.
 

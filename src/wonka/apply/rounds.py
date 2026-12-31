@@ -174,7 +174,7 @@ def _step_limit_report(
     try:
         answer, usage = complete(
             model=ModelFactory.create(work.models["implement"]),
-            system_prompt=prompts.load("step_report.md"),
+            system_prompt=prompts.load("step_report.md", terms=work.terms),
             request=request,
         )
     except Exception as error:  # the round goes on without the summary
@@ -290,6 +290,7 @@ def _review(
             on_progress=progress,
             reviewed=reviewed,
             update=update,
+            terms=work.terms,
         )
     unmet = [verdict for verdict in verdicts if not verdict["met"]]
     logger.debug(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.store import Store
 
 ISSUE = IssueReference("acme", "widgets", 42)
@@ -68,7 +68,7 @@ def test_an_issue_s_parent_is_the_one_set_for_it(store: Store) -> None:
 
 
 def test_the_parent_is_on_the_host_of_the_issue_asked_about(store: Store) -> None:
-    host = GitHubHost("https://github.example.com")
+    host = Host("https://github.example.com")
     child = IssueReference("acme", "widgets", 43, host)
     store.set_parent(child, IssueReference("acme", "widgets", 42, host))
 

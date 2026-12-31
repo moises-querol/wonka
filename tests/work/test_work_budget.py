@@ -22,7 +22,7 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.git import (
-    GitHub,
+    Forge,
     IssueReference,
     LabelledIssue,
 )
@@ -95,7 +95,7 @@ def test_serve_steps_wait_for_the_daily_budget_too(
         100,
     )
 
-    assert work_command.step(cast(GitHub, github), ISSUE) is False
+    assert work_command.step(cast(Forge, github), ISSUE) is False
 
     assert agent_runs.requests == []
     assert "Waiting:" in capsys.readouterr().out

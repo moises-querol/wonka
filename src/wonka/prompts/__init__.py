@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from importlib.resources import files
 from typing import Literal, get_args
 
+from wonka.git import Terms
 from wonka.settings import prompts_root
 from wonka.toolchain import Toolchain
 
@@ -48,21 +49,36 @@ _LINT_PLACEHOLDER = "{lint}"
 _NO_LINT = "no lint command"
 _TYPECHECK_PLACEHOLDER = "{typecheck}"
 _NO_TYPECHECK = "no type check command"
+_PULL_REQUEST_PLACEHOLDER = "{pull_request}"
+_FORGE_PLACEHOLDER = "{forge}"
 
 
-def load(name: str, toolchains: Sequence[Toolchain] = ()) -> str:
+def load(
+    name: str, toolchains: Sequence[Toolchain] = (), terms: Terms | None = None
+) -> str:
     """Return a prompt by file name, after the security rules every agent follows.
 
     The prompt is read from the user's prompts folder when it has one, never
     from a clone. The security rules are always the packaged ones.
-    `toolchains` fill the prompt's `{test}`, `{lint}` and `{typecheck}` tokens
-    with their commands, leaving every other brace as it is.
+    `terms` fill the prompt's `{pull_request}` and `{forge}` tokens with the
+    forge's own words for them, and `toolchains` its `{test}`, `{lint}` and
+    `{typecheck}` tokens with their commands, leaving every other brace as it is.
     """
-    security = files(__name__).joinpath(SECURITY).read_text(encoding="utf-8")
-    prompt = _read(name)
+    vocabulary = terms or Terms()
+    security = _with_terms(
+        files(__name__).joinpath(SECURITY).read_text(encoding="utf-8"), vocabulary
+    )
+    prompt = _with_terms(_read(name), vocabulary)
     if toolchains:
         prompt = _with_toolchains(prompt, toolchains)
     return f"{security}\n\n{prompt}"
+
+
+def _with_terms(prompt: str, terms: Terms) -> str:
+    """Put the forge's words for itself and its pull requests in the prompt."""
+    return prompt.replace(_PULL_REQUEST_PLACEHOLDER, terms.pull_request).replace(
+        _FORGE_PLACEHOLDER, terms.host
+    )
 
 
 def _with_toolchains(prompt: str, toolchains: Sequence[Toolchain]) -> str:

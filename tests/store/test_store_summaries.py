@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.store import (
     IssueSummary,
     RunSummary,
@@ -344,7 +344,7 @@ def test_a_saved_log_moves_its_issue_between_filters(
 
 def test_summaries_name_no_issue_of_another_host(filled: Store) -> None:
     path = filled.path  # type: ignore[attr-defined]
-    other = SQLiteStore(path, GitHubHost("https://github.example.com"))
+    other = SQLiteStore(path, Host("https://github.example.com"))
 
     assert other.summaries().summaries == []
     assert other.count_summaries({}) == []

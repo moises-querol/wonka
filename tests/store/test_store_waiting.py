@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.store import Store, WaitingIssue
 from wonka.store.sqlite import SQLiteStore
 
@@ -90,7 +90,7 @@ def test_an_issue_that_finished_or_goes_on_waits_no_more(store: Store) -> None:
 def test_waiting_issues_name_none_of_another_host(store: Store) -> None:
     _save(store, "acme/widgets", 1, waiting=WAITING)
     assert isinstance(store, SQLiteStore)
-    other = SQLiteStore(store.path, GitHubHost("https://github.example.com"))
+    other = SQLiteStore(store.path, Host("https://github.example.com"))
 
     assert other.waiting_issues() == []
 

@@ -122,13 +122,13 @@ deletes what [Data Wonka keeps](data.md) says is due.
 The clean-up also:
 
 - reads the checks, reviews, and mergeability of each pull request still open
-  from GitHub, which replace what `serve` recorded;
+  from the code host, which replace what `serve` recorded;
 - clears the leftover sandbox containers and pulls the toolchain images again,
   as [Safety](safety.md) describes;
 - refreshes the database's query statistics.
 
-It leaves open pull requests, issues without one, folders in use, and GitHub
-branches alone.
+It leaves open pull requests, issues without one, folders in use, and the
+host's branches alone.
 
 - Before it deletes the clone of unfinished work whose pull request merged, it
   learns implement lessons from it with the `lessons` role's model; when that

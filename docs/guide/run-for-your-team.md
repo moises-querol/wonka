@@ -26,10 +26,10 @@ An issue a running step holds is left to the next call.
 
 - **A new issue** is planned and implemented in the same call, without a
   person reviewing the plan, so label an issue only when it is ready.
-- **A blocked issue**, by a GitHub "blocked by" relationship, waits while any
-  of its blockers is open. Once every blocker is closed, whatever the reason,
-  the next `work` call processes it normally. A failure to read its blockers
-  fails only that issue.
+- **A blocked issue**, by the code host's "blocked by" relationship, waits
+  while any of its blockers is open. Once every blocker is closed, whatever
+  the reason, the next `work` call processes it normally. A failure to read
+  its blockers fails only that issue.
 - **A repository at its daily token budget** starts no new step for the rest
   of that UTC day, and a running step stops at its next round boundary with
   no command. The first call after midnight UTC goes on by itself.
@@ -38,10 +38,10 @@ An issue a running step holds is left to the next call.
 
 - **An issue whose last run did not finish** is resumed with the same plan at
   the next call. An issue is planned once; only `/wonka plan` plans it again.
-- **A run that GitHub, a remote, or a model provider stopped for now**, after
-  its retries, is logged as `unavailable` and is resumed at the next call. It
-  does not count as a run that did not finish. After five in a row, the work
-  waits for `/wonka apply`.
+- **A run that the code host, a remote, or a model provider stopped for now**,
+  after its retries, is logged as `unavailable` and is resumed at the next
+  call. It does not count as a run that did not finish. After five in a row,
+  the work waits for `/wonka apply`.
 - **An issue whose work stopped unfinished**, because a second run in a row
   did not finish or a run published unfinished work, gets `wk-stuck`. What it
   did is pushed as a draft pull request whose description lists what is still
