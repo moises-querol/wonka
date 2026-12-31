@@ -101,6 +101,31 @@ def test_new_project_checks_the_owner_and_hands_over_to_plan_to_issues() -> None
     assert "## Without a shell or a logged-in `gh`" in text
 
 
+def test_plan_to_issues_covers_the_visual_surface() -> None:
+    text = _skill_text(SKILLS / "plan-to-issues")
+
+    for wording in (
+        "visual surface",
+        "Look and feel",
+        "design foundation",
+        "visual polish",
+    ):
+        assert wording in text, wording
+    for example in (
+        "web, mobile or desktop app",
+        "game or 3D scene",
+        "charts",
+        "HTML emails",
+        "PDFs",
+        "terminal interface",
+        "API",
+        "library",
+        "worker",
+    ):
+        assert example in text, example
+    assert "Visual design comes last" not in text
+
+
 def _subcommands() -> dict[str, argparse.ArgumentParser]:
     parser = cli._parser("")
     return next(

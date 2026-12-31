@@ -31,6 +31,11 @@ before drafting the issue list: its limits decide how the work is split.
   which links to a page per topic. Note the
   label it works on (`[github] label` in `~/.wonka/config.toml`, `wonka` by
   default).
+- Decide whether the product has a visual surface: output a person looks at.
+  Examples include a web, mobile or desktop app, a game or 3D scene, charts,
+  HTML emails, PDFs or a terminal interface. A product without one, such as an
+  API, a library or a worker, is planned as today, with none of the visual
+  steps below.
 
 ## 2. Draft in chat, and wait for approval
 
@@ -40,7 +45,9 @@ Show both drafts in one message. Create nothing yet.
 and failure handling, data model, technology choices each with a one-line
 reason, open decisions, risks and out-of-scope items. Name real risks plainly,
 such as an unofficial API that can break or a provider whose terms are
-unchecked.
+unchecked. For a product with a visual surface, add a "Look and feel" section:
+the references, tone, brand assets and target devices, and the concrete
+direction the user approved.
 
 **Issue list:** one table per milestone with columns `#`, `Issue` and
 `Depends on`, and a "Done when" line for each milestone. Then:
@@ -50,6 +57,9 @@ unchecked.
 - The changes you made to the user's brief, and why.
 - Questions, numbered, only for decisions that change the plan. Offer a default
   for each.
+- For a product with a visual surface, ask for references, tone, brand assets
+  and target devices before the drafts are approved; when the user has none,
+  propose a concrete direction and ask them to approve it.
 
 Iterate until the user approves. Fold in each answer everywhere it reaches: a
 new market, for example, changes the data model, the prompt, the provider
@@ -58,8 +68,14 @@ choice and the risks, not only one line.
 ### Shaping the milestones
 
 - **Incremental MVPs:** each milestone ends with something that works end to
-  end and can be demonstrated. Visual design comes last unless the user says
-  otherwise.
+  end and can be demonstrated.
+- **Design foundation first:** the first milestone with a visual surface gets a
+  design foundation issue, before its screens, that sets up the shared styles
+  and components that suit the product. That milestone's screen issues are
+  blocked by it.
+- **Visual polish before refactor:** end each milestone that changes a visual
+  surface with a visual polish issue, blocked by that milestone's other visual
+  issues and blocking its `refactor:` issue.
 - **Parallel issues:** split by seams that touch different files, such as a
   pure client module, a parser or a schema. Give each its own interface and
   fakes, so it can be built and tested before its neighbours exist.
@@ -83,7 +99,8 @@ choice and the risks, not only one line.
 When the user approves, write the docs before creating issues, so the issues
 can point to them.
 
-- `docs/architecture.md` holds the design. Put user-facing features in
+- `docs/architecture.md` holds the design, including the "Look and feel"
+  section for a product with a visual surface. Put user-facing features in
   `README.md` and have the architecture doc refer to it, so each fact lives in
   one document.
 - Fix every sentence in `README.md` the plan makes false, and add doc rules to
@@ -139,6 +156,10 @@ How it is tested, with fakes and no network where possible.
 
 The design is in `docs/architecture.md`.
 ```
+
+For a visual issue, the acceptance criteria name its states and sizes, such as
+hover, focus, disabled and error states, and the breakpoints or screen sizes,
+and the body has a "Needs a person" step to look at the result.
 
 Titles follow the repository's commit convention, such as
 `feat(api): add stock search`.
