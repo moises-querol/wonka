@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/moises-querol/wonka/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* **skills:** end every report with a summary table and a next step ([#362](https://github.com/moises-querol/wonka/issues/362)) ([b851104](https://github.com/moises-querol/wonka/commit/b851104a30af0cbdbfb7cc501d3070085faacd3f))
+
+
+### Documentation
+
+* **sandbox:** record keeping --userns=keep-id (moises-querol/wonka-roadmap[#145](https://github.com/moises-querol/wonka/issues/145)) ([7fad83b](https://github.com/moises-querol/wonka/commit/7fad83b8e917f5a23e01a00c2698d92134c4f065))
+
 ## [0.2.0](https://github.com/moises-querol/wonka/compare/v0.1.2...v0.2.0) (2026-12-29)
 
 
