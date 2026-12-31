@@ -134,7 +134,8 @@ lessons = true                   # false learns no lessons and forgets the kept 
 
 [sandbox]
 # The OCI runtime Podman runs every container under, a name it knows or a path,
-# such as gVisor's runsc; unset, Podman's own default:
+# such as gVisor's runsc, whose user-space kernel is the escape boundary because
+# every container runs as your own uid; unset, Podman's own default:
 # runtime = "runsc"
 
 [toolchains]
