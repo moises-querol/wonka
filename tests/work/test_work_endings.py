@@ -19,7 +19,7 @@ from helpers import (
 
 from wonka import cli
 from wonka.git import (
-    GitHub,
+    Forge,
     IssueReference,
     PullRequest,
     PullRequestFile,
@@ -143,7 +143,7 @@ def test_the_step_a_closed_pull_request_delivery_queues_records_its_ending(
     github.pull_request_states[7] = "merged"
     github.pull_request_file_list = (PullRequestFile("a.py", "added", 1, 0),)
 
-    assert work_command.step(cast(GitHub, github), ISSUE) is False
+    assert work_command.step(cast(Forge, github), ISSUE) is False
 
     assert read_log(labelled)["status"] == "merged"
     history = stored_history(workspace_store(), "acme")

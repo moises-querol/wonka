@@ -103,7 +103,7 @@ exactly:
 It is not met when the diff breaks a rule the guidelines give for code, tests,
 or documentation, such as a test the guidelines require for new behavior or a
 document they say to update. Its `evidence` names the rule and the file that
-breaks it, or says that none does. Rules about commit messages, pull requests,
+breaks it, or says that none does. Rules about commit messages, {pull_request}s,
 or how to run tools are not judged here.
 
 When the request carries review lessons, also record this criterion, quoted

@@ -5,13 +5,13 @@ import pytest
 from wonka.bot import IDENTITY
 from wonka.git import (
     GitError,
-    GitHub,
     NotFoundError,
     UnavailableError,
     UserAccount,
     github,
     process,
 )
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 

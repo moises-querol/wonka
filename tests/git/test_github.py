@@ -9,8 +9,7 @@ from fake_github import FakeGh
 from wonka.bot import IDENTITY
 from wonka.git import (
     GitError,
-    GitHub,
-    GitHubHost,
+    Host,
     MergeQueueState,
     NotFoundError,
     PullRequest,
@@ -21,6 +20,7 @@ from wonka.git import (
     process,
     remote_has_branch,
 )
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 
@@ -34,7 +34,7 @@ def test_current_user_reads_the_authenticated_login(gh: FakeGh) -> None:
 
 
 def test_enterprise_api_calls_target_the_configured_host(gh: FakeGh) -> None:
-    host = GitHubHost("https://ghe.example.com")
+    host = Host("https://ghe.example.com")
     gh.responses = {"user": json.dumps({"login": "octocat"})}
 
     assert GitHub(UserAccount(IDENTITY, host)).current_user() == "octocat"
@@ -191,7 +191,7 @@ def test_enqueue_pull_request_queues_the_checked_head_once(
         raise GitError("gh failed: HTTP 502: Bad Gateway")
 
     monkeypatch.setattr(github, "run", refuse)
-    pull_request = PullRequest(7, "u", head_commit="abc123", node_id="PR_kw")
+    pull_request = PullRequest(7, "u", head_commit="abc123", external_id="PR_kw")
 
     with pytest.raises(GitError, match="Bad Gateway"):
         GitHub(ACCOUNT).enqueue_pull_request("acme/widgets", pull_request)

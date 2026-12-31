@@ -231,7 +231,7 @@ def test_a_failure_that_stops_the_pass_is_logged_as_an_error(
     def refuses() -> None:
         raise GitError("no login")
 
-    monkeypatch.setattr(work_command, "github_account", refuses)
+    monkeypatch.setattr(work_command, "forge", refuses)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["work", "acme/widgets"])

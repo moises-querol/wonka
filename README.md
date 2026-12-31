@@ -11,9 +11,10 @@
   <a href="https://ko-fi.com/m__s_s"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
 </p>
 
-Wonka turns your GitHub issues into reviewed pull requests. Label an issue,
-and it **plans the work**, **writes the code and tests**, and **opens a pull
-request** for you to review.
+Wonka turns your issues into reviewed pull requests. It works with GitHub
+today, behind a forge interface another code host can implement. Label an
+issue, and it **plans the work**, **writes the code and tests**, and **opens a
+pull request** for you to review.
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -63,8 +64,9 @@ whole team. If yours already runs it, skip to
    wonka doctor <owner>/<repository>
    ```
 
-4. **Plan one issue.** Wonka prints the plan and changes nothing on GitHub. To
-   change the plan, run `wonka plan --edit <owner>/<repository>#<number>`.
+4. **Plan one issue.** Wonka prints the plan and changes nothing on the code
+   host. To change the plan, run `wonka plan --edit
+   <owner>/<repository>#<number>`.
 
    ```bash
    wonka plan <owner>/<repository>#<number>
@@ -132,8 +134,9 @@ base branch, not on one of your issues.
 
 ## What you need
 
-- A **repository on GitHub**, github.com or a GitHub Enterprise host, whose
-  tests and type checks pass. Wonka detects Python from a committed `uv.lock` that includes
+- A **repository on a supported code host**, GitHub today (github.com or a
+  GitHub Enterprise host), whose tests and type checks pass. Wonka detects
+  Python from a committed `uv.lock` that includes
   pytest, Go from `go.mod`, Rust from `Cargo.lock`, and Node from
   `package-lock.json`, at the root or
   in a top-level folder; another language can work once you name its install and test
@@ -158,7 +161,7 @@ guide's safety rules say what the container can reach.
 `wonka work` takes the next action on every open issue labelled `wonka`, and
 on the sub-issues it filed for them: it plans and implements new issues, and
 follows up on pull requests. Once a day it also deletes what finished issues
-leave behind. `wonka serve` acts on GitHub webhooks as they
+leave behind. `wonka serve` acts on the code host's webhooks as they
 arrive. Try a pass by hand:
 
 ```bash

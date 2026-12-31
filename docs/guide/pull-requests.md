@@ -126,8 +126,9 @@ A commit is green when every check and commit status on it passed, apart from
   - A commit with no checks yet waits for its required ones, instead of being
     judged by its last run.
   - When Wonka may not read the required checks, it judges only the checks that
-    reported, and `wonka doctor` warns about it. When GitHub is unavailable or
-    limits its requests, the pull request waits for a later run instead.
+    reported, and `wonka doctor` warns about it. When the code host is
+    unavailable or limits its requests, the pull request waits for a later run
+    instead.
 
 ### When GitHub never starts a job
 

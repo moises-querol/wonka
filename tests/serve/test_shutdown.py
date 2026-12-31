@@ -148,7 +148,7 @@ def serving(monkeypatch: pytest.MonkeyPatch, github: FakeGitHub) -> dict[str, An
     """Run `serve` with one stored delivery whose step waits for `release`."""
     monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
     monkeypatch.setattr(serve_command.sandbox, "remove_leftover_containers", list)
-    monkeypatch.setattr(serve_command, "GitHub", lambda account: github)
+    monkeypatch.setattr(serve_command, "forge", lambda: github)
     started, release = threading.Event(), threading.Event()
     SignalledServer.started = started
     monkeypatch.setattr(serve_command, "Server", SignalledServer)
@@ -244,7 +244,7 @@ def test_a_schema_upgraded_by_a_newer_wonka_stops_serve_with_1_keeping_the_deliv
     """systemd starts serve again on the new version, which routes it again."""
     monkeypatch.setenv("WONKA_WEBHOOK_SECRET", SECRET)
     monkeypatch.setattr(serve_command.sandbox, "remove_leftover_containers", list)
-    monkeypatch.setattr(serve_command, "GitHub", lambda account: github)
+    monkeypatch.setattr(serve_command, "forge", lambda: github)
     monkeypatch.setattr(serve_command, "Server", StoppableServer)
 
     def take(github: object, reference: IssueReference) -> None:

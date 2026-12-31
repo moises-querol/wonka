@@ -46,7 +46,7 @@ from wonka import targets
 from wonka.clean import command as clean_command
 from wonka.clean.retention import drop_caches
 from wonka.config import RetentionSettings
-from wonka.git import GITHUB_COM, IssueReference
+from wonka.git import DEFAULT_HOST, IssueReference
 from wonka.plan.document import encode_plan
 from wonka.store import DATABASE, HistoryKey, history_rows, issue_columns, schema
 from wonka.sandbox.caches import CACHE_DIRECTORIES
@@ -391,7 +391,7 @@ def build(workspace: Path, shape: Shape, now: datetime) -> dict[str, int]:
     if path.exists():
         raise ValueError(f"{path} exists; build into an empty folder.")
     workspace.mkdir(parents=True, exist_ok=True)
-    store = SQLiteStore(path, GITHUB_COM)
+    store = SQLiteStore(path, DEFAULT_HOST)
     store.issues()  # Creates the database at the head revision.
     builder = _Builder(shape, now)
     with closing(sqlite3.connect(path, isolation_level=None)) as connection:
@@ -400,7 +400,7 @@ def build(workspace: Path, shape: Shape, now: datetime) -> dict[str, int]:
         connection.executemany(
             "INSERT INTO repositories (id, host, owner, name) VALUES (?, ?, ?, ?)",
             [
-                (rank + 1, GITHUB_COM.hostname, shape.owner, f"repository-{rank}")
+                (rank + 1, DEFAULT_HOST.hostname, shape.owner, f"repository-{rank}")
                 for rank in range(shape.repositories)
             ],
         )
@@ -522,12 +522,12 @@ def measure(workspace: Path, calls: int) -> dict[str, Any]:
     path = workspace / DATABASE
     timings: dict[str, object] = {}
     with _recording():
-        store = SQLiteStore(path, GITHUB_COM)
+        store = SQLiteStore(path, DEFAULT_HOST)
         slug = f"{shape.owner}/repository-0"
         numbers = iter(range(10_000_000, 20_000_000))
 
         def save_new() -> None:
-            issue = IssueReference.from_slug(slug, next(numbers), GITHUB_COM)
+            issue = IssueReference.from_slug(slug, next(numbers), DEFAULT_HOST)
             store.save_log(issue, _new_log())
 
         timings["save_log new issue"] = _timed(save_new, calls, path)
@@ -625,7 +625,7 @@ def _issue_reads(
 
     def drop() -> None:
         cache.mkdir(parents=True, exist_ok=True)
-        drop_caches(folder, store, GITHUB_COM)
+        drop_caches(folder, store, DEFAULT_HOST)
 
     timings: dict[str, object] = {}
     with _configured(workspace):
@@ -671,7 +671,7 @@ def _split(store: SQLiteStore, shape: Shape) -> tuple[IssueReference, IssueRefer
     every generated issue: its parent and its piece."""
     slug = f"{shape.owner}/repository-0"
     parent, piece = (
-        IssueReference.from_slug(slug, number, GITHUB_COM)
+        IssueReference.from_slug(slug, number, DEFAULT_HOST)
         for number in (_SPLIT_PARENT, _SPLIT_PARENT + 1)
     )
     store.save_plan(
@@ -701,7 +701,7 @@ def _existing(store: SQLiteStore, shape: Shape) -> IssueReference:
     """The busiest repository's newest unfinished issue with several runs."""
     slug = f"{shape.owner}/repository-0"
     for listed, number in reversed(store.issues(slug)):
-        issue = IssueReference.from_slug(listed, number, GITHUB_COM)
+        issue = IssueReference.from_slug(listed, number, DEFAULT_HOST)
         log = store.log(issue)
         runs = log.get("runs", []) if log else []
         if (

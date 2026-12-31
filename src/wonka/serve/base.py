@@ -16,8 +16,8 @@ from collections.abc import Sequence
 from wonka import bot
 from wonka.git import (
     Check,
+    Forge,
     GitError,
-    GitHub,
     IssueReference,
     LabelledIssue,
     PullRequest,
@@ -38,7 +38,7 @@ def marker_label(prefix: str) -> str:
 
 
 def base_delivery(
-    github: GitHub,
+    github: Forge,
     payload: Payload,
     base: str | None,
     marker: str,
@@ -81,7 +81,7 @@ def base_delivery(
 
 
 def _report_failure(
-    github: GitHub,
+    github: Forge,
     slug: str,
     branch: str,
     commit: str,
@@ -113,7 +113,7 @@ def _report_failure(
 
 
 def _report_green(
-    github: GitHub, slug: str, commit: str, marker: str, wonka_label: str
+    github: Forge, slug: str, commit: str, marker: str, wonka_label: str
 ) -> str | None:
     """Comment on the open marker issue and close it unless a person took it."""
     open_issue = _open_marker(github, slug, marker)
@@ -135,7 +135,7 @@ def _report_green(
     return f"{open_issue.url}: the base branch passes at {commit}, so it is closed"
 
 
-def _was_reported(github: GitHub, issues: Sequence[LabelledIssue], commit: str) -> bool:
+def _was_reported(github: Forge, issues: Sequence[LabelledIssue], commit: str) -> bool:
     """Tell whether a marker issue, open or closed, reported the commit as failing.
 
     Bodies come with the listing, so they are read first; then the comments of
@@ -162,7 +162,7 @@ def _names_failing(text: str, commit: str) -> bool:
     return commit in _REPORTED.findall(text)
 
 
-def _open_marker(github: GitHub, slug: str, marker: str) -> IssueReference | None:
+def _open_marker(github: Forge, slug: str, marker: str) -> IssueReference | None:
     """Return the open issue carrying the marker label, if there is one."""
     found = github.labelled_issues(slug, marker)
     return found[0].reference if found else None
@@ -185,7 +185,7 @@ def _failure_body(
         "Failing checks:",
     ]
     for check in failed:
-        link = f": {check.html_url}" if check.html_url else ""
+        link = f": {check.details_url}" if check.details_url else ""
         lines.append(f"- `{check.name}`{link}")
     if pull_requests:
         lines.extend(["", f"Pull request: {pull_requests[0].url}"])

@@ -17,7 +17,7 @@ from typing import NamedTuple, Protocol
 
 import jwt
 
-from wonka.git.host import GITHUB_COM, GitHubHost
+from wonka.git.host import DEFAULT_HOST, Host
 from wonka.git.repository import Identity
 from wonka.retry import RETRIES, backoff, rate_limit_backoff
 
@@ -55,7 +55,7 @@ class _Token(NamedTuple):
 class Account(Protocol):
     """Who Wonka's GitHub requests, pushes, commits, and posts belong to."""
 
-    host: GitHubHost
+    host: Host
 
     def name(self) -> str:
         """Return the name that signs Wonka's pull requests and replies."""
@@ -81,7 +81,7 @@ class UserAccount:
     carry the identity given instead.
     """
 
-    def __init__(self, identity: Identity, host: GitHubHost = GITHUB_COM) -> None:
+    def __init__(self, identity: Identity, host: Host = DEFAULT_HOST) -> None:
         self._identity = identity
         self.host = host
 
@@ -129,7 +129,7 @@ class GitHubApp:
         *,
         transport: Transport = _https,
         clock: Callable[[], float] = time.time,
-        host: GitHubHost = GITHUB_COM,
+        host: Host = DEFAULT_HOST,
     ) -> None:
         try:
             self._key = key_file.read_text(encoding="utf-8")

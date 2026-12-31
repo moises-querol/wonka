@@ -11,7 +11,7 @@ from helpers import configure, write_log
 
 from wonka import cli
 from wonka.clean import retention
-from wonka.git import GITHUB_COM, IssueReference
+from wonka.git import DEFAULT_HOST, IssueReference
 from wonka.sandbox.caches import CACHE_DIRECTORIES
 from wonka.store.sqlite import SQLiteStore
 
@@ -97,6 +97,6 @@ def test_the_caches_go_after_checking_the_locks_of_unfinished_issues_only(
     checked = _spied(monkeypatch, "held")
     store = SQLiteStore(tmp_path / "workspace" / "wonka.db")
 
-    assert retention.drop_caches(folder, store, GITHUB_COM) == caches
+    assert retention.drop_caches(folder, store, DEFAULT_HOST) == caches
 
     assert checked == [3]

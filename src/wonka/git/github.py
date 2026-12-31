@@ -9,7 +9,7 @@ import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from typing import Literal, cast
+from typing import Any, cast
 
 from wonka.git import payloads as parse
 from wonka.git.account import Account
@@ -25,10 +25,13 @@ from wonka.git.records import (
     LabelledIssue,
     PullRequest,
     PullRequestFile,
+    PullRequestState,
     PullRequestTimes,
     ReviewThread,
+    Terms,
 )
 from wonka.git.required_checks import RequiredChecks
+from wonka.git.webhook import DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER, signed
 
 # Where each kind of comment takes reactions; a review summary takes none.
 _REACTION_ENDPOINTS = {
@@ -39,7 +42,6 @@ _REPEATABLE_METHODS = {"GET", "PATCH", "DELETE"}
 _LOG_TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 _LOG_ERROR = "##[error]"
 MAX_LOG_CHARS = 4000
-PullRequestState = Literal["merged", "closed", "open"]
 
 
 def _log_excerpt(text: str) -> str:
@@ -99,6 +101,20 @@ class GitHub(Merging, Pushes, RequiredChecks):
         self.account = account
         self.host = account.host
         self.timeout = timeout
+
+    terms = Terms(host="GitHub")
+    event_header = EVENT_HEADER
+    signature_header = SIGNATURE_HEADER
+    delivery_header = DELIVERY_HEADER
+
+    def signed(self, secret: str, body: bytes, signature: str) -> bool:
+        """Whether a delivery's signature is the body's HMAC under the secret."""
+        return signed(secret, body, signature)
+
+    def webhook_branch(self, payload: dict[str, Any]) -> str:
+        """Return the head branch of the pull request a delivery payload names."""
+        request = payload.get("pull_request") or {}
+        return str((request.get("head") or {}).get("ref") or "")
 
     def current_user(self) -> str:
         """Return the login authenticated by GH_TOKEN or the stored gh login."""
@@ -593,7 +609,7 @@ class GitHub(Merging, Pushes, RequiredChecks):
             f"query=mutation($id: ID!) {{ {mutation}(input: {{pullRequestId: $id}}) "
             "{ clientMutationId } }",
             "--raw-field",
-            f"id={pull_request.node_id}",
+            f"id={pull_request.external_id}",
         )
 
     def pull_request_comments(self, slug: str, number: int) -> tuple[Comment, ...]:
@@ -622,7 +638,7 @@ class GitHub(Merging, Pushes, RequiredChecks):
     def checks(self, slug: str, commit: str) -> tuple[Check, ...]:
         """Read every check on a commit: its runs and its latest statuses.
 
-        A status carries no Actions log, so `actions` stays False for it.
+        A commit status carries no CI log, so `has_log` stays False for it.
         """
         check_runs = parse.pages(
             self._api(

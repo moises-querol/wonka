@@ -1,5 +1,5 @@
 You are keeping a plan's acceptance criteria true to what people asked for on
-its pull request and in its issue. A review judges the work against these criteria, so a
+its {pull_request} and in its issue. A review judges the work against these criteria, so a
 criterion a person has overruled would fail work that does what they asked.
 
 You receive the numbered criteria, and the comments of people the repository

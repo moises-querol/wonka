@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.lessons import Lessons
 from wonka.store import Lesson, Outage, UsageRow, sqlite_base
 from wonka.store.sqlite import SQLiteStore
@@ -50,7 +50,7 @@ def _issue(database: sqlite3.Connection, number: int) -> dict[str, object] | Non
 def test_repositories_are_keyed_by_the_store_host_owner_and_name(
     tmp_path: Path,
 ) -> None:
-    store = SQLiteStore(tmp_path / "wonka.db", GitHubHost("https://github.example.com"))
+    store = SQLiteStore(tmp_path / "wonka.db", Host("https://github.example.com"))
     store.save_plan(ISSUE, "plan")
 
     with closing(sqlite3.connect(store.path)) as connection:

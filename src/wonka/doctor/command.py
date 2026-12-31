@@ -29,18 +29,17 @@ from wonka.doctor import mounts
 from wonka.doctor.checklist import Checklist, State
 from wonka.doctor.repository import check_repository
 from wonka.git import (
-    GITHUB_COM,
+    DEFAULT_HOST,
     ISSUE_FORM,
     REPOSITORY_FORM,
     Account,
     GitError,
-    GitHub,
-    GitHubApp,
-    GitHubHost,
+    Host,
     IssueReference,
     RepositoryReference,
     process,
 )
+from wonka.git.account import GitHubApp
 from wonka.lockfiles.model import Package, PackageVersion
 from wonka.model_errors import explained
 from wonka.models import ModelFactory
@@ -58,15 +57,16 @@ def doctor_probe() -> str:
     return "ok"
 
 
-def _host() -> GitHubHost:
-    """Return the configured host, or github.com while the config file is invalid.
+def _host() -> Host:
+    """Return the configured host, or the default host while the config file
+    is invalid.
 
     The config file's own check reports why it is invalid.
     """
     try:
-        return settings.github_host()
+        return settings.code_host()
     except ValueError:
-        return GITHUB_COM
+        return DEFAULT_HOST
 
 
 def _parse_reference(text: str) -> IssueReference | RepositoryReference:
@@ -105,7 +105,7 @@ def _identity(checklist: Checklist) -> Account | None:
         account = settings.github_account()
         if isinstance(account, GitHubApp):
             return f"GitHub App {account.name()}"
-        login = GitHub(account).current_user()
+        login = settings.forge().current_user()
         variable = account.host.token_variable
         source = variable if os.getenv(variable) else "gh auth login"
         return f"{login} ({source})"

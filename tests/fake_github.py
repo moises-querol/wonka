@@ -1,4 +1,4 @@
-"""Fakes of GitHub and the gh CLI shared by the tests."""
+"""Fakes of the forge and the gh CLI shared by the tests."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ from typing import Any, cast
 
 from helpers import ISSUE_URL, PULL_REQUEST_URL
 
-from wonka.bot import IDENTITY
+from wonka import settings
 from wonka.git import (
-    GITHUB_COM,
+    DEFAULT_HOST,
+    Account,
     Check,
     Comment,
     GitError,
@@ -24,17 +25,23 @@ from wonka.git import (
     Pusher,
     RequiredCheck,
     ReviewThread,
-    UserAccount,
+    Terms,
 )
 from wonka.git.github import PullRequestState
+from wonka.git.webhook import (
+    DELIVERY_HEADER,
+    EVENT_HEADER,
+    SIGNATURE_HEADER,
+    signed,
+)
 
-PASSED = Check(1, "tests", "completed", "success", actions=True)
+PASSED = Check(1, "tests", "completed", "success", has_log=True)
 
 
 SKIPPED = Check(2, "docs", "completed", "skipped")
 
 
-FAILED = Check(3, "lint", "completed", "failure", actions=True)
+FAILED = Check(3, "lint", "completed", "failure", has_log=True)
 
 
 RUNNING = Check(4, "build", "in_progress", None)
@@ -45,7 +52,7 @@ PASSED_STATUS = Check(
     "ci/external",
     "completed",
     "success",
-    html_url="https://ci.example.com/statuses/5",
+    details_url="https://ci.example.com/statuses/5",
 )
 
 
@@ -55,7 +62,7 @@ FAILED_STATUS = Check(
     "completed",
     "failure",
     summary="Build failed",
-    html_url="https://ci.example.com/statuses/6",
+    details_url="https://ci.example.com/statuses/6",
 )
 
 
@@ -115,10 +122,35 @@ class FakeGH:
         raise AssertionError(f"unexpected command: {arguments}")
 
 
-class FakeGitHub:
+class FakePlanningForge:
+    """Serve one issue and no languages, as `wonka plan` reads them."""
+
+    terms = Terms(host="GitHub")
+
     def __init__(self) -> None:
-        self.account = UserAccount(IDENTITY)
-        self.host = GITHUB_COM
+        self.served: Issue | None = None
+
+    @property
+    def account(self) -> Account:
+        return settings.github_account()
+
+    def issue(self, reference: IssueReference) -> Issue:
+        assert self.served is not None
+        return self.served
+
+    def languages(self, slug: str) -> dict[str, int]:
+        return {}
+
+
+class FakeForge:
+    terms = Terms(host="GitHub")
+    event_header = EVENT_HEADER
+    signature_header = SIGNATURE_HEADER
+    delivery_header = DELIVERY_HEADER
+
+    def __init__(self) -> None:
+        self.host = DEFAULT_HOST
+        self._account: Account | None = None
         self.pull_request: PullRequest | None = None
         self.comments: list[Comment] = []
         self.created: list[dict[str, Any]] = []
@@ -235,6 +267,21 @@ class FakeGitHub:
             "permissions": {"pull": True, "triage": True, "push": True},
         }
 
+    @property
+    def account(self) -> Account:
+        return self._account if self._account is not None else settings.github_account()
+
+    @account.setter
+    def account(self, account: Account) -> None:
+        self._account = account
+
+    def signed(self, secret: str, body: bytes, signature: str) -> bool:
+        return signed(secret, body, signature)
+
+    def webhook_branch(self, payload: dict[str, Any]) -> str:
+        request = payload.get("pull_request") or {}
+        return str((request.get("head") or {}).get("ref") or "")
+
     def current_user(self) -> str:
         if "identity" in self.read_failures:
             raise self.read_failures["identity"]
@@ -250,6 +297,11 @@ class FakeGitHub:
             replace(issue, labels=tuple(sorted(labels)))
             if labels is not None
             else issue
+        )
+
+    def issue(self, reference: IssueReference) -> Issue:
+        return replace(
+            self.issue_details(reference), comments=self.issue_comments(reference)
         )
 
     def issue_comments(self, reference: IssueReference) -> tuple[Comment, ...]:
@@ -483,14 +535,14 @@ class FakeGitHub:
             number,
             PULL_REQUEST_URL.replace("/7", f"/{number}"),
             draft=bool(fields["draft"]),
-            node_id=f"PR_{number}",
+            external_id=f"PR_{number}",
             title=str(fields["title"]),
             branch=str(fields["branch"]),
         )
         return self.pull_request
 
     def set_draft(self, slug: str, pull_request: PullRequest, draft: bool) -> None:
-        assert pull_request.node_id == "PR_7"
+        assert pull_request.external_id == "PR_7"
         self.drafts.append(draft)
         assert self.pull_request is not None
         self.pull_request = replace(self.pull_request, draft=draft)
@@ -504,11 +556,11 @@ class FakeGitHub:
             raise GitError(f"gh failed: HTTP 404: pull request {number}")
         return found[0]
 
-    def pull_request_state(self, slug: str, number: int) -> str:
+    def pull_request_state(self, slug: str, number: int) -> PullRequestState:
         self.state_lookups.append((slug, number))
         if number in self.state_errors:
             raise self.state_errors[number]
-        return self.pull_request_states.get(number, "open")
+        return cast(PullRequestState, self.pull_request_states.get(number, "open"))
 
     def pull_request_times(self, slug: str, number: int) -> PullRequestTimes:
         if number in self.state_errors:
@@ -653,7 +705,11 @@ class FakeGitHub:
         self.pull_request = replace(self.pull_request, head_commit=commit)
 
 
-def notices(github: FakeGitHub) -> list[str]:
+# The tests that predate the forge interface spell the fake's name the old way.
+FakeGitHub = FakeForge
+
+
+def notices(github: FakeForge) -> list[str]:
     """Return the comments Wonka posted that are not its status comment."""
     return [
         body

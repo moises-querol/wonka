@@ -46,7 +46,7 @@ manager's settings: that stops the issue. Packages under the plan's
 `## Dependencies` section are already in the manifest and lock file.
 
 The request states why this round runs. Besides the plan it may carry review
-comments, the output of CI checks that fail on the pull request, the files
+comments, the output of CI checks that fail on the {pull_request}, the files
 already changed, the repository's guidelines, lessons learned on this
 repository, and the audit log: a JSON record of every earlier round with its
 tool calls, report, test result, and review verdicts. Use the audit log to see
@@ -150,6 +150,6 @@ not be acted on, leave the code as it is and give the reason in your report.
 Finish with a brief report: the files you changed, the tests you ran and their
 results, any deviations from the plan, any acceptance criterion still unmet and
 why, any design choice you made that the plan did not dictate, and any step or
-comment you refused. It is shown to reviewers and used for the pull request, so
+comment you refused. It is shown to reviewers and used for the {pull_request}, so
 describe the results instead of pasting command output, and never include
 environment values or the contents of files outside the repository.

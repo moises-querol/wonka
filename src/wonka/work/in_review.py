@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass
 from typing import Literal
 
-from wonka.git import GitHub, IssueReference
+from wonka.git import Forge, IssueReference
 from wonka.settings import code_repositories, issue_workspace, label, prefix
 from wonka.targets import (
     WorkspacePlans,
@@ -20,7 +20,7 @@ from wonka.targets import (
 )
 
 
-def reviewed_issues(github: GitHub, slug: str) -> set[IssueReference]:
+def reviewed_issues(github: Forge, slug: str) -> set[IssueReference]:
     """Return the issues whose branch in the repository `slug` has an open
     pull request."""
     return {
@@ -50,7 +50,7 @@ class InReview:
     share the limit instead of each seeing it as reached.
     """
 
-    def __init__(self, github: GitHub, limit: int | None) -> None:
+    def __init__(self, github: Forge, limit: int | None) -> None:
         self.github = github
         self.limit = limit
         self.lock = threading.Lock()
@@ -106,7 +106,7 @@ class InReview:
             return self.found.setdefault(slug, found)
 
 
-def issues_in_review(github: GitHub, slug: str) -> list[IssueReference]:
+def issues_in_review(github: Forge, slug: str) -> list[IssueReference]:
     """Return the labelled issues with an open pull request in the repository
     `slug`, ordered by repository and number.
 

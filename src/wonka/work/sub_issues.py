@@ -12,7 +12,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from wonka.git import GitError, GitHub, IssueReference, LabelledIssue
+from wonka.git import Forge, GitError, IssueReference, LabelledIssue
 from wonka.plan.sections import Piece, filed_pieces, pieces, with_filed_piece
 from wonka.settings import issue_workspace, label
 from wonka.targets import issue_name, parent_plan, piece_issue
@@ -42,7 +42,7 @@ def piece_body(piece: Piece, parent: IssueReference) -> str:
 
 
 def file_pieces(
-    github: GitHub, parent: IssueReference, workspace: IssueWorkspace
+    github: Forge, parent: IssueReference, workspace: IssueWorkspace
 ) -> list[SubIssue]:
     """File the split's pieces not filed yet and link them to the parent.
 
@@ -76,7 +76,7 @@ def file_pieces(
     return sub_issues(github, parent, plan, None if missing else listed)
 
 
-def _filed(plan: str, github: GitHub) -> list[tuple[Piece, IssueReference]]:
+def _filed(plan: str, github: Forge) -> list[tuple[Piece, IssueReference]]:
     return [
         (piece, reference)
         for piece in filed_pieces(plan)
@@ -85,7 +85,7 @@ def _filed(plan: str, github: GitHub) -> list[tuple[Piece, IssueReference]]:
 
 
 def _link(
-    github: GitHub,
+    github: Forge,
     parent: IssueReference,
     reference: IssueReference,
     piece: Piece,
@@ -116,7 +116,7 @@ def _link(
 
 
 def sub_issues(
-    github: GitHub,
+    github: Forge,
     parent: IssueReference,
     plan: str,
     listed: Sequence[LabelledIssue] | None = None,
@@ -176,7 +176,7 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
-def status_table(github: GitHub, parent: IssueReference, plan: str) -> str:
+def status_table(github: Forge, parent: IssueReference, plan: str) -> str:
     """The parent's sub-issues for its status comment, read from GitHub.
 
     When GitHub cannot list them, the pieces are shown without their state.
@@ -192,7 +192,7 @@ def status_table(github: GitHub, parent: IssueReference, plan: str) -> str:
     return table(found)
 
 
-def sub_issues_to_take(github: GitHub, parent: LabelledIssue) -> list[LabelledIssue]:
+def sub_issues_to_take(github: Forge, parent: LabelledIssue) -> list[LabelledIssue]:
     """Return the open sub-issues Wonka filed for the parent's split.
 
     Only those GitHub lists as sub-issues are taken: Wonka links a piece once
@@ -210,7 +210,7 @@ def sub_issues_to_take(github: GitHub, parent: LabelledIssue) -> list[LabelledIs
     ]
 
 
-def tracker_reason(github: GitHub, parent: IssueReference) -> str | None:
+def tracker_reason(github: Forge, parent: IssueReference) -> str | None:
     """Why the parent is not worked, when it is a tracker; None otherwise.
 
     A parent is a tracker while it has a labelled sub-issue, open or closed,
@@ -239,7 +239,7 @@ def tracker_reason(github: GitHub, parent: IssueReference) -> str | None:
 
 
 def with_sub_issues(
-    github: GitHub, issues: Sequence[LabelledIssue]
+    github: Forge, issues: Sequence[LabelledIssue]
 ) -> tuple[list[LabelledIssue], list[tuple[IssueReference, GitError]]]:
     """Add the sub-issues of each labelled issue after it, and theirs after them.
 

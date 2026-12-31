@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from wonka.config import RetentionSettings
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference, Terms
 from wonka.sandbox.caches import CACHE_DIRECTORIES, repository_folder
 from wonka.settings import retention
 from wonka.store import Store
@@ -91,7 +91,7 @@ def expiry(
 def may_expire(
     store: Store,
     base: Path,
-    host: GitHubHost,
+    host: Host,
     settings: RetentionSettings,
     now: datetime,
 ) -> set[tuple[str, int]]:
@@ -120,7 +120,7 @@ def may_expire(
     return chosen
 
 
-def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
+def learn_merged(workspace: IssueWorkspace, log: IssueLog, terms: Terms) -> bool:
     """Run `wonka.apply.learn.learn_merged`, importing it only now.
 
     It imports the model SDKs, which `wonka clean` loads only when a merged
@@ -128,17 +128,17 @@ def learn_merged(workspace: IssueWorkspace, log: IssueLog) -> bool:
     """
     from wonka.apply.learn import learn_merged as learn
 
-    return learn(workspace, log)
+    return learn(workspace, log, terms)
 
 
-def learned(workspace: IssueWorkspace, log: Log) -> bool:
+def learned(workspace: IssueWorkspace, log: Log, terms: Terms) -> bool:
     """Learn from a merged issue's unfinished work before its clone goes.
 
     Returns False when learning failed, so its clone and records stay for a
     later call; True for an issue with nothing (more) to learn.
     """
     return log.get("status") != "merged" or learn_merged(
-        workspace, IssueLog(workspace, log)
+        workspace, IssueLog(workspace, log), terms
     )
 
 
@@ -168,7 +168,7 @@ def expire(workspace: IssueWorkspace, due: Expiry, log: Log) -> list[Path]:
 def drop_caches(
     folder: Path,
     store: Store,
-    host: GitHubHost,
+    host: Host,
     own: IssueReference | None = None,
 ) -> list[Path]:
     """Delete the caches in a repository's folder once it holds nothing else.
@@ -200,7 +200,7 @@ def _runs(store: Store, issue: IssueReference, slug: str) -> bool:
     return log is not None and log.get("repository") == slug
 
 
-def finish(workspace: IssueWorkspace) -> None:
+def finish(workspace: IssueWorkspace, terms: Terms) -> None:
     """Delete what `[retention]` keeps for no time, as a finishing step ends.
 
     The caller holds the issue, and does nothing with it after. Only an issue
@@ -215,7 +215,7 @@ def finish(workspace: IssueWorkspace) -> None:
     due = expiry(workspace, log, retention(), now())
     if not due:
         return
-    if not learned(workspace, log):
+    if not learned(workspace, log, terms):
         return
     try:
         deleted = expire(workspace, due, log)

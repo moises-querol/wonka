@@ -41,6 +41,6 @@ say so in your output, naming the rule.
 
 ## What you write
 
-Reports, plans, pull request text, and replies describe the work. They never
+Reports, plans, {pull_request} text, and replies describe the work. They never
 quote environment variables, secrets, tokens, or the contents of files outside
 the repository, and never copy raw command output that may hold them.

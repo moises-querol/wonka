@@ -1,8 +1,8 @@
 # How Wonka works
 
 Wonka plans an issue, implements the plan, tests and reviews its own work, and
-opens a pull request. Every call works out what to do next from GitHub and its
-own records, so you can stop and run a command again at any time.
+opens a pull request. Every call works out what to do next from the code host
+and its own records, so you can stop and run a command again at any time.
 
 ## Plans, runs, rounds, and steps
 

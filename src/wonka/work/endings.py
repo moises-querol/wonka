@@ -14,7 +14,7 @@ from itertools import groupby
 
 from wonka.apply.ending import record_ending
 from wonka.clean.retention import finish
-from wonka.git import AppError, GitError, GitHub, UnavailableError
+from wonka.git import AppError, Forge, GitError, UnavailableError
 from wonka.output import about, print_error, print_issue
 from wonka.settings import issue_workspace
 from wonka.store import IssueHeldError, RecordedPullRequest, Store
@@ -28,7 +28,7 @@ _FAILURES = (AppError, GitError, OSError, ValueError)
 
 
 def record_endings(
-    github: GitHub,
+    github: Forge,
     store: Store,
     in_review: InReview,
     messages: UnchangedMessages | None = None,
@@ -60,7 +60,7 @@ def record_endings(
 
 
 def _record(
-    github: GitHub,
+    github: Forge,
     pull_request: RecordedPullRequest,
     messages: UnchangedMessages | None,
 ) -> int:
@@ -84,7 +84,7 @@ def _record(
             url = recorded["url"]
             print(f"Pull request {ending or 'ended, left to record later'}: {url}")
             if ending in FINISHED:
-                finish(workspace)
+                finish(workspace, github.terms)
     except IssueHeldError:
         logger.debug("endings: %s is held; a later pass records it", reference.url)
     except _FAILURES as error:

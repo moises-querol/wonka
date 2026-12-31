@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from wonka import bot, prompts
 from wonka.agent import complete
 from wonka.apply.comments import comments_text
-from wonka.git import Comment, GitHub, Issue, PullRequest, Trust
+from wonka.git import Comment, Forge, Issue, PullRequest, Trust
 from wonka.models import ModelFactory
 from wonka.plan.sections import acceptance_criteria, issue_hash, with_amended_criteria
 from wonka.providers import ModelSettings
@@ -122,7 +122,7 @@ def _kept_note(criteria: Sequence[str], changes: Changes) -> str:
     return f"These criteria stay, since they concern security:\n\n{listing}"
 
 
-def _post(github: GitHub, slug: str, number: int, *parts: str) -> None:
+def _post(github: Forge, slug: str, number: int, *parts: str) -> None:
     """Post the non-empty parts on the pull request as one signed comment."""
     body = "\n\n".join(part for part in parts if part)
     name = github.account.name()
@@ -162,7 +162,7 @@ def _amended(
 
 def amend_criteria(
     *,
-    github: GitHub,
+    github: Forge,
     model: ModelSettings,
     slug: str,
     pull_request: PullRequest | None,
@@ -207,7 +207,7 @@ def amend_criteria(
     with record_times(call, lambda: None):
         answer, call["usage"] = complete(
             model=ModelFactory.create(model),
-            system_prompt=prompts.load("amend.md"),
+            system_prompt=prompts.load("amend.md", terms=github.terms),
             request=request,
         )
     changes = _changes(answer, len(criteria), issue_body is not None)
@@ -282,7 +282,7 @@ def _edited_body(log: IssueLog, issue: Issue | None, trust: Trust) -> str | None
 
 def amend_plan(
     *,
-    github: GitHub,
+    github: Forge,
     log: IssueLog,
     model: ModelSettings,
     slug: str,

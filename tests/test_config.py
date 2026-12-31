@@ -35,8 +35,8 @@ def test_host_and_work_settings_are_read_from_github(config_file: Path) -> None:
         encoding="utf-8",
     )
 
-    assert settings.github_host().web_url == "https://ghe.example.com"
-    assert settings.github_host().api_url == "https://ghe.example.com/api/v3"
+    assert settings.code_host().web_url == "https://ghe.example.com"
+    assert settings.code_host().api_url == "https://ghe.example.com/api/v3"
     assert settings.organisation() == "acme"
     assert settings.github_repositories() == ("acme/widgets", "other/gadgets")
 
@@ -409,10 +409,10 @@ def test_a_broken_config_file_stops_the_cli_before_any_work(
 ) -> None:
     config_file.write_text(text, encoding="utf-8")
 
-    def no_github(account: object) -> None:
-        raise AssertionError("GitHub was called")
+    def no_forge() -> None:
+        raise AssertionError("the forge was built")
 
-    monkeypatch.setattr(plan_command, "GitHub", no_github)
+    monkeypatch.setattr(plan_command, "forge", no_forge)
 
     with pytest.raises(SystemExit, match="2"):
         cli.main(["plan", ISSUE_URL])

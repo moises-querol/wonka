@@ -9,11 +9,11 @@ from fake_github import FakeGh, api_comment
 
 from wonka.bot import IDENTITY
 from wonka.git import (
-    GitHub,
     ReviewThread,
     UserAccount,
     github,
 )
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 

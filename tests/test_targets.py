@@ -11,7 +11,7 @@ from langchain_core.tools import BaseTool
 
 from wonka import cli
 from wonka.git import (
-    GITHUB_COM,
+    DEFAULT_HOST,
     Issue,
     IssueReference,
     LabelledIssue,
@@ -115,7 +115,7 @@ def test_the_target_label_follows_the_configured_label() -> None:
 def test_a_branch_leads_back_to_its_issue(
     branch: str, issue: IssueReference | None
 ) -> None:
-    assert branch_issue("wonka/", branch, "acme/widgets", GITHUB_COM) == issue
+    assert branch_issue("wonka/", branch, "acme/widgets", DEFAULT_HOST) == issue
 
 
 def test_only_an_issue_whose_log_says_so_changes_another_repository(
@@ -167,9 +167,9 @@ def tracker_issue(
     github.diagnostic_issue = issue
     github.labelled = [LabelledIssue(TRACKER_ISSUE)]
 
-    class PlanGitHub:
-        def __init__(self, account: object) -> None:
-            self.account = account
+    class PlanForge:
+        account = github.account
+        terms = github.terms
 
         def issue(self, reference: IssueReference) -> Issue:
             return github.diagnostic_issue
@@ -177,7 +177,7 @@ def tracker_issue(
         def languages(self, slug: str) -> dict[str, int]:
             return {}
 
-    monkeypatch.setattr(plan_command, "GitHub", PlanGitHub)
+    monkeypatch.setattr(plan_command, "forge", PlanForge)
     return issue
 
 

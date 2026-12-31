@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Unpack, cast
 
-from wonka.git import GitHubHost, IssueReference
+from wonka.git import Host, IssueReference
 from wonka.providers import CACHE_WRITES
 from wonka.redact import log_tail
 from wonka.store import Store, open_store
@@ -147,9 +147,7 @@ class IssueWorkspace:
         return cls(root, reference, open_store(base, database, reference.host))
 
     @classmethod
-    def all(
-        cls, base: Path, database: Path, host: GitHubHost
-    ) -> Iterator[IssueWorkspace]:
+    def all(cls, base: Path, database: Path, host: Host) -> Iterator[IssueWorkspace]:
         """Yield every issue the store holds a log or plan of, in repository
         and number order."""
         for slug, number in open_store(base, database, host).issues():
@@ -158,7 +156,7 @@ class IssueWorkspace:
 
     @classmethod
     def unfinished(
-        cls, base: Path, database: Path, host: GitHubHost
+        cls, base: Path, database: Path, host: Host
     ) -> Iterator[IssueWorkspace]:
         """Yield every issue the store holds a log or plan of that has not
         finished, in the order of `all`, choosing them without reading a log."""

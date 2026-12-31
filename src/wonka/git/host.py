@@ -1,4 +1,4 @@
-"""The one GitHub web and API host Wonka uses."""
+"""The one code host Wonka uses, and the addresses derived from it."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 @dataclass(frozen=True)
-class GitHubHost:
-    """A normalized GitHub web URL and the addresses derived from it."""
+class Host:
+    """A normalized code host web URL and the addresses derived from it."""
 
     web_url: str = "https://github.com"
 
@@ -73,4 +73,4 @@ class GitHubHost:
         return {**self.environment, self.token_variable: token}
 
 
-GITHUB_COM = GitHubHost()
+DEFAULT_HOST = Host()

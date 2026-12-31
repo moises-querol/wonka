@@ -8,7 +8,8 @@ import pytest
 from fake_github import FakeGh
 
 from wonka.bot import IDENTITY
-from wonka.git import GitError, GitHub, RequiredCheck, UserAccount, github
+from wonka.git import GitError, RequiredCheck, UserAccount, github
+from wonka.git.github import GitHub
 
 ACCOUNT = UserAccount(IDENTITY)
 BRANCH_PATH = "repos/acme/widgets/branches/main"
@@ -187,7 +188,7 @@ def test_a_check_run_keeps_the_id_of_the_app_that_ran_it(gh: FakeGh) -> None:
 
     (build,) = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
 
-    assert build.app_id == CIRCLECI_APP
+    assert build.integration_id == CIRCLECI_APP
 
 
 def test_a_commit_status_says_whether_an_app_posted_it(gh: FakeGh) -> None:
@@ -217,4 +218,4 @@ def test_a_commit_status_says_whether_an_app_posted_it(gh: FakeGh) -> None:
 
     checks = GitHub(ACCOUNT).checks("acme/widgets", "abc123")
 
-    assert [check.app_status for check in checks] == [True, False, False]
+    assert [check.integration_status for check in checks] == [True, False, False]

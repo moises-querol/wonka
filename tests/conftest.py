@@ -10,7 +10,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-from fake_github import FakeGH, FakeGitHub
+from fake_github import FakeForge, FakeGH, FakePlanningForge
 from helpers import (
     ISSUE_URL,
     FakeAgentRuns,
@@ -32,7 +32,6 @@ from wonka.clean import retention
 from wonka.dependencies import crates, goproxy, npm, osv, pypi, web
 from wonka.doctor import command as doctor_command
 from wonka.doctor import mounts as doctor_mounts
-from wonka.doctor import repository as doctor_repository
 from wonka.git import (
     Comment,
     Issue,
@@ -307,33 +306,32 @@ def issue() -> Issue:
 
 
 @pytest.fixture
+def plan_forge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> FakePlanningForge:
+    """Serve `wonka plan` from a fake forge the test may change."""
+    fake = FakePlanningForge()
+    monkeypatch.setattr(plan_command, "forge", lambda: fake)
+    return fake
+
+
+@pytest.fixture
 def planned_issue(
     origin: Path,
     issue: Issue,
     agent_runs: FakeAgentRuns,
+    plan_forge: FakePlanningForge,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> str:
-    """Serve one issue from a fake GitHub and a local remote; return its URL."""
+    """Serve one issue from a fake forge and a local remote; return its URL."""
 
     if host := getattr(request, "param", None):
         configure(f'[github]\nurl = "{host}"\n')
-    url = f"{settings_module.github_host().web_url}/acme/widgets/issues/42"
-    configured_issue = replace(
-        issue, reference=IssueReference.parse(url, settings_module.github_host())
+    url = f"{settings_module.code_host().web_url}/acme/widgets/issues/42"
+    plan_forge.served = replace(
+        issue, reference=IssueReference.parse(url, settings_module.code_host())
     )
-
-    class FakeGitHub:
-        def __init__(self, account: object) -> None:
-            self.account = account
-
-        def issue(self, reference: IssueReference) -> Issue:
-            return configured_issue
-
-        def languages(self, slug: str) -> dict[str, int]:
-            return {}
-
-    monkeypatch.setattr(plan_command, "GitHub", FakeGitHub)
     monkeypatch.setattr(
         RepositoryReference, "clone_url", property(lambda self: str(origin))
     )
@@ -341,13 +339,12 @@ def planned_issue(
 
 
 @pytest.fixture
-def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
-    fake = FakeGitHub()
-    monkeypatch.setattr(apply_command, "GitHub", lambda account: fake)
-    monkeypatch.setattr(work_command, "GitHub", lambda account: fake)
-    monkeypatch.setattr(clean_command, "GitHub", lambda account: fake)
-    monkeypatch.setattr(doctor_command, "GitHub", lambda account: fake)
-    monkeypatch.setattr(doctor_repository, "GitHub", lambda account: fake)
+def github(monkeypatch: pytest.MonkeyPatch) -> FakeForge:
+    fake = FakeForge()
+    monkeypatch.setattr(apply_command, "forge", lambda: fake)
+    monkeypatch.setattr(work_command, "forge", lambda: fake)
+    monkeypatch.setattr(clean_command, "forge", lambda: fake)
+    monkeypatch.setattr(settings_module, "forge", lambda: fake)
     return fake
 
 
@@ -385,7 +382,7 @@ def suite_results(monkeypatch: pytest.MonkeyPatch) -> list[CompletedProcess[str]
 def plan(
     planned_issue: str,
     agent_runs: FakeAgentRuns,
-    github: FakeGitHub,
+    github: FakeForge,
     suite_results: list[CompletedProcess[str]],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

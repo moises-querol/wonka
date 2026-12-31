@@ -246,10 +246,10 @@ nothing did:
 
 ## Act on webhooks
 
-`wonka serve` receives GitHub's webhook deliveries and takes the next action
-on each issue they concern, the same one `work` takes. A new label, a review
-comment, a `/wonka` command, a finished CI run, or a push that makes a branch
-conflict is then acted on at once instead of at the next cron tick.
+`wonka serve` receives the code host's webhook deliveries and takes the next
+action on each issue they concern, the same one `work` takes. A new label, a
+review comment, a `/wonka` command, a finished CI run, or a push that makes a
+branch conflict is then acted on at once instead of at the next cron tick.
 
 ### Set up the webhook
 
@@ -288,20 +288,20 @@ Every other delivery does nothing.
 
 ### How a delivery is taken
 
-- A delivery is answered at once, before Wonka asks GitHub anything, and is
-  routed to its issues afterwards in the order they came. GitHub's delivery
-  log therefore shows a delivery as accepted even when routing it fails
-  later; that failure is only in `serve`'s log.
+- A delivery is answered at once, before Wonka asks the code host anything, and
+  is routed to its issues afterwards in the order they came. The host's
+  delivery log therefore shows a delivery as accepted even when routing it
+  fails later; that failure is only in `serve`'s log.
 - Before answering, `serve` stores the delivery in the workspace's
   `serve_deliveries/` folder, and keeps it there until the actions it called
   for finish. When `serve` starts, it routes the stored deliveries again, in
   the order they came and before any new one, so a restart or a crash loses
   none, and an action a crash cut short starts again.
-- A delivery GitHub sends again, with an `X-GitHub-Delivery` id `serve`
+- A delivery the code host sends again, with an `X-GitHub-Delivery` id `serve`
   already stored or finished, starts nothing.
-- When GitHub fails to answer while a delivery is routed, `serve` tries again
-  after 2, 4, 8, and 16 seconds, then drops the delivery with a line naming
-  its id. A delivery that lacks what routing reads is dropped at once.
+- When the code host fails to answer while a delivery is routed, `serve` tries
+  again after 2, 4, 8, and 16 seconds, then drops the delivery with a line
+  naming its id. A delivery that lacks what routing reads is dropped at once.
 
 ### How actions are queued
 
@@ -330,7 +330,7 @@ records that pull request's state:
 - **Review:** approved or changes requested from a submitted review; no review
   once it is dismissed. A comment-only review changes nothing.
 - **Mergeability:** clean or conflict from a pull request delivery, and unknown
-  after a push until GitHub works it out.
+  after a push until the code host works it out.
 
 Each part keeps when it last changed. Only these values are kept, never the
 delivery's text.

@@ -19,7 +19,7 @@ from helpers import (
 
 from wonka import cli, settings
 from wonka.git import (
-    GitHub,
+    Forge,
     IssueReference,
     LabelledIssue,
     PullRequest,
@@ -65,7 +65,7 @@ def test_yolo_needs_drafts_until_green(
     def unexpected(*args: object) -> None:
         raise AssertionError("work built a GitHub client")
 
-    monkeypatch.setattr(work_command, "GitHub", unexpected)
+    monkeypatch.setattr(work_command, "forge", unexpected)
 
     assert cli.main(["work", "acme/widgets", "--yolo"]) == 1
 
@@ -219,7 +219,7 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
     configure("max_open_pull_requests = 1\n")
     later = IssueReference("acme", "widgets", 43)
     github.issue_labels[43] = set()
-    in_review = in_review_module.InReview(cast(GitHub, github), 1)
+    in_review = in_review_module.InReview(cast(Forge, github), 1)
     held: list[int] = []
 
     def work_on(github: object, reference: object) -> int:
@@ -228,7 +228,7 @@ def test_an_issue_without_the_label_holds_no_place_under_the_limit(
 
     monkeypatch.setattr(work_command, "_work_on", work_on)
 
-    outcome = work_command._take(cast(GitHub, github), LabelledIssue(later), in_review)
+    outcome = work_command._take(cast(Forge, github), LabelledIssue(later), in_review)
 
     assert outcome == "done"
 
@@ -269,7 +269,7 @@ def test_work_reserves_the_pull_request_limit(
         (reserved if reference.number == first else refused).set()
         return place
 
-    def after_the_refusal(github_: GitHub, reference: IssueReference) -> int:
+    def after_the_refusal(github_: Forge, reference: IssueReference) -> int:
         """Hold the place until the other issue has been told to wait."""
         assert refused.wait(10)
         return work_on(github_, reference)
@@ -289,7 +289,7 @@ def test_work_gives_back_a_reserved_place_when_no_pull_request_opens(
     github: FakeGitHub,
 ) -> None:
     later = IssueReference("acme", "widgets", 43)
-    in_review = in_review_module.InReview(cast(GitHub, github), 1)
+    in_review = in_review_module.InReview(cast(Forge, github), 1)
 
     place = in_review.take_place(ISSUE)
     assert place.outcome == "reserved"

@@ -81,7 +81,7 @@ def route(receiver: Receiver, event: str, body: bytes) -> str:
 
 
 def failed(name: str = "lint") -> Check:
-    return Check(1, name, "completed", "failure", html_url=RUN_URL)
+    return Check(1, name, "completed", "failure", details_url=RUN_URL)
 
 
 def passed(name: str = "tests") -> Check:
@@ -94,7 +94,7 @@ def running(name: str = "build") -> Check:
 
 def failed_status(name: str = "ci/external") -> Check:
     return Check(
-        9, name, "completed", "failure", summary="Build failed", html_url=RUN_URL
+        9, name, "completed", "failure", summary="Build failed", details_url=RUN_URL
     )
 
 

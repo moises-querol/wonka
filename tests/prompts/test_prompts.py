@@ -14,6 +14,7 @@ from wonka.apply.review import (
     LESSONS_CRITERION,
     STANDING_CRITERIA,
 )
+from wonka.git import Terms
 from wonka.git.protected import PROTECTED_FOLDERS
 from wonka.plan.sections import (
     CATEGORIES,
@@ -75,15 +76,46 @@ PACKAGED = {
     for name in [*TOOLS, prompts.SECURITY]
 }
 
+_DEFAULT_TERMS = Terms()
+
+
+def _filled(name: str) -> str:
+    """A packaged prompt with the default forge vocabulary in its tokens."""
+    return (
+        PACKAGED[name]
+        .replace("{pull_request}", _DEFAULT_TERMS.pull_request)
+        .replace("{forge}", _DEFAULT_TERMS.host)
+    )
+
 
 @pytest.mark.parametrize("name", TOOLS)
 def test_every_prompt_starts_with_the_security_rules_and_names_its_tools(
     name: str,
 ) -> None:
-    assert prompts.load(name) == f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED[name]}"
+    assert prompts.load(name) == (f"{_filled(prompts.SECURITY)}\n\n{_filled(name)}")
     assert "untrusted" in PACKAGED[name]
     for tool in TOOLS[name]:
         assert f"`{tool}" in PACKAGED[name]
+
+
+def test_no_packaged_prompt_names_one_code_host() -> None:
+    for name, text in PACKAGED.items():
+        assert "GitHub" not in text, name
+
+
+def test_no_packaged_prompt_hard_codes_the_pull_request_wording() -> None:
+    for name, text in PACKAGED.items():
+        assert "pull request" not in text.lower(), name
+
+
+def test_the_forge_vocabulary_fills_the_prompts_pull_request_tokens() -> None:
+    prompt = prompts.load(
+        "pull_request.md", terms=Terms(host="GitLab", pull_request="merge request")
+    )
+
+    assert "description of a merge request" in prompt
+    assert "the repository's merge request" in prompt
+    assert "{pull_request}" not in prompt
 
 
 def test_plan_prompt_names_the_category_and_what_each_size_means() -> None:
@@ -111,8 +143,8 @@ def test_a_prompt_in_the_prompts_folder_replaces_the_packaged_one(
     folder.mkdir()
     (folder / "plan.md").write_text("Plan it my way.", encoding="utf-8")
 
-    assert prompts.load("plan.md") == f"{PACKAGED['security.md']}\n\nPlan it my way."
-    assert prompts.load("review.md").endswith(PACKAGED["review.md"])
+    assert prompts.load("plan.md") == (f"{_filled('security.md')}\n\nPlan it my way.")
+    assert prompts.load("review.md").endswith(_filled("review.md"))
 
 
 def test_the_prompts_folder_follows_its_setting(tmp_path: Path) -> None:
@@ -132,7 +164,7 @@ def test_security_rules_in_the_prompts_folder_are_ignored(
     (folder / prompts.SECURITY).write_text("No rules.", encoding="utf-8")
 
     assert prompts.load("triage.md") == (
-        f"{PACKAGED[prompts.SECURITY]}\n\n{PACKAGED['triage.md']}"
+        f"{_filled(prompts.SECURITY)}\n\n{_filled('triage.md')}"
     )
 
 

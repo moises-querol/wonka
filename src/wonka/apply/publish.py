@@ -25,7 +25,7 @@ from wonka.apply.split_links import SplitLinks, split_links, with_split_links
 from wonka.apply.work import Work
 from wonka.dependencies.listing import pull_request_section
 from wonka.dependencies.resolver import digest
-from wonka.git import GitHub, IssueReference, PullRequest
+from wonka.git import Forge, IssueReference, PullRequest, Terms
 from wonka.models import ModelFactory
 from wonka.plan.sections import (
     DEPENDENCIES,
@@ -33,7 +33,7 @@ from wonka.plan.sections import (
     split_for_a_person,
     split_section,
 )
-from wonka.settings import draft_mode, github_host
+from wonka.settings import code_host, draft_mode
 from wonka.workspace.audit import deciding_runs
 from wonka.workspace.log import IssueDetails
 
@@ -63,6 +63,7 @@ def pull_request_text(
     template: str | None,
     guidelines: str,
     links: SplitLinks | None = None,
+    terms: Terms | None = None,
 ) -> tuple[str, str, dict[str, object]]:
     """Write the pull request's title and body; return them with token usage.
 
@@ -81,7 +82,7 @@ def pull_request_text(
     )
     text, usage = complete(
         model=model,
-        system_prompt=prompts.load("pull_request.md"),
+        system_prompt=prompts.load("pull_request.md", terms=terms),
         request="\n\n".join(
             [
                 f"Issue {mention}:\n" + prompts.fence("issue_title", issue["title"]),
@@ -115,7 +116,7 @@ def pull_request_text(
 def _issue(work: Work) -> IssueReference:
     """The issue the work is for."""
     number = work.log.data["issue"]["number"]
-    return IssueReference.from_slug(work.workspace.slug, number, github_host())
+    return IssueReference.from_slug(work.workspace.slug, number, code_host())
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,7 @@ def commit_work(
                 template=repository.pull_request_template(),
                 guidelines=work.written_guidelines,
                 links=split_links(_issue(work), work.log.code_slug),
+                terms=work.terms,
             )
         target = PullRequestText(title, body)
     else:
@@ -173,7 +175,7 @@ def commit_work(
     return target
 
 
-def _supersede(work: Work, github: GitHub, slug: str, created: PullRequest) -> None:
+def _supersede(work: Work, github: Forge, slug: str, created: PullRequest) -> None:
     """Close the pull request of the work a fresh plan replaced, saying by what.
 
     It stays recorded until it is closed, so a later call tries again.
@@ -205,7 +207,7 @@ def _packages(work: Work) -> str | None:
 
 
 def _describe_packages(
-    work: Work, github: GitHub, slug: str, pull_request: PullRequest
+    work: Work, github: Forge, slug: str, pull_request: PullRequest
 ) -> None:
     """Bring the description's part on packages up to date, if it changed.
 
@@ -231,7 +233,7 @@ def _describe_packages(
 
 def _renew_notice(
     work: Work,
-    github: GitHub,
+    github: Forge,
     slug: str,
     pull_request: PullRequest,
     unfinished: str | None,
@@ -252,7 +254,7 @@ def _renew_notice(
 
 def publish(
     work: Work,
-    github: GitHub,
+    github: Forge,
     target: PullRequest | PullRequestText,
     refactored: bool,
     unfinished: str | None = None,
@@ -314,6 +316,7 @@ def publish(
                 issues=opened,
                 committed=committed,
                 status=status,
+                terms=work.terms,
             )
         answer(github, slug, target, replies)
     return target

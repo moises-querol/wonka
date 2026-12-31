@@ -477,7 +477,7 @@ def test_a_guideline_cannot_permit_git_or_github_commands(tmp_path: Path) -> Non
 
     for command in ("git push", "gh pr create"):
         assert run_command.invoke({"command": command}) == (
-            "Error: Git and GitHub commands are run by Wonka, not by agents."
+            "Error: Git and code host commands are run by Wonka, not by agents."
         )
 
 

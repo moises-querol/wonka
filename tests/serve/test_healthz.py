@@ -8,6 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 from deliveries import ISSUE, SECRET, _ignore, serving
+from fake_github import FakeGitHub
 
 from wonka.git import IssueReference
 from wonka.serve.command import Receiver, Server, StepQueue
@@ -27,13 +28,16 @@ def _stop(reference: IssueReference) -> None:
 class StoppingRouter:
     """Ends the routing thread on the first delivery it routes."""
 
+    def __init__(self, forge: FakeGitHub) -> None:
+        self.forge = forge
+
     def route(self, event: str, payload: object) -> list[IssueReference]:
         raise SystemExit
 
 
 @pytest.fixture
-def receiver(store: DeliveryStore) -> Receiver:
-    return Receiver(SECRET, StoppingRouter(), StepQueue(_stop, _ignore), store)  # type: ignore[arg-type]
+def receiver(store: DeliveryStore, github: FakeGitHub) -> Receiver:
+    return Receiver(SECRET, StoppingRouter(github), StepQueue(_stop, _ignore), store)  # type: ignore[arg-type]
 
 
 @pytest.fixture

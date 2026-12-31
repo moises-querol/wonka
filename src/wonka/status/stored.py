@@ -7,14 +7,14 @@ from typing import get_args
 
 from wonka.git import IssueReference, RepositoryReference
 from wonka.lessons import Lessons
-from wonka.settings import github_host, workspace_store
+from wonka.settings import code_host, workspace_store
 from wonka.workspace.log import LessonKind
 
 
 def print_log(issue: str) -> int:
     """Print the log of the issue a person named as JSON, with the processes
     that ran its code under `code_steps`, as a log once held them."""
-    reference = IssueReference.read(issue, github_host())
+    reference = IssueReference.read(issue, code_host())
     store = workspace_store()
     log = store.log(reference)
     if log is None:
@@ -28,7 +28,7 @@ def print_log(issue: str) -> int:
 def print_lessons(repository: str) -> int:
     """Print the lessons of a repository, under the kind of agent that
     follows them."""
-    slug = RepositoryReference.read(repository, github_host()).slug
+    slug = RepositoryReference.read(repository, code_host()).slug
     lessons = Lessons(workspace_store(), slug)
     sections = [
         f"{kind.capitalize()} lessons:\n" + "\n".join(texts)

@@ -1,4 +1,4 @@
-"""Repository and issue references, and the records read from GitHub."""
+"""Repository and issue references, and the records read from the forge."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from wonka.git.host import GITHUB_COM, GitHubHost
+from wonka.git.host import DEFAULT_HOST, Host
 
 # The repository roles that may be trusted; anyone has a wider role, such as
 # CONTRIBUTOR, on a public repository.
@@ -14,8 +14,8 @@ ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 _FAILED_CONCLUSIONS = {"failure", "timed_out"}
 # Conclusions that leave nothing to fix.
 _PASSED_CONCLUSIONS = {"success", "neutral", "skipped"}
-# The status of a required check that has not reported on a commit, as GitHub
-# shows it on a pull request.
+# The status of a required check that has not reported on a commit, as the
+# host shows it on a pull request.
 EXPECTED_STATUS = "expected"
 _SLUG = re.compile(r"(?P<owner>[\w.-]+)/(?P<repository>[\w.-]+)")
 # The short forms a person may type instead of a URL on the configured host.
@@ -24,6 +24,19 @@ REPOSITORY_FORM = "<owner>/<repository>"
 ISSUE_FORM = f"{REPOSITORY_FORM}#<number>"
 # Names that would lead a path out of its folder, which no repository has.
 _DOTS = {".", ".."}
+PullRequestState = Literal["merged", "closed", "open"]
+
+
+@dataclass(frozen=True)
+class Terms:
+    """The forge's words for itself and its objects, for prompts.
+
+    A forge that calls a pull request a merge request, as Gitea does, fills
+    `{pull_request}` in Wonka's prompts with its own word.
+    """
+
+    host: str = "the code host"
+    pull_request: str = "pull request"
 
 
 def is_slug(text: str) -> bool:
@@ -32,17 +45,17 @@ def is_slug(text: str) -> bool:
     return match is not None and not {match["owner"], match["repository"]} & _DOTS
 
 
-def repository_url_form(host: GitHubHost) -> str:
+def repository_url_form(host: Host) -> str:
     """The URL form of a repository on `host`, for messages."""
     return f"{host.web_url}/{REPOSITORY_FORM}"
 
 
-def issue_url_form(host: GitHubHost) -> str:
+def issue_url_form(host: Host) -> str:
     """The URL form of an issue on `host`, for messages."""
     return f"{repository_url_form(host)}/issues/<number>"
 
 
-def _issue_url(text: str, host: GitHubHost) -> re.Match[str] | None:
+def _issue_url(text: str, host: Host) -> re.Match[str] | None:
     """Match an issue's full URL on `host`, unless it names a dot folder."""
     match = re.fullmatch(
         re.escape(host.web_url)
@@ -62,10 +75,10 @@ class RepositoryReference:
 
     owner: str
     repository: str
-    host: GitHubHost = GITHUB_COM
+    host: Host = DEFAULT_HOST
 
     @classmethod
-    def read(cls, text: str, host: GitHubHost) -> RepositoryReference:
+    def read(cls, text: str, host: Host) -> RepositoryReference:
         """Read a repository a person typed: `<owner>/<repository>`, or its URL
         on `host`, with or without .git."""
         value = text.strip()
@@ -82,7 +95,7 @@ class RepositoryReference:
         return cls(match["owner"], match["repository"], host)
 
     @classmethod
-    def from_slug(cls, slug: str, host: GitHubHost = GITHUB_COM) -> RepositoryReference:
+    def from_slug(cls, slug: str, host: Host = DEFAULT_HOST) -> RepositoryReference:
         """Name a repository given as `<owner>/<repository>`."""
         if not is_slug(slug):
             raise ValueError(f"Not a repository: {slug}. Expected {REPOSITORY_FORM}.")
@@ -100,32 +113,32 @@ class RepositoryReference:
 
 @dataclass(frozen=True)
 class IssueReference:
-    """The repository and number a GitHub issue URL points to."""
+    """The repository and number an issue URL on the host points to."""
 
     owner: str
     repository: str
     number: int
-    host: GitHubHost = GITHUB_COM
+    host: Host = DEFAULT_HOST
 
     @classmethod
-    def from_slug(cls, slug: str, number: int, host: GitHubHost) -> IssueReference:
+    def from_slug(cls, slug: str, number: int, host: Host) -> IssueReference:
         """Name issue `number` of a repository given as `<owner>/<repository>`."""
         owner, repository = slug.split("/")
         return cls(owner, repository, number, host)
 
     @classmethod
-    def parse(cls, url: str, host: GitHubHost = GITHUB_COM) -> IssueReference:
-        """Read an issue's full URL on `host`, as GitHub and Wonka's logs give it."""
+    def parse(cls, url: str, host: Host = DEFAULT_HOST) -> IssueReference:
+        """Read an issue's full URL on `host`, as the host and Wonka's logs give it."""
         match = _issue_url(url, host)
         if not match:
             raise ValueError(
-                f"Not a GitHub issue URL on {host.hostname}: {url}. Expected "
+                f"Not an issue URL on {host.hostname}: {url}. Expected "
                 f"{issue_url_form(host)}."
             )
         return cls(match["owner"], match["repository"], int(match["number"]), host)
 
     @classmethod
-    def read(cls, text: str, host: GitHubHost) -> IssueReference:
+    def read(cls, text: str, host: Host) -> IssueReference:
         """Read an issue a person typed: `<owner>/<repository>#<number>`,
         `<owner>/<repository>/<number>`, or its full URL on `host`."""
         value = text.strip()
@@ -197,7 +210,7 @@ class Comment:
 class Trust:
     """Whose comments are read: repository roles, and logins whatever their role.
 
-    `logins` are in lower case, since GitHub logins ignore case.
+    `logins` are in lower case, since logins ignore case on the host.
     """
 
     associations: frozenset[str] = frozenset(ASSOCIATIONS)
@@ -235,10 +248,10 @@ class ReviewThread:
 
 @dataclass(frozen=True)
 class Issue:
-    """An issue; `created_at` is when it was opened, as GitHub's ISO 8601 time.
+    """An issue; `created_at` is when it was opened, as the host's ISO 8601 time.
 
     `author` opened it and `association` is their role in the repository, as
-    GitHub's `author_association` names it.
+    the host names an `author_association`.
     """
 
     reference: IssueReference
@@ -256,10 +269,10 @@ class Issue:
 class PullRequestTimes:
     """How a pull request stands, and when it opened and merged or closed.
 
-    Times are GitHub's ISO 8601 ones; `ended_at` is None while it is open.
+    Times are the host's ISO 8601 ones; `ended_at` is None while it is open.
     """
 
-    state: Literal["merged", "closed", "open"]
+    state: PullRequestState
     opened_at: str
     ended_at: str | None
 
@@ -268,16 +281,16 @@ class PullRequestTimes:
 class PullRequest:
     """An open pull request; `head_commit` is the commit its checks ran on.
 
-    `node_id` is its GraphQL id, which changing its draft state needs, and
-    `branch` the name of its head branch. `mergeable` says whether it merges
-    without conflict, None while GitHub has not worked it out.
+    `external_id` is its id on the host, which changing its draft state needs,
+    and `branch` the name of its head branch. `mergeable` says whether it
+    merges without conflict, None while the host has not worked it out.
     """
 
     number: int
     url: str
     head_commit: str = ""
     draft: bool = False
-    node_id: str = ""
+    external_id: str = ""
     title: str = ""
     branch: str = ""
     mergeable: bool | None = None
@@ -289,10 +302,10 @@ class Check:
 
     `status` is `queued`, `in_progress`, or `completed`, or `expected` for a
     required check that has not reported; `conclusion` is set once it
-    completed. `actions` says whether GitHub Actions ran it, which is what
-    makes its log readable. `app_id` is the GitHub App that ran a check run,
-    None for a commit status, whose `app_status` says whether some App posted
-    it: GitHub does not say which.
+    completed. `has_log` says whether the host's own CI ran it, which is what
+    makes its log readable. `integration_id` is the integration that ran a
+    check run, None for a commit status, whose `integration_status` says
+    whether some integration posted it: the host does not say which.
     """
 
     id: int
@@ -300,11 +313,11 @@ class Check:
     status: str
     conclusion: str | None
     summary: str = ""
-    actions: bool = False
+    has_log: bool = False
     log: str = ""
-    html_url: str = ""
-    app_id: int | None = None
-    app_status: bool = False
+    details_url: str = ""
+    integration_id: int | None = None
+    integration_status: bool = False
 
     @property
     def failed(self) -> bool:
@@ -323,24 +336,27 @@ class Check:
 class RequiredCheck:
     """A status check a branch requires before a pull request merges into it.
 
-    `app_id`, when set, is the one GitHub App that meets it, with a check run
-    or a commit status; without it, any check run or commit status of that name
-    does. A status any App posted counts as that App's, since GitHub does not
-    say which App it was, and GitHub itself still checks it before a merge.
+    `required_integration_id`, when set, is the one integration that meets it,
+    with a check run or a commit status; without it, any check run or commit
+    status of that name does. A status any integration posted counts as that
+    integration's, since the host does not say which it was, and the host
+    itself still checks it before a merge.
     """
 
     name: str
-    app_id: int | None = None
+    required_integration_id: int | None = None
 
     def met_by(self, check: Check) -> bool:
         return check.name == self.name and (
-            self.app_id is None or check.app_id == self.app_id or check.app_status
+            self.required_integration_id is None
+            or check.integration_id == self.required_integration_id
+            or check.integration_status
         )
 
 
 @dataclass(frozen=True)
 class PullRequestFile:
-    """One file a pull request changed, with its line counts from GitHub.
+    """One file a pull request changed, with its line counts from the host.
 
     `status` is `added`, `modified`, `removed`, `renamed`, `copied`,
     `changed`, or `unchanged`.
@@ -354,9 +370,9 @@ class PullRequestFile:
 
 @dataclass(frozen=True)
 class QueueRemoval:
-    """GitHub's merge queue taking a pull request out without merging it.
+    """The host's merge queue taking a pull request out without merging it.
 
-    `reason` is GitHub's own word for why, such as `merge_conflict`,
+    `reason` is the host's own word for why, such as `merge_conflict`,
     `failed_checks`, or `manual`; `by_person` says a person removed it.
     """
 

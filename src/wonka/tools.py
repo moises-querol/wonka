@@ -57,8 +57,8 @@ RUFF_FLAGS = {
     "check": {"--fix", "--diff", "--statistics"},
     "format": {"--check", "--diff"},
 }
-# Programs a guideline or skill command may not start: Wonka runs every Git
-# and GitHub operation itself.
+# Programs a guideline or skill command may not start: Wonka runs every git
+# and code host operation itself.
 RESERVED_PROGRAMS = {"git", "gh"}
 # Limits on what one tool call returns, so a large file, a long listing, or a
 # verbose test run cannot fill the agent's context.
@@ -248,7 +248,7 @@ def _guideline_command(
         return None
     arguments = shlex.split(command)
     if arguments[0] in RESERVED_PROGRAMS:
-        raise ValueError("Git and GitHub commands are run by Wonka, not by agents.")
+        raise ValueError("Git and code host commands are run by Wonka, not by agents.")
     return arguments
 
 

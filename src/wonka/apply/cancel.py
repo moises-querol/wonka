@@ -10,7 +10,7 @@ import logging
 from collections.abc import Callable
 
 from wonka import bot
-from wonka.git import Comment, GitHub, IssueReference, PullRequest, Trust
+from wonka.git import Comment, Forge, IssueReference, PullRequest, Trust
 from wonka.workspace.issue import IssueLog
 from wonka.workspace.log import handled_commands
 
@@ -22,7 +22,7 @@ class CancelledError(Exception):
 
 
 def cancel_check(
-    github: GitHub,
+    github: Forge,
     reference: IssueReference,
     pull_request: PullRequest | None,
     log: IssueLog,

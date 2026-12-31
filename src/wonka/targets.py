@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from wonka.git import GitHubHost, Issue, IssueReference, is_slug
+from wonka.git import Host, Issue, IssueReference, is_slug
 from wonka.plan.sections import Piece, filed_pieces, pieces
 from wonka.settings import (
     code_repositories,
@@ -54,7 +54,7 @@ def issue_name(reference: IssueReference) -> str:
     return f"{reference.slug}#{reference.number}"
 
 
-def piece_issue(piece: Piece, host: GitHubHost) -> IssueReference | None:
+def piece_issue(piece: Piece, host: Host) -> IssueReference | None:
     """Return the issue a piece was filed as, or None before it was."""
     if not piece.issue:
         return None
@@ -217,7 +217,7 @@ def _sharing(plan: str, slug: str) -> list[Piece]:
 
 
 def branch_issue(
-    prefix: str, branch: str, slug: str, host: GitHubHost
+    prefix: str, branch: str, slug: str, host: Host
 ) -> IssueReference | None:
     """Return the issue a branch of the repository `slug` is named after, if any.
 

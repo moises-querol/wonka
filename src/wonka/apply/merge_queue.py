@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from wonka.git import GitError, GitHub, PullRequest
+from wonka.git import Forge, GitError, PullRequest
 from wonka.output import print_warning
 from wonka.workspace.issue import IssueLog
 from wonka.workspace.log import MergeQueueRecord
@@ -52,9 +52,7 @@ def take_fix(log: IssueLog) -> str | None:
     return reason
 
 
-def enqueue(
-    github: GitHub, slug: str, pull_request: PullRequest, log: IssueLog
-) -> bool:
+def enqueue(github: Forge, slug: str, pull_request: PullRequest, log: IssueLog) -> bool:
     """Add the pull request to the merge queue; return whether it joined.
 
     One a person took out of the queue is theirs to queue, and a head commit
@@ -81,7 +79,7 @@ def enqueue(
     return True
 
 
-def waits_in_queue(github: GitHub, log: IssueLog) -> bool:
+def waits_in_queue(github: Forge, log: IssueLog) -> bool:
     """Whether the pull request Wonka queued still waits in the merge queue.
 
     While it waits, the call ends with nothing done. Once the queue removed
