@@ -1938,7 +1938,8 @@ An image's `{version}` becomes the version the folder's files declare, or else
   are lost.
 - Only a short allowlist of environment variables is passed, so no proxy setting either.
 - It runs with `--cap-drop=all`, `--security-opt=no-new-privileges`, and
-  `--userns=keep-id`, so every process runs as the host user's uid, never as root.
+  `--userns=keep-id`, so every process runs as the host user's uid, never as root, and
+  the files the clone's own git writes later stay that user's too.
 - Every container carries the label `io.wonka.issue=<owner>/<repository>/<number>`. One is
   leftover, and removed, once no process holds its issue, so a killed run or a reboot
   leaves nothing behind.
@@ -1952,7 +1953,12 @@ holds the GitHub App key and the model keys.
 - `[sandbox]` `runtime`, such as `runsc` for gVisor, makes podman run every container
   under that runtime.
 - `doctor` asks `podman info` for it, then probes the image under it.
-- Running the code as a separate unprivileged user instead is not evaluated yet.
+- Wonka keeps `--userns=keep-id` rather than running the code as a separate unprivileged
+  user: the container's processes must write the clone that Wonka's git, running as the
+  operator, clones, commits, and pushes, so another uid would re-own those files and break
+  the operator's commits; a separate uid would also need a subordinate-uid range plus
+  re-owning the whole workspace, which breaks the container-image deployment that mounts
+  it. `[sandbox]` `runtime` is the escape boundary instead.
 
 ### 16.5 Mounted folders
 

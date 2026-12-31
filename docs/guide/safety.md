@@ -13,6 +13,8 @@ own image, and never on your machine.
 - Every container shares the host's kernel unless `[sandbox]` `runtime` names
   another OCI runtime, such as `runsc` once gVisor is installed; run
   `wonka doctor` after setting it.
+- A separate unprivileged user instead of `--userns=keep-id` was evaluated and
+  rejected; `ARCHITECTURE.md` records why.
 - `ARCHITECTURE.md` describes that container boundary, the issue label every
   such container carries, the narrowed install network, and when Wonka may
   remove a container left behind.
