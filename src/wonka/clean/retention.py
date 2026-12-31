@@ -9,7 +9,10 @@ expired, and every deletion happens while its caller holds the issue.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -142,6 +145,41 @@ def learned(workspace: IssueWorkspace, log: Log) -> bool:
     )
 
 
+def _remove_tree(path: Path) -> None:
+    """Delete a folder, including read-only folders, without following links.
+
+    Go and a hostile install leave read-only folders behind, which `rmtree`
+    cannot empty until the owner can write to and search them. What still
+    resists goes on its own, so one such file never stops the rest going, and a
+    folder that stays is kept for a later `clean`.
+    """
+    if path.is_symlink():
+        path.unlink()
+        return
+    _make_folders_writable(path)
+    shutil.rmtree(path, onerror=_ignore_failure)
+    if os.path.lexists(path):
+        raise OSError(f"{path} holds files nothing could delete; a later clean tries")
+
+
+def _ignore_failure(
+    _function: Callable[..., object], path: str, _error: object
+) -> None:
+    """Ignore a file `rmtree` cannot delete, and say so; a later `clean` retries."""
+    logger.warning("Could not delete %s, and left it to a later `wonka clean`", path)
+
+
+def _make_folders_writable(folder: Path) -> None:
+    """Give the owner read, write, and search on `folder` and real folders below."""
+    mode = folder.stat(follow_symlinks=False).st_mode
+    if (mode & stat.S_IRWXU) != stat.S_IRWXU:
+        folder.chmod(mode | stat.S_IRWXU)
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                _make_folders_writable(Path(entry.path))
+
+
 def expire(workspace: IssueWorkspace, due: Expiry, log: Log) -> list[Path]:
     """Delete what is due of an issue the caller holds; return the folders.
 
@@ -153,7 +191,7 @@ def expire(workspace: IssueWorkspace, due: Expiry, log: Log) -> list[Path]:
     """
     deleted: list[Path] = []
     if due.clone and workspace.root.exists():
-        shutil.rmtree(workspace.root)
+        _remove_tree(workspace.root)
         deleted.append(workspace.root)
         for folder in dict.fromkeys(
             (workspace.root.parent, repository_folder(log["repository"]))
@@ -191,7 +229,7 @@ def drop_caches(
         if reference != own and store.held(reference) and _runs(store, reference, slug):
             return []
     for cache in caches:
-        shutil.rmtree(cache)
+        _remove_tree(cache)
     return caches
 
 

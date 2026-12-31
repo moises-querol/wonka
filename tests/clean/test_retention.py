@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from helpers import StoredPlan, configure, issue_at, messages, read_log, write_l
 from wonka import cli, settings
 from wonka.clean import retention
 from wonka.config import RetentionSettings
-from wonka.git import IssueReference
+from wonka.git import GITHUB_COM, IssueReference
 from wonka.store import Lesson, schema
 from wonka.store.sqlite import SQLiteStore
 
@@ -180,7 +181,7 @@ def test_a_folder_that_cannot_be_deleted_keeps_its_records(
     folder = _folder(tmp_path, 42)
     _log(folder, "closed")
 
-    def refuse(path: Path) -> None:
+    def refuse(path: Path, **_options: object) -> None:
         raise PermissionError(f"Permission denied: {path}")
 
     monkeypatch.setattr(shutil, "rmtree", refuse)
@@ -191,6 +192,29 @@ def test_a_folder_that_cannot_be_deleted_keeps_its_records(
     assert "ERROR acme/widgets#42 Could not delete: Permission denied" in (
         capsys.readouterr().err
     )
+
+
+def test_a_file_rmtree_cannot_delete_does_not_stop_the_folder_going(
+    tmp_path: Path,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure(ZERO)
+    folder = _folder(tmp_path, 42)
+    _log(folder, "closed")
+    stubborn = folder / "stubborn"
+    remove = shutil.rmtree
+
+    def fail_on_one_file(path: Path, *, onerror: Callable[..., None]) -> None:
+        stubborn.mkdir()
+        onerror(os.rmdir, str(stubborn), (PermissionError, PermissionError("denied")))
+        remove(path)
+
+    monkeypatch.setattr(shutil, "rmtree", fail_on_one_file)
+    assert cli.main(["clean"]) == 0
+
+    assert not folder.exists()
+    assert read_log(folder) is None
 
 
 def _fill(caches: list[Path]) -> list[Path]:
@@ -377,6 +401,59 @@ def test_finishing_deletes_the_issues_own_caches_with_its_folder(
     assert not any(cache.exists() for cache in caches)
 
 
+def test_finishing_deletes_read_only_directories_in_the_issue_folder(
+    tmp_path: Path,
+    github: FakeGitHub,
+) -> None:
+    folder = _finished_issue(tmp_path)
+    cache = folder / ".go-cache" / "pkg"
+    cache.mkdir(parents=True)
+    (cache / "module.txt").write_text("module")
+    cache.chmod(0o555)
+
+    retention.finish(issue_at(folder))
+
+    assert not folder.exists()
+
+
+def test_drop_caches_deletes_read_only_directories(tmp_path: Path) -> None:
+    caches = _caches(tmp_path)
+    folder = tmp_path / "workspace" / "acme" / "widgets"
+    go_data = folder / ".go-cache" / "data"
+    (go_data / "module.txt").write_text("module")
+    go_data.chmod(0o555)
+
+    retention.drop_caches(folder, _store(tmp_path), GITHUB_COM)
+
+    assert not any(cache.exists() for cache in caches)
+
+
+def test_finishing_leaves_the_folder_a_link_in_the_issue_points_to(
+    tmp_path: Path,
+    github: FakeGitHub,
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    kept = outside / "kept.txt"
+    kept.write_text("keep")
+    outside.chmod(0o555)
+    mode = outside.stat().st_mode
+    folder = _finished_issue(tmp_path)
+    cache = folder / ".go-cache"
+    cache.mkdir()
+    (cache / "module").symlink_to(outside, target_is_directory=True)
+    cache.chmod(0o555)
+
+    try:
+        retention.finish(issue_at(folder))
+
+        assert not folder.exists()
+        assert kept.read_text() == "keep"
+        assert outside.stat().st_mode == mode
+    finally:
+        outside.chmod(0o755)
+
+
 def test_finishing_deletes_the_previous_layouts_caches_of_the_code_it_ran(
     tmp_path: Path,
     github: FakeGitHub,
@@ -458,7 +535,7 @@ def test_a_failed_deletion_while_finishing_is_logged_and_left_to_clean(
     configure(ZERO)
     folder = _finished_issue(tmp_path)
 
-    def refuse(path: Path) -> None:
+    def refuse(path: Path, **_options: object) -> None:
         raise PermissionError(f"Permission denied: {path}")
 
     monkeypatch.setattr(shutil, "rmtree", refuse)

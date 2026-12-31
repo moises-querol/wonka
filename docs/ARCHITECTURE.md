@@ -1650,6 +1650,9 @@ and deletes it, and nothing else does.
 - **History stays.** Its rows were written as the ending was recorded, so
   `status --history` keeps them.
 - **Per-issue caches** go with the issue's folder, which holds them beside its clone.
+  Before deleting a folder, `expire` gives the owner write and search on every real
+  folder in it, since Go and a hostile install leave some read-only, and it never
+  follows a link, so nothing outside the folder is touched or changed.
 - **The previous layout's shared caches** go once the repository's folder holds
   nothing else and no other held, unfinished issue runs its code, of whichever
   repository, as that issue's step may be about to install. `expire` checks both
@@ -2009,9 +2012,11 @@ poison its own issue's folder, never another issue's.
 - **Python, later commands.** They get the whole uv cache read-only, with
   `UV_PYTHON_DOWNLOADS=never`, so no test can change an interpreter the next
   install reuses.
-- **Go.** The install fills the issue's module cache. A test reads it read-only with
-  `GOFLAGS=-mod=mod`, `GOPROXY=off`, and `GOTOOLCHAIN=local`, so it fetches neither a
-  module nor a toolchain.
+- **Go.** The install fills the issue's module cache, keeping the folders Go
+  downloads modules into writable with `-modcacherw`, so `clean` can empty them.
+  A test reads the cache read-only with `GOFLAGS=-mod=mod -modcacherw`,
+  `GOPROXY=off`, and `GOTOOLCHAIN=local`, so it fetches neither a module nor a
+  toolchain.
 - **Rust.** The install mounts the issue's `CARGO_HOME`, which holds the registry and
   git caches. Later commands get it with `CARGO_NET_OFFLINE=true` and read-only,
   since a `config.toml` the clone's code wrote there could have the next install run

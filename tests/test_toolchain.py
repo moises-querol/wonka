@@ -104,7 +104,7 @@ def test_go_uses_the_go_image_and_tests_offline(tmp_path: Path) -> None:
 
     assert resolved == GO_DEFAULTS
     assert resolved.test_variables == {
-        "GOFLAGS": "-mod=mod",
+        "GOFLAGS": "-mod=mod -modcacherw",
         "GOPROXY": "off",
         "GOTOOLCHAIN": "local",
     }

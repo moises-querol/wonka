@@ -98,7 +98,7 @@ def test_go_adds_the_modules_through_the_public_services_alone(
     assert variables == {
         "GO111MODULE": "on",
         "GOENV": "off",
-        "GOFLAGS": "-mod=mod",
+        "GOFLAGS": "-mod=mod -modcacherw",
         "GOPROXY": "https://proxy.golang.org",
         "GOSUMDB": "sum.golang.org",
         "GONOPROXY": "none",

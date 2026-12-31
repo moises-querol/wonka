@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wonka.settings import workspace_root
-from wonka.toolchain import GO, NODE, RUST, Toolchain
+from wonka.toolchain import GO, GO_WRITABLE_MODULE_CACHE, NODE, RUST, Toolchain
 
 # The uv cache of one issue, which the install fills.
 _UV_CACHE_DIRECTORY = ".uv-cache"
@@ -95,12 +95,24 @@ def _issue_cache(clone: Path, directory: str) -> Path:
 
 def _go_caches(clone: Path) -> tuple[Path, Path, dict[str, str]]:
     """Create and return the issue's module cache, its build cache, and the
-    variables naming them."""
+    variables naming them.
+
+    Go keeps the folders it downloads modules into writable only with
+    `-modcacherw`, and a later `clean` cannot empty a read-only one.
+    """
     cache = _issue_cache(clone, _GO_CACHE_DIRECTORY)
     module = cache / _GO_MODULE_CACHE
     module.mkdir(parents=True, exist_ok=True)
     build = _issue_cache(clone, _GO_BUILD_CACHE)
-    return cache, build, {"GOMODCACHE": str(module), "GOCACHE": str(build)}
+    return (
+        cache,
+        build,
+        {
+            "GOMODCACHE": str(module),
+            "GOCACHE": str(build),
+            "GOFLAGS": GO_WRITABLE_MODULE_CACHE,
+        },
+    )
 
 
 def _cargo_cache(clone: Path) -> tuple[Path, dict[str, str]]:

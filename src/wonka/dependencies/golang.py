@@ -28,7 +28,7 @@ from wonka.lockfiles.model import (
     reading,
     shown,
 )
-from wonka.toolchain import Toolchain
+from wonka.toolchain import GO_WRITABLE_MODULE_CACHE, Toolchain
 
 _MOD = "go.mod"
 _SUM = "go.sum"
@@ -39,7 +39,7 @@ _VENDORED = "vendor/modules.txt"
 _VARIABLES = {
     "GO111MODULE": "on",
     "GOENV": "off",
-    "GOFLAGS": "-mod=mod",
+    "GOFLAGS": f"-mod=mod {GO_WRITABLE_MODULE_CACHE}",
     # Without `direct`, so nothing comes from where a module is developed.
     "GOPROXY": goproxy.PROXY_URL,
     "GOSUMDB": "sum.golang.org",
